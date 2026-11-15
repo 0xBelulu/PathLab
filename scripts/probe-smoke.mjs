@@ -7,12 +7,14 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { simulationResponse, verifySimulation } from "./simulation-fixture.mjs";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
 const host = "127.0.0.1";
-const testModel = "ideaprobe-fixture";
+const testModel = "pathlab-fixture";
 const multi = process.argv.includes("--multi");
 const deepseek = multi || process.argv.includes("--deepseek");
+const simulation = process.argv.includes("--simulation");
 const prompts = {
   stopModel: "测试中止模型",
   stopSearch: "测试中止搜索",
@@ -259,9 +261,10 @@ function createModelMock(calls) {
       const input = JSON.parse(body);
       const spark = input.model === "spark-x2.6";
       assert.equal(request.url, spark ? "/v2/chat/completions" : "/v1/chat/completions");
-      assert.equal(request.headers.authorization, spark ? "Bearer ideaprobe-test-spark" : "Bearer ideaprobe-test-llm");
+      assert.equal(request.headers.authorization, spark ? "Bearer pathlab-test-spark" : "Bearer pathlab-test-llm");
       const prompt = input.messages.at(-1).content;
-      const expectedStream = input.tools ? spark || deepseek : prompt === prompts.liveChunks;
+      const simulated = simulationResponse(input, calls.length, toolCall);
+      const expectedStream = simulated || input.tools ? spark || deepseek : prompt === prompts.liveChunks;
       assert.equal(input.stream, expectedStream);
       if (prompt === prompts.stopModel && !input.stream) {
         // Keep the response open until the app aborts the upstream request.
@@ -274,9 +277,10 @@ function createModelMock(calls) {
         response.end(sse ? `data: ${body}\n\n` : body);
         return;
       }
-      const output = modelResponse(input, calls.length);
+      const output = simulated?.output ?? modelResponse(input, calls.length);
       const call = { input, output };
       calls.push(call);
+      if (simulated?.hold) await new Promise((resolve) => { call.releaseSimulation = resolve; });
       if (input.stream) {
         await sendModelStream(response, call);
         return;
@@ -302,19 +306,28 @@ async function startApp(dir, modelPort, code) {
     const { createServer } = require("node:http");
     const next = require("next");
     const realFetch = globalThis.fetch;
+    let simulationTimeout = true;
     globalThis.fetch = async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : input);
       if (url.origin !== "https://developer.zhihu.com" || !url.pathname.startsWith("/api/v1/content/")) {
         if (url.hostname !== "127.0.0.1") throw new Error("External fetch blocked in probe smoke test");
         return realFetch(input, init);
       }
-      if (init.headers.Authorization !== "Bearer ideaprobe-test-zhihu") throw new Error("Unexpected test credential");
+      if (init.headers.Authorization !== "Bearer pathlab-test-zhihu") throw new Error("Unexpected test credential");
       const query = url.searchParams.get("Query");
       if (query === "测试中止搜索" || (query === "自习室预约超时" && url.pathname.endsWith("/global_search"))) {
         // Reject on the Zhihu adapter's own timeout.
         return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }));
       }
       if (!url.pathname.endsWith("/zhihu_search")) return Response.json({ Code: 404 });
+      if (query === "测试异地知乎超时" && simulationTimeout) {
+        simulationTimeout = false;
+        return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }));
+      }
+      if (query.startsWith("测试异地")) return Response.json({ Code: 0, Data: { HasMore: false, Items: [{
+        ContentID: "fixture-long-distance", Title: "异地以后谁去见谁", AuthorName: "演示作者",
+        ContentText: "原来两个人都想见面，却默认由同一个人坐车。", Url: "https://example.com/long-distance",
+      }] } });
       const Items = query === "校园二手 微信群" ? [{
         ContentID: "fixture-zhihu-1",
         Title: "群消息怎样才能更容易找到？",
@@ -347,7 +360,7 @@ async function startApp(dir, modelPort, code) {
       NEXT_TELEMETRY_DISABLED: "1",
       DEMO_ACCESS_CODE: code,
       SESSION_SECRET: randomBytes(32).toString("hex"),
-      LLM_API_KEY: "ideaprobe-test-llm",
+      LLM_API_KEY: "pathlab-test-llm",
       LLM_BASE_URL: `http://${host}:${modelPort}/v1`,
       LLM_MODEL: testModel,
       LLM_PROFILE: deepseek ? "deepseek" : "generic",
@@ -355,21 +368,21 @@ async function startApp(dir, modelPort, code) {
       LLM_DEFAULT_MODEL: multi ? "deepseek" : "",
       LLM_DEEPSEEK_NAME: "DeepSeek 测试模型",
       LLM_DEEPSEEK_PROFILE: "deepseek",
-      LLM_DEEPSEEK_API_KEY: "ideaprobe-test-llm",
+      LLM_DEEPSEEK_API_KEY: "pathlab-test-llm",
       LLM_DEEPSEEK_BASE_URL: `http://${host}:${modelPort}/v1`,
       LLM_DEEPSEEK_MODEL: testModel,
       LLM_DEEPSEEK_REASONING_LEVELS: "",
       LLM_DEEPSEEK_TOKEN_LIMIT_FIELD: "",
       LLM_SPARK_NAME: "讯飞星火 X2.6",
       LLM_SPARK_PROFILE: "spark",
-      LLM_SPARK_API_KEY: "ideaprobe-test-spark",
+      LLM_SPARK_API_KEY: "pathlab-test-spark",
       LLM_SPARK_BASE_URL: `http://${host}:${modelPort}/v2/chat/completions`,
       LLM_SPARK_MODEL: "spark-x2.6",
       LLM_SPARK_REASONING_LEVELS: "",
       LLM_SPARK_TOKEN_LIMIT_FIELD: "",
       LLM_TOKEN_LIMIT_FIELD: "",
       LLM_REASONING_LEVELS: "",
-      ZHIHU_ACCESS_SECRET: "ideaprobe-test-zhihu",
+      ZHIHU_ACCESS_SECRET: "pathlab-test-zhihu",
     },
     stdio: ["ignore", "inherit", "inherit", "ipc"],
   });
@@ -428,7 +441,7 @@ function checkTrace(events, calls) {
     const actual = calls[index];
     assert.deepEqual(input, actual.input, "Inspector model input must equal mock model's actual request");
     assert.ok(input.messages.some(({ role, content }) => role === "system" &&
-      content.startsWith("你是 IdeaProbe 的研究搭档")));
+      content.startsWith("你是 PathLab 的研究搭档")));
     const toolNames = input.tools?.map((tool) => tool.function.name).sort();
     assert.deepEqual(toolNames, [...searchTools, ...workspaceTools].sort());
     const finish = events.find(({ type, id: otherId }) => type === "model.finish" && id === otherId);
@@ -690,7 +703,7 @@ async function main() {
   // Keep the copied app outside node_modules so webpack transpiles its TypeScript.
   const buildDir = join(project, ".next");
   await mkdir(buildDir, { recursive: true });
-  const dir = await mkdtemp(join(buildDir, "ideaprobe-smoke-"));
+  const dir = await mkdtemp(join(buildDir, "pathlab-smoke-"));
   const calls = [];
   const mock = createModelMock(calls);
   let app;
@@ -714,6 +727,14 @@ async function main() {
     assert.equal(login.status, 200);
     const cookie = login.headers.getSetCookie().find((line) => line.startsWith("ideabreaker_session="))?.split(";", 1)[0];
     assert.ok(cookie);
+    if (simulation) {
+      await verifySimulation({ origin, cookie, calls, post, request, readEvents, readProbeStream });
+      if (process.argv.includes("--serve")) {
+        console.log(`模拟演示地址 ${origin}，临时访问码 ${code}`);
+        await once(process, "SIGINT");
+      }
+      return;
+    }
 
     const invalid = await post(origin, "/api/probe", { message: prompts.success, reasoningLevel: "unsupported" }, cookie);
     assert.equal(invalid.status, 400);
@@ -842,7 +863,7 @@ async function main() {
       assert.match(html, /<select[^>]+aria-label="选择模型"[^>]*>/);
       assert.match(html, /<option value="spark">讯飞星火 X2\.6<\/option>/);
       assert.match(html, /<option value="deepseek" selected="">DeepSeek 测试模型<\/option>/);
-      assert.doesNotMatch(html, /ideaprobe-test-(?:spark|llm)/);
+      assert.doesNotMatch(html, /pathlab-test-(?:spark|llm)/);
 
       const extraLogin = await post(origin, "/api/session", { code });
       const extraCookie = extraLogin.headers.getSetCookie()[0]?.split(";", 1)[0];

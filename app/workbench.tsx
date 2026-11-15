@@ -9,6 +9,8 @@ import { concreteSelection, configuredSelection, type ModelCatalog, type ModelOp
 import { canvasRootId, defaultResearchTitle, emptyCanvas, type PendingQuestions, type QuestionAnswers, type ResearchCanvas, type UserQuestion } from "@/lib/research-document";
 import { HistoryPanel, QuestionsForm, safeLink } from "./research-workspace";
 import { CanvasDetail, canvasNodeTitle, IdeaCanvas } from "./idea-canvas";
+import type { SimulationChoice, SimulationTrace, SimulationView } from "@/lib/simulation";
+import { ExperiencePanel, SimulationCanvas, SimulationTraces } from "./simulation-workspace";
 import { clearPendingModel, pendingModel, preferredForModel, preferredModel, rememberModel } from "./model-preferences";
 
 async function api<T>(path: string, body?: object, method = "GET"): Promise<T> {
@@ -90,6 +92,8 @@ type ModelCall = {
   httpStatus?: number;
   finishReason?: string;
   reasoning?: ReasoningOption;
+  role?: "main";
+  cache?: SimulationTrace["cache"];
 };
 
 type ToolCall = Omit<ModelCall, "kind"> & { kind: "tool"; modelId: string; callId: string; questions?: UserQuestion[] };
@@ -104,11 +108,12 @@ type Turn = {
   waiting?: PendingQuestions;
   entries: (Call | AssistantText)[];
 };
-type Chat = { turns: Turn[]; conversationId?: string; activeRunId?: string; canvas?: ResearchCanvas };
+type Chat = { turns: Turn[]; conversationId?: string; activeRunId?: string; canvas?: ResearchCanvas; simulation?: SimulationView };
 type Action =
   | { type: "submit"; id: number; message: string }
   | { type: "event"; id: number; event: ProbeEvent }
   | { type: "restore"; detail: ConversationDetail }
+  | { type: "simulation"; conversationId: string; simulation: SimulationView }
   | { type: "reset" };
 
 function reduceTurn(turn: Turn, event: ProbeEvent): Turn {
@@ -133,7 +138,7 @@ function reduceTurn(turn: Turn, event: ProbeEvent): Turn {
     case "model.start":
     case "tool.start": {
       const call: Call = event.type === "model.start"
-        ? { kind: "model", id: event.id, name: event.model, input: event.input, reasoning: event.reasoning }
+        ? { kind: "model", id: event.id, name: event.model, input: event.input, reasoning: event.reasoning, role: event.role }
         : { kind: "tool", id: event.id, modelId: event.modelId, callId: event.callId, name: event.name, input: event.input };
       return { ...turn, entries: [...turn.entries, call] };
     }
@@ -144,7 +149,7 @@ function reduceTurn(turn: Turn, event: ProbeEvent): Turn {
         ...turn,
         entries: turn.entries.map((entry) => entry.kind === kind && entry.id === event.id
           ? { ...entry, durationMs: event.durationMs, output: event.output, error: event.error,
-              ...(event.type === "model.finish" && { httpStatus: event.httpStatus, finishReason: event.finishReason }) }
+              ...(event.type === "model.finish" && { httpStatus: event.httpStatus, finishReason: event.finishReason, cache: event.cache }) }
           : entry),
       };
     }
@@ -156,17 +161,24 @@ function reduceTurn(turn: Turn, event: ProbeEvent): Turn {
       return { ...turn, entries: [...turn.entries, { kind: "assistant", id: event.id, text: event.text }] };
     }
     case "canvas.update":
+    case "simulation.update":
       return turn;
   }
 }
 
 function reduceChat(chat: Chat, action: Action): Chat {
   if (action.type === "reset") return { turns: [] };
+  if (action.type === "simulation") {
+    if (chat.conversationId !== action.conversationId || (chat.simulation?.revision ?? -1) > action.simulation.revision) return chat;
+    return { ...chat, simulation: action.simulation };
+  }
   if (action.type === "restore") {
     return {
       conversationId: action.detail.id,
       activeRunId: action.detail.activeRunId,
       canvas: action.detail.canvas,
+      simulation: chat.conversationId === action.detail.id && (chat.simulation?.revision ?? -1) > (action.detail.simulation?.revision ?? -1)
+        ? chat.simulation : action.detail.simulation,
       turns: action.detail.turns.map(({ message, events }, index) => events.reduce<Turn>(reduceTurn, {
         id: index + 1, message, status: "running", entries: [],
       })),
@@ -181,6 +193,8 @@ function reduceChat(chat: Chat, action: Action): Chat {
 
   const { event, id } = action;
   if (event.type === "canvas.update") return { ...chat, canvas: event.canvas };
+  if (event.type === "simulation.update") return chat.conversationId
+    ? reduceChat(chat, { type: "simulation", conversationId: chat.conversationId, simulation: event.simulation }) : chat;
 
   return {
     ...chat,
@@ -200,8 +214,8 @@ function isRunTerminal(event: ProbeEvent) {
   return event.type === "run.end" || event.type === "run.error" || event.type === "run.waiting" || event.type === "run.stopped";
 }
 
-async function readProbe(body: object, signal: AbortSignal, onEvent: (event: ProbeEvent) => void) {
-  const response = await fetch("/api/probe", {
+async function readProbe(body: object, signal: AbortSignal, onEvent: (event: ProbeEvent) => void, path = "/api/probe") {
+  const response = await fetch(path, {
     method: "POST",
     credentials: "same-origin",
     signal,
@@ -275,7 +289,10 @@ function record(value: unknown): Record<string, unknown> | undefined {
 }
 
 function toolLabel(call: ToolCall) {
-  if (call.name === "ask_user_questions") return "研究提问";
+  if (call.name === "ask_user_questions") return "确认问题";
+  if (call.name === "start_simulation") return "开始预演";
+  if (call.name === "update_context") return "更新预演笔记";
+  if (call.name === "read_path") return "读取一条路径";
   if (call.name === "read_canvas") return "读取导图";
   if (call.name === "edit_canvas") return "编辑导图";
   if (call.name === "rewrite_canvas") return "重写导图";
@@ -479,7 +496,7 @@ function ModelOutput({ call }: { call: ModelCall }) {
 
 type TraceTarget = { turnId: number; callId: string };
 
-function Inspector({ open, turns, selectedTurn, target, onSelect, onInspect, onClose, onShowQuestion }: {
+function Inspector({ open, turns, selectedTurn, target, onSelect, onInspect, onClose, onShowQuestion, traces }: {
   open: boolean;
   turns: Turn[];
   selectedTurn: number | null;
@@ -488,6 +505,7 @@ function Inspector({ open, turns, selectedTurn, target, onSelect, onInspect, onC
   onInspect: (turnId: number, callId: string) => void;
   onClose: () => void;
   onShowQuestion?: () => void;
+  traces: SimulationTrace[];
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const turn = turns.find((item) => item.id === selectedTurn) ?? turns.at(-1);
@@ -532,6 +550,7 @@ function Inspector({ open, turns, selectedTurn, target, onSelect, onInspect, onC
         </label>
       )}
       <div className="inspector-scroll" ref={scrollRef}>
+        <SimulationTraces traces={traces} />
         {!calls.length && <p className="inspector-empty">{turn?.status === "running" ? "正在等待模型请求…" : "发送一条消息后，这里会显示模型和工具调用。"}</p>}
         {turn && calls.map((call, index) => (
           <details className={target?.callId === call.id ? "trace-call selected" : "trace-call"}
@@ -540,7 +559,7 @@ function Inspector({ open, turns, selectedTurn, target, onSelect, onInspect, onC
             <summary>
               <span className="expand-icon"><Icon name="chevron" size={13} /></span>
               <span className="trace-name">
-                <strong>{call.kind === "model" ? "模型请求" : toolLabel(call)}</strong>
+                <strong>{call.kind === "model" ? call.role === "main" ? "主 Agent" : "模型请求" : toolLabel(call)}</strong>
                 <span>{call.kind === "model" ? call.name : toolQuery(call)}</span>
               </span>
               <span className="trace-index">{String(index + 1).padStart(2, "0")}</span>
@@ -548,6 +567,7 @@ function Inspector({ open, turns, selectedTurn, target, onSelect, onInspect, onC
             </summary>
             <div className="trace-body">
               <h3>输入</h3>
+              {call.kind === "model" && call.cache && <p className="trace-wait">缓存命中 {call.cache.hit ?? "—"} · 未命中 {call.cache.miss ?? "—"}</p>}
               {call.kind === "model" && call.reasoning && <p className="trace-wait">思考强度 · {call.reasoning.label}</p>}
               {call.kind === "model" ? <ModelInput input={call.input} /> : (
                 <>
@@ -580,7 +600,7 @@ function Inspector({ open, turns, selectedTurn, target, onSelect, onInspect, onC
   );
 }
 
-const example = "自动交易 Agent";
+const example = "我拿到了很想要的外地工作，周五前得答复。伴侣刚在现在的城市找到一份喜欢的工作。如果我接下，至少一年只能异地。";
 
 function ReasoningPicker({ options, value, disabled, onChange }: {
   options: ModelOptions;
@@ -661,6 +681,10 @@ export function Workbench({ modelCatalog, zhihuReady }: {
   const [stopping, setStopping] = useState(false);
   const [remoteRunning, setRemoteRunning] = useState(false);
   const [selectedNode, setSelectedNode] = useState<string>();
+  const [experienceFocus, setExperienceFocus] = useState<{ nodeId: string; experienceId: string }>();
+  const [simulationPending, setSimulationPending] = useState<ReadonlySet<string>>(new Set());
+  const [simulationErrors, setSimulationErrors] = useState<ReadonlyMap<string, string>>(new Map());
+  const simulationRequests = useRef(new Set<string>());
   const [conversationOpen, setConversationOpen] = useState(false);
   const [questionJump, setQuestionJump] = useState(0);
   const [traceOpen, setTraceOpen] = useState(false);
@@ -681,6 +705,11 @@ export function Workbench({ modelCatalog, zhihuReady }: {
   const follow = useRef(true);
   const latest = chat.turns.at(-1);
   const pending = streaming || remoteRunning;
+  const simulation = chat.simulation;
+  const selectedScene = simulation?.nodes.find(({ id }) => id === selectedNode);
+  const activeSimulationCalls = Boolean(simulation?.traces.some(({ durationMs }) => durationMs === undefined));
+  const experience = simulation?.nodes.find(({ id }) => id === experienceFocus?.nodeId)?.experiences
+    .find(({ id }) => id === experienceFocus?.experienceId);
   const canStop = streaming || (remoteRunning && Boolean(chat.activeRunId));
   const waiting = latest?.status === "waiting" ? latest.waiting : undefined;
   const inResearch = Boolean(latest || chat.canvas);
@@ -709,6 +738,7 @@ export function Workbench({ modelCatalog, zhihuReady }: {
 
   useEffect(() => {
     if (!waiting?.id) return;
+    setExperienceFocus(undefined);
     follow.current = true;
     setConversationOpen(true);
     setTraceOpen(false);
@@ -777,6 +807,20 @@ export function Workbench({ modelCatalog, zhihuReady }: {
     return () => { ignore = true; clearTimeout(timer); };
   }, [remoteRunning, chat.conversationId]);
 
+  useEffect(() => {
+    const id = chat.conversationId;
+    if (!id || !activeSimulationCalls) return;
+    const timer = window.setInterval(() => {
+      void refreshSimulation(id).catch(() => {});
+    }, 1600);
+    return () => window.clearInterval(timer);
+  }, [chat.conversationId, activeSimulationCalls]);
+
+  async function refreshSimulation(id: string) {
+    const { conversation } = await api<{ conversation: ConversationDetail }>(conversationPath(id));
+    if (conversation.simulation) dispatch({ type: "simulation", conversationId: id, simulation: conversation.simulation });
+  }
+
   function restore(conversation: ConversationDetail) {
     dispatch({ type: "restore", detail: conversation });
     const saved = pendingModel(conversation.id) ?? conversation.modelSelection ?? browserSelection.current;
@@ -785,6 +829,8 @@ export function Workbench({ modelCatalog, zhihuReady }: {
     setRemoteRunning(conversation.status === "running");
     setStopping(false);
     setSelectedNode(undefined);
+    setExperienceFocus(undefined);
+    setSimulationErrors(new Map());
     setConversationOpen(true);
     setDraft("");
     setAnswerError("");
@@ -913,6 +959,7 @@ export function Workbench({ modelCatalog, zhihuReady }: {
     dispatch({ type: "submit", id, message });
     await streamTurn(id, {
       message, conversationId: chat.conversationId, modelId: model.id, reasoningLevel: reasoningLevel ?? undefined, nodeId,
+      ...(!chat.conversationId && { mode: "simulation" }),
     }, false);
   }
 
@@ -921,7 +968,54 @@ export function Workbench({ modelCatalog, zhihuReady }: {
     const message = draft.trim();
     if (!message || !canSend || pending || waiting || opening) return;
     setDraft("");
-    void startTurn(message, selected);
+    void startTurn(message, simulation ? selectedScene?.id : selected);
+  }
+
+  function focusScene(id: string) {
+    setSelectedNode(id);
+    setExperienceFocus(undefined);
+    setConversationOpen(true);
+  }
+
+  function focusExperience(focus: { nodeId: string; experienceId: string }) {
+    setSelectedNode(focus.nodeId);
+    setExperienceFocus(focus);
+    setConversationOpen(true);
+    void simulationRequest(focus.experienceId, "compare", focus);
+  }
+
+  async function simulationRequest(key: string, action: "expand" | "search" | "compare", fields: object) {
+    const id = chat.conversationId;
+    if (!id || (action !== "search" && !canSend)) return;
+    const requestKey = id + "/" + key;
+    if (simulationRequests.current.has(requestKey)) return;
+    simulationRequests.current.add(requestKey);
+    setSimulationPending((old) => new Set(old).add(key));
+    setSimulationErrors((old) => { const next = new Map(old); next.delete(key); return next; });
+    const payload = { conversationId: id, modelId: model?.id, reasoningLevel: reasoningLevel ?? undefined, ...fields };
+    try {
+      if (action === "compare") {
+        const result = await api<{ simulation: SimulationView }>("/api/probe/compare", payload, "POST");
+        dispatch({ type: "simulation", conversationId: id, simulation: result.simulation });
+      } else {
+        await readProbe({ ...payload, action }, new AbortController().signal, (event) => {
+          if (event.type === "simulation.update") {
+            dispatch({ type: "simulation", conversationId: id, simulation: event.simulation });
+          }
+          if (event.type === "run.error") throw new ProbeRequestError(event.error.code, event.error.message);
+        }, "/api/probe/expand");
+      }
+    } catch (error) {
+      setSimulationErrors((old) => new Map(old).set(key, error instanceof Error ? error.message : "请求未完成，请重试。"));
+      void refreshSimulation(id).catch(() => {});
+    } finally {
+      simulationRequests.current.delete(requestKey);
+      setSimulationPending((old) => { const next = new Set(old); next.delete(key); return next; });
+    }
+  }
+
+  function expandScene(nodeId: string, choice: SimulationChoice) {
+    void simulationRequest(choice.id, "expand", { nodeId, choiceId: choice.id });
   }
 
   function selectNode(id: string) {
@@ -968,6 +1062,8 @@ export function Workbench({ modelCatalog, zhihuReady }: {
     setRemoteRunning(false);
     setStopping(false);
     setSelectedNode(undefined);
+    setExperienceFocus(undefined);
+    setSimulationErrors(new Map());
     setConversationOpen(false);
     setLoadError("");
     setAnswerError("");
@@ -997,7 +1093,7 @@ export function Workbench({ modelCatalog, zhihuReady }: {
     }}>
       <header className="workbench-header">
         <div className="workspace-nav">
-          <a className="wordmark" href="/">IdeaProbe<span>.</span></a>
+          <a className="wordmark" href="/">PathLab<span>.</span></a>
           <button className="toolbar-button history-toggle" type="button" ref={historyToggle}
             aria-expanded={historyOpen} aria-controls="research-history" aria-label="研究历史" onClick={() => {
               if (historyOpen) closeHistory();
@@ -1027,9 +1123,13 @@ export function Workbench({ modelCatalog, zhihuReady }: {
       </header>
       <div className={traceOpen ? "workbench-layout inspector-open" : "workbench-layout"}>
         <main className="workbench-main">
-          {inResearch && <IdeaCanvas key={chat.conversationId ?? "new"} canvas={canvas}
+          {simulation && <SimulationCanvas key={chat.conversationId} simulation={simulation} waiting={Boolean(waiting)}
+            selected={selectedScene?.id} enabled={canSend && !opening} pending={simulationPending} errors={simulationErrors}
+            onFocus={focusScene} onExpand={expandScene} onSearch={(nodeId) => { void simulationRequest(nodeId, "search", { nodeId }); }}
+            onExperience={focusExperience} />}
+          {inResearch && !simulation && <IdeaCanvas key={chat.conversationId ?? "new"} canvas={canvas}
             selected={selected} questionNode={questionNode} running={pending} onSelect={selectNode} />}
-          {inResearch && selected && !conversationOpen && <CanvasDetail canvas={canvas} selected={selected}
+          {inResearch && !simulation && selected && !conversationOpen && <CanvasDetail canvas={canvas} selected={selected}
             busy={pending || Boolean(waiting) || !canSend || opening || !chat.conversationId}
             onClose={() => setSelectedNode(undefined)} onSelect={selectNode}
             onFollow={(id, title) => { void startTurn(`沿「${title}」继续研究。`, id); }} />}
@@ -1044,16 +1144,22 @@ export function Workbench({ modelCatalog, zhihuReady }: {
                 }
               }}>
               <span className="conversation-rail-chevron"><Icon name="chevron" size={15} /></span>
-              <span>研究对话</span>
+              <span>{simulation ? "主对话" : "研究对话"}</span>
               {waiting && <span className="conversation-rail-waiting">待回答</span>}
             </button>
           </aside>}
           <section className={inResearch ? "conversation canvas-conversation" : "conversation is-empty"}
             id="research-conversation" aria-label="研究对话" hidden={inResearch && !conversationOpen}>
-          {inResearch && <div className="panel-heading conversation-header"><h2>研究对话</h2>
-            <button type="button" className="icon-button" ref={conversationCollapse} aria-label="收起研究对话"
-              aria-controls="research-conversation" aria-expanded onClick={closeConversation}><Icon name="chevron" size={17} /></button>
+          {inResearch && <div className="panel-heading conversation-header"><h2>{experience ? "相似经历" : simulation ? "主对话" : "研究对话"}</h2>
+            <div className="path-sidebar-actions">
+              {experience && <button type="button" className="text-button" onClick={() => setExperienceFocus(undefined)}>返回主对话</button>}
+              <button type="button" className="icon-button" ref={conversationCollapse} aria-label="收起侧栏"
+                aria-controls="research-conversation" aria-expanded onClick={closeConversation}><Icon name="chevron" size={17} /></button>
+            </div>
           </div>}
+          {experience && experienceFocus ? <ExperiencePanel experience={experience}
+            pending={simulationPending.has(experience.id)} error={simulationErrors.get(experience.id)}
+            onRetry={() => { void simulationRequest(experience.id, "compare", experienceFocus); }} /> : <>
           <div className="conversation-scroll" ref={scrollRef} onScroll={(event) => {
             const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
             follow.current = scrollHeight - scrollTop - clientHeight < 72;
@@ -1103,7 +1209,10 @@ export function Workbench({ modelCatalog, zhihuReady }: {
           <section className="compose-area" aria-label="发送消息">
             {opening && !inResearch && <p className="load-notice muted" role="status">正在打开研究…</p>}
             {loadError && <p className="load-notice call-error" role="alert">{loadError}</p>}
-            {!inResearch && !opening && <h1>你想检验什么想法？</h1>}
+            {!inResearch && !opening && <h1>你正站在哪个岔路口？</h1>}
+            {selectedScene && selectedScene.id !== "root" && <p className="path-focus">当前这一幕 · {selectedScene.title}{" "}
+              <button type="button" className="text-button" onClick={() => setSelectedNode(undefined)}>回到全局</button>
+            </p>}
             {!waiting && !(!inResearch && opening) && <form className={modelCatalog.models.length ? "composer with-model" : "composer"} onSubmit={submit}>
               <label className="visually-hidden" htmlFor="idea-message">你的消息</label>
               <textarea id="idea-message" ref={inputRef} value={draft} maxLength={2000} rows={2} required disabled={opening}
@@ -1114,7 +1223,7 @@ export function Workbench({ modelCatalog, zhihuReady }: {
                     event.currentTarget.form?.requestSubmit();
                   }
                 }}
-                placeholder={inResearch ? "继续追问…" : "描述你的想法，或写下你最想验证的问题…"} />
+                placeholder={inResearch ? "继续聊，或者补充你刚想起的情况…" : "写下一个正在犹豫的决定…"} />
               {modelCatalog.models.length > 0 && <div className="composer-options" data-preferences-ready={preferencesReady}>
                 <select className="model-picker" aria-label="选择模型" value={selection?.modelId ?? ""} disabled={selectionLocked} onChange={(event) => {
                   const next = modelCatalog.models.find(({ id }) => id === event.target.value);
@@ -1137,18 +1246,19 @@ export function Workbench({ modelCatalog, zhihuReady }: {
               </button>}
             </form>}
             {!inResearch && !opening && <button className="example-button" type="button" onClick={() => { setDraft(example); inputRef.current?.focus(); }}>
-              <span>试试一个例子</span> 自动交易 Agent <Icon name="arrow" size={14} />
+              <span>试试一个例子</span> 去外地工作，还是留在爱的人身边 <Icon name="arrow" size={14} />
             </button>}
             {preferencesReady && (!model || invalidReasoning || !zhihuReady) && <p className="muted setup-hint">
               {!model ? modelCatalog.error ?? (modelCatalog.models.length ? "原来的模型已不可用，请手动选择。" : "模型尚未配置。请在服务端填写模型配置。")
                 : invalidReasoning ? "原来的思考档位已不可用，请确认新的配置。" : "搜索尚未配置。请在服务端填写知乎凭证。"}
             </p>}
           </section>
+          </>}
           </section>
         </main>
         <Inspector open={traceOpen} turns={chat.turns} selectedTurn={selectedTurn} target={target} onInspect={inspect}
           onSelect={(id) => { setSelectedTurn(id); setTarget(null); }} onClose={closeTrace}
-          onShowQuestion={waiting ? showQuestion : undefined} />
+          onShowQuestion={waiting ? showQuestion : undefined} traces={simulation?.traces ?? []} />
         {historyOpen && <HistoryPanel items={historyItems} activeId={chat.conversationId} loading={historyLoading} error={historyError}
           disabled={streaming || opening} onClose={closeHistory} onOpen={(id) => { void openConversation(id); }}
           onRename={renameConversation} onDelete={deleteConversation} />}

@@ -4,6 +4,7 @@ import {
   assertIdle, createConversation, findConversation, type ActiveRun,
 } from "@/lib/server/agent/conversations";
 import { validateQuestionAnswers } from "@/lib/server/agent/tools";
+import { mainContext, snapshot } from "@/lib/server/agent/simulation";
 import { hasCanvasNode } from "@/lib/server/agent/canvas";
 import { ApiError, errorResponse, json, ndjson, readJson, requiredText } from "@/lib/server/http";
 import { limit } from "@/lib/server/rate-limit";
@@ -15,7 +16,7 @@ import type { ProbeEvent } from "@/lib/probe-events";
 export const runtime = "nodejs";
 
 function prepareRun(session: string, payload: Record<string, unknown>) {
-  const { message, conversationId, modelId, reasoningLevel, questionId, answers, nodeId } = payload;
+  const { message, conversationId, modelId, reasoningLevel, questionId, answers, nodeId, mode } = payload;
   if (questionId !== undefined || answers !== undefined) {
     const conversation = findConversation(session, conversationId);
     assertIdle(conversation);
@@ -41,14 +42,18 @@ function prepareRun(session: string, payload: Record<string, unknown>) {
     assertIdle(existing);
     if (existing.run?.waiting) throw new ApiError(409, "answers_required", "请先回答当前研究提问。");
   }
-  if (nodeId !== undefined && (!existing || typeof nodeId !== "string" || !hasCanvasNode(existing, nodeId))) {
+  const validFocus = (id: string) => existing?.simulation ? existing.simulation.nodes.has(id) : existing && hasCanvasNode(existing, id);
+  if (nodeId !== undefined && (typeof nodeId !== "string" || !validFocus(nodeId))) {
     throw new ApiError(400, "invalid_node", "找不到这条研究线索，请重新打开导图。");
   }
   limit(`probe:${session}`, 6, 60);
-  const conversation = existing ?? createConversation(session, input);
+  const conversation = existing ?? createConversation(session, input, mode === "simulation" ? mode : undefined);
+  const focusId = typeof nodeId === "string" ? nodeId : undefined;
+  const context = conversation.simulation ? mainContext(conversation.simulation, focusId) : "";
+  const modelText = context ? input + "\n\n本轮工作台状态\n" + context : input;
   const run: ActiveRun = {
-    modelId: settings.id, reasoning, messages: [{ role: "user", content: input }], modelCalls: 0,
-    focusNodeId: typeof nodeId === "string" ? nodeId : undefined,
+    modelId: settings.id, reasoning, messages: [{ role: "user", content: modelText }], modelCalls: 0,
+    focusNodeId: focusId,
   };
   const archive = { message: input, events: [] as ProbeEvent[] };
   conversation.history.push(archive);
@@ -79,7 +84,7 @@ export async function POST(request: Request) {
           const last = archive.events.at(-1);
           if (event.type === "assistant.delta" && last?.type === "assistant.delta" && last.id === event.id) {
             last.text += event.text;
-          } else if (event.type !== "canvas.update") {
+          } else if (event.type !== "canvas.update" && event.type !== "simulation.update") {
             archive.events.push({ ...event });
           }
           if (!disconnected.signal.aborted && !request.signal.aborted) {
@@ -88,6 +93,7 @@ export async function POST(request: Request) {
         };
         try {
           emit({ type: "run.start", conversationId: conversation.id, runId: active.id });
+          if (conversation.simulation) emit({ type: "simulation.update", simulation: snapshot(conversation.simulation) });
           const status = await runProbe(conversation, run, settings, emit, signal);
           signal.throwIfAborted();
           const elapsedMs = elapsed();

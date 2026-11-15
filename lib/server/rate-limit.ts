@@ -2,8 +2,8 @@ import "server-only";
 import { ApiError } from "./http";
 
 type Window = { used: number; resetAt: number };
-const state = globalThis as typeof globalThis & { ideaBreakerRateWindows?: Map<string, Window> };
-const windows = state.ideaBreakerRateWindows ??= new Map();
+const state = globalThis as typeof globalThis & { pathLabRateWindows?: Map<string, Window> };
+const windows = state.pathLabRateWindows ??= new Map();
 
 export function limit(key: string, max: number, periodSeconds: number) {
   const now = Date.now();

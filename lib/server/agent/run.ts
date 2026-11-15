@@ -13,9 +13,10 @@ import { hasCanvasNode, readCanvas, updateCanvas } from "./canvas";
 import { deepSeekVisibleLength, recoverDeepSeekCanvasCalls } from "./deepseek-calls";
 import { registerSources } from "./sources";
 import { parseQuestions, researchTools, searchTools } from "./tools";
+import { callSimulationTool, mainPrompt, simulationTools, snapshot } from "./simulation";
 
 const systemPrompt = [
-  "你是 IdeaProbe 的研究搭档，帮助用户把一个点子想清楚，发现新方向，并找到能改变判断的证据。",
+  "你是 PathLab 的研究搭档，帮助用户把一个点子想清楚，发现新方向，并找到能改变判断的证据。",
   "根节点是用户的点子名称，保留原意。必要时把长输入缩成主题词，不要把根写成一个追问。",
   "画布从 root 开始。用这轮研究实际发现的问题、证据和分歧来命名分支，按需要加子节点或调整层次。可以思考目标、先例、方向和验证，按内容组织画布。",
   "新点子先搜知乎，找讲清具体做法、条件、结果或后续改法的亲历，也留意失败和分歧。首轮尽量交付至少一条可追溯、值得继续探索的线索。缺少材料时可换词或用全网补充，不要编造经历。",
@@ -27,6 +28,7 @@ const systemPrompt = [
 ].join("\n");
 const modelBudget = 8;
 const availableTools = [...searchTools, ...researchTools];
+const mainTools = [...researchTools.filter(({ function: fn }) => fn.name === "ask_user_questions"), ...simulationTools];
 
 type Emit = (event: ProbeEvent) => void;
 type AssistantMessage = Extract<ModelMessage, { role: "assistant" }>;
@@ -68,21 +70,27 @@ function modelMessage(choice: Record<string, unknown> | undefined): AssistantMes
   return result;
 }
 
-async function callModel(settings: ReturnType<typeof llmSettings>, messages: ModelMessage[],
-  run: ActiveRun, emit: Emit, signal: AbortSignal) {
+export async function callModel(settings: ReturnType<typeof llmSettings>, messages: ModelMessage[],
+  run: Pick<ActiveRun, "modelCalls" | "reasoning">, emit: Emit, signal: AbortSignal,
+  mode: "research" | "simulation" | "structured" = "research") {
   limit("llm:all", 120, 3600);
   const { model, tokenField, endpoint, key, profile } = settings;
   const { reasoning } = run;
-  const toolsAvailable = run.modelCalls < modelBudget;
+  const toolsAvailable = mode !== "structured" && run.modelCalls < modelBudget;
   const canAsk = run.modelCalls < modelBudget - 1;
+  const hideToolMarkup = mode !== "structured" && profile.recoverCanvasCalls;
+  const recoverCanvas = mode === "research" && hideToolMarkup;
   const input = {
     model,
     messages: profile.requestMessages?.(messages) ?? messages,
     stream: profile.streamProbe ?? false,
     [tokenField]: profile.maxProbeTokens(reasoning?.id),
     ...profile.requestOptions(reasoning?.id),
-    tools: canAsk ? availableTools : availableTools.filter((tool) => tool.function.name !== "ask_user_questions"),
-    tool_choice: toolsAvailable ? "auto" : "none",
+    ...(mode !== "structured" && {
+      tools: mode === "simulation" ? mainTools : canAsk ? availableTools
+        : availableTools.filter((tool) => tool.function.name !== "ask_user_questions"),
+      tool_choice: toolsAvailable ? "auto" : "none",
+    }),
   };
   const id = randomUUID();
   const start = performance.now();
@@ -96,7 +104,7 @@ async function callModel(settings: ReturnType<typeof llmSettings>, messages: Mod
     emit({ type: "assistant.delta", id, text: text.slice(emittedChars, end) });
     emittedChars = end;
   };
-  emit({ type: "model.start", id, model, input, reasoning });
+  emit({ type: "model.start", id, model, input, reasoning, ...(mode === "simulation" && { role: "main" }) });
   try {
     const response = await fetch(endpoint, {
       method: "POST",
@@ -122,7 +130,7 @@ async function callModel(settings: ReturnType<typeof llmSettings>, messages: Mod
         }
       }, (_, text) => {
         deadline.throwIfAborted();
-        publishText(text, profile.recoverCanvasCalls ? deepSeekVisibleLength(text) : text.length);
+        publishText(text, hideToolMarkup ? deepSeekVisibleLength(text) : text.length);
       });
     } else {
       output = await response.json();
@@ -136,11 +144,13 @@ async function callModel(settings: ReturnType<typeof llmSettings>, messages: Mod
     if (typeof choice?.finish_reason === "string") finishReason = choice.finish_reason;
     const rawMessage = asRecord(choice?.message);
     const content = rawMessage?.content;
-    const markup = profile.recoverCanvasCalls && typeof content === "string" ? recoverDeepSeekCanvasCalls(content) : undefined;
+    const markup = hideToolMarkup && typeof content === "string" ? recoverDeepSeekCanvasCalls(content) : undefined;
     const hasToolCalls = Array.isArray(rawMessage?.tool_calls) && rawMessage.tool_calls.length > 0;
-    const recovered = !hasToolCalls && toolsAvailable && markup?.toolCalls.length ? markup.toolCalls : undefined;
+    const recovered = recoverCanvas && !hasToolCalls && toolsAvailable && markup?.toolCalls.length ? markup.toolCalls : undefined;
     if (markup && !hasToolCalls && !recovered) {
-      throw new ApiError(502, "llm_tool_format", "模型把导图调用写成了正文，未能提交导图改动。");
+      throw new ApiError(502, "llm_tool_format", mode === "simulation"
+        ? "模型把工具调用写成了正文，预演工具未执行。"
+        : "模型把导图调用写成了正文，未能提交导图改动。");
     }
     if (finishReason === "length" && !recovered) {
       const partial = markup?.prefix ?? content;
@@ -152,7 +162,8 @@ async function callModel(settings: ReturnType<typeof llmSettings>, messages: Mod
     if (!toolsAvailable && message.tool_calls?.length) {
       throw new ApiError(502, "tool_budget", "已达到研究调用上限，模型未能结束调用并回答。");
     }
-    emit({ type: "model.finish", id, output, httpStatus, finishReason, durationMs: Math.round(performance.now() - start) });
+    const cache = cacheUsage(output);
+    emit({ type: "model.finish", id, output, httpStatus, finishReason, ...(cache && { cache }), durationMs: Math.round(performance.now() - start) });
     if (message.content) publishText(message.content);
     return { id, message };
   } catch (cause) {
@@ -161,9 +172,20 @@ async function callModel(settings: ReturnType<typeof llmSettings>, messages: Mod
       : deadline.aborted ? new ApiError(504, "upstream_timeout", "模型请求超时。")
       : cause instanceof SyntaxError ? invalidUpstream("LLM")
       : new ApiError(502, "upstream_unreachable", "服务端无法连接模型，请检查接入地址和网络。");
-    emit({ type: "model.finish", id, output, httpStatus, finishReason, error: describeError(error), durationMs: Math.round(performance.now() - start) });
+    const cache = cacheUsage(output);
+    emit({ type: "model.finish", id, output, httpStatus, finishReason, ...(cache && { cache }), error: describeError(error), durationMs: Math.round(performance.now() - start) });
     throw error;
   }
+}
+
+function cacheUsage(output: unknown) {
+  const usage = asRecord(asRecord(output)?.usage);
+  const cached = usage?.prompt_cache_hit_tokens ?? asRecord(usage?.prompt_tokens_details)?.cached_tokens;
+  const missed = usage?.prompt_cache_miss_tokens;
+  const hit = typeof cached === "number" ? cached : undefined;
+  const miss = typeof missed === "number" ? missed
+    : hit !== undefined && typeof usage?.prompt_tokens === "number" ? Math.max(0, usage.prompt_tokens - hit) : undefined;
+  if (hit !== undefined || miss !== undefined) return { hit, miss };
 }
 
 function searchScope(name: string) {
@@ -175,22 +197,43 @@ function toolResult(callId: string, output: unknown): ModelMessage {
   return { role: "tool", tool_call_id: callId, content: JSON.stringify(output) };
 }
 
+function parseToolArguments(args: string): { fields: Record<string, unknown>; error?: never } | { error: ApiError; fields?: never } {
+  try {
+    let input: unknown = JSON.parse(args);
+    // Some compatible endpoints encode the arguments object as a string a second time.
+    if (typeof input === "string" && input.trimStart().startsWith("{")) input = JSON.parse(input);
+    const fields = asRecord(input);
+    if (fields) return { fields };
+    return { error: new ApiError(400, "invalid_tool_arguments", "工具参数需要是 JSON 对象。请按工具参数定义传入字段，再调用一次。") };
+  } catch (cause) {
+    const position = cause instanceof SyntaxError ? /\bposition (\d+)\b/.exec(cause.message)?.[1] : undefined;
+    const location = position === undefined ? "" : "（在第 " + (Number(position) + 1) + " 个字符附近检测到问题）";
+    return { error: new ApiError(400, "invalid_tool_json",
+      "工具参数的 JSON 无法解析" + location + "。请检查逗号、括号和引号。正文里的英文双引号需要转义，也可以改用「」后重试。") };
+  }
+}
+
 async function callTool(call: ToolCall, modelId: string, conversation: Conversation, run: ActiveRun,
   emit: Emit, signal: AbortSignal): Promise<ModelMessage | undefined> {
   signal.throwIfAborted();
   const { name, arguments: args } = call.function;
-  let input: unknown = args;
-  try { input = JSON.parse(args); } catch { /* Keep malformed arguments visible in the trace. */ }
+  const parsed = parseToolArguments(args);
   const id = randomUUID();
   const startedAt = Date.now();
-  emit({ type: "tool.start", id, modelId, callId: call.id, name, input });
+  emit({ type: "tool.start", id, modelId, callId: call.id, name, input: parsed.fields ?? args });
   try {
     signal.throwIfAborted();
-    const fields = asRecord(input);
-    const scope = searchScope(name);
+    if (parsed.error) throw parsed.error;
+    const { fields } = parsed;
+    const simulation = conversation.simulation;
+    const scope = simulation ? undefined : searchScope(name);
     const previousCanvas = conversation.canvas;
     let output: unknown;
-    if (scope) {
+    if (simulation && name !== "ask_user_questions") {
+      const revision = simulation.revision;
+      output = callSimulationTool(name, simulation, fields);
+      if (simulation.revision !== revision) emit({ type: "simulation.update", simulation: snapshot(simulation) });
+    } else if (scope) {
       const query = requiredText(fields?.query, 200, "查询词");
       const results = await search(scope, query, 4, { signal });
       signal.throwIfAborted();
@@ -204,9 +247,10 @@ async function callTool(call: ToolCall, modelId: string, conversation: Conversat
         throw new ApiError(429, "tool_budget", "本轮剩余调用次数不足，请使用已有材料完成研究。");
       }
       const questions = parseQuestions(fields);
-      const focus = run.focusNodeId && hasCanvasNode(conversation, run.focusNodeId) ? run.focusNodeId : canvasRootId;
+      const hasNode = (id: string) => simulation ? id === canvasRootId || simulation.nodes.has(id) : hasCanvasNode(conversation, id);
+      const focus = run.focusNodeId && hasNode(run.focusNodeId) ? run.focusNodeId : canvasRootId;
       const nodeId = fields?.nodeId ?? focus;
-      if (typeof nodeId !== "string" || !hasCanvasNode(conversation, nodeId)) {
+      if (typeof nodeId !== "string" || !hasNode(nodeId)) {
         throw new ApiError(400, "invalid_questions", "提问应关联当前导图里已有的节点，可用 root。");
       }
       run.waiting = { pending: { id, questions, nodeId }, callId: call.id, startedAt };
@@ -290,13 +334,17 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
       if (!await runToolBatch(latest.tool_calls, run.toolBatch, conversation, run, emit, signal)) return "waiting";
       continue;
     }
-    const context = canvasContext(conversation, run.focusNodeId);
+    const simulation = conversation.simulation;
+    const context = simulation ? mainPrompt : canvasContext(conversation, run.focusNodeId);
     const correction = "\n上次回复里的导图调用没有提交。请通过正式工具调用重试，用小批次提交。若无法调用工具，请用自然语言给出结论。";
-    const messages: ModelMessage[] = [{ role: "system", content: retryToolFormat ? context + correction : context }, ...previous, ...run.messages];
+    const messages: ModelMessage[] = [
+      { role: "system", content: retryToolFormat && !simulation ? context + correction : context }, ...previous, ...run.messages,
+    ];
+    if (simulation && retryToolFormat) messages.push({ role: "user", content: "上条回复中的工具调用未被处理。请使用正式工具调用重试。" });
     run.modelCalls += 1;
     let result: Awaited<ReturnType<typeof callModel>>;
     try {
-      result = await callModel(settings, messages, run, emit, signal);
+      result = await callModel(settings, messages, run, emit, signal, simulation ? "simulation" : "research");
     } catch (error) {
       if (!(error instanceof ApiError) || error.code !== "llm_tool_format" || retryToolFormat || run.modelCalls >= modelBudget) throw error;
       retryToolFormat = true;
@@ -309,6 +357,7 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
     if (!message.tool_calls?.length) break;
     run.toolBatch = { modelId: id, results: [], index: 0 };
   }
-  conversation.turns = [...conversation.turns, { modelId: settings.id, messages: run.messages }].slice(-4);
+  conversation.turns.push({ modelId: settings.id, messages: run.messages });
+  if (!conversation.simulation) conversation.turns = conversation.turns.slice(-4);
   return "done";
 }

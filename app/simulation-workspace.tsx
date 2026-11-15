@@ -1,0 +1,145 @@
+"use client";
+
+import type { SimulationChoice, SimulationExperience, SimulationNode, SimulationTrace, SimulationView } from "@/lib/simulation";
+
+type Selection = { nodeId: string; experienceId: string };
+type Actions = {
+  selected?: string;
+  errors: ReadonlyMap<string, string>;
+  pending: ReadonlySet<string>;
+  enabled: boolean;
+  onFocus: (nodeId: string) => void;
+  onExpand: (nodeId: string, choice: SimulationChoice) => void;
+  onSearch: (nodeId: string) => void;
+  onExperience: (selection: Selection) => void;
+};
+
+function ChoiceButton({ nodeId, choice, pending, expanded, enabled, onFocus, onExpand }: {
+  nodeId: string; choice: SimulationChoice; pending: boolean; expanded: boolean; enabled: boolean;
+  onFocus: Actions["onFocus"]; onExpand: Actions["onExpand"];
+}) {
+  return (
+    <button type="button" className="path-choice" disabled={pending || (!expanded && !enabled)}
+      aria-label={choice.label + " · " + choice.preview} aria-expanded={expanded}
+      aria-describedby={expanded ? undefined : `preview-${choice.id}`}
+      onClick={() => expanded ? onFocus(choice.id) : onExpand(nodeId, choice)}>
+      <span className="path-dot" aria-hidden="true" />
+      <span className="path-choice-label">{choice.label}</span>
+      {!expanded && <span className="path-preview" id={`preview-${choice.id}`}>{choice.preview}</span>}
+    </button>
+  );
+}
+
+function Scene({ node, nodes, actions, depth, actionLabel }: {
+  node: SimulationNode; nodes: ReadonlyMap<string, SimulationNode>; actions: Actions; depth: number; actionLabel?: string;
+}) {
+  const descendants = node.choices.filter(({ id }) => nodes.has(id) || actions.pending.has(id) || actions.errors.has(id));
+  return (
+    <article className={`path-node ${actions.selected === node.id ? "path-selected" : ""}`} id={`scene-${node.id}`}>
+      <div className="path-scene">
+        {actionLabel && <p className="path-action">{actionLabel}</p>}
+        <h2><button type="button" onClick={() => actions.onFocus(node.id)}>{node.title}</button></h2>
+        <p className="path-story">{node.scene}</p>
+        {node.search === "searching" && <p className="path-source-status" role="status">正在找相似经历…</p>}
+        {node.search === "error" && <div className="path-source-status">
+          <span role="status">{node.searchError}</span>
+          <button className="path-link" type="button" onClick={() => actions.onSearch(node.id)}>重试知乎搜索</button>
+        </div>}
+        {node.search === "ready" && !node.experiences.length && <p className="path-source-status">这一步暂时没有找到相关经历。</p>}
+        {node.experiences.length > 0 && <details className="path-matches">
+          <summary>相似经历 · {node.experiences.length}</summary>
+          <ul>{node.experiences.map((experience) => <li key={experience.id}>
+            <button className="path-link" type="button" onClick={() => actions.onExperience({ nodeId: node.id, experienceId: experience.id })}>
+              {experience.title}
+            </button>
+            <span className="path-match-credit">{experience.author || "知乎"}{" · "}
+              <a href={experience.url} target="_blank" rel="noreferrer">原文 ↗</a>
+            </span>
+          </li>)}</ul>
+        </details>}
+      </div>
+      <ul className="path-choices" aria-label="接下来的三个选择">
+        {node.choices.map((choice) => <li key={choice.id}>
+          <ChoiceButton nodeId={node.id} choice={choice} expanded={nodes.has(choice.id)}
+            pending={actions.pending.has(choice.id) && !nodes.has(choice.id)} enabled={actions.enabled}
+            onFocus={actions.onFocus} onExpand={actions.onExpand} />
+        </li>)}
+      </ul>
+      {descendants.length > 0 && <div className={depth === 0 ? "path-branches path-first" : "path-branches"}>
+        {descendants.map((choice) => {
+          const child = nodes.get(choice.id);
+          if (child) return <Scene key={choice.id} node={child} nodes={nodes} actions={actions}
+            depth={depth + 1} actionLabel={choice.label} />;
+          const error = actions.errors.get(choice.id);
+          return <div className="path-wait" key={choice.id}>
+            <strong>{choice.label}</strong>
+            {error ? <>
+              <p role="alert">{error}</p>
+              <button type="button" className="path-link" disabled={!actions.enabled} onClick={() => actions.onExpand(node.id, choice)}>重试这一幕</button>
+            </> : <p role="status">正在推演下一幕…</p>}
+          </div>;
+        })}
+      </div>}
+    </article>
+  );
+}
+
+export function SimulationCanvas({ simulation, waiting, ...actions }: Actions & {
+  simulation: SimulationView;
+  waiting: boolean;
+}) {
+  const nodes = new Map(simulation.nodes.map((node) => [node.id, node]));
+  const root = nodes.get("root");
+  return <section className="path-canvas" aria-label="路径画布">
+    <header className="path-canvas-heading">
+      <span>人生预演</span>
+      {root && <p>悬停或聚焦圆点，可以先看看下一步。</p>}
+    </header>
+    {root
+      ? <Scene node={root} nodes={nodes} actions={actions} depth={0} />
+      : <div className="path-opening">
+        <h1>先走一段，再做决定。</h1>
+        <p>{waiting ? "回答主对话里的问题，确定从哪里开始。" : "你的第一个选择会出现在这里。"}</p>
+      </div>}
+  </section>;
+}
+
+export function ExperiencePanel({ experience, pending, error, onRetry }: {
+  experience: SimulationExperience; pending: boolean; error?: string; onRetry: () => void;
+}) {
+  return <div className="path-experience">
+    <p className="path-experience-credit">知乎{experience.author ? ` · ${experience.author}` : ""}</p>
+    <h2>{experience.title}</h2>
+    <a href={experience.url} target="_blank" rel="noreferrer">看原文 ↗</a>
+    {experience.comparison ? <dl>
+      <dt>可参考</dt><dd>{experience.comparison.transferable}</dd>
+      <dt>不可照搬</dt><dd>{experience.comparison.limit}</dd>
+    </dl> : pending ? <p role="status">正在比较这段经历和你的处境…</p> : <div>
+      {error && <p role="alert" className="call-error">{error}</p>}
+      <button type="button" className="secondary" onClick={onRetry}>{error ? "重试对比" : "按当前情况对比"}</button>
+    </div>}
+    <details className="path-excerpt">
+      <summary>查看知乎摘录</summary>
+      <p>{experience.excerpt}</p>
+    </details>
+  </div>;
+}
+
+const traceLabels = { branch: "分支 Agent", compare: "对比 Agent", search: "知乎搜索" };
+
+export function SimulationTraces({ traces }: { traces: SimulationTrace[] }) {
+  if (!traces.length) return null;
+  return <section className="path-traces" aria-label="分支、对比和搜索调用">
+    <h3>分支与经历</h3>
+    {[...traces].reverse().map((trace) => <details className="trace-call" key={trace.id}>
+      <summary><span className="trace-name"><strong>{traceLabels[trace.role]}</strong><span>{trace.label}</span></span>
+        <span className="path-trace-time">{trace.durationMs === undefined ? "处理中" : `${trace.durationMs} ms`}</span>
+      </summary>
+      <div className="trace-body">
+        {trace.model && <p>{trace.model}</p>}
+        {trace.cache && <p>缓存命中 {trace.cache.hit ?? "—"} · 未命中 {trace.cache.miss ?? "—"}</p>}
+        {trace.error && <p className="call-error"><code>{trace.error.code}</code> {trace.error.message}</p>}
+      </div>
+    </details>)}
+  </section>;
+}

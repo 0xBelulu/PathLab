@@ -7,6 +7,7 @@ import {
   type ResearchCanvas, type ResearchSource,
 } from "@/lib/research-document";
 import { ApiError } from "../http";
+import { newSimulation, simulationBusy, snapshot, type Simulation } from "./simulation";
 
 export type ToolCall = {
   id: string;
@@ -38,20 +39,21 @@ export type Conversation = {
   turns: Turn[];
   history: ConversationDetail["turns"];
   canvas: ResearchCanvas;
+  simulation?: Simulation;
   modelSelection?: ModelSelection;
   sources: Map<string, ResearchSource>;
   run?: ActiveRun;
   activeRequest?: { id: string; stop: AbortController };
 };
 
-const state = globalThis as typeof globalThis & { ideaProbeConversations?: Map<string, Conversation> };
-const conversations = state.ideaProbeConversations ??= new Map();
+const state = globalThis as typeof globalThis & { pathLabConversations?: Map<string, Conversation> };
+const conversations = state.pathLabConversations ??= new Map();
 const retentionMs = 8 * 60 * 60 * 1_000;
 
 function pruneConversations() {
   const now = Date.now();
   for (const [key, value] of conversations) {
-    if (!value.busy && now - value.updatedAt > retentionMs) conversations.delete(key);
+    if (!value.busy && !simulationBusy(value.simulation) && now - value.updatedAt > retentionMs) conversations.delete(key);
   }
 }
 
@@ -92,10 +94,10 @@ export function assertIdle(conversation: Conversation) {
   if (conversation.busy) throw new ApiError(409, "conversation_busy", "这条研究正在运行。");
 }
 
-export function createConversation(session: string, idea: string) {
+export function createConversation(session: string, idea: string, mode?: "simulation") {
   pruneConversations();
   if (conversations.size >= 64) {
-    const oldest = [...conversations.values()].filter((value) => !value.busy && !value.run?.waiting)
+    const oldest = [...conversations.values()].filter((value) => !value.busy && !value.run?.waiting && !simulationBusy(value.simulation))
       .sort((a, b) => a.updatedAt - b.updatedAt)[0];
     if (!oldest) throw new ApiError(503, "probe_busy", "当前运行较多，请稍后重试。");
     conversations.delete(oldest.id);
@@ -103,6 +105,7 @@ export function createConversation(session: string, idea: string) {
   const conversation: Conversation = {
     id: randomUUID(), session, updatedAt: Date.now(), title: defaultResearchTitle(idea), busy: false,
     turns: [], history: [], canvas: emptyCanvas(idea), sources: new Map(),
+    ...(mode === "simulation" && { simulation: newSimulation(idea) }),
   };
   conversations.set(conversation.id, conversation);
   return conversation;
@@ -135,10 +138,12 @@ export function conversationDetail(conversation: Conversation): ConversationDeta
   return {
     ...summarize(conversation), canvas: conversation.canvas, turns: history, modelSelection: selection,
     activeRunId: conversation.activeRequest?.id,
+    ...(conversation.simulation && { simulation: snapshot(conversation.simulation) }),
   };
 }
 
 export function deleteConversation(conversation: Conversation) {
   assertIdle(conversation);
+  if (simulationBusy(conversation.simulation)) throw new ApiError(409, "simulation_busy", "等这一幕处理完再删除预演。");
   conversations.delete(conversation.id);
 }

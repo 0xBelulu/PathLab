@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./simulation.css";
 
 export const metadata: Metadata = {
-  title: "IdeaProbe.",
-  description: "Put your ideas to the test. 不急着否定一个想法。先看看它经不经得起推敲。",
+  title: "PathLab｜路径实验室",
+  description: "在做决定之前，先体验几种可能的走法。",
   robots: { index: false, follow: false },
 };
 

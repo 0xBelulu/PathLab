@@ -13,14 +13,13 @@ export default async function Home() {
   return (
     <div className="shell">
       <header className="topbar">
-        <a className="wordmark" href="/">IdeaProbe<span>.</span></a>
+        <a className="wordmark" href="/">PathLab<span>.</span></a>
       </header>
       <main>
         <section className="entry">
-          <h1 lang="en">Put your ideas to the test.</h1>
+          <h1>路径实验室</h1>
           <p className="intro">
-            不急着否定一个想法。<br />
-            先看看它经不经得起推敲。
+            在做决定之前，先体验几种可能的走法。
           </p>
           {loginEnabled()
             ? <AccessForm />
