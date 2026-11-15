@@ -1,0 +1,91 @@
+# IdeaProbe.
+
+## Put your ideas to the test.
+
+不急着否定一个想法。  
+先看看它经不经得起推敲。
+
+Next.js 全栈项目。使用评委访问码登录后，可围绕一个想法建立导图，从目标、先例、方向和验证四条主枝展开。Agent 优先用知乎寻找有经过的真实尝试，也可以用全网搜索补充公开研究。浏览器只调用同源 API，供应商凭证由 Node.js 后端读取。
+
+## 本地启动
+
+使用 Node.js 22 或更高版本。在项目根目录用 PowerShell 执行：
+
+```powershell
+npm.cmd ci
+if (-not (Test-Path .env.local)) { Copy-Item .env.example .env.local }
+notepad .env.local
+```
+
+| 变量 | 填写内容 |
+| --- | --- |
+| `DEMO_ACCESS_CODE` | 你发给评委的访问码，12–128 个字符。可以用下面的命令生成。 |
+| `SESSION_SECRET` | 用于签发登录会话的随机密钥，至少 32 个字符。 |
+| `LLM_DEEPSEEK_API_KEY` | DeepSeek API Key 原文。 |
+| `LLM_SPARK_API_KEY` | 讯飞星火 MaaS API Key 原文。 |
+| `ZHIHU_ACCESS_SECRET` | 在知乎开放平台个人中心申请的 Access Secret，填写凭证原文。后端会补齐 Bearer 前缀并生成秒级时间戳。 |
+
+[知乎开放平台个人中心](https://developer.zhihu.com/profile) · [知乎开放平台文档](https://developer.zhihu.com/docs) · [OpenAI Chat Completions 参考](https://developers.openai.com/api/reference/resources/chat)
+
+运行两次下面的命令，分别生成访问码和会话密钥：
+
+```powershell
+node -p "require('node:crypto').randomBytes(32).toString('hex')"
+```
+
+保存后执行：
+
+```powershell
+npm.cmd run dev -- --hostname 127.0.0.1
+```
+
+打开 [本地工作台](http://127.0.0.1:3000)，用 `DEMO_ACCESS_CODE` 登录。输入想法后，工具调用会随对话实时出现。点击右上角「调用轨迹」，可检查实际发送的系统提示词、消息和工具定义，以及模型响应、工具结果和错误。选择支持 Chat Completions 工具调用的模型。改动环境变量后重启服务。Next.js 会展开 `.env.local` 中的美元符号，值中有字面 `$` 时在文件里写作 `\$`。
+
+每轮最多执行四次搜索。Agent 通过 `edit_canvas` 一次提交相关的节点和跨枝关系，引用须来自实际检索。点击节点打开详情，点击「沿这条继续」以该节点为焦点发起新一轮研究。遇到影响方向的选择时，`ask_user_questions` 会在相应节点旁暂停，选择题也可以填写自定义回答，提交后延续原工具调用。
+
+在画布空白处拖拽可平移，鼠标滚轮缩放时以指针位置为中心，触屏可用双指缩放。点「适应画布」显示整张图。用键盘聚焦画布后，可用方向键平移、`+` / `-` 缩放、`0` 适应画布。运行 `npm run test:canvas` 可检查视口计算。
+
+「研究历史」可以打开、重命名或删除当前登录会话的研究。刷新后可恢复导图、对话、调用轨迹和待答问题。历史在当前服务进程内保留，服务重启或重新登录后无法访问原会话。模型继续追问时使用最近四轮已完成的上下文和当前导图。
+
+浏览器会记住上次选择的模型和各模型的思考档位。新研究沿用上次选择，打开已有研究时恢复该研究最后使用的设置或尚未发送的改动。收到提问后提交答案会沿用提问那轮的模型和档位。
+
+### 多模型配置
+
+[.env.example](.env.example) 已预填 DeepSeek 和讯飞星火，默认选讯飞。`LLM_MODELS` 列出模型别名，`LLM_DEFAULT_MODEL` 可选，省略时默认选第一项。每个别名对应 `LLM_别名大写_` 前缀，必须填写 `API_KEY` 和 `MODEL`，也可填写 `NAME`、`PROFILE`、`BASE_URL`、`TOKEN_LIMIT_FIELD` 和 `REASONING_LEVELS`。留空 `LLM_MODELS` 时，可继续使用单模型配置 `LLM_API_KEY`、`LLM_MODEL` 和其他对应的 `LLM_*` 字段。
+
+讯飞 `spark` profile 使用 Bearer API Key 和 `max_completion_tokens`，支持「关闭 / 自动 / 开启」思考模式。地址可填控制台给出的完整 `/chat/completions` 端点。运行中每条消息使用发送时选定的模型。换模型后依然可以追问，其他模型的历史轮次只传用户消息和最终回答。[星火 MaaS Chat API](https://maas.xfyun.cn/doc/guide/3%E3%80%81API%20%E6%8E%A5%E5%8F%A3/3.1%20%E6%98%9F%E7%81%AB%E6%A8%A1%E5%9E%8B%20API/3.1.1%20Chat)
+
+真实密钥只填入 `.env.local` 或线上平台的服务端环境变量。`.env.local` 已加入 Git 忽略规则。
+
+## API 冒烟测试
+
+保持应用运行，在项目目录的另一个终端执行：
+
+```powershell
+npm.cmd run smoke
+```
+
+命令从本地环境读取 `DEMO_ACCESS_CODE`，登录后通过应用后端发送一次 LLM 请求、一次知乎站内搜索和一次全网搜索。两种搜索跳过应用缓存，因此会实际调用知乎。每项都报告 `PASS` 或 `FAIL`，空搜索结果也算连通。任一项失败时退出码为 1。
+
+默认地址是 `http://127.0.0.1:3000`。端口不同时可以传入应用地址，例如 `npm.cmd run smoke -- http://127.0.0.1:3001`。
+
+运行 `npm.cmd run smoke:probe` 可以使用模拟模型和搜索验证正常搜索、追问、超时，以及导图更新、跨枝关系、自定义回答和从节点继续研究。加 `-- --deepseek` 可验证各思考档位和跨轮推理上下文。加 `-- --multi` 可验证多模型选择、讯飞适配和跨模型追问。测试会把检查器的请求与响应逐项比对模拟端点的数据。加 `-- --serve` 可在验证完成后保留本地模拟工作台，终端会给出网址和临时访问码，按 Ctrl+C 退出。
+
+## 后端入口
+
+| 路径 | 调用方式 |
+| --- | --- |
+| `/api/session` | `POST {"code":"…"}` 登录。 `DELETE {}` 退出。 |
+| `/api/llm` | `POST {"prompt":"…","modelId":"spark"}`，省略 `modelId` 使用默认模型。返回模型名和文本。 |
+| `/api/search` | `POST {"scope":"zhihu","query":"…","count":5}`，`scope` 可填 `zhihu` 或 `web`。站内最多 10 条，全网最多 20 条，默认 5 条。 |
+| `/api/probe` | `POST {"message":"…","conversationId":"…","modelId":"spark","reasoningLevel":"…","nodeId":"…"}`。新对话省略 `conversationId`，沿现有节点追问时提供 `nodeId`。返回 NDJSON 调用事件流，导图通过 `canvas.update` 推送。 |
+| `/api/probe` | 以 `run.waiting` 暂停时，提交 `POST {"conversationId":"…","questionId":"…","answers":{"问题 ID":"回答"}}` 继续当前轮次。多选答案使用字符串数组。含自定义回答时使用 `{"choices":[],"custom":"自己的回答"}`，多选可同时提供勾选项。 |
+| `/api/conversations` | `GET` 列出历史，`GET ?id=…` 返回详情，`PATCH {"id":"…","title":"…"}` 重命名，`DELETE {"id":"…"}` 删除。 |
+
+发送请求体时使用 JSON。研究历史、对话、LLM 和搜索都要求登录 Cookie。
+
+## 部署给评委
+
+使用支持 Next.js 的 Node.js 运行环境，配置同名的服务端环境变量，运行 `npm ci`、`npm run build`、`npm start`，通过 HTTPS 提供访问，生产会话 Cookie 启用了 `Secure`。把线上 URL 和 `DEMO_ACCESS_CODE` 提供给评委即可。
+
+默认采用共享访问码和 8 小时会话。限流和 5 分钟搜索缓存存于单个 Node.js 进程，重启会清空，多实例各自计数。知乎用量由凭证所属账号承担。赛事 FAQ 提及 AiWorks 支持部分 Node 全栈项目，该项目尚未在 AiWorks 上部署验证。[赛事官方 FAQ](https://hackathon-s3.event.zhihu.com/#faq)
