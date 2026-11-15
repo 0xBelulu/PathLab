@@ -17,6 +17,14 @@ export function json(data: unknown, status = 200, headers?: HeadersInit) {
   return Response.json(data, { status, headers: responseHeaders });
 }
 
+export function ndjson(body: ReadableStream<Uint8Array>) {
+  return new Response(body, { headers: {
+    "Content-Type": "application/x-ndjson; charset=utf-8",
+    "Cache-Control": "no-store, no-transform",
+    "X-Accel-Buffering": "no",
+  } });
+}
+
 export function errorResponse(error: unknown) {
   if (error instanceof ApiError) {
     const headers = error.retryAfter ? { "Retry-After": String(error.retryAfter) } : undefined;

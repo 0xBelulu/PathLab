@@ -5,7 +5,7 @@ import {
 } from "@/lib/server/agent/conversations";
 import { validateQuestionAnswers } from "@/lib/server/agent/tools";
 import { hasCanvasNode } from "@/lib/server/agent/canvas";
-import { ApiError, errorResponse, json, readJson, requiredText } from "@/lib/server/http";
+import { ApiError, errorResponse, json, ndjson, readJson, requiredText } from "@/lib/server/http";
 import { limit } from "@/lib/server/rate-limit";
 import { requireSession } from "@/lib/server/session";
 import { llmSettings } from "@/lib/server/llm";
@@ -76,7 +76,12 @@ export async function POST(request: Request) {
         const elapsed = () => (run.elapsedMs ?? 0) + Math.round(performance.now() - startedAt);
         const emit = (event: ProbeEvent) => {
           // The current canvas is stored separately from the replayable transcript.
-          if (event.type !== "canvas.update") archive.events.push(event);
+          const last = archive.events.at(-1);
+          if (event.type === "assistant.delta" && last?.type === "assistant.delta" && last.id === event.id) {
+            last.text += event.text;
+          } else if (event.type !== "canvas.update") {
+            archive.events.push({ ...event });
+          }
           if (!disconnected.signal.aborted && !request.signal.aborted) {
             controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
           }
@@ -112,11 +117,7 @@ export async function POST(request: Request) {
       },
       cancel() { disconnected.abort(); },
     });
-    return new Response(body, { headers: {
-      "Content-Type": "application/x-ndjson; charset=utf-8",
-      "Cache-Control": "no-store, no-transform",
-      "X-Accel-Buffering": "no",
-    } });
+    return ndjson(body);
   } catch (error) {
     return errorResponse(error);
   }

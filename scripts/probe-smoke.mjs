@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
@@ -24,6 +25,8 @@ const prompts = {
   rewrite: "推翻这张图，重做成访谈计划。",
   rawCanvasCall: "测试正文里的导图调用",
   partialCanvasCall: "测试截断的导图调用",
+  liveChunks: "测试逐段回复",
+  brokenStream: "测试流式工具参数中断",
 };
 const answers = {
   [prompts.success]: "材料支持群消息不易查找，迁移意愿仍需验证。",
@@ -35,6 +38,7 @@ const answers = {
   [prompts.rewrite]: "已把导图重做成访谈计划。",
   [prompts.rawCanvasCall]: "已写入节点。",
   [prompts.partialCanvasCall]: "已重试并写入节点。",
+  [prompts.liveChunks]: "第一段已经收到。第二段随后到达。",
 };
 const searchTools = ["search_web", "search_zhihu"];
 const workspaceTools = ["ask_user_questions", "edit_canvas", "read_canvas", "rewrite_canvas"];
@@ -136,6 +140,10 @@ function modelResponse(input, index) {
       ] }),
       searchCall("stop-search", "search_zhihu", prompts.stopSearch),
     ];
+  } else if (user === prompts.brokenStream) {
+    calls = [toolCall("unfinished-edit", "edit_canvas", { ops: [
+      { op: "add_node", node_id: "unfinished", title: "中断的改动" },
+    ] })];
   } else if (user === prompts.research || user.startsWith("我想做一个校内二手交易 App。")) {
     calls = researchCalls(input, last);
   } else if (user === prompts.researchFollowUp) {
@@ -192,6 +200,57 @@ function modelResponse(input, index) {
   };
 }
 
+async function sendModelStream(response, call) {
+  const { input, output } = call;
+  const prompt = input.messages.at(-1).content;
+  const spark = input.model === "spark-x2.6";
+  const { choices: [{ message, finish_reason }], usage, ...metadata } = output;
+  const frame = (choices, extra) => `data: ${JSON.stringify({ ...metadata, ...extra,
+    object: "chat.completion.chunk", choices })}\r\n\r\n`;
+  const deltaFrame = (delta) => frame([{ index: 0, delta, finish_reason: null }]);
+  response.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8" });
+  response.write(": keep-alive\r\n\r\n");
+  response.write(deltaFrame({ role: "assistant" }));
+  if (message.reasoning_content) {
+    response.write(deltaFrame({ reasoning_content: message.reasoning_content.slice(0, 7) }));
+    response.write(deltaFrame({ reasoning_content: message.reasoning_content.slice(7) }));
+  }
+  if (message.tool_calls) {
+    const argumentsTail = message.tool_calls.map(({ function: fn }, index) => {
+      const midpoint = Math.ceil(fn.arguments.length / 2);
+      return { index, function: { arguments: fn.arguments.slice(midpoint) } };
+    });
+    response.write(deltaFrame({ tool_calls: message.tool_calls.map(({ function: fn, ...tool }, index) => ({
+      ...tool, index, function: { name: fn.name, arguments: fn.arguments.slice(0, Math.ceil(fn.arguments.length / 2)) },
+    })) }));
+    if (prompt === prompts.brokenStream) return response.end();
+    response.write(deltaFrame({ tool_calls: argumentsTail.reverse() }));
+  }
+  if (message.content) {
+    const chars = Array.from(message.content);
+    const first = chars.splice(0, 1).join("");
+    const bytes = Buffer.from(deltaFrame({ content: first }));
+    const split = bytes.indexOf(Buffer.from(first)) + 1;
+    response.write(bytes.subarray(0, split));
+    await setImmediate();
+    if (prompt === prompts.liveChunks) {
+      const ready = new Promise((resolve) => { call.releaseStream = resolve; });
+      response.write(bytes.subarray(split));
+      await Promise.race([ready, once(response, "close")]);
+      if (response.destroyed) return;
+    } else {
+      response.write(bytes.subarray(split));
+    }
+    if (prompt === prompts.stopModel) return;
+    const tail = chars.join("");
+    const parts = tail.includes("DSML") ? tail.match(/[^\r\n]{1,3}|[\r\n]/gu) : [tail];
+    for (const content of parts ?? []) response.write(deltaFrame({ content }));
+  }
+  response.write(frame([{ index: 0, delta: {}, finish_reason }], spark ? undefined : { usage }));
+  if (spark) response.write(frame([], { usage }));
+  response.end("data: [DONE]\r\n\r\n");
+}
+
 function createModelMock(calls) {
   return createServer(async (request, response) => {
     try {
@@ -201,20 +260,34 @@ function createModelMock(calls) {
       const spark = input.model === "spark-x2.6";
       assert.equal(request.url, spark ? "/v2/chat/completions" : "/v1/chat/completions");
       assert.equal(request.headers.authorization, spark ? "Bearer ideaprobe-test-spark" : "Bearer ideaprobe-test-llm");
-      if (input.messages.at(-1).content === prompts.stopModel) {
+      const prompt = input.messages.at(-1).content;
+      const expectedStream = input.tools ? spark || deepseek : prompt === prompts.liveChunks;
+      assert.equal(input.stream, expectedStream);
+      if (prompt === prompts.stopModel && !input.stream) {
         // Keep the response open until the app aborts the upstream request.
         return;
       }
-      if (spark && input.messages.at(-1).content === "测试星火业务错误") {
-        response.writeHead(200, { "Content-Type": "application/json" });
-        response.end(JSON.stringify({ code: 101, message: "Fixture rejection" }));
+      if (spark && prompt.startsWith("测试星火业务错误")) {
+        const body = JSON.stringify({ code: 101, message: "Fixture rejection" });
+        const sse = prompt.endsWith("SSE");
+        response.writeHead(200, { "Content-Type": sse ? "text/event-stream" : "application/json" });
+        response.end(sse ? `data: ${body}\n\n` : body);
         return;
       }
       const output = modelResponse(input, calls.length);
-      calls.push({ input, output });
+      const call = { input, output };
+      calls.push(call);
+      if (input.stream) {
+        await sendModelStream(response, call);
+        return;
+      }
       response.writeHead(200, { "Content-Type": "application/json" });
       response.end(JSON.stringify(output));
     } catch (error) {
+      if (response.headersSent) {
+        response.destroy(error);
+        return;
+      }
       response.writeHead(500, { "Content-Type": "application/json" });
       response.end(JSON.stringify({ error: { message: error.message } }));
     }
@@ -316,8 +389,7 @@ function post(origin, path, body, cookie) {
   return request(origin, path, cookie, "POST", body);
 }
 
-async function readProbeStream(origin, cookie, input, onEvent = () => {}) {
-  const response = await post(origin, "/api/probe", input, cookie);
+async function readEvents(response, onEvent = () => {}) {
   assert.equal(response.status, 200, response.ok ? "" : await response.text());
   assert.match(response.headers.get("content-type"), /^application\/x-ndjson(?:;|$)/i);
   const events = [];
@@ -334,6 +406,10 @@ async function readProbeStream(origin, cookie, input, onEvent = () => {}) {
   }
   assert.equal(buffer.trim(), "", "NDJSON must terminate with a newline");
   return events;
+}
+
+async function readProbeStream(origin, cookie, input, onEvent) {
+  return readEvents(await post(origin, "/api/probe", input, cookie), onEvent);
 }
 
 async function readProbe(origin, cookie, input, onEvent) {
@@ -356,7 +432,7 @@ function checkTrace(events, calls) {
     const toolNames = input.tools?.map((tool) => tool.function.name).sort();
     assert.deepEqual(toolNames, [...searchTools, ...workspaceTools].sort());
     const finish = events.find(({ type, id: otherId }) => type === "model.finish" && id === otherId);
-    assert.deepEqual(finish?.output, actual.output, "Inspector model response must equal mock model's actual response");
+    assert.deepEqual(finish?.output, actual.output, "Inspector must retain the full model response, including assembled deltas");
     assert.ok(finish.durationMs >= 0);
   });
   for (const tool of events.filter(({ type }) => type === "tool.start")) {
@@ -538,7 +614,8 @@ async function checkResearch(origin, cookie, otherCookie, calls) {
 }
 
 async function checkStop(origin, cookie, otherCookie, calls) {
-  for (const [message, eventType] of [[prompts.stopModel, "model.start"], [prompts.stopSearch, "tool.start"]]) {
+  for (const [message, eventType] of [[prompts.stopModel, deepseek ? "assistant.delta" : "model.start"],
+    [prompts.stopSearch, "tool.start"]]) {
     let target;
     let sent = false;
     const events = await readProbeStream(origin, cookie, { message }, async (event) => {
@@ -571,6 +648,42 @@ async function checkStop(origin, cookie, otherCookie, calls) {
     calls.length = 0;
   }
   console.log("PASS  停止模型与搜索、保留已提交的导图改动，并立即允许发送新一轮");
+}
+
+async function checkStreaming(origin, cookie, calls) {
+  const prompt = prompts.liveChunks;
+  for (const modelId of ["deepseek", "spark"]) {
+    const releaseOnFirstDelta = ({ type, text }) => {
+      if (type === "assistant.delta" && calls[0].releaseStream) {
+        assert.equal(text, answers[prompt][0]);
+        calls[0].releaseStream();
+        delete calls[0].releaseStream;
+      }
+    };
+    const probe = await readProbe(origin, cookie, { message: prompt, modelId }, releaseOnFirstDelta);
+    assert.equal(probe.filter(({ type }) => type === "assistant.delta").length, 2);
+    checkTrace(probe, calls.splice(0));
+
+    const response = await post(origin, "/api/llm", { prompt, modelId, stream: true }, cookie);
+    assert.deepEqual(await readEvents(response, releaseOnFirstDelta), [
+      { type: "assistant.delta", text: answers[prompt][0] },
+      { type: "assistant.delta", text: answers[prompt].slice(1) },
+      { type: "llm.end", model: calls[0].input.model },
+    ]);
+    calls.length = 0;
+  }
+
+  const json = await post(origin, "/api/llm", { prompt: prompts.followUp, modelId: "spark" }, cookie);
+  assert.equal(json.status, 200);
+  assert.deepEqual(await json.json(), { model: "spark-x2.6", text: answers[prompts.followUp] });
+  calls.length = 0;
+
+  const broken = await readProbeStream(origin, cookie, { message: prompts.brokenStream, modelId: "spark" });
+  assert.equal(broken.at(-1).type, "run.error");
+  assert.equal(broken.at(-1).error.code, "upstream_response");
+  assert.ok(!broken.some(({ type }) => type === "tool.start" || type === "canvas.update"));
+  calls.length = 0;
+  console.log("PASS  两家模型均在流结束前推送正文，且中断的工具调用不会执行");
 }
 
 async function main() {
@@ -750,11 +863,15 @@ async function main() {
       assert.ok(calls[1].input.messages.at(-2).reasoning_content);
       checkTrace(spark, calls.splice(0));
 
-      const failure = await post(origin, "/api/probe", { message: "测试星火业务错误", modelId: "spark" }, extraCookie);
-      const events = (await failure.text()).trim().split("\n").map((line) => JSON.parse(line));
-      assert.equal(events.find(({ type }) => type === "model.finish").httpStatus, 200);
-      assert.equal(events.at(-1).error.code, "spark_upstream");
+      for (const format of ["JSON", "SSE"]) {
+        const events = await readProbeStream(origin, extraCookie, { message: `测试星火业务错误 ${format}`, modelId: "spark" });
+        const finish = events.find(({ type }) => type === "model.finish");
+        assert.equal(finish.httpStatus, 200);
+        assert.equal(finish.output.code, 101);
+        assert.equal(events.at(-1).error.code, "spark_upstream");
+      }
       console.log("PASS  多模型路由、各自 API Key、星火思考和工具、跨模型追问、业务错误轨迹");
+      await checkStreaming(origin, extraCookie, calls);
     }
 
     const researchLogin = await post(origin, "/api/session", { code });

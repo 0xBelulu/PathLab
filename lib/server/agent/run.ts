@@ -3,13 +3,14 @@ import { randomUUID } from "node:crypto";
 import type { ProbeError, ProbeEvent } from "@/lib/probe-events";
 import { canvasRootId } from "@/lib/research-document";
 import { ApiError, asRecord, requiredText } from "../http";
-import type { llmSettings } from "../llm";
+import { checkCompletionError, type llmSettings } from "../llm";
+import { isEventStream, readChatStream } from "../llm-stream";
 import { limit } from "../rate-limit";
 import { invalidUpstream, upstreamStatus } from "../upstream";
 import { search } from "../zhihu";
 import type { ActiveRun, Conversation, ModelMessage, ToolCall } from "./conversations";
 import { hasCanvasNode, readCanvas, updateCanvas } from "./canvas";
-import { recoverDeepSeekCanvasCalls } from "./deepseek-calls";
+import { deepSeekVisibleLength, recoverDeepSeekCanvasCalls } from "./deepseek-calls";
 import { registerSources } from "./sources";
 import { parseQuestions, researchTools, searchTools } from "./tools";
 
@@ -58,7 +59,7 @@ function modelMessage(choice: Record<string, unknown> | undefined): AssistantMes
       const call = asRecord(value);
       const fn = asRecord(call?.function);
       if (call?.type !== "function" || typeof call.id !== "string" || !call.id ||
-        typeof fn?.name !== "string" || typeof fn.arguments !== "string") throw invalidUpstream("LLM");
+        typeof fn?.name !== "string" || !fn.name || typeof fn.arguments !== "string") throw invalidUpstream("LLM");
       return { id: call.id, type: "function", function: { name: fn.name, arguments: fn.arguments } };
     });
     if (new Set(result.tool_calls.map(({ id }) => id)).size !== result.tool_calls.length) throw invalidUpstream("LLM");
@@ -77,7 +78,7 @@ async function callModel(settings: ReturnType<typeof llmSettings>, messages: Mod
   const input = {
     model,
     messages: profile.requestMessages?.(messages) ?? messages,
-    stream: false,
+    stream: profile.streamProbe ?? false,
     [tokenField]: profile.maxProbeTokens(reasoning?.id),
     ...profile.requestOptions(reasoning?.id),
     tools: canAsk ? availableTools : availableTools.filter((tool) => tool.function.name !== "ask_user_questions"),
@@ -89,11 +90,18 @@ async function callModel(settings: ReturnType<typeof llmSettings>, messages: Mod
   let output: unknown;
   let httpStatus: number | undefined;
   let finishReason: string | undefined;
+  let emittedChars = 0;
+  const publishText = (text: string, end = text.length) => {
+    if (end <= emittedChars) return;
+    emit({ type: "assistant.delta", id, text: text.slice(emittedChars, end) });
+    emittedChars = end;
+  };
   emit({ type: "model.start", id, model, input, reasoning });
   try {
     const response = await fetch(endpoint, {
       method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json",
+        ...(input.stream && { Accept: "text/event-stream" }) },
       body: JSON.stringify(input),
       cache: "no-store",
       redirect: "error",
@@ -104,12 +112,26 @@ async function callModel(settings: ReturnType<typeof llmSettings>, messages: Mod
       await response.body?.cancel().catch(() => {});
       throw upstreamStatus("LLM", response.status);
     }
-    output = await response.json();
-    signal.throwIfAborted();
+    if (input.stream && isEventStream(response)) {
+      output = await readChatStream(response, (chunk) => {
+        try {
+          checkCompletionError(profile, chunk);
+        } catch (error) {
+          output = chunk;
+          throw error;
+        }
+      }, (_, text) => {
+        deadline.throwIfAborted();
+        publishText(text, profile.recoverCanvasCalls ? deepSeekVisibleLength(text) : text.length);
+      });
+    } else {
+      output = await response.json();
+    }
+    deadline.throwIfAborted();
     const payload = asRecord(output);
-    const profileError = payload && profile.responseError?.(payload);
-    if (profileError) throw profileError;
-    const choices = payload?.choices;
+    if (!payload) throw invalidUpstream("LLM");
+    checkCompletionError(profile, payload);
+    const choices = payload.choices;
     const choice = Array.isArray(choices) ? asRecord(choices[0]) : undefined;
     if (typeof choice?.finish_reason === "string") finishReason = choice.finish_reason;
     const rawMessage = asRecord(choice?.message);
@@ -122,7 +144,7 @@ async function callModel(settings: ReturnType<typeof llmSettings>, messages: Mod
     }
     if (finishReason === "length" && !recovered) {
       const partial = markup?.prefix ?? content;
-      if (typeof partial === "string" && partial.trim()) emit({ type: "assistant.delta", id, text: partial });
+      if (typeof partial === "string" && partial.trim()) publishText(partial);
       throw new ApiError(502, "llm_length", "模型达到生成或上下文长度上限，回答可能不完整。");
     }
     const message = modelMessage(markup ? { ...choice, message: { ...rawMessage, content: markup.prefix || null,
@@ -131,7 +153,7 @@ async function callModel(settings: ReturnType<typeof llmSettings>, messages: Mod
       throw new ApiError(502, "tool_budget", "已达到研究调用上限，模型未能结束调用并回答。");
     }
     emit({ type: "model.finish", id, output, httpStatus, finishReason, durationMs: Math.round(performance.now() - start) });
-    if (message.content) emit({ type: "assistant.delta", id, text: message.content });
+    if (message.content) publishText(message.content);
     return { id, message };
   } catch (cause) {
     signal.throwIfAborted();

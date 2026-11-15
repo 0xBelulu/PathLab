@@ -59,6 +59,8 @@ Agent 用 `read_canvas` 分页查看带 ID 的大纲或带行号的节点正文�
 
 真实密钥只填入 `.env.local` 或线上平台的服务端环境变量。`.env.local` 已加入 Git 忽略规则。
 
+工作台使用 DeepSeek 和讯飞星火时会自动接收流式正文。调用检查器在模型结束后显示拼合后的响应，包括推理内容和工具参数。
+
 ## API 冒烟测试
 
 保持应用运行，在项目目录的另一个终端执行：
@@ -79,6 +81,7 @@ npm.cmd run smoke
 | --- | --- |
 | `/api/session` | `POST {"code":"…"}` 登录。 `DELETE {}` 退出。 |
 | `/api/llm` | `POST {"prompt":"…","modelId":"spark"}`，省略 `modelId` 使用默认模型。返回模型名和文本。 |
+| `/api/llm` | 请求体加 `"stream":true` 可读取 NDJSON。将各行 `assistant.delta` 的 `text` 依次拼接，成功时以包含 `model` 的 `llm.end` 结束，模型请求失败时以包含 `error` 的 `llm.error` 结束。 |
 | `/api/search` | `POST {"scope":"zhihu","query":"…","count":5}`，`scope` 可填 `zhihu` 或 `web`。站内最多 10 条，全网最多 20 条，默认 5 条。 |
 | `/api/probe` | `POST {"message":"…","conversationId":"…","modelId":"spark","reasoningLevel":"…","nodeId":"…"}`。新对话省略 `conversationId`，沿现有节点追问时提供 `nodeId`。返回 NDJSON 调用事件流，导图通过 `canvas.update` 推送。 |
 | `/api/probe` | 以 `run.waiting` 暂停时，提交 `POST {"conversationId":"…","questionId":"…","answers":{"问题 ID":"回答"}}` 继续当前轮次。多选答案使用字符串数组。含自定义回答时使用 `{"choices":[],"custom":"自己的回答"}`，多选可同时提供勾选项。 |

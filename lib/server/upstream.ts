@@ -18,7 +18,8 @@ export function invalidUpstream(provider: string) {
   return new ApiError(502, "upstream_response", `${provider}返回了无法读取的响应。`);
 }
 
-export async function upstreamJson(provider: string, url: URL, init: RequestInit, timeoutMs: number) {
+export async function readUpstream<T>(provider: string, url: URL, init: RequestInit, timeoutMs: number,
+  read: (response: Response) => Promise<T>) {
   const timeout = AbortSignal.timeout(timeoutMs);
   const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   try {
@@ -27,7 +28,9 @@ export async function upstreamJson(provider: string, url: URL, init: RequestInit
       await response.body?.cancel().catch(() => {});
       throw upstreamStatus(provider, response.status);
     }
-    return await response.json() as unknown;
+    const data = await read(response);
+    signal.throwIfAborted();
+    return data;
   } catch (error) {
     init.signal?.throwIfAborted();
     if (error instanceof ApiError) throw error;
@@ -35,4 +38,8 @@ export async function upstreamJson(provider: string, url: URL, init: RequestInit
     if (error instanceof SyntaxError) throw invalidUpstream(provider);
     throw new ApiError(502, "upstream_unreachable", `服务端无法连接${provider}，请检查接入地址和网络。`);
   }
+}
+
+export function upstreamJson(provider: string, url: URL, init: RequestInit, timeoutMs: number) {
+  return readUpstream(provider, url, init, timeoutMs, async (response) => await response.json() as unknown);
 }

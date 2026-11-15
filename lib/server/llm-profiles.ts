@@ -14,6 +14,7 @@ type Profile = {
   maxProbeTokens: (level: string | undefined) => number;
   modelTimeoutMs: number;
   runTimeoutMs: number;
+  streamProbe?: boolean;
   recoverCanvasCalls?: boolean;
   responseError?: (payload: Record<string, unknown>) => ApiError | undefined;
 };
@@ -35,6 +36,7 @@ const profiles = {
   },
   deepseek: {
     baseUrl: "https://api.deepseek.com",
+    streamProbe: true,
     recoverCanvasCalls: true,
     tokenField: "max_tokens",
     reasoningLevels: [
@@ -53,6 +55,7 @@ const profiles = {
   },
   spark: {
     baseUrl: "https://maas-api.cn-huabei-1.xf-yun.com/v2",
+    streamProbe: true,
     tokenField: "max_completion_tokens",
     reasoningLevels: [{ id: "off", label: "关闭" }, { id: "auto", label: "自动" }, { id: "on", label: "开启" }],
     defaultReasoningLevel: "on",

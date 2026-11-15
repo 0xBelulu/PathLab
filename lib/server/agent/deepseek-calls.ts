@@ -8,6 +8,25 @@ const block = new RegExp(String.raw`${opening.source}([\s\S]*?)</${marker}\1>\s*
 const invokes = new RegExp(String.raw`<${marker}invoke\s+name="(edit_canvas)">([\s\S]*?)</${marker}invoke>`, "g");
 const parameters = new RegExp(String.raw`<${marker}parameter\s+name="(ops|revision)"\s+string="(true|false)">([\s\S]*?)</${marker}parameter>`, "g");
 
+const unfinishedMarker = /^(?:(?:[|｜]\s*)+(?:D(?:S(?:M(?:L\s*)?)?)?)?)?$/;
+const leadingMarker = new RegExp(`^${marker}`);
+
+export function deepSeekVisibleLength(content: string) {
+  const start = opening.exec(content);
+  if (start) return content.slice(0, start.index).trimEnd().length;
+  // Keep a possible opening tag and the whitespace before it until the next chunk.
+  const candidate = /(?:^|\n)[ \t]*<([^<]*)$/.exec(content);
+  if (candidate) {
+    const tail = candidate[1];
+    const prefix = leadingMarker.exec(tail);
+    if (unfinishedMarker.test(tail) || (prefix &&
+      ["tool_calls>", "calls>"].some((tag) => tag.startsWith(tail.slice(prefix[0].length))))) {
+      return content.slice(0, candidate.index).trimEnd().length;
+    }
+  }
+  return content.trimEnd().length;
+}
+
 export function recoverDeepSeekCanvasCalls(content: string) {
   const start = opening.exec(content);
   if (!start) return;

@@ -1,7 +1,8 @@
 import "server-only";
 import { ApiError, asRecord } from "./http";
-import { invalidUpstream, upstreamJson, upstreamStatus } from "./upstream";
+import { invalidUpstream, readUpstream, upstreamStatus } from "./upstream";
 import { configuredProfile } from "./llm-profiles";
+import { isEventStream, readChatStream } from "./llm-stream";
 import type { ModelCatalog } from "@/lib/model-options";
 
 type Message = { role: "system" | "user" | "assistant"; content: string };
@@ -73,28 +74,42 @@ export function llmSettings(id?: unknown) {
   return model;
 }
 
-export async function complete(messages: Message[], modelId?: unknown) {
-  const { key, model, tokenField, endpoint, profile } = llmSettings(modelId);
-  const payload = asRecord(await upstreamJson("LLM", endpoint, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model, messages, stream: false, [tokenField]: 1024 }),
-  }, 25_000));
-  if (!payload) throw invalidUpstream("LLM");
+export function checkCompletionError(profile: ReturnType<typeof configuredProfile>, payload: Record<string, unknown>) {
   const profileError = profile.responseError?.(payload);
   if (profileError) throw profileError;
-
   const providerError = asRecord(payload.error);
-  if (providerError) {
-    const code = providerError.code;
-    if (code === "insufficient_quota" || code === "rate_limit_exceeded") throw upstreamStatus("LLM", 429);
-    if (code === "invalid_api_key") throw upstreamStatus("LLM", 401);
-    throw upstreamStatus("LLM", 400);
-  }
+  if (!providerError) return;
+  const code = providerError.code;
+  if (code === "insufficient_quota" || code === "rate_limit_exceeded") throw upstreamStatus("LLM", 429);
+  if (code === "invalid_api_key") throw upstreamStatus("LLM", 401);
+  throw upstreamStatus("LLM", 400);
+}
+
+export async function complete(messages: Message[], settings: ReturnType<typeof llmSettings>,
+  streaming?: { onText: (delta: string) => void; signal: AbortSignal }) {
+  const { key, model, tokenField, endpoint, profile } = settings;
+  let receivedText = false;
+  const payload = asRecord(await readUpstream("LLM", endpoint, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json",
+      ...(streaming && { Accept: "text/event-stream" }) },
+    body: JSON.stringify({ model, messages, stream: Boolean(streaming), [tokenField]: 1024 }),
+    signal: streaming?.signal,
+  }, streaming ? profile.modelTimeoutMs : 25_000, async (response) => {
+    if (!streaming || !isEventStream(response)) return await response.json() as unknown;
+    return readChatStream(response, (chunk) => checkCompletionError(profile, chunk), (delta) => {
+      streaming.signal.throwIfAborted();
+      receivedText = true;
+      streaming.onText(delta);
+    });
+  }));
+  if (!payload) throw invalidUpstream("LLM");
+  checkCompletionError(profile, payload);
   const choice = Array.isArray(payload.choices) ? asRecord(payload.choices[0]) : undefined;
   const content = asRecord(choice?.message)?.content;
   if (typeof content !== "string" || !content.trim()) {
     throw new ApiError(502, "llm_no_text", "模型未返回文本，请检查模型是否支持文本 Chat Completions。");
   }
+  if (!receivedText) streaming?.onText(content);
   return { text: content, model };
 }
