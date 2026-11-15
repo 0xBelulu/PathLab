@@ -1,5 +1,5 @@
 import "server-only";
-import type { ReasoningOption } from "@/lib/model-options";
+import { defaultReasoning, type ReasoningOption } from "@/lib/model-options";
 import type { ModelMessage } from "./agent/conversations";
 import { ApiError } from "./http";
 
@@ -85,7 +85,7 @@ export function configuredProfile(name = "generic", configured?: string): Profil
 }
 
 export function selectedReasoning(profile: Profile, value: unknown) {
-  if (value === undefined) return;
+  if (value === undefined) return defaultReasoning(profile);
   const option = profile.reasoningLevels.find(({ id }) => id === value);
   if (!option) throw new ApiError(400, "invalid_reasoning", "当前模型不支持这个思考档位。");
   return option;

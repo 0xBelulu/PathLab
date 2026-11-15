@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import type { ModelSelection, ReasoningOption } from "@/lib/model-options";
 import type { ConversationDetail, ConversationSummary } from "@/lib/probe-events";
 import {
-  defaultResearchTitle, emptyCanvas, type CanvasBranchId, type PendingQuestions, type QuestionAnswers,
-  type ResearchCanvas, type ResearchDocument, type ResearchSource,
+  defaultResearchTitle, emptyCanvas, type PendingQuestions, type QuestionAnswers,
+  type ResearchCanvas, type ResearchSource,
 } from "@/lib/research-document";
 import { ApiError } from "../http";
 
@@ -22,7 +22,6 @@ export type ModelMessage =
 type Turn = { modelId: string; messages: ModelMessage[] };
 export type ActiveRun = Turn & {
   reasoning?: ReasoningOption;
-  searchCalls: number;
   modelCalls: number;
   elapsedMs?: number;
   focusNodeId?: string;
@@ -40,9 +39,9 @@ export type Conversation = {
   history: ConversationDetail["turns"];
   canvas: ResearchCanvas;
   modelSelection?: ModelSelection;
-  document?: ResearchDocument;
   sources: Map<string, ResearchSource>;
   run?: ActiveRun;
+  activeRequest?: { id: string; stop: AbortController };
 };
 
 const state = globalThis as typeof globalThis & { ideaProbeConversations?: Map<string, Conversation> };
@@ -76,19 +75,6 @@ function initialize(conversation: Conversation) {
     const idea = conversation.history[0]?.message ?? "研究";
     conversation.title = defaultResearchTitle(idea);
     conversation.sources = new Map();
-  }
-  if (!conversation.canvas) {
-    const { document } = conversation;
-    const canvas = emptyCanvas(document?.idea ?? conversation.history[0]?.message ?? conversation.title);
-    const parents: Record<ResearchDocument["blocks"][number]["kind"], CanvasBranchId> = {
-      evidence: "precedents", insight: "directions", hypothesis: "directions",
-      open_question: "validation", next_step: "validation",
-    };
-    canvas.nodes = document?.blocks.map(({ id, kind, title, body, sources }) => ({
-      id: `legacy-${id}`, parentId: parents[kind], title, body, sources,
-    })) ?? [];
-    conversation.canvas = canvas;
-    delete conversation.document;
   }
   return conversation;
 }
@@ -146,7 +132,10 @@ export function conversationDetail(conversation: Conversation): ConversationDeta
       selection = { modelId, reasoningLevel: start?.reasoning && start.reasoning.id !== "default" ? start.reasoning.id : null };
     }
   }
-  return { ...summarize(conversation), canvas: conversation.canvas, turns: history, modelSelection: selection };
+  return {
+    ...summarize(conversation), canvas: conversation.canvas, turns: history, modelSelection: selection,
+    activeRunId: conversation.activeRequest?.id,
+  };
 }
 
 export function deleteConversation(conversation: Conversation) {

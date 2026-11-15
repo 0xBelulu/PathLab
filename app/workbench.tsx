@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ConversationDetail, ConversationSummary, ProbeError, ProbeEvent } from "@/lib/probe-events";
-import { configuredSelection, type ModelCatalog, type ModelOptions, type ModelSelection, type ReasoningOption } from "@/lib/model-options";
-import { defaultResearchTitle, emptyCanvas, type PendingQuestions, type QuestionAnswers, type ResearchCanvas, type UserQuestion } from "@/lib/research-document";
+import { concreteSelection, configuredSelection, type ModelCatalog, type ModelOptions, type ModelSelection, type ReasoningOption } from "@/lib/model-options";
+import { canvasRootId, defaultResearchTitle, emptyCanvas, type PendingQuestions, type QuestionAnswers, type ResearchCanvas, type UserQuestion } from "@/lib/research-document";
 import { HistoryPanel, QuestionsForm, safeLink } from "./research-workspace";
 import { CanvasDetail, canvasNodeTitle, IdeaCanvas } from "./idea-canvas";
 import { clearPendingModel, pendingModel, preferredForModel, preferredModel, rememberModel } from "./model-preferences";
@@ -98,13 +98,13 @@ type AssistantText = { kind: "assistant"; id: string; text: string };
 type Turn = {
   id: number;
   message: string;
-  status: "running" | "waiting" | "done" | "error";
+  status: "running" | "waiting" | "done" | "stopped" | "error";
   elapsedMs?: number;
   error?: ProbeError;
   waiting?: PendingQuestions;
   entries: (Call | AssistantText)[];
 };
-type Chat = { turns: Turn[]; conversationId?: string; canvas?: ResearchCanvas };
+type Chat = { turns: Turn[]; conversationId?: string; activeRunId?: string; canvas?: ResearchCanvas };
 type Action =
   | { type: "submit"; id: number; message: string }
   | { type: "event"; id: number; event: ProbeEvent }
@@ -119,6 +119,8 @@ function reduceTurn(turn: Turn, event: ProbeEvent): Turn {
       return { ...turn, status: "error", elapsedMs: event.elapsedMs, waiting: undefined, error: event.error };
     case "run.end":
       return { ...turn, status: "done", elapsedMs: event.elapsedMs, waiting: undefined };
+    case "run.stopped":
+      return { ...turn, status: "stopped", elapsedMs: event.elapsedMs, waiting: undefined };
     case "run.waiting":
       return {
         ...turn,
@@ -163,6 +165,7 @@ function reduceChat(chat: Chat, action: Action): Chat {
   if (action.type === "restore") {
     return {
       conversationId: action.detail.id,
+      activeRunId: action.detail.activeRunId,
       canvas: action.detail.canvas,
       turns: action.detail.turns.map(({ message, events }, index) => events.reduce<Turn>(reduceTurn, {
         id: index + 1, message, status: "running", entries: [],
@@ -181,7 +184,8 @@ function reduceChat(chat: Chat, action: Action): Chat {
 
   return {
     ...chat,
-    ...(event.type === "run.start" && { conversationId: event.conversationId }),
+    ...(event.type === "run.start" && { conversationId: event.conversationId, activeRunId: event.runId }),
+    ...(isRunTerminal(event) && { activeRunId: undefined }),
     turns: chat.turns.map((turn) => turn.id === id ? reduceTurn(turn, event) : turn),
   };
 }
@@ -192,10 +196,15 @@ class ProbeRequestError extends Error {
   }
 }
 
-async function readProbe(body: object, onEvent: (event: ProbeEvent) => void) {
+function isRunTerminal(event: ProbeEvent) {
+  return event.type === "run.end" || event.type === "run.error" || event.type === "run.waiting" || event.type === "run.stopped";
+}
+
+async function readProbe(body: object, signal: AbortSignal, onEvent: (event: ProbeEvent) => void) {
   const response = await fetch("/api/probe", {
     method: "POST",
     credentials: "same-origin",
+    signal,
     headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
     body: JSON.stringify(body),
   });
@@ -212,7 +221,7 @@ async function readProbe(body: object, onEvent: (event: ProbeEvent) => void) {
   function emit(line: string) {
     if (!line.trim()) return;
     const event = JSON.parse(line) as ProbeEvent;
-    if (event.type === "run.end" || event.type === "run.error" || event.type === "run.waiting") settled = true;
+    if (isRunTerminal(event)) settled = true;
     onEvent(event);
   }
 
@@ -234,13 +243,14 @@ async function readProbe(body: object, onEvent: (event: ProbeEvent) => void) {
   }
 }
 
-type IconName = "trace" | "new" | "send" | "close" | "search" | "chevron" | "copy" | "arrow" | "thinking" | "history" | "document" | "question";
+type IconName = "trace" | "new" | "send" | "stop" | "close" | "search" | "chevron" | "copy" | "arrow" | "thinking" | "history" | "document" | "question";
 
 function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
   const paths: Record<IconName, string> = {
     trace: "M3 4h18v16H3z M15 4v16 M18 8h.01 M18 12h.01",
     new: "M12 5v14 M5 12h14",
     send: "m6 11 6-6 6 6 M12 5v14",
+    stop: "M6 6h12v12H6z",
     close: "m6 6 12 12 M18 6 6 18",
     search: "M19 19l-4-4 M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0Z",
     thinking: "M9 18h6m-5 3h4M8 15a6 6 0 1 1 8 0l-1 2H9l-1-2Z",
@@ -254,7 +264,7 @@ function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
   return (
     <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none"
       stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      <path d={paths[name]} />
+      <path d={paths[name]} fill={name === "stop" ? "currentColor" : undefined} />
     </svg>
   );
 }
@@ -266,7 +276,9 @@ function record(value: unknown): Record<string, unknown> | undefined {
 
 function toolLabel(call: ToolCall) {
   if (call.name === "ask_user_questions") return "研究提问";
+  if (call.name === "read_canvas") return "读取导图";
   if (call.name === "edit_canvas") return "编辑导图";
+  if (call.name === "rewrite_canvas") return "重写导图";
   if (call.name === "upsert_document_block") return "更新文档";
   if (call.name === "remove_document_block") return "移除文档区块";
   const scope = record(call.input)?.scope ?? record(call.output)?.scope;
@@ -392,13 +404,13 @@ function elapsedLabel(ms: number) {
 
 function InlineCall({ call, ended, onInspect }: { call: Call; ended: boolean; onInspect: () => void }) {
   const thought = call.kind === "model" ? thinkingText(responseMessage(call.output)) : undefined;
-  const edit = call.name === "edit_canvas";
+  const canvasTool = call.name === "read_canvas" || call.name === "edit_canvas" || call.name === "rewrite_canvas";
   const query = call.kind === "tool" ? toolQuery(call) : "";
   const items = call.kind === "tool" ? resultItems(call.output) : undefined;
   const status = call.kind === "model" && thought && call.durationMs !== undefined && !call.error
     ? `耗时 ${elapsedLabel(call.durationMs)}`
     : statusText(call, ended);
-  const icon = call.kind === "model" ? "thinking" : edit || call.name.endsWith("_document_block") ? "document"
+  const icon = call.kind === "model" ? "thinking" : canvasTool || call.name.endsWith("_document_block") ? "document"
     : call.name === "ask_user_questions" ? "question" : "search";
   return (
     <details className="inline-tool">
@@ -530,7 +542,7 @@ function Inspector({ open, turns, selectedTurn, target, onSelect, onInspect, onC
                 <span>{call.kind === "model" ? call.name : toolQuery(call)}</span>
               </span>
               <span className="trace-index">{String(index + 1).padStart(2, "0")}</span>
-              <Status call={call} ended={turn.status === "done" || turn.status === "error"} />
+              <Status call={call} ended={turn.status !== "running" && turn.status !== "waiting"} />
             </summary>
             <div className="trace-body">
               <h3>输入</h3>
@@ -556,7 +568,7 @@ function Inspector({ open, turns, selectedTurn, target, onSelect, onInspect, onC
               {call.output !== undefined && (call.kind === "model"
                 ? <ModelOutput call={call} /> : <DataBlock label="工具返回" value={call.output} />)}
               {call.error && <p className="call-error"><code>{call.error.code}</code> {call.error.message}</p>}
-              {call.durationMs === undefined && <p className="trace-wait">{statusText(call, turn.status === "done" || turn.status === "error")}</p>}
+              {call.durationMs === undefined && <p className="trace-wait">{statusText(call, turn.status !== "running" && turn.status !== "waiting")}</p>}
             </div>
           </details>
         ))}
@@ -580,7 +592,7 @@ function ReasoningPicker({ options, value, disabled, onChange }: {
   const selected = levels.findIndex(({ id }) => id === value);
   const defaultIndex = levels.findIndex(({ id }) => id === options.defaultReasoningLevel);
   const index = selected >= 0 ? selected : Math.max(0, defaultIndex);
-  const label = selected >= 0 ? levels[selected].label : value === null ? "沿用原配置" : "档位已不可用";
+  const label = selected >= 0 ? levels[selected].label : "档位已不可用";
 
   return (
     <div className="reasoning-picker" onBlur={(event) => {
@@ -644,6 +656,7 @@ export function Workbench({ modelCatalog, zhihuReady }: {
   const [loadError, setLoadError] = useState("");
   const [answerError, setAnswerError] = useState("");
   const [streaming, setStreaming] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [remoteRunning, setRemoteRunning] = useState(false);
   const [selectedNode, setSelectedNode] = useState<string>();
   const [conversationOpen, setConversationOpen] = useState(false);
@@ -662,13 +675,15 @@ export function Workbench({ modelCatalog, zhihuReady }: {
   const historyRequest = useRef(0);
   const nextTurn = useRef(0);
   const sending = useRef(false);
+  const localRun = useRef<{ controller: AbortController; conversationId?: string; runId?: string } | null>(null);
   const follow = useRef(true);
   const latest = chat.turns.at(-1);
   const pending = streaming || remoteRunning;
+  const canStop = streaming || (remoteRunning && Boolean(chat.activeRunId));
   const waiting = latest?.status === "waiting" ? latest.waiting : undefined;
   const inResearch = Boolean(latest || chat.canvas);
   const canvas = chat.canvas ?? emptyCanvas(defaultResearchTitle(chat.turns[0]?.message ?? ""));
-  const questionNode = waiting ? waiting.nodeId ?? "goal" : undefined;
+  const questionNode = waiting ? waiting.nodeId ?? canvasRootId : undefined;
   const selected = selectedNode && canvasNodeTitle(canvas, selectedNode) ? selectedNode : undefined;
   const model = modelCatalog.models.find(({ id }) => id === selection?.modelId);
   const reasoningOptions = model?.reasoningLevels.length ? model : undefined;
@@ -680,8 +695,10 @@ export function Workbench({ modelCatalog, zhihuReady }: {
   useEffect(() => {
     const saved = preferredModel();
     if (saved) {
-      browserSelection.current = saved;
-      setSelection(saved);
+      const resolved = concreteSelection(saved, modelCatalog.models);
+      browserSelection.current = resolved;
+      setSelection(resolved);
+      if (resolved.reasoningLevel !== saved.reasoningLevel) rememberModel(resolved);
     } else if (browserSelection.current) {
       rememberModel(browserSelection.current);
     }
@@ -742,12 +759,14 @@ export function Workbench({ modelCatalog, zhihuReady }: {
         if (conversation.status === "running") timer = setTimeout(update, 1300);
         else {
           setRemoteRunning(false);
+          setStopping(false);
           void refreshHistory();
         }
       } catch (error) {
         if (!ignore) {
           setLoadError(error instanceof Error ? error.message : "无法读取研究进度，请重新打开这段研究。");
           setRemoteRunning(false);
+          setStopping(false);
         }
       }
     }
@@ -758,9 +777,11 @@ export function Workbench({ modelCatalog, zhihuReady }: {
 
   function restore(conversation: ConversationDetail) {
     dispatch({ type: "restore", detail: conversation });
-    setSelection(pendingModel(conversation.id) ?? conversation.modelSelection ?? browserSelection.current);
+    const saved = pendingModel(conversation.id) ?? conversation.modelSelection ?? browserSelection.current;
+    setSelection(saved && concreteSelection(saved, modelCatalog.models));
     nextTurn.current = conversation.turns.length;
     setRemoteRunning(conversation.status === "running");
+    setStopping(false);
     setSelectedNode(undefined);
     setConversationOpen(true);
     setDraft("");
@@ -823,13 +844,17 @@ export function Workbench({ modelCatalog, zhihuReady }: {
   }
 
   async function streamTurn(id: number, payload: object, answering: boolean) {
+    const request: NonNullable<typeof localRun.current> = { controller: new AbortController() };
+    localRun.current = request;
     sending.current = true;
     setStreaming(true);
     let started = false;
     try {
-      await readProbe(payload, (update) => {
+      await readProbe(payload, request.controller.signal, (update) => {
         if (update.type === "run.start") {
           started = true;
+          request.conversationId = update.conversationId;
+          request.runId = update.runId;
           if (!answering && selection) clearPendingModel(update.conversationId, selection);
           replaceActiveConversation(update.conversationId);
         }
@@ -838,7 +863,9 @@ export function Workbench({ modelCatalog, zhihuReady }: {
       });
     } catch (error) {
       const message = error instanceof ProbeRequestError ? error.message : "读取调用结果失败，请检查连接。";
-      if (answering && !started) setAnswerError(message);
+      if (request.controller.signal.aborted) {
+        if (!answering || started) dispatch({ type: "event", id, event: { type: "run.stopped" } });
+      } else if (answering && !started) setAnswerError(message);
       else {
         setConversationOpen(true);
         dispatch({ type: "event", id, event: { type: "run.error", error: {
@@ -846,9 +873,32 @@ export function Workbench({ modelCatalog, zhihuReady }: {
         } } });
       }
     } finally {
+      localRun.current = null;
       sending.current = false;
       setStreaming(false);
+      setStopping(false);
       void refreshHistory();
+    }
+  }
+
+  async function stopRun() {
+    if (stopping) return;
+    const request = localRun.current;
+    const conversationId = request ? request.conversationId : chat.conversationId;
+    const runId = request ? request.runId : chat.activeRunId;
+    if (!conversationId || !runId) {
+      request?.controller.abort();
+      return;
+    }
+    setStopping(true);
+    setLoadError("");
+    try {
+      await api("/api/probe", { conversationId, runId }, "DELETE");
+      // Keep reading (or polling) until the server has finished stopping the turn.
+    } catch (error) {
+      if (request && request !== localRun.current) return;
+      setStopping(false);
+      setLoadError(error instanceof Error ? error.message : "停止失败，请重试。");
     }
   }
 
@@ -914,6 +964,7 @@ export function Workbench({ modelCatalog, zhihuReady }: {
     replaceActiveConversation();
     setSelection(browserSelection.current);
     setRemoteRunning(false);
+    setStopping(false);
     setSelectedNode(undefined);
     setConversationOpen(false);
     setLoadError("");
@@ -1010,7 +1061,7 @@ export function Workbench({ modelCatalog, zhihuReady }: {
                 const last = turn.entries.at(-1);
                 const reply = turn.status === "done" && last?.kind === "assistant" ? last : undefined;
                 const process = reply ? turn.entries.slice(0, -1) : turn.entries;
-                const ended = turn.status === "done" || turn.status === "error";
+                const ended = turn.status !== "running" && turn.status !== "waiting";
                 const entries = process.map((entry, index) => {
                   if (entry.kind === "assistant") return <AssistantMessage key={`${entry.id}-${index}`} text={entry.text} />;
                   const question = entry.kind === "tool" && turn.waiting?.id === entry.id ? turn.waiting : undefined;
@@ -1039,6 +1090,7 @@ export function Workbench({ modelCatalog, zhihuReady }: {
                       </details> : entries}
                       {reply && <AssistantMessage text={reply.text} />}
                       {turn.status === "running" && <p className="working" role="status"><span />正在处理</p>}
+                      {turn.status === "stopped" && <p className="muted" role="status">已停止本轮研究</p>}
                       {turn.error && <p className="call-error" role="alert">{turn.error.message}</p>}
                     </div>
                   </section>
@@ -1075,9 +1127,12 @@ export function Workbench({ modelCatalog, zhihuReady }: {
                 {model && !reasoningOptions && invalidReasoning && <button className="secondary" type="button" disabled={selectionLocked}
                   onClick={() => changeSelection(configuredSelection(model))}>使用当前配置</button>}
               </div>}
-              <button className="send-button" type="submit" disabled={opening || pending || !canSend || !draft.trim()} aria-label="发送消息">
+              {canStop ? <button className="send-button stop-button" type="button" onClick={() => { void stopRun(); }}
+                disabled={stopping} aria-label={stopping ? "正在停止" : "停止本轮"} title={stopping ? "正在停止" : "停止本轮"}>
+                <Icon name="stop" size={18} />
+              </button> : <button className="send-button" type="submit" disabled={opening || pending || !canSend || !draft.trim()} aria-label="发送消息">
                 <Icon name="send" size={19} />
-              </button>
+              </button>}
             </form>}
             {!inResearch && !opening && <button className="example-button" type="button" onClick={() => { setDraft(example); inputRef.current?.focus(); }}>
               <span>试试一个例子</span> 自动交易 Agent <Icon name="arrow" size={14} />

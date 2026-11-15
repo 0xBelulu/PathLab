@@ -1,10 +1,7 @@
 import "server-only";
-import { createHash } from "node:crypto";
-import { type QuestionAnswers, type ResearchSource, type UserQuestion } from "@/lib/research-document";
-import type { SearchResponse } from "@/lib/search-types";
+import type { QuestionAnswers, UserQuestion } from "@/lib/research-document";
 import { ApiError, asRecord, requiredText } from "../http";
-import type { Conversation } from "./conversations";
-import { editCanvasTool, stableId, stableIdParameter } from "./canvas";
+import { editCanvasTool, readCanvasTool, rewriteCanvasTool, stableId, stableIdParameter } from "./canvas";
 
 export const searchTools = [
   { name: "search_zhihu", description: "在知乎站内搜索问题、回答和文章，寻找真实经历和有来由的分歧。结果的 ref 可用来引用。"},
@@ -23,7 +20,9 @@ export const searchTools = [
 }));
 
 export const researchTools = [
+  readCanvasTool,
   editCanvasTool,
+  rewriteCanvasTool,
   {
     type: "function" as const,
     function: {
@@ -32,7 +31,7 @@ export const researchTools = [
       parameters: {
         type: "object",
         properties: {
-          nodeId: { ...stableIdParameter, description: "问题关联的现有节点或主枝 ID。目标尚未明确时可用 goal。" },
+          nodeId: { ...stableIdParameter, description: "问题关联的现有节点 ID。可用 root，省略时优先使用当前焦点。" },
           questions: {
             type: "array", minItems: 1, maxItems: 3,
             items: {
@@ -57,23 +56,6 @@ export const researchTools = [
     },
   },
 ];
-
-export function sourceRef({ scope, url }: ResearchSource) {
-  return `source_${createHash("sha256").update(JSON.stringify([scope, url])).digest("hex").slice(0, 24)}`;
-}
-
-export function registerSources(sources: Conversation["sources"], output: SearchResponse) {
-  return {
-    ...output,
-    items: output.items.map((item) => {
-      if (!item.url) return item;
-      const source = { scope: output.scope, title: item.title, author: item.author, url: item.url };
-      const ref = sourceRef(source);
-      sources.set(ref, source);
-      return { ...item, ref };
-    }),
-  };
-}
 
 export function parseQuestions(input: Record<string, unknown> | undefined): UserQuestion[] {
   if (!Array.isArray(input?.questions) || !input.questions.length || input.questions.length > 3) {

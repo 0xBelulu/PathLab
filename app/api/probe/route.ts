@@ -1,10 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { runProbe } from "@/lib/server/agent/run";
 import {
   assertIdle, createConversation, findConversation, type ActiveRun,
 } from "@/lib/server/agent/conversations";
 import { validateQuestionAnswers } from "@/lib/server/agent/tools";
 import { hasCanvasNode } from "@/lib/server/agent/canvas";
-import { ApiError, errorResponse, readJson, requiredText } from "@/lib/server/http";
+import { ApiError, errorResponse, json, readJson, requiredText } from "@/lib/server/http";
 import { limit } from "@/lib/server/rate-limit";
 import { requireSession } from "@/lib/server/session";
 import { llmSettings } from "@/lib/server/llm";
@@ -25,6 +26,8 @@ function prepareRun(session: string, payload: Record<string, unknown>) {
     }
     const validated = validateQuestionAnswers(answers, run.waiting.pending.questions);
     const settings = llmSettings(run.modelId);
+    run.reasoning ??= selectedReasoning(settings.profile, undefined);
+    conversation.modelSelection = { modelId: settings.id, reasoningLevel: run.reasoning?.id ?? null };
     run.waiting.answers = validated;
     run.focusNodeId = run.waiting.pending.nodeId ?? run.focusNodeId;
     return { conversation, run, settings, archive };
@@ -44,7 +47,7 @@ function prepareRun(session: string, payload: Record<string, unknown>) {
   limit(`probe:${session}`, 6, 60);
   const conversation = existing ?? createConversation(session, input);
   const run: ActiveRun = {
-    modelId: settings.id, reasoning, messages: [{ role: "user", content: input }], searchCalls: 0, modelCalls: 0,
+    modelId: settings.id, reasoning, messages: [{ role: "user", content: input }], modelCalls: 0,
     focusNodeId: typeof nodeId === "string" ? nodeId : undefined,
   };
   const archive = { message: input, events: [] as ProbeEvent[] };
@@ -56,12 +59,16 @@ function prepareRun(session: string, payload: Record<string, unknown>) {
 export async function POST(request: Request) {
   try {
     const session = await requireSession();
-    const { conversation, run, settings, archive } = prepareRun(session, await readJson(request));
+    const payload = await readJson(request);
+    request.signal.throwIfAborted();
+    const { conversation, run, settings, archive } = prepareRun(session, payload);
     conversation.busy = true;
     conversation.updatedAt = Date.now();
     conversation.run = run;
-    const abort = new AbortController();
-    const signal = AbortSignal.any([request.signal, abort.signal, AbortSignal.timeout(settings.profile.runTimeoutMs)]);
+    const active = { id: randomUUID(), stop: new AbortController() };
+    conversation.activeRequest = active;
+    const disconnected = new AbortController();
+    const signal = AbortSignal.any([request.signal, disconnected.signal, active.stop.signal, AbortSignal.timeout(settings.profile.runTimeoutMs)]);
     const encoder = new TextEncoder();
     const body = new ReadableStream<Uint8Array>({
       async start(controller) {
@@ -70,13 +77,14 @@ export async function POST(request: Request) {
         const emit = (event: ProbeEvent) => {
           // The current canvas is stored separately from the replayable transcript.
           if (event.type !== "canvas.update") archive.events.push(event);
-          if (!abort.signal.aborted && !request.signal.aborted) {
+          if (!disconnected.signal.aborted && !request.signal.aborted) {
             controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
           }
         };
         try {
-          emit({ type: "run.start", conversationId: conversation.id });
+          emit({ type: "run.start", conversationId: conversation.id, runId: active.id });
           const status = await runProbe(conversation, run, settings, emit, signal);
+          signal.throwIfAborted();
           const elapsedMs = elapsed();
           if (status === "waiting" && run.waiting) {
             run.elapsedMs = elapsedMs;
@@ -87,22 +95,41 @@ export async function POST(request: Request) {
           }
         } catch (error) {
           delete conversation.run;
-          const detail = error instanceof ApiError ? { code: error.code, message: error.message }
-            : { code: "probe_failed", message: "本次运行中断，请查看调用轨迹。" };
-          emit({ type: "run.error", error: detail, elapsedMs: elapsed() });
+          if (active.stop.signal.aborted || request.signal.aborted || disconnected.signal.aborted) {
+            emit({ type: "run.stopped", elapsedMs: elapsed() });
+          } else {
+            const detail = error instanceof ApiError ? { code: error.code, message: error.message }
+              : signal.aborted ? { code: "probe_timeout", message: "本轮运行已超时。" }
+              : { code: "probe_failed", message: "本次运行中断，请查看调用轨迹。" };
+            emit({ type: "run.error", error: detail, elapsedMs: elapsed() });
+          }
         } finally {
           conversation.busy = false;
+          delete conversation.activeRequest;
           conversation.updatedAt = Date.now();
-          if (!abort.signal.aborted) controller.close();
+          if (!disconnected.signal.aborted) controller.close();
         }
       },
-      cancel() { abort.abort(); },
+      cancel() { disconnected.abort(); },
     });
     return new Response(body, { headers: {
       "Content-Type": "application/x-ndjson; charset=utf-8",
       "Cache-Control": "no-store, no-transform",
       "X-Accel-Buffering": "no",
     } });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const session = await requireSession();
+    const { conversationId, runId } = await readJson(request);
+    const id = requiredText(runId, 64, "运行 ID");
+    const active = findConversation(session, conversationId).activeRequest;
+    if (active?.id === id) active.stop.abort();
+    return json({ ok: true });
   } catch (error) {
     return errorResponse(error);
   }

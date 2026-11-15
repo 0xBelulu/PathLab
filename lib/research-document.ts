@@ -20,17 +20,7 @@ export type ResearchBlock = {
 
 export type ResearchDocument = { idea: string; blocks: ResearchBlock[] };
 
-export const canvasBranches = [
-  { id: "goal", label: "目标" },
-  { id: "precedents", label: "先例" },
-  { id: "directions", label: "方向" },
-  { id: "validation", label: "验证" },
-] as const;
-export type CanvasBranchId = (typeof canvasBranches)[number]["id"];
 export const canvasRootId = "root";
-export function isCanvasBranch(id: string): id is CanvasBranchId {
-  return canvasBranches.some((branch) => branch.id === id);
-}
 
 export type CanvasNode = {
   id: string;
@@ -44,7 +34,7 @@ export type CanvasRelation = {
   id: string;
   from: string;
   to: string;
-  kind: "inspires" | "challenges" | "validates";
+  kind: string;
   reason: string;
 };
 export type ResearchCanvas = { idea: string; revision: number; nodes: CanvasNode[]; relations: CanvasRelation[] };

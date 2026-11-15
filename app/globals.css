@@ -301,6 +301,7 @@ details[open] > summary > .expand-icon { transform: rotate(90deg); }
 .reasoning-levels button[aria-pressed="true"], .reasoning-levels button:hover { background: #e9efe8; color: var(--accent); }
 .send-button { width: 35px; height: 35px; border-radius: 50%; display: grid; place-items: center; padding: 0; }
 .send-button:disabled { background: #6c766e; }
+.stop-button { background: var(--accent); }
 .example-button { margin-top: 13px; padding: 6px 8px; color: var(--accent); }
 .example-button > span { color: var(--muted); }
 .setup-hint { margin-top: 9px; font-size: .8rem; }
@@ -421,7 +422,6 @@ details[open] > summary > .expand-icon { transform: rotate(90deg); }
 .idea-node.idea-root { position: relative; border: 0; border-radius: 0; background: var(--canvas-ground); font-size: 1.24rem; font-weight: 780; }
 .idea-root::after { content: ""; position: absolute; bottom: 1px; left: calc(50% - 20px); width: 40px; border-bottom: 1px solid currentColor; }
 .idea-node.idea-branch { border-color: var(--canvas-ink); border-width: 1.25px; font-size: 1.08rem; font-weight: 680; }
-.idea-node[data-placeholder] { color: var(--muted); }
 .idea-node[data-related] { background: #f9ea6b; border-color: #a89728; }
 .idea-node[data-question] { border-color: var(--canvas-hot); }
 .idea-node[aria-pressed="true"], .idea-node[aria-pressed="true"]:hover:not(:disabled) {

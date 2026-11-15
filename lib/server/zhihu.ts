@@ -1,13 +1,13 @@
 import "server-only";
 import type { SearchResponse, SearchResult, SearchScope } from "@/lib/search-types";
 import { ApiError, asRecord } from "./http";
-import { limit } from "./rate-limit";
 import { invalidUpstream, upstreamJson, upstreamStatus } from "./upstream";
 
 const apiRoot = "https://developer.zhihu.com/api/v1/content/";
 const paths = { zhihu: "zhihu_search", web: "global_search" } as const;
 const cache = new Map<string, { expiresAt: number; result: SearchResponse }>();
-const pending = new Map<string, Promise<SearchResponse>>();
+type SearchFlight = { controller: AbortController; result: Promise<SearchResponse>; waiters: number };
+const pending = new Map<string, SearchFlight>();
 const cacheTtl = 5 * 60 * 1_000;
 
 export function zhihuConfigured() {
@@ -49,12 +49,13 @@ function parseResult(value: unknown): SearchResult {
   };
 }
 
-async function fetchResults(scope: SearchScope, query: string, count: number, secret: string) {
+async function fetchResults(scope: SearchScope, query: string, count: number, secret: string, signal: AbortSignal) {
   const url = new URL(paths[scope], apiRoot);
   url.searchParams.set("Query", query);
   url.searchParams.set("Count", String(count));
   const body = asRecord(await upstreamJson("知乎", url, {
     method: "GET",
+    signal,
     headers: {
       Authorization: `Bearer ${secret}`,
       "X-Request-Timestamp": String(Math.floor(Date.now() / 1_000)),
@@ -71,7 +72,25 @@ async function fetchResults(scope: SearchScope, query: string, count: number, se
   return { scope, hasMore: data.HasMore === true, items: data.Items.slice(0, count).map(parseResult) };
 }
 
-export async function search(scope: SearchScope, query: string, count: number, { fresh = false } = {}) {
+function startSearch(scope: SearchScope, query: string, count: number, secret: string, key: string) {
+  const controller = new AbortController();
+  const result = fetchResults(scope, query, count, secret, controller.signal).then((result) => {
+    controller.signal.throwIfAborted();
+    const oldest = cache.keys().next().value;
+    if (cache.size >= 128 && oldest !== undefined) cache.delete(oldest);
+    cache.set(key, { expiresAt: Date.now() + cacheTtl, result });
+    return result;
+  }).finally(() => {
+    if (pending.get(key)?.controller === controller) pending.delete(key);
+  });
+  const flight = { controller, result, waiters: 0 };
+  pending.set(key, flight);
+  return flight;
+}
+
+export async function search(scope: SearchScope, query: string, count: number,
+  { fresh = false, signal }: { fresh?: boolean; signal?: AbortSignal } = {}) {
+  signal?.throwIfAborted();
   const secret = process.env.ZHIHU_ACCESS_SECRET?.trim();
   if (!secret) {
     throw new ApiError(503, "zhihu_not_configured", "请在服务端填写 ZHIHU_ACCESS_SECRET。");
@@ -81,18 +100,20 @@ export async function search(scope: SearchScope, query: string, count: number, {
   if (hit && hit.expiresAt <= Date.now()) cache.delete(key);
   else if (hit && !fresh) return hit.result;
 
-  const active = pending.get(key);
-  if (active) return active;
-  limit("search:all", 240, 3600);
-  const request = fetchResults(scope, query, count, secret);
-  pending.set(key, request);
+  const flight = pending.get(key) ?? startSearch(scope, query, count, secret, key);
+  flight.waiters += 1;
+  const canceled = Promise.withResolvers<never>();
+  const onAbort = () => canceled.reject(signal?.reason);
+  signal?.addEventListener("abort", onAbort, { once: true });
+  if (signal?.aborted) onAbort();
   try {
-    const result = await request;
-    const oldest = cache.keys().next().value;
-    if (cache.size >= 128 && oldest !== undefined) cache.delete(oldest);
-    cache.set(key, { expiresAt: Date.now() + cacheTtl, result });
-    return result;
+    return await Promise.race([flight.result, canceled.promise]);
   } finally {
-    pending.delete(key);
+    signal?.removeEventListener("abort", onAbort);
+    flight.waiters -= 1;
+    if (flight.waiters === 0 && pending.get(key) === flight) {
+      pending.delete(key);
+      flight.controller.abort();
+    }
   }
 }

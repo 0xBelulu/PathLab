@@ -4,7 +4,7 @@ import type { PendingQuestions, ResearchCanvas } from "./research-document";
 export type ProbeError = { code: string; message: string };
 
 export type ProbeEvent =
-  | { type: "run.start"; conversationId: string }
+  | { type: "run.start"; conversationId: string; runId?: string }
   | { type: "model.start"; id: string; model: string; input: unknown; reasoning?: ReasoningOption }
   | { type: "model.finish"; id: string; output?: unknown; error?: ProbeError; durationMs: number; httpStatus?: number; finishReason?: string }
   | { type: "assistant.delta"; id: string; text: string }
@@ -13,6 +13,7 @@ export type ProbeEvent =
   | { type: "canvas.update"; canvas: ResearchCanvas }
   | ({ type: "run.waiting"; elapsedMs?: number } & PendingQuestions)
   | { type: "run.end"; elapsedMs?: number }
+  | { type: "run.stopped"; elapsedMs?: number }
   | { type: "run.error"; error: ProbeError; elapsedMs?: number };
 
 export type ConversationSummary = {
@@ -25,5 +26,6 @@ export type ConversationSummary = {
 export type ConversationDetail = ConversationSummary & {
   canvas: ResearchCanvas;
   modelSelection?: ModelSelection;
+  activeRunId?: string;
   turns: { message: string; events: ProbeEvent[] }[];
 };

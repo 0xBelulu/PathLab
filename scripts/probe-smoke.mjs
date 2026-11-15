@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,23 +13,27 @@ const testModel = "ideaprobe-fixture";
 const multi = process.argv.includes("--multi");
 const deepseek = multi || process.argv.includes("--deepseek");
 const prompts = {
+  stopModel: "测试中止模型",
+  stopSearch: "测试中止搜索",
   success: "测试校园二手交易想法",
   followUp: "继续说说如何验证迁移意愿",
   degraded: "测试自习室预约想法",
-  budget: "测试并行检索与预算",
+  repeatedSearch: "测试同一轮继续检索",
   research: "研究校内二手交易 App",
   researchFollowUp: "继续这份研究，怎么招募访谈对象？",
+  rewrite: "推翻这张图，重做成访谈计划。",
 };
 const answers = {
   [prompts.success]: "材料支持群消息不易查找，迁移意愿仍需验证。",
   [prompts.followUp]: "先试用一份可搜索的商品清单，记录主动从清单发起的询价。",
   [prompts.degraded]: "站内未找到材料，全网搜索超时。预约需求仍需验证。",
-  [prompts.budget]: "已经用完搜索预算，现有材料不足。",
+  [prompts.repeatedSearch]: "已完成两批检索。",
   [prompts.research]: "已按你的回答更新导图。",
   [prompts.researchFollowUp]: "可以从本校的二手交易群招募买家和卖家。",
+  [prompts.rewrite]: "已把导图重做成访谈计划。",
 };
 const searchTools = ["search_web", "search_zhihu"];
-const workspaceTools = ["ask_user_questions", "edit_canvas"];
+const workspaceTools = ["ask_user_questions", "edit_canvas", "read_canvas", "rewrite_canvas"];
 const questions = [
   { id: "direction", type: "single_choice", question: "想优先验证哪个问题？", options: ["商品难找", "交易缺少信任"] },
   { id: "audience", type: "multiple_choice", question: "想调查哪些人？", options: ["买家", "卖家", "群管理员"] },
@@ -46,15 +50,16 @@ function searchCall(id, name, query) {
 
 function researchCalls(input, last) {
   const node = {
-    id: "searchability", parentId: "precedents", perspective: "experience",
+    op: "add_node", node_id: "searchability", parent_id: "index", perspective: "experience",
     title: "群里找货费时", body: "群消息难找，迁移意愿仍待验证。",
   };
   if (last.role === "user") return [searchCall("research-search", "search_zhihu", "校园二手 微信群")];
   if (last.tool_call_id === "research-search") {
     const { ref } = JSON.parse(last.content).items[0];
     assert.ok(ref, "A retrieved source must expose its ref to the model");
-    return [toolCall("unverified-source", "edit_canvas", { revision: 0, nodes: [
-      { id: "temporary", parentId: "goal", title: "必须一起回滚" }, { ...node, sourceIds: ["made-up-source"] },
+    return [toolCall("unverified-source", "edit_canvas", { revision: 0, ops: [
+      { op: "add_node", node_id: "temporary", parent_id: "root", title: "必须一起回滚" },
+      { ...node, source_ids: ["made-up-source"] },
     ] })];
   }
   const search = input.messages.findLast(({ tool_call_id }) => tool_call_id === "research-search");
@@ -62,25 +67,56 @@ function researchCalls(input, last) {
   if (last.tool_call_id === "unverified-source") {
     assert.equal(JSON.parse(last.content).error.code, "invalid_source");
     return [
-      toolCall("write-evidence", "edit_canvas", { revision: 0, nodes: [
-        { ...node, sourceIds: [ref] },
-        { id: "index", parentId: "directions", title: "做一个可搜索清单" },
-      ], relations: [{ id: "evidence-direction", from: node.id, to: "index", kind: "inspires",
-        reason: "群消息下沉后难找，值得验证索引能否缩短找货时间。" }] }),
-      toolCall("ask-direction", "ask_user_questions", { questions, nodeId: "goal" }),
-      toolCall("stale-edit", "edit_canvas", { revision: 0, nodes: [{ id: "index", title: "旧版本不会生效" }] }),
+      toolCall("write-evidence", "edit_canvas", { revision: 0, ops: [
+        { ...node, source_ids: [ref] },
+        { op: "add_node", node_id: "index", parent_id: "root", title: "做一个可搜索清单", body: "试用清单\n清单便于搜索\n每周复查" },
+        { op: "add_node", node_id: "empty", parent_id: "root", title: "待补约束" },
+        { op: "add_node", node_id: "retire", parent_id: "root", title: "待清理的旧方向" },
+        { op: "add_node", node_id: "keep", parent_id: "retire", title: "保留这个想法" },
+        { op: "add_node", node_id: "discard", parent_id: "retire", title: "一同删除" },
+        { op: "upsert_relation", relation_id: "evidence-direction", from: node.node_id, to: "index", kind: "解释需求",
+          reason: "群消息下沉后难找，值得验证索引能否缩短找货时间。" },
+        { op: "upsert_relation", relation_id: "old-link", from: "discard", to: "keep", kind: "启发", reason: "旧方向关联。" },
+      ] }),
+      toolCall("ask-direction", "ask_user_questions", { questions }),
+      toolCall("stale-edit", "edit_canvas", { revision: 0, ops: [
+        { op: "replace_lines", node_id: "index", start_line: 1, end_line: 1, text: "旧版本不会生效" },
+      ] }),
     ];
   }
   if (last.tool_call_id === "stale-edit") {
     assert.equal(JSON.parse(last.content).error.code, "canvas_conflict");
     const { answers: { direction, audience, constraint } } = JSON.parse(input.messages.at(-2).content);
-    assert.ok(input.messages[0].content.includes(node.body), "Resuming must include the current canvas");
-    return [toolCall("revise-canvas", "edit_canvas", { revision: 1, nodes: [
-      { id: "goal-usability", parentId: "goal", title: direction.custom, body: constraint },
-      { id: "index", title: "先做本校试用清单" },
-      { id: "compare-flow", parentId: "validation", title: "回放找货路径",
-        body: `访谈${audience.choices.join("和")}。${audience.custom}` },
-    ] })];
+    assert.ok(input.messages[0].content.includes('"revision":1'));
+    assert.ok(!input.messages[0].content.includes(node.body), "The current canvas body must stay out of the system prompt");
+    const rename = { op: "update_node", node_id: "index", title: "先做本校试用清单" };
+    const replace = (start_line, end_line, text) => ({ op: "replace_lines", node_id: "index", start_line, end_line, text });
+    return [
+      toolCall("canvas-index", "read_canvas", { offset: 2, limit: 1 }),
+      toolCall("canvas-source", "read_canvas", { node_id: node.node_id }),
+      toolCall("canvas-lines", "read_canvas", { node_id: "index", offset: 2, limit: 1 }),
+      toolCall("missing-line", "edit_canvas", { revision: 1, ops: [rename, replace(5, 5, "清单支持筛选")] }),
+      toolCall("overlapping-lines", "edit_canvas", { revision: 1, ops: [
+        replace(1, 2, "清单支持筛选"), replace(2, 3, "支持筛选"),
+      ] }),
+      toolCall("invalid-move", "edit_canvas", { revision: 1, ops: [
+        { op: "move_node", node_id: "index", parent_id: "searchability" },
+      ] }),
+      toolCall("invalid-link", "edit_canvas", { revision: 1, ops: [
+        { op: "upsert_relation", relation_id: "bad-link", from: "index", to: "missing", kind: "支持", reason: "无效端点。" },
+      ] }),
+      toolCall("revise-canvas", "edit_canvas", { revision: 1, ops: [
+        rename, replace(2, 2, "清单支持筛选\n记录询价耗时"),
+        { op: "delete_lines", node_id: "index", start_line: 3, end_line: 3 },
+        { op: "insert_lines", node_id: "index", after_line: 3, text: "周五复查" },
+        { op: "insert_lines", node_id: "empty", after_line: 0, text: "  只访谈在校学生。\n" },
+        { op: "add_node", node_id: "goal-usability", parent_id: "root", title: direction.custom, body: constraint },
+        { op: "add_node", node_id: "compare-flow", parent_id: "index", title: "回放找货路径",
+          body: `访谈${audience.choices.join("和")}。${audience.custom}` },
+        { op: "delete_node", node_id: "retire" },
+        { op: "move_node", node_id: "keep", parent_id: "root" },
+      ] }),
+    ];
   }
   return [];
 }
@@ -90,20 +126,38 @@ function modelResponse(input, index) {
   const last = input.messages.at(-1);
   const user = input.messages.findLast(({ role }) => role === "user").content;
   let calls = [];
-  if (user === prompts.research || user.startsWith("我想做一个校内二手交易 App。")) {
+  if (user === prompts.stopSearch && last.role === "user") {
+    calls = [
+      toolCall("keep-edit", "edit_canvas", { revision: 0, ops: [
+        { op: "add_node", node_id: "kept", parent_id: "root", title: "已经写入" },
+      ] }),
+      searchCall("stop-search", "search_zhihu", prompts.stopSearch),
+    ];
+  } else if (user === prompts.research || user.startsWith("我想做一个校内二手交易 App。")) {
     calls = researchCalls(input, last);
   } else if (user === prompts.researchFollowUp) {
-    assert.ok(input.messages[0].content.includes("只验证二手教材好不好找"));
     assert.ok(input.messages[0].content.includes('"focusNodeId":"searchability"'));
     assert.ok(input.messages.some(({ role, tool_call_id }) => role === "tool" && tool_call_id === "ask-direction"));
+  } else if (user === prompts.rewrite && last.role === "user") {
+    calls = [
+      toolCall("invalid-rewrite", "rewrite_canvas", { revision: 2, title: "访谈计划",
+        nodes: [{ id: "interview", parentId: "missing", title: "找学生访谈" }], relations: [] }),
+      toolCall("rewrite-canvas", "rewrite_canvas", { revision: 2, title: "访谈计划",
+        nodes: [{ id: "interview", parentId: "root", title: "找学生访谈" }], relations: [] }),
+    ];
   } else if (user === prompts.success && last.role === "user") {
     calls = [searchCall("call-zhihu", "search_zhihu", "校园二手 微信群")];
   } else if (user === prompts.degraded && last.role === "user") {
     calls = [searchCall("call-empty", "search_zhihu", "自习室预约空结果")];
   } else if (user === prompts.degraded && last.tool_call_id === "call-empty") {
     calls = [searchCall("call-timeout", "search_web", "自习室预约超时")];
-  } else if (user === prompts.budget && last.role === "user") {
-    calls = [1, 2, 3, 4, 5].map((index) => searchCall(`call-${index}`, "search_zhihu", `预算测试 ${index}`));
+  } else if (user === prompts.repeatedSearch && (last.role === "user" || last.tool_call_id === "search-5")) {
+    const first = last.role === "user" ? 1 : 6;
+    const count = last.role === "user" ? 5 : 12;
+    calls = Array.from({ length: count }, (_, i) => {
+      const number = first + i;
+      return searchCall(`search-${number}`, "search_zhihu", `连续检索 ${number}`);
+    });
   }
   const message = calls.length
     ? { role: "assistant", content: null, tool_calls: calls }
@@ -133,6 +187,10 @@ function createModelMock(calls) {
       const spark = input.model === "spark-x2.6";
       assert.equal(request.url, spark ? "/v2/chat/completions" : "/v1/chat/completions");
       assert.equal(request.headers.authorization, spark ? "Bearer ideaprobe-test-spark" : "Bearer ideaprobe-test-llm");
+      if (input.messages.at(-1).content === prompts.stopModel) {
+        // Keep the response open until the app aborts the upstream request.
+        return;
+      }
       if (spark && input.messages.at(-1).content === "测试星火业务错误") {
         response.writeHead(200, { "Content-Type": "application/json" });
         response.end(JSON.stringify({ code: 101, message: "Fixture rejection" }));
@@ -165,7 +223,7 @@ async function startApp(dir, modelPort, code) {
       }
       if (init.headers.Authorization !== "Bearer ideaprobe-test-zhihu") throw new Error("Unexpected test credential");
       const query = url.searchParams.get("Query");
-      if (query === "自习室预约超时" && url.pathname.endsWith("/global_search")) {
+      if (query === "测试中止搜索" || (query === "自习室预约超时" && url.pathname.endsWith("/global_search"))) {
         // Reject on the Zhihu adapter's own timeout.
         return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }));
       }
@@ -257,7 +315,7 @@ async function readProbeStream(origin, cookie, input, onEvent = () => {}) {
     for (const line of lines.filter(Boolean)) {
       const event = JSON.parse(line);
       events.push(event);
-      onEvent(event);
+      await onEvent(event);
     }
   }
   assert.equal(buffer.trim(), "", "NDJSON must terminate with a newline");
@@ -282,7 +340,7 @@ function checkTrace(events, calls) {
     assert.ok(input.messages.some(({ role, content }) => role === "system" &&
       content.startsWith("你是 IdeaProbe 的研究搭档")));
     const toolNames = input.tools?.map((tool) => tool.function.name).sort();
-    assert.deepEqual(toolNames, (toolNames.includes("search_zhihu") ? [...searchTools, ...workspaceTools] : workspaceTools).sort());
+    assert.deepEqual(toolNames, [...searchTools, ...workspaceTools].sort());
     const finish = events.find(({ type, id: otherId }) => type === "model.finish" && id === otherId);
     assert.deepEqual(finish?.output, actual.output, "Inspector model response must equal mock model's actual response");
     assert.ok(finish.durationMs >= 0);
@@ -326,10 +384,12 @@ async function checkResearch(origin, cookie, otherCookie, calls) {
   const initialCanvas = saved[0].canvas;
   assert.equal(initialCanvas.idea, prompts.research);
   assert.equal(initialCanvas.revision, 1);
-  assert.equal(initialCanvas.nodes.length, 2);
+  assert.equal(initialCanvas.nodes.length, 6);
   const [block] = initialCanvas.nodes;
-  assert.equal(waiting.nodeId, "goal");
-  assert.deepEqual(initialCanvas.relations.map(({ from, to }) => [from, to]), [["searchability", "index"]]);
+  assert.equal(waiting.nodeId, "root");
+  assert.equal(block.parentId, "index");
+  assert.deepEqual(initialCanvas.relations.map(({ from, to, kind }) => [from, to, kind]),
+    [["searchability", "index", "解释需求"], ["discard", "keep", "启发"]]);
   assert.equal(block.id, "searchability");
   assert.equal(block.sources[0].url, "https://example.com/fixture-zhihu-1");
   assert.equal(block.sources[0].title, "群消息怎样才能更容易找到？");
@@ -381,10 +441,32 @@ async function checkResearch(origin, cookie, otherCookie, calls) {
   if (deepseek) assert.equal(resumed.reasoning_effort, "high");
   checkTrace([...beforeAnswer, ...afterAnswer], calls.splice(0));
   assert.equal(afterAnswer.filter(({ type }) => type === "assistant.delta").map(({ text }) => text).join(""), answers[prompts.research]);
-  const updated = afterAnswer.find(({ type }) => type === "canvas.update").canvas;
+  const revisions = afterAnswer.filter(({ type }) => type === "canvas.update");
+  assert.equal(revisions.length, 1, "Failed replacement batches must not advance the revision");
+  const updated = revisions[0].canvas;
+  const result = (callId) => {
+    const { id } = afterAnswer.find((event) => event.type === "tool.start" && event.callId === callId);
+    return afterAnswer.find((event) => event.type === "tool.finish" && event.id === id);
+  };
+  assert.equal(result("canvas-index").output.outline, "│  └─ [searchability] 群里找货费时");
+  assert.equal(result("canvas-index").output.next_offset, 3);
+  assert.match(result("canvas-source").output.sources[0].ref, /^source_/);
+  assert.equal(result("canvas-source").output.relations[0].id, "evidence-direction");
+  assert.equal(result("canvas-lines").output.body, "2  清单便于搜索");
+  assert.equal(result("canvas-lines").output.next_offset, 3);
+  assert.equal(result("missing-line").error.code, "invalid_canvas");
+  assert.match(result("missing-line").error.message, /第 2 项.*start_line.*1–3/);
+  assert.equal(result("overlapping-lines").error.code, "canvas_line_overlap");
+  assert.match(result("invalid-move").error.message, /形成循环/);
+  assert.match(result("invalid-link").error.message, /bad-link（index → missing）/);
   assert.equal(updated.revision, 2);
   assert.deepEqual(updated.nodes[0], block);
   assert.equal(updated.nodes.find(({ id }) => id === "index").title, "先做本校试用清单");
+  assert.equal(updated.nodes.find(({ id }) => id === "index").body, "试用清单\n清单支持筛选\n记录询价耗时\n周五复查");
+  assert.equal(updated.nodes.find(({ id }) => id === "empty").body, "  只访谈在校学生。\n");
+  assert.equal(updated.nodes.find(({ id }) => id === "keep").parentId, "root");
+  assert.ok(updated.nodes.every(({ id }) => id !== "retire" && id !== "discard"));
+  assert.deepEqual(updated.relations.map(({ id }) => id), ["evidence-direction"]);
   assert.ok(updated.nodes.some(({ title }) => title === reply.answers.direction.custom));
   assert.ok(updated.nodes.some(({ body }) => body.includes(reply.answers.audience.custom)));
   assert.equal((await post(origin, "/api/probe", reply, cookie)).status, 409);
@@ -416,18 +498,69 @@ async function checkResearch(origin, cookie, otherCookie, calls) {
   assert.deepEqual((await afterFollowUp.json()).conversation.turns.map(({ message }) => message),
     [prompts.research, prompts.researchFollowUp]);
 
+  const rewritten = await readProbe(origin, cookie, { conversationId, message: prompts.rewrite });
+  checkTrace(rewritten, calls.splice(0));
+  const rewrittenCanvases = rewritten.filter(({ type }) => type === "canvas.update");
+  assert.equal(rewritten.filter(({ type, error }) => type === "tool.finish" && error?.code === "invalid_canvas").length, 1);
+  assert.equal(rewrittenCanvases.length, 1, "Only a valid rewrite may replace the canvas");
+  const { canvas: rewrittenCanvas } = rewrittenCanvases[0];
+  assert.equal(rewrittenCanvas.revision, 3);
+  assert.equal(rewrittenCanvas.idea, "访谈计划");
+  assert.deepEqual(rewrittenCanvas.nodes.map(({ id }) => id), ["interview"]);
+  assert.deepEqual(rewrittenCanvas.relations, []);
+  const afterRewrite = await request(origin, detailPath, cookie);
+  assert.deepEqual((await afterRewrite.json()).conversation.canvas, rewrittenCanvas);
+
   const removed = await request(origin, history, cookie, "DELETE", { id: conversationId });
   assert.ok(removed.ok, await removed.text());
   assert.equal((await request(origin, detailPath, cookie)).status, 404);
   const remaining = await request(origin, history, cookie);
   assert.equal(remaining.status, 200);
   assert.ok(!(await remaining.json()).conversations.some(({ id }) => id === conversationId));
-  console.log("PASS  导图事务、跨枝关系、原工具调用恢复、自定义答案、节点聚焦与历史管理");
+  console.log("PASS  自由分支、同枝连线、分页读图、按行批量编辑、子树删除、失败回滚与整图重写");
+}
+
+async function checkStop(origin, cookie, otherCookie, calls) {
+  for (const [message, eventType] of [[prompts.stopModel, "model.start"], [prompts.stopSearch, "tool.start"]]) {
+    let target;
+    let sent = false;
+    const events = await readProbeStream(origin, cookie, { message }, async (event) => {
+      if (event.type === "run.start") target = { conversationId: event.conversationId, runId: event.runId };
+      if (event.type !== eventType || (eventType === "tool.start" && event.name !== "search_zhihu")) return;
+      assert.ok(target.runId);
+      const detail = `/api/conversations?id=${target.conversationId}`;
+      const { conversation } = await (await request(origin, detail, cookie)).json();
+      assert.equal(conversation.activeRunId, target.runId);
+      assert.equal((await request(origin, "/api/probe", otherCookie, "DELETE", target)).status, 404);
+      assert.equal((await request(origin, "/api/probe", cookie, "DELETE", { ...target, runId: "stale" })).status, 200);
+      const current = (await (await request(origin, detail, cookie)).json()).conversation;
+      assert.equal(current.status, "running", "An unrelated run ID cannot stop the active request");
+      assert.equal((await request(origin, "/api/probe", cookie, "DELETE", target)).status, 200);
+      sent = true;
+    });
+    assert.ok(sent);
+    assert.equal(events.at(-1).type, "run.stopped");
+    assert.ok(!events.some(({ type }) => type === "run.error" || type === "run.end"));
+    const getDetail = () => request(origin, `/api/conversations?id=${target.conversationId}`, cookie);
+    const { conversation } = await (await getDetail()).json();
+    assert.equal(conversation.status, "ready");
+    assert.equal(conversation.activeRunId, undefined);
+    assert.equal(conversation.turns.at(-1).events.at(-1).type, "run.stopped");
+    if (eventType === "tool.start") assert.equal(conversation.canvas.nodes[0].id, "kept");
+    calls.length = 0;
+    await readProbe(origin, cookie, { message: prompts.followUp, conversationId: target.conversationId });
+    assert.deepEqual(calls[0].input.messages.filter(({ role }) => role === "user").map(({ content }) => content),
+      [prompts.followUp], "The stopped input should stay out of the next model turn");
+    calls.length = 0;
+  }
+  console.log("PASS  停止模型与搜索、保留已提交的导图改动，并立即允许发送新一轮");
 }
 
 async function main() {
-  // Node resolves the workspace dependencies from this isolated child directory.
-  const dir = await mkdtemp(join(project, "node_modules", ".ideaprobe-smoke-"));
+  // Keep the copied app outside node_modules so webpack transpiles its TypeScript.
+  const buildDir = join(project, ".next");
+  await mkdir(buildDir, { recursive: true });
+  const dir = await mkdtemp(join(buildDir, "ideaprobe-smoke-"));
   const calls = [];
   const mock = createModelMock(calls);
   let app;
@@ -524,26 +657,24 @@ async function main() {
     assert.equal(failed.error?.code, "upstream_timeout");
     console.log("PASS  搜空 → 换词 → 超时 → 收尾；超时前可看到调用已发出");
 
-    const budget = await readProbe(origin, cookie, { message: prompts.budget });
-    assert.equal(calls.length, 2);
-    assert.deepEqual(calls[0].input.tools.map(({ function: { name } }) => name).sort(), [...searchTools, ...workspaceTools].sort());
-    assert.deepEqual(calls[1].input.tools.map(({ function: { name } }) => name).sort(), [...workspaceTools].sort());
-    checkTrace(budget, calls.splice(0));
-    const budgetResults = budget.filter(({ type }) => type === "tool.finish");
-    assert.equal(budgetResults.filter(({ output }) => output).length, 4);
-    assert.equal(budgetResults.filter(({ error }) => error?.code === "search_budget").length, 1);
-    console.log("PASS  并行查询超出预算时只执行前四次，模型使用已有结果收尾");
+    const repeatedSearch = await readProbe(origin, cookie, { message: prompts.repeatedSearch });
+    assert.equal(calls.length, 3);
+    checkTrace(repeatedSearch, calls.splice(0));
+    const searchResults = repeatedSearch.filter(({ type }) => type === "tool.finish");
+    assert.equal(searchResults.length, 17);
+    assert.ok(searchResults.every(({ output, error }) => Array.isArray(output?.items) && !error));
+    console.log("PASS  同一轮两批共 17 次搜索均成功，搜索工具持续可用");
 
     if (deepseek) {
-      for (const [reasoningLevel, effort, tokens] of [["off", "none", 2048], ["low", "low", 8192], [undefined, undefined, 8192]]) {
+      for (const [reasoningLevel, effort, tokens] of [["off", "none", 2048], ["low", "low", 8192], [undefined, "high", 8192]]) {
         const events = await readProbe(origin, otherCookie, { message: prompts.followUp, reasoningLevel });
         assert.equal(calls[0].input.reasoning_effort, effort);
         assert.equal("reasoning_effort" in calls[0].input, effort !== undefined);
         assert.equal(calls[0].input.max_tokens, tokens);
-        assert.equal(events.find(({ type }) => type === "model.start").reasoning.id, reasoningLevel ?? "default");
+        assert.equal(events.find(({ type }) => type === "model.start").reasoning.id, reasoningLevel ?? "high");
         checkTrace(events, calls.splice(0));
       }
-      console.log("PASS  DeepSeek 各档位、恢复默认、同轮及跨轮推理上下文");
+      console.log("PASS  DeepSeek 具体档位、同轮及跨轮推理上下文");
 
       const truncated = await post(origin, "/api/probe", { message: "测试截断", reasoningLevel: "max" }, otherCookie);
       assert.equal(truncated.status, 200);
@@ -594,6 +725,10 @@ async function main() {
     const researchCookie = researchLogin.headers.getSetCookie()[0]?.split(";", 1)[0];
     assert.ok(researchCookie);
     await checkResearch(origin, researchCookie, otherCookie, calls);
+    const stopLogin = await post(origin, "/api/session", { code });
+    const stopCookie = stopLogin.headers.getSetCookie()[0]?.split(";", 1)[0];
+    assert.ok(stopCookie);
+    await checkStop(origin, stopCookie, otherCookie, calls);
 
     if (process.argv.includes("--serve")) {
       console.log(`模拟演示地址 ${origin}，临时访问码 ${code}`);

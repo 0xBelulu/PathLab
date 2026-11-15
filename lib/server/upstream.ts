@@ -19,7 +19,8 @@ export function invalidUpstream(provider: string) {
 }
 
 export async function upstreamJson(provider: string, url: URL, init: RequestInit, timeoutMs: number) {
-  const signal = AbortSignal.timeout(timeoutMs);
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   try {
     const response = await fetch(url, { ...init, cache: "no-store", redirect: "error", signal });
     if (!response.ok) {
@@ -28,6 +29,7 @@ export async function upstreamJson(provider: string, url: URL, init: RequestInit
     }
     return await response.json() as unknown;
   } catch (error) {
+    init.signal?.throwIfAborted();
     if (error instanceof ApiError) throw error;
     if (signal.aborted) throw new ApiError(504, "upstream_timeout", `${provider}响应超时，请稍后重试。`);
     if (error instanceof SyntaxError) throw invalidUpstream(provider);

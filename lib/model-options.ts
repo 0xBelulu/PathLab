@@ -11,8 +11,16 @@ export type ModelCatalog = { models: ModelOptions[]; defaultId?: string; error?:
 
 export type ModelSelection = { modelId: string; reasoningLevel: string | null };
 
+export function defaultReasoning(model: Pick<ModelOptions, "reasoningLevels" | "defaultReasoningLevel">) {
+  return model.reasoningLevels.find(({ id }) => id === model.defaultReasoningLevel) ?? model.reasoningLevels[0];
+}
+
 export function configuredSelection(model: ModelOptions): ModelSelection {
-  const levels = model.reasoningLevels;
-  const level = levels.find(({ id }) => id === model.defaultReasoningLevel) ?? levels[0];
-  return { modelId: model.id, reasoningLevel: level?.id ?? null };
+  return { modelId: model.id, reasoningLevel: defaultReasoning(model)?.id ?? null };
+}
+
+export function concreteSelection(selection: ModelSelection, models: ModelOptions[]): ModelSelection {
+  if (selection.reasoningLevel !== null) return selection;
+  const model = models.find(({ id }) => id === selection.modelId);
+  return model ? configuredSelection(model) : selection;
 }
