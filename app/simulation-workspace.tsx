@@ -30,33 +30,39 @@ function ChoiceButton({ nodeId, choice, pending, expanded, enabled, onFocus, onE
   );
 }
 
-function Scene({ node, nodes, actions, depth, actionLabel }: {
-  node: SimulationNode; nodes: ReadonlyMap<string, SimulationNode>; actions: Actions; depth: number; actionLabel?: string;
+function Scene({ node, nodes, actions, depth, actionLabel, profile }: {
+  node: SimulationNode; nodes: ReadonlyMap<string, SimulationNode>; actions: Actions; depth: number; actionLabel?: string; profile?: string;
 }) {
   const descendants = node.choices.filter(({ id }) => nodes.has(id) || actions.pending.has(id) || actions.errors.has(id));
   return (
     <article className={`path-node ${actions.selected === node.id ? "path-selected" : ""}`} id={`scene-${node.id}`}>
-      <div className="path-scene">
-        {actionLabel && <p className="path-action">{actionLabel}</p>}
-        <h2><button type="button" onClick={() => actions.onFocus(node.id)}>{node.title}</button></h2>
-        <p className="path-story">{node.scene}</p>
-        {node.search === "searching" && <p className="path-source-status" role="status">正在找相似经历…</p>}
-        {node.search === "error" && <div className="path-source-status">
-          <span role="status">{node.searchError}</span>
-          <button className="path-link" type="button" onClick={() => actions.onSearch(node.id)}>重试知乎搜索</button>
-        </div>}
-        {node.search === "ready" && !node.experiences.length && <p className="path-source-status">这一步暂时没有找到相关经历。</p>}
-        {node.experiences.length > 0 && <details className="path-matches">
-          <summary>相似经历 · {node.experiences.length}</summary>
-          <ul>{node.experiences.map((experience) => <li key={experience.id}>
-            <button className="path-link" type="button" onClick={() => actions.onExperience({ nodeId: node.id, experienceId: experience.id })}>
-              {experience.title}
-            </button>
-            <span className="path-match-credit">{experience.author || "知乎"}{" · "}
-              <a href={experience.url} target="_blank" rel="noreferrer">原文 ↗</a>
-            </span>
-          </li>)}</ul>
-        </details>}
+      <div className="path-scene-group">
+        <div className="path-scene">
+          <p className="path-action">{actionLabel ?? "开场情景"}</p>
+          <h2><button type="button" onClick={() => actions.onFocus(node.id)}>{node.title}</button></h2>
+          <p className="path-story">{node.scene}</p>
+          {node.search === "searching" && <p className="path-source-status" role="status">正在找相似经历…</p>}
+          {node.search === "error" && <div className="path-source-status">
+            <span role="status">{node.searchError}</span>
+            <button className="path-link" type="button" onClick={() => actions.onSearch(node.id)}>重试知乎搜索</button>
+          </div>}
+          {node.search === "ready" && !node.experiences.length && <p className="path-source-status">这一步暂时没有找到相关经历。</p>}
+          {node.experiences.length > 0 && <details className="path-matches">
+            <summary>相似经历 · {node.experiences.length}</summary>
+            <ul>{node.experiences.map((experience) => <li key={experience.id}>
+              <button className="path-link" type="button" onClick={() => actions.onExperience({ nodeId: node.id, experienceId: experience.id })}>
+                {experience.title}
+              </button>
+              <span className="path-match-credit">{experience.author || "知乎"}{" · "}
+                <a href={experience.url} target="_blank" rel="noreferrer">原文 ↗</a>
+              </span>
+            </li>)}</ul>
+          </details>}
+        </div>
+        {depth === 0 && <aside className="path-profile" aria-label="用户画像">
+          <h2>用户画像</h2>
+          <p className="path-story">{profile || "暂无已确认的画像信息。"}</p>
+        </aside>}
       </div>
       <ul className="path-choices" aria-label="接下来的三个选择">
         {node.choices.map((choice) => <li key={choice.id}>
@@ -96,10 +102,10 @@ export function SimulationCanvas({ simulation, waiting, ...actions }: Actions & 
       {root && <p>悬停或聚焦圆点，可以先看看下一步。</p>}
     </header>
     {root
-      ? <Scene node={root} nodes={nodes} actions={actions} depth={0} />
+      ? <Scene node={root} nodes={nodes} actions={actions} depth={0} profile={simulation.profile} />
       : <div className="path-opening">
         <h1>先走一段，再做决定。</h1>
-        <p>{waiting ? "回答主对话里的问题，确定从哪里开始。" : "你的第一个选择会出现在这里。"}</p>
+        <p>{waiting ? "回答主对话里的问题，再一起确定画像和开场。" : "你的开场情景和画像会出现在这里。"}</p>
       </div>}
   </section>;
 }

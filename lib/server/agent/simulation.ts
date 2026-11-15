@@ -47,6 +47,8 @@ const choiceSchema = {
   additionalProperties: false,
 };
 const text = { type: "string" };
+const profileLimit = 600;
+const profileKey = "global/both";
 const id = { type: "string", description: "节点 ID。开场节点为 root。" };
 
 export const simulationTools = [
@@ -54,14 +56,16 @@ export const simulationTools = [
     type: "function" as const,
     function: {
       name: "start_simulation",
-      description: "提交起始场景和同一次拟出的三个走法。每个会话只开局一次。",
+      description: "在厘清关键条件后，一次提交用户画像、开场情景和三个走法。每个会话只开局一次。",
       parameters: {
         type: "object",
         properties: {
-          title: text, scene: text,
+          title: { ...text, description: "要做的决定或具体场合，用短标题。" },
+          scene: { ...text, description: "一两句。把镜头放在要做决定的此刻，例如收到催答复的消息、准备回信、即将开口。只带一条必要背景，停在用户要采取行动之前。" },
+          profile: { ...text, maxLength: profileLimit, description: "用户已确认且会改变走法的现实条件、优先事项和仍未确定的限制。用 2–4 行简短的自然语言，信息少时可以更短。" },
           choices: { type: "array", items: choiceSchema, minItems: 3, maxItems: 3 },
         },
-        required: ["title", "scene", "choices"], additionalProperties: false,
+        required: ["title", "scene", "profile", "choices"], additionalProperties: false,
       },
     },
   },
@@ -69,7 +73,7 @@ export const simulationTools = [
     type: "function" as const,
     function: {
       name: "update_context",
-      description: "保存完整的自然语言笔记。覆盖同一范围和读者的上一版笔记，保留其中仍然有效的内容。需要全局生效时用 global；局部假设用现有节点 ID。传空文本可以清除旧笔记。读者可为 both、branch 或 compare。",
+      description: "保存完整的自然语言笔记。覆盖同一范围和读者的上一版笔记，保留其中仍然有效的内容。需要全局生效时用 global；局部假设用现有节点 ID。传空文本可以清除旧笔记。global + both 会更新画布上的用户画像，只写本次决定相关的已知情况和偏好。写给特定 Agent 的指导使用 branch 或 compare。",
       parameters: {
         type: "object",
         properties: { scope: { ...id, description: "global 或现有节点 ID" }, audience: { type: "string", enum: ["both", "branch", "compare"] }, text },
@@ -91,8 +95,10 @@ const evidenceRule = "模拟场景可以虚构，须和知乎来源分开。用�
 const choiceRule = "一起拟出三个从当前时刻出发、用户还没做过的行动。先比较它们各自引出的下一道难题，再提交；把标题遮住时，仍应看得出三个走法的区别。每个预告一两句，检索词针对该预告里的具体处境，使用通用描述。";
 export const mainPrompt = [
   "你是 PathLab 的主对话助手。帮用户把人生的犹豫落成眼下可作的一个决定。允许彼此不同的价值取舍。",
-  "只有不同的回答会实质改变开场或走法时，才用 ask_user_questions 问一个关键问题。起点足够明确就用 start_simulation 提交开场和三个待展开的走法，不提前展开未来。",
-  "用户补充或纠正信息时，用 update_context 保存一段自然语言笔记。区分用户确认的现实条件、某条路线里的假设，以及写给某个角色的指导。局部假设绑定对应节点。工具输入是该范围和读者的完整笔记，保留其中仍有效的内容。当前笔记可从上下文或 read_path 读取。",
+  "开局时，用户通常只讲了困境。先用 ask_user_questions 一次问 1–3 个会实质改变走法的问题，通常问两个。优先确认硬约束、真实可行的选项或用户在乎的取舍。复用用户已经给出的答案。",
+  "收到回答后，用 start_simulation 一起提交用户画像、开场和三个走法。用户已经说清关键条件，或明确希望直接开始时，可以立即开局；其余尚未确定的信息按未确定处理。",
+  "画像只记对这次决定有影响的已知事实和用户明确表达的偏好，用 2–4 行自然语言；信息少就少写。保留「可能」「尚未确认」等限定。开场一两句，把镜头放在用户要行动的此刻。先写一个具体触发点，再停在做决定之前。最多带一条必要背景。画像已展示的个人情况、喜欢什么、谈到哪一步均留在画像。比如：「周五就要答复。你打开招聘方的邮件，准备给出回复。」其余条件放画像，三个行动只放 choices。不要替用户建议怎么选，也不要补写他们有过或没过的沟通。开场提交后，用一句话引导用户选择。",
+  "用户补充或纠正现实信息时，通过 update_context 的 global + both 更新画像。区分用户确认的现实条件、某条路线里的假设，以及写给某个角色的指导。局部假设绑定对应节点。工具输入是该范围和读者的完整笔记，保留其中仍有效的内容。当前笔记可从上下文或 read_path 读取。",
   "当用户问起一条已展开的路，用 read_path 读取细节，再简短回应。展开由用户在画布上选择。",
   "有取舍的具体生活场景优先。用户没指定终点时，从眼下决定开始。",
   choiceRule, evidenceRule,
@@ -180,7 +186,8 @@ function notesText(simulation: Simulation, path: SimulationNode[], role: Audienc
   return relevantNotes(simulation, path, role).filter(({ text }) => text).sort((a, b) => a.version - b.version).map((note) => {
     const scope = note.scope === "global" ? "全局" : simulation.nodes.get(note.scope)?.title ?? "本路径";
     const audience = note.audience === "branch" ? "分支" : note.audience === "compare" ? "对比" : "共享";
-    return `【${scope} · ${audience}】${note.text}`;
+    const label = note.scope === "global" && note.audience === "both" ? "用户画像" : scope + " · " + audience;
+    return `【${label}】${note.text}`;
   }).join("\n");
 }
 
@@ -245,6 +252,7 @@ export function comparisonKey(nodeId: string, experienceId: string) {
 export function snapshot(simulation: Simulation): SimulationView {
   return {
     revision: simulation.revision,
+    profile: simulation.notes.get(profileKey)?.text || undefined,
     nodes: [...simulation.nodes.values()].map((node) => {
       if (!node.experiences.length) return node;
       const stamp = contextStamp(simulation, pathTo(simulation, node.id), "compare");
@@ -257,11 +265,26 @@ export function snapshot(simulation: Simulation): SimulationView {
   };
 }
 
+function normalizeProfile(text: string) {
+  return text.replaceAll("\\n", "\n").trim();
+}
+
+function saveNote(simulation: Simulation, scope: string, audience: Audience, text: string) {
+  const key = scope + "/" + audience;
+  if ((simulation.notes.get(key)?.text ?? "") !== text) {
+    simulation.notes.set(key, { scope, audience, text, version: ++simulation.noteVersion });
+    return true;
+  }
+}
+
 export function callSimulationTool(name: string, simulation: Simulation, fields?: Record<string, unknown>) {
   if (name === "start_simulation") {
     if (simulation.nodes.size) throw new ApiError(409, "already_started", "预演已经开始。新的决定请另开预演。");
     const root = parseScene(fields, "root");
+    const profileInput = fields?.profile;
+    const profile = requiredText(typeof profileInput === "string" ? normalizeProfile(profileInput) : profileInput, profileLimit, "用户画像 profile");
     simulation.nodes.set(root.id, root);
+    saveNote(simulation, "global", "both", profile);
     touch(simulation);
     return { nodeId: root.id, title: root.title, choices: root.choices.map(({ id: choiceId, label }) => ({ id: choiceId, label })) };
   }
@@ -282,12 +305,12 @@ export function callSimulationTool(name: string, simulation: Simulation, fields?
     if ((audience !== "both" && audience !== "branch" && audience !== "compare") || typeof value !== "string" || value.length > 4000) {
       throw new ApiError(400, "invalid_context", "请给出笔记读者和不超过 4000 字的文本。");
     }
-    const key = scope + "/" + audience;
-    const content = value.trim();
-    if ((simulation.notes.get(key)?.text ?? "") !== content) {
-      simulation.notes.set(key, { scope, audience, text: content, version: ++simulation.noteVersion });
-      touch(simulation);
+    const updatesProfile = scope === "global" && audience === "both";
+    const content = updatesProfile ? normalizeProfile(value) : value.trim();
+    if (updatesProfile && content.length > profileLimit) {
+      throw new ApiError(400, "profile_too_long", "用户画像最多 600 字，只保留会改变选择的条件。");
     }
+    if (saveNote(simulation, scope, audience, content)) touch(simulation);
     return { scope, audience, text: content };
   }
   throw new ApiError(400, "unknown_tool", "模型请求了未注册的预演工具。");

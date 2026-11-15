@@ -4,6 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 const initial = "我拿到了想要的外地工作，但接下来一年我们只能异地。";
 const correction = "我刚确认，对方两年内不能搬。";
 const initialNote = "伴侣半年后可能搬到同一座城市。";
+const initialProfile = initialNote + "\n入职日期最多可以推迟两个月。";
 const latestNote = "伴侣两年内不能搬到同一座城市。";
 const rootChoices = [
   { label: "接下 offer", preview: "对方希望你来一趟，恰好撞上你的项目机会。", query: "测试异地轮流见面" },
@@ -16,7 +17,7 @@ export const simulationFixture = { holdBranch: false };
 export function simulationResponse(input, index, toolCall) {
   const system = input.messages[0]?.content ?? "";
   const last = input.messages.at(-1);
-  const opening = { title: "周五前答复", scene: "你很想接下外地工作，伴侣也希望留在现在的城市。", choices: rootChoices };
+  const opening = { title: "周五前答复", scene: "周五下午，招聘方在等你答复。你得决定什么时候、用什么条件答应。", profile: initialProfile.replaceAll("\n", "\\n"), choices: rootChoices };
   const openingCall = (id, args) => toolCall(id, "start_simulation", args);
   let content = null;
   let calls = [];
@@ -26,15 +27,15 @@ export function simulationResponse(input, index, toolCall) {
       ["ask_user_questions", "read_path", "start_simulation", "update_context"]);
     if (last.role === "user" && last.content.startsWith(initial)) {
       calls = [toolCall("ask-relocation", "ask_user_questions", {
-        questions: [{ id: "relocation", type: "text", question: "未来有没有可能在同一个城市？" }],
+        questions: [
+          { id: "relocation", type: "text", question: "未来有没有可能在同一个城市？" },
+          { id: "flexibility", type: "text", question: "可以争取推迟多久入职？" },
+        ],
       })];
     } else if (last.tool_call_id === "ask-relocation") {
-      assert.deepEqual(JSON.parse(last.content).answers, { relocation: "半年后可能搬" });
-      calls = [
-        toolCall("initial-note", "update_context", { scope: "global", audience: "both", text: initialNote }),
-        openingCall("bad-json", opening),
-      ];
-      calls[1].function.arguments = JSON.stringify(opening).replace(opening.scene, '你说"这一年异地"让你为难。');
+      assert.deepEqual(JSON.parse(last.content).answers, { relocation: "半年后可能搬", flexibility: "最多两个月" });
+      calls = [openingCall("bad-json", opening)];
+      calls[0].function.arguments = JSON.stringify(opening).replace(opening.scene, '你说"这一年异地"让你为难。');
     } else if (last.tool_call_id === "bad-json") {
       const { error } = JSON.parse(last.content);
       assert.equal(error.code, "invalid_tool_json");
@@ -92,18 +93,24 @@ export function simulationResponse(input, index, toolCall) {
 export async function verifySimulation({ origin, cookie, calls, post, request, readEvents, readProbeStream }) {
   const waiting = await readProbeStream(origin, cookie, { mode: "simulation", message: initial });
   assert.equal(waiting.at(-1).type, "run.waiting");
+  assert.equal(waiting.at(-1).questions.length, 2);
+  assert.deepEqual(waiting.find(({ type }) => type === "simulation.update").simulation.nodes, []);
+  assert.equal(waiting.find(({ type }) => type === "simulation.update").simulation.profile, undefined);
   assert.equal(waiting.find(({ type }) => type === "model.start").role, "main");
   const conversationId = waiting[0].conversationId;
   const payload = { conversationId };
   const simulation = (events) => events.findLast(({ type }) => type === "simulation.update").simulation;
   const initialSetup = await readProbeStream(origin, cookie, {
-    ...payload, questionId: waiting.at(-1).id, answers: { relocation: "半年后可能搬" },
+    ...payload, questionId: waiting.at(-1).id, answers: { relocation: "半年后可能搬", flexibility: "最多两个月" },
   });
   assert.equal(initialSetup.at(-1).type, "run.end");
   const syntaxCall = initialSetup.find(({ type, callId }) => type === "tool.start" && callId === "bad-json");
   assert.match(syntaxCall.input, /"这一年异地"/, "The trace should retain the malformed raw input");
   assert.equal(initialSetup.find(({ type, id }) => type === "tool.finish" && id === syntaxCall.id).error.code, "invalid_tool_json");
-  const root = simulation(initialSetup).nodes[0];
+  const opened = simulation(initialSetup);
+  const root = opened.nodes[0];
+  assert.equal(opened.profile, initialProfile);
+  assert.equal(initialSetup.filter((event) => event.simulation?.profile).length, 1);
   assert.deepEqual(root.choices.map(({ label, preview, query }) => ({ label, preview, query })), rootChoices);
   const [first, second, third] = root.choices;
   const startExpansion = (nodeId, choiceId) => post(origin, "/api/probe/expand", { ...payload, nodeId, choiceId }, cookie).then(readEvents);
@@ -154,6 +161,8 @@ export async function verifySimulation({ origin, cookie, calls, post, request, r
   try {
     const updated = await readProbeStream(origin, cookie, { ...payload, message: correction });
     assert.equal(updated.at(-1).type, "run.end");
+    assert.equal(simulation(updated).profile, latestNote);
+    assert.equal(simulation(updated).nodes[0].scene, root.scene);
     assert.equal(simulation(updated).nodes.find(({ id }) => id === first.id).experiences[0].comparison, undefined);
   } finally {
     blocked.releaseSimulation();

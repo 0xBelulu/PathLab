@@ -30,4 +30,4 @@ export type SimulationTrace = {
   error?: ProbeError;
   cache?: { hit?: number; miss?: number };
 };
-export type SimulationView = { revision: number; nodes: SimulationNode[]; traces: SimulationTrace[] };
+export type SimulationView = { revision: number; profile?: string; nodes: SimulationNode[]; traces: SimulationTrace[] };
