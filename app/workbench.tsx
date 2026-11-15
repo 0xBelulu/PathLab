@@ -305,6 +305,8 @@ function statusText(call: Call, ended: boolean) {
   if (call.error) return call.error.code.includes("timeout") ? "超时" : "失败";
   if (call.kind === "tool" && call.questions && !ended && call.durationMs === undefined) return "等待回答";
   if (call.durationMs === undefined) return ended ? "中断" : "进行中";
+  const warnings = call.kind === "tool" && record(call.output)?.warnings;
+  if (Array.isArray(warnings) && warnings.length) return "完成 · 有提示";
   const items = call.kind === "tool" ? resultItems(call.output) : undefined;
   return items ? `${items.length} 条结果` : "完成";
 }

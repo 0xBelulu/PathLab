@@ -14,6 +14,7 @@ type Profile = {
   maxProbeTokens: (level: string | undefined) => number;
   modelTimeoutMs: number;
   runTimeoutMs: number;
+  recoverCanvasCalls?: boolean;
   responseError?: (payload: Record<string, unknown>) => ApiError | undefined;
 };
 
@@ -34,6 +35,7 @@ const profiles = {
   },
   deepseek: {
     baseUrl: "https://api.deepseek.com",
+    recoverCanvasCalls: true,
     tokenField: "max_tokens",
     reasoningLevels: [
       { id: "off", label: "关闭" },

@@ -22,6 +22,8 @@ const prompts = {
   research: "研究校内二手交易 App",
   researchFollowUp: "继续这份研究，怎么招募访谈对象？",
   rewrite: "推翻这张图，重做成访谈计划。",
+  rawCanvasCall: "测试正文里的导图调用",
+  partialCanvasCall: "测试截断的导图调用",
 };
 const answers = {
   [prompts.success]: "材料支持群消息不易查找，迁移意愿仍需验证。",
@@ -31,6 +33,8 @@ const answers = {
   [prompts.research]: "已按你的回答更新导图。",
   [prompts.researchFollowUp]: "可以从本校的二手交易群招募买家和卖家。",
   [prompts.rewrite]: "已把导图重做成访谈计划。",
+  [prompts.rawCanvasCall]: "已写入节点。",
+  [prompts.partialCanvasCall]: "已重试并写入节点。",
 };
 const searchTools = ["search_web", "search_zhihu"];
 const workspaceTools = ["ask_user_questions", "edit_canvas", "read_canvas", "rewrite_canvas"];
@@ -57,18 +61,19 @@ function researchCalls(input, last) {
   if (last.tool_call_id === "research-search") {
     const { ref } = JSON.parse(last.content).items[0];
     assert.ok(ref, "A retrieved source must expose its ref to the model");
-    return [toolCall("unverified-source", "edit_canvas", { revision: 0, ops: [
-      { op: "add_node", node_id: "temporary", parent_id: "root", title: "必须一起回滚" },
-      { ...node, source_ids: ["made-up-source"] },
+    return [toolCall("unverified-source", "edit_canvas", { ops: [
+      { op: "unrecognized" },
+      { ...node, source_ids: ["made-up-source", ref], extra: "应被忽略" },
     ] })];
   }
-  const search = input.messages.findLast(({ tool_call_id }) => tool_call_id === "research-search");
-  const { ref } = JSON.parse(search.content).items[0];
   if (last.tool_call_id === "unverified-source") {
-    assert.equal(JSON.parse(last.content).error.code, "invalid_source");
+    const { revision, warnings } = JSON.parse(last.content);
+    assert.equal(revision, 1);
+    assert.deepEqual(warnings.map(({ index, code }) => [index, code]),
+      [[1, "invalid_canvas"], [2, "invalid_canvas"], [2, "invalid_source"]]);
     return [
       toolCall("write-evidence", "edit_canvas", { revision: 0, ops: [
-        { ...node, source_ids: [ref] },
+        { op: "move_node", node_id: node.node_id, parent_id: node.parent_id },
         { op: "add_node", node_id: "index", parent_id: "root", title: "做一个可搜索清单", body: "试用清单\n清单便于搜索\n每周复查" },
         { op: "add_node", node_id: "empty", parent_id: "root", title: "待补约束" },
         { op: "add_node", node_id: "retire", parent_id: "root", title: "待清理的旧方向" },
@@ -87,7 +92,7 @@ function researchCalls(input, last) {
   if (last.tool_call_id === "stale-edit") {
     assert.equal(JSON.parse(last.content).error.code, "canvas_conflict");
     const { answers: { direction, audience, constraint } } = JSON.parse(input.messages.at(-2).content);
-    assert.ok(input.messages[0].content.includes('"revision":1'));
+    assert.ok(input.messages[0].content.includes('"revision":2'));
     assert.ok(!input.messages[0].content.includes(node.body), "The current canvas body must stay out of the system prompt");
     const rename = { op: "update_node", node_id: "index", title: "先做本校试用清单" };
     const replace = (start_line, end_line, text) => ({ op: "replace_lines", node_id: "index", start_line, end_line, text });
@@ -95,18 +100,15 @@ function researchCalls(input, last) {
       toolCall("canvas-index", "read_canvas", { offset: 2, limit: 1 }),
       toolCall("canvas-source", "read_canvas", { node_id: node.node_id }),
       toolCall("canvas-lines", "read_canvas", { node_id: "index", offset: 2, limit: 1 }),
-      toolCall("missing-line", "edit_canvas", { revision: 1, ops: [rename, replace(5, 5, "清单支持筛选")] }),
-      toolCall("overlapping-lines", "edit_canvas", { revision: 1, ops: [
-        replace(1, 2, "清单支持筛选"), replace(2, 3, "支持筛选"),
-      ] }),
-      toolCall("invalid-move", "edit_canvas", { revision: 1, ops: [
+      toolCall("missing-line", "edit_canvas", { revision: 2, ops: [rename, replace(5, 5, "清单支持筛选")] }),
+      toolCall("invalid-move", "edit_canvas", { revision: 3, ops: [
         { op: "move_node", node_id: "index", parent_id: "searchability" },
       ] }),
-      toolCall("invalid-link", "edit_canvas", { revision: 1, ops: [
+      toolCall("invalid-link", "edit_canvas", { revision: 3, ops: [
         { op: "upsert_relation", relation_id: "bad-link", from: "index", to: "missing", kind: "支持", reason: "无效端点。" },
       ] }),
-      toolCall("revise-canvas", "edit_canvas", { revision: 1, ops: [
-        rename, replace(2, 2, "清单支持筛选\n记录询价耗时"),
+      toolCall("revise-canvas", "edit_canvas", { revision: 3, ops: [
+        replace(2, 2, "清单支持筛选\n记录询价耗时"), replace(2, 3, "重叠的改动"),
         { op: "delete_lines", node_id: "index", start_line: 3, end_line: 3 },
         { op: "insert_lines", node_id: "index", after_line: 3, text: "周五复查" },
         { op: "insert_lines", node_id: "empty", after_line: 0, text: "  只访谈在校学生。\n" },
@@ -126,6 +128,7 @@ function modelResponse(input, index) {
   const last = input.messages.at(-1);
   const user = input.messages.findLast(({ role }) => role === "user").content;
   let calls = [];
+  let rawCanvasCall;
   if (user === prompts.stopSearch && last.role === "user") {
     calls = [
       toolCall("keep-edit", "edit_canvas", { revision: 0, ops: [
@@ -140,11 +143,22 @@ function modelResponse(input, index) {
     assert.ok(input.messages.some(({ role, tool_call_id }) => role === "tool" && tool_call_id === "ask-direction"));
   } else if (user === prompts.rewrite && last.role === "user") {
     calls = [
-      toolCall("invalid-rewrite", "rewrite_canvas", { revision: 2, title: "访谈计划",
+      toolCall("invalid-rewrite", "rewrite_canvas", { revision: 4, title: "访谈计划",
         nodes: [{ id: "interview", parentId: "missing", title: "找学生访谈" }], relations: [] }),
-      toolCall("rewrite-canvas", "rewrite_canvas", { revision: 2, title: "访谈计划",
+      toolCall("rewrite-canvas", "rewrite_canvas", { revision: 4, title: "访谈计划",
         nodes: [{ id: "interview", parentId: "root", title: "找学生访谈" }], relations: [] }),
     ];
+  } else if (last.role === "user" && [prompts.rawCanvasCall, prompts.partialCanvasCall].includes(user)) {
+    const node = { op: "add_node", node_id: "recovered", title: "工具恢复", body: "节点正文" };
+    if (input.messages[0].content.includes("上次回复里的导图调用没有提交")) {
+      calls = [toolCall("reissued", "edit_canvas", { ops: node })];
+    } else if (user === prompts.partialCanvasCall) {
+      rawCanvasCall = '<｜DSML｜ calls>\n<｜DSML｜ invoke name="edit_canvas">';
+    } else {
+      rawCanvasCall = '<| | DSML | | calls>\n<｜DSML｜ invoke name="edit_canvas">\n' +
+        `<｜DSML｜ parameter name="ops" string="false">${JSON.stringify([node])}</｜DSML｜ parameter>\n` +
+        '</｜DSML｜ invoke>\n</｜DSML｜ calls>';
+    }
   } else if (user === prompts.success && last.role === "user") {
     calls = [searchCall("call-zhihu", "search_zhihu", "校园二手 微信群")];
   } else if (user === prompts.degraded && last.role === "user") {
@@ -161,7 +175,7 @@ function modelResponse(input, index) {
   }
   const message = calls.length
     ? { role: "assistant", content: null, tool_calls: calls }
-    : { role: "assistant", content: answers[user] ??
+    : { role: "assistant", content: rawCanvasCall ?? answers[user] ??
       (user.startsWith("我想做一个校内二手交易 App。") ? answers[prompts.research] : "这是本地测试端点。") };
   if ((spark && input.thinking?.type !== "disabled") || (!spark && deepseek && input.reasoning_effort !== "none")) {
     message.reasoning_content = `fixture reasoning ${index}`;
@@ -380,10 +394,11 @@ async function checkResearch(origin, cookie, otherCookie, calls) {
   assert.equal(calls.length, 3, "Agent must pause before its next model call");
 
   const saved = beforeAnswer.filter(({ type }) => type === "canvas.update");
-  assert.equal(saved.length, 1, "Rejected citations must roll back the whole edit");
-  const initialCanvas = saved[0].canvas;
+  assert.equal(saved.length, 2, "Valid edits should be saved even when other operations or citations fail");
+  assert.equal(saved[0].canvas.nodes[0].parentId, "root");
+  const initialCanvas = saved[1].canvas;
   assert.equal(initialCanvas.idea, prompts.research);
-  assert.equal(initialCanvas.revision, 1);
+  assert.equal(initialCanvas.revision, 2);
   assert.equal(initialCanvas.nodes.length, 6);
   const [block] = initialCanvas.nodes;
   assert.equal(waiting.nodeId, "root");
@@ -442,8 +457,9 @@ async function checkResearch(origin, cookie, otherCookie, calls) {
   checkTrace([...beforeAnswer, ...afterAnswer], calls.splice(0));
   assert.equal(afterAnswer.filter(({ type }) => type === "assistant.delta").map(({ text }) => text).join(""), answers[prompts.research]);
   const revisions = afterAnswer.filter(({ type }) => type === "canvas.update");
-  assert.equal(revisions.length, 1, "Failed replacement batches must not advance the revision");
-  const updated = revisions[0].canvas;
+  assert.equal(revisions.length, 2, "A failed line edit should leave the other changes in the batch saved");
+  assert.equal(revisions[0].canvas.nodes.find(({ id }) => id === "index").title, "先做本校试用清单");
+  const updated = revisions[1].canvas;
   const result = (callId) => {
     const { id } = afterAnswer.find((event) => event.type === "tool.start" && event.callId === callId);
     return afterAnswer.find((event) => event.type === "tool.finish" && event.id === id);
@@ -454,12 +470,13 @@ async function checkResearch(origin, cookie, otherCookie, calls) {
   assert.equal(result("canvas-source").output.relations[0].id, "evidence-direction");
   assert.equal(result("canvas-lines").output.body, "2  清单便于搜索");
   assert.equal(result("canvas-lines").output.next_offset, 3);
-  assert.equal(result("missing-line").error.code, "invalid_canvas");
-  assert.match(result("missing-line").error.message, /第 2 项.*start_line.*1–3/);
-  assert.equal(result("overlapping-lines").error.code, "canvas_line_overlap");
+  const [missingLine] = result("missing-line").output.warnings;
+  assert.equal(missingLine.index, 2);
+  assert.match(missingLine.message, /start_line.*1–3/);
+  assert.equal(result("revise-canvas").output.warnings[0].code, "canvas_line_overlap");
   assert.match(result("invalid-move").error.message, /形成循环/);
   assert.match(result("invalid-link").error.message, /bad-link（index → missing）/);
-  assert.equal(updated.revision, 2);
+  assert.equal(updated.revision, 4);
   assert.deepEqual(updated.nodes[0], block);
   assert.equal(updated.nodes.find(({ id }) => id === "index").title, "先做本校试用清单");
   assert.equal(updated.nodes.find(({ id }) => id === "index").body, "试用清单\n清单支持筛选\n记录询价耗时\n周五复查");
@@ -504,7 +521,7 @@ async function checkResearch(origin, cookie, otherCookie, calls) {
   assert.equal(rewritten.filter(({ type, error }) => type === "tool.finish" && error?.code === "invalid_canvas").length, 1);
   assert.equal(rewrittenCanvases.length, 1, "Only a valid rewrite may replace the canvas");
   const { canvas: rewrittenCanvas } = rewrittenCanvases[0];
-  assert.equal(rewrittenCanvas.revision, 3);
+  assert.equal(rewrittenCanvas.revision, 5);
   assert.equal(rewrittenCanvas.idea, "访谈计划");
   assert.deepEqual(rewrittenCanvas.nodes.map(({ id }) => id), ["interview"]);
   assert.deepEqual(rewrittenCanvas.relations, []);
@@ -517,7 +534,7 @@ async function checkResearch(origin, cookie, otherCookie, calls) {
   const remaining = await request(origin, history, cookie);
   assert.equal(remaining.status, 200);
   assert.ok(!(await remaining.json()).conversations.some(({ id }) => id === conversationId));
-  console.log("PASS  自由分支、同枝连线、分页读图、按行批量编辑、子树删除、失败回滚与整图重写");
+  console.log("PASS  自由分支、同枝连线、分页读图、按行批量编辑、跳过无效改动与整图重写");
 }
 
 async function checkStop(origin, cookie, otherCookie, calls) {
@@ -683,6 +700,26 @@ async function main() {
       assert.equal(events.at(-1).error.code, "llm_length");
       checkTrace(events, calls.splice(0));
       console.log("PASS  模型达到长度上限时保留结束原因和响应");
+
+      const recovered = await readProbe(origin, otherCookie, { message: prompts.rawCanvasCall });
+      assert.equal(calls.length, 2);
+      assert.deepEqual(recovered.find(({ type }) => type === "model.finish").output, calls[0].output);
+      const tool = recovered.find(({ type }) => type === "tool.start");
+      const [assistantRequest, toolResponse] = calls[1].input.messages.slice(-2);
+      assert.equal(tool.name, "edit_canvas");
+      assert.equal(assistantRequest.content, null);
+      assert.equal(assistantRequest.tool_calls[0].id, tool.callId);
+      assert.equal(toolResponse.tool_call_id, tool.callId);
+      assert.equal(recovered.find(({ type }) => type === "canvas.update").canvas.nodes[0].id, "recovered");
+      calls.splice(0);
+
+      const retried = await readProbe(origin, otherCookie, { message: prompts.partialCanvasCall });
+      assert.equal(calls.length, 3);
+      assert.equal(retried.find(({ type }) => type === "model.finish").error.code, "llm_tool_format");
+      assert.equal(retried.filter(({ type }) => type === "tool.start").length, 1);
+      assert.equal(retried.find(({ type }) => type === "canvas.update").canvas.nodes[0].id, "recovered");
+      checkTrace(retried, calls.splice(0));
+      console.log("PASS  正文中的完整导图调用可恢复，截断的调用可重试");
     }
 
     if (multi) {

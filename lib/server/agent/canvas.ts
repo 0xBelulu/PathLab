@@ -6,7 +6,7 @@ import { sourceRef } from "./sources";
 
 export const stableIdParameter = { type: "string", description: "稳定 ID，仅使用英文字母、数字、下划线或连字符。" };
 const perspectives = ["experience", "opinion", "research", "inference"] as const;
-const revision = { type: "integer", description: "当前画布版本，可从上下文或 read_canvas 获取。" };
+const revision = { type: "integer", description: "当前画布版本，可从上下文或 read_canvas 获取。按行修改时必填。" };
 const title = { type: "string", description: "简短、具体的标题。" };
 const body = { type: "string", description: "节点正文，用换行分行。" };
 const perspective = { type: "string", enum: perspectives };
@@ -17,18 +17,10 @@ const relationFields = {
   reason: { type: "string", description: "一句话说明起点与终点为什么相关。" },
 };
 
-const operationFields = {
-  rename_canvas: ["title"],
-  add_node: ["node_id", "parent_id", "title", "body", "perspective", "source_ids"],
-  update_node: ["node_id", "title", "perspective", "source_ids"],
-  move_node: ["node_id", "parent_id"],
-  delete_node: ["node_id"],
-  replace_lines: ["node_id", "start_line", "end_line", "text"],
-  insert_lines: ["node_id", "after_line", "text"],
-  delete_lines: ["node_id", "start_line", "end_line"],
-  upsert_relation: ["relation_id", "from", "to", "kind", "reason"],
-  delete_relation: ["relation_id"],
-} as const;
+const operations = [
+  "rename_canvas", "add_node", "update_node", "move_node", "delete_node",
+  "replace_lines", "insert_lines", "delete_lines", "upsert_relation", "delete_relation",
+] as const;
 
 export const readCanvasTool = {
   type: "function" as const,
@@ -52,8 +44,8 @@ export const editCanvasTool = {
   function: {
     name: "edit_canvas",
     description: [
-      "建议先用 read_canvas 核对目标。在当前 revision 上批量编辑，全部有效才提交。",
-      "add_node 提供 node_id、parent_id、title，可附 body、perspective、source_ids。顶层节点的 parent_id 是 root。",
+      "批量提交改动。可用的改动会先写入，跳过的内容会在 warnings 中返回。只需重试缺失的改动。",
+      "add_node 提供 node_id、title，可附 parent_id、body、perspective、source_ids。parent_id 默认是 root。",
       "update_node 用 node_id 更新 title、perspective 或 source_ids。rename_canvas 用 title 改根标题。",
       "move_node 用 node_id、parent_id 移动。delete_node 用 node_id 删除仍在其下的子树和关联连线，同批移动优先于删除。",
       "正文操作用 node_id。replace_lines 提供 start_line、end_line、text。delete_lines 只提供行范围。insert_lines 提供 after_line、text。",
@@ -65,11 +57,11 @@ export const editCanvasTool = {
       properties: {
         revision,
         ops: {
-          type: "array", minItems: 1, maxItems: 24,
+          type: "array", minItems: 1,
           items: {
             type: "object", additionalProperties: false, required: ["op"],
             properties: {
-              op: { type: "string", enum: Object.keys(operationFields) },
+              op: { type: "string", enum: operations },
               node_id: stableIdParameter, parent_id: stableIdParameter,
               title, body, perspective, source_ids: sourceIds,
               start_line: { type: "integer", minimum: 1 }, end_line: { type: "integer", minimum: 1 },
@@ -80,7 +72,7 @@ export const editCanvasTool = {
           },
         },
       },
-      required: ["revision", "ops"],
+      required: ["ops"],
       additionalProperties: false,
     },
   },
@@ -190,36 +182,35 @@ export function readCanvas({ canvas }: Conversation, input: Record<string, unkno
 }
 
 function lineText(value: unknown, label: string) {
-  if (typeof value !== "string" || value.length > 1200) {
-    throw new ApiError(400, "invalid_canvas", `${label}须为不超过 1200 字符的字符串。`);
-  }
+  if (typeof value !== "string") throw new ApiError(400, "invalid_canvas", `${label}须为字符串。`);
   return value.replace(/\r\n?/g, "\n");
 }
 
-function nodeMetadata(entry: Record<string, unknown>, sources: Conversation["sources"], previous?: CanvasNode) {
-  const perspective = entry.perspective === undefined ? previous?.perspective : entry.perspective as CanvasNode["perspective"];
-  if (perspective !== undefined && !perspectives.includes(perspective)) {
-    throw new ApiError(400, "invalid_canvas", "无效的 perspective。");
-  }
-  const refs = entry.source_ids;
-  if (refs === undefined) return { perspective, sources: previous?.sources ?? [] };
-  if (!Array.isArray(refs) || refs.length > 4) {
-    throw new ApiError(400, "invalid_source", "source_ids 须为数组，每个节点最多引用四条检索来源。");
-  }
-  return {
-    perspective,
-    sources: [...new Set(refs)].map((ref) => {
-      const source = typeof ref === "string" && sources.get(ref);
-      if (!source) throw new ApiError(400, "invalid_source", "source_ids 只能使用检索结果返回的 ref。");
-      return source;
-    }),
-  };
+type Warn = (code: string, message: string) => void;
+type CanvasWarning = { index: number; code: string; message: string };
+
+function nodeMetadata(entry: Record<string, unknown>, sources: Conversation["sources"], warn: Warn, previous?: CanvasNode) {
+  const perspective = perspectives.find((value) => value === entry.perspective);
+  if (entry.perspective != null && !perspective) warn("invalid_canvas", "已忽略不识别的 perspective。");
+  const metadata = { perspective: perspective ?? previous?.perspective, sources: previous?.sources ?? [] };
+  if (entry.source_ids == null) return metadata;
+  const refs = Array.isArray(entry.source_ids) ? entry.source_ids : [entry.source_ids];
+  const uniqueRefs = new Set(refs.map((ref: unknown) => typeof ref === "string" ? ref.trim() : ref));
+  const matched = [...uniqueRefs].flatMap((ref) => {
+    const source = typeof ref === "string" ? sources.get(ref) : undefined;
+    return source ? [source] : [];
+  });
+  if (matched.length < uniqueRefs.size) warn("invalid_source", "已略过找不到的引用，请使用检索结果返回的 ref。");
+  if (matched.length > 4) warn("source_limit", "已保留前四条有效引用。");
+  if (matched.length || !refs.length) metadata.sources = matched.slice(0, 4);
+  return metadata;
 }
 
-function createNode(id: string, entry: Record<string, unknown>, sources: Conversation["sources"]): CanvasNode {
+function createNode(id: string, entry: Record<string, unknown>, sources: Conversation["sources"], warn: Warn): CanvasNode {
+  if (entry.body != null && typeof entry.body !== "string") warn("invalid_canvas", "已略过格式不正确的正文。");
   return {
-    id, parentId: stableId(entry.parent_id, "父节点 ID"), title: requiredText(entry.title, 120, "节点名"),
-    body: entry.body === undefined ? "" : lineText(entry.body, `节点 ${id} 正文`), ...nodeMetadata(entry, sources),
+    id, parentId: stableId(entry.parent_id ?? canvasRootId, "父节点 ID"), title: requiredText(entry.title, 120, "节点名"),
+    body: typeof entry.body === "string" ? entry.body.replace(/\r\n?/g, "\n") : "", ...nodeMetadata(entry, sources, warn),
   };
 }
 
@@ -244,25 +235,40 @@ function availableId<T>(items: Map<string, T>, value: unknown, label: string) {
   return id;
 }
 
-function addNode(graph: Graph, value: unknown, entry: Record<string, unknown>, sources: Conversation["sources"]) {
+function addNode(graph: Graph, value: unknown, entry: Record<string, unknown>, sources: Conversation["sources"], warn: Warn) {
   const id = availableId(graph.nodes, value, "节点 ID");
   if (id === canvasRootId) throw new ApiError(400, "invalid_canvas", "root 已是画布根节点，请用它作为顶层节点的 parent_id。");
-  graph.nodes.set(id, createNode(id, entry, sources));
+  graph.nodes.set(id, createNode(id, entry, sources, warn));
+  return id;
+}
+
+class GraphError extends ApiError {
+  constructor(message: string, readonly target: "node" | "parent" | "relation", readonly ids: string[]) {
+    super(400, "invalid_canvas", message);
+  }
 }
 
 function validateGraph(graph: Graph) {
   const { nodes, relations } = graph;
-  if (nodes.size > 64 || relations.size > 64) {
-    throw new ApiError(400, "invalid_canvas", "画布最多 64 个研究节点和 64 条连线。");
+  if (nodes.size > 64) {
+    throw new GraphError("画布最多保留 64 个研究节点。", "node", [...nodes.keys()].slice(64));
+  }
+  if (relations.size > 64) {
+    throw new GraphError("画布最多保留 64 条连线。", "relation", [...relations.keys()].slice(64));
   }
   const checked = new Set([canvasRootId]);
   for (const node of nodes.values()) {
     let id = node.id;
     const trail = new Set<string>();
     while (!checked.has(id)) {
-      if (trail.has(id)) throw new ApiError(400, "invalid_canvas", `节点 ${node.id} 的父链在 ${id} 处形成循环。`);
+      if (trail.has(id)) {
+        const path = [...trail];
+        throw new GraphError(`节点 ${node.id} 的父链在 ${id} 处形成循环。`, "parent", path.slice(path.indexOf(id)));
+      }
       const parent = nodes.get(id)?.parentId;
-      if (!parent) throw new ApiError(400, "invalid_canvas", `节点 ${node.id} 的父链引用了不存在的节点 ${id}。请挂到 root 或已有节点。`);
+      if (!parent) {
+        throw new GraphError(`节点 ${node.id} 的父链引用了不存在的节点 ${id}。`, "parent", [...trail].slice(-1));
+      }
       trail.add(id);
       id = parent;
     }
@@ -271,18 +277,17 @@ function validateGraph(graph: Graph) {
   const links = new Map<string, string>();
   for (const { id, from, to, kind } of relations.values()) {
     if (from === to || !checked.has(from) || !checked.has(to)) {
-      throw new ApiError(400, "invalid_canvas", `连线 ${id}（${from} → ${to}）须连接两个不同的现有节点。`);
+      throw new GraphError(`连线 ${id}（${from} → ${to}）须连接两个不同的现有节点。`, "relation", [id]);
     }
     const key = JSON.stringify([from, to, kind]);
     const match = links.get(key);
-    if (match) throw new ApiError(400, "invalid_canvas", `连线 ${id} 和 ${match} 重复，请复用同一个 relation_id。`);
+    if (match) throw new GraphError(`连线 ${id} 和 ${match} 重复。`, "relation", [match, id]);
     links.set(key, id);
   }
 }
 
 type LineEdit = { start: number; end: number; lines: string[]; index: number };
 type LineBatch = { original: string[]; edits: LineEdit[] };
-type Operation = keyof typeof operationFields;
 type LineOperation = "insert_lines" | "replace_lines" | "delete_lines";
 
 function stageLines(groups: Map<string, LineBatch>, original: Graph["nodes"], id: string,
@@ -305,58 +310,70 @@ function stageLines(groups: Map<string, LineBatch>, original: Graph["nodes"], id
   groups.set(id, group);
 }
 
-function editGraph(current: ResearchCanvas, input: Record<string, unknown>, sources: Conversation["sources"]): Graph {
-  const ops = canvasItems(input.ops, 24, "ops");
-  if (!ops.length) throw new ApiError(400, "invalid_canvas", "ops 至少需要一项改动。");
-
+function stageGraph(current: ResearchCanvas, ops: unknown[], revision: unknown, sources: Conversation["sources"],
+  skipped: Set<number>, attachToRoot: Set<number>) {
   const original = new Map(current.nodes.map((node) => [node.id, node]));
   const graph = { idea: current.idea, nodes: new Map(original), relations: new Map(current.relations.map((link) => [link.id, link])) };
   const deleted = new Set<string>();
-  const changedLinks = new Set<string>();
+  const addedNodes = new Map<string, number>();
+  const changedParents = new Map<string, number>();
+  const changedLinks = new Map<string, number>();
   const lineEdits = new Map<string, LineBatch>();
-  for (const [position, entry] of ops.entries()) {
+  const warnings: CanvasWarning[] = [];
+  for (const [position, item] of ops.entries()) {
     const index = position + 1;
+    if (skipped.has(index)) continue;
+    const warn: Warn = (code, message) => warnings.push({ index, code, message });
     try {
-      const op = entry.op as Operation;
-      if (typeof op !== "string" || !Object.hasOwn(operationFields, op)) {
+      const entry = asRecord(item);
+      if (!entry) throw new ApiError(400, "invalid_canvas", "改动须为对象。");
+      const name = typeof entry.op === "string" ? entry.op.trim() : "";
+      const op = operations.find((operation) => operation === name);
+      if (!op) {
         throw new ApiError(400, "invalid_canvas", "请提供工具支持的 op。");
       }
-      const allowed: readonly string[] = operationFields[op];
-      const extra = Object.keys(entry).find((key) => key !== "op" && !allowed.includes(key));
-      if (extra) throw new ApiError(400, "invalid_canvas", `${op} 不接受 ${extra} 字段。`);
       if (op === "rename_canvas") {
         graph.idea = requiredText(entry.title, 100, "点子名称");
       } else if (op === "add_node") {
-        addNode(graph, entry.node_id, entry, sources);
+        const fields = attachToRoot.has(index) ? { ...entry, parent_id: canvasRootId } : entry;
+        const id = addNode(graph, fields.node_id, fields, sources, warn);
+        addedNodes.set(id, index);
+        changedParents.set(id, index);
       } else if (op === "upsert_relation" || op === "delete_relation") {
         const id = stableId(entry.relation_id, "关系 ID");
         if (op === "upsert_relation") {
           graph.relations.set(id, createRelation(id, entry));
-          changedLinks.add(id);
+          changedLinks.set(id, index);
         } else if (!graph.relations.delete(id)) {
           throw new ApiError(400, "invalid_canvas", `找不到连线 ${id}。`);
+        } else {
+          changedLinks.delete(id);
         }
       } else {
         const id = stableId(entry.node_id, "节点 ID");
         const node = existingNode(graph.nodes, id);
         switch (op) {
           case "update_node":
-            graph.nodes.set(id, { ...node, ...nodeMetadata(entry, sources, node),
-              title: entry.title === undefined ? node.title : requiredText(entry.title, 120, "节点名") });
+            graph.nodes.set(id, { ...node, ...nodeMetadata(entry, sources, warn, node),
+              title: entry.title == null ? node.title : requiredText(entry.title, 120, "节点名") });
             break;
           case "move_node":
             graph.nodes.set(id, { ...node, parentId: stableId(entry.parent_id, "父节点 ID") });
+            changedParents.set(id, index);
             break;
           case "delete_node":
             deleted.add(id);
             break;
           default:
+            if (revision !== current.revision) {
+              throw new ApiError(409, "canvas_conflict", `当前画布版本为 ${current.revision}。请用 read_canvas 核对行号后重试这一项。`);
+            }
             stageLines(lineEdits, original, id, op, entry, index);
         }
       }
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
-      throw new ApiError(error.status, error.code, `第 ${index} 项改动：${error.message}`);
+      warn(error.code, error.message);
     }
   }
 
@@ -368,37 +385,73 @@ function editGraph(current: ResearchCanvas, input: Record<string, unknown>, sour
     if (!changedLinks.has(id) && (deleted.has(from) || deleted.has(to))) graph.relations.delete(id);
   }
   for (const [id, { original: lines, edits }] of lineEdits) {
-    const node = existingNode(graph.nodes, id);
+    const node = graph.nodes.get(id);
+    if (!node) continue;
     for (const edit of edits.sort((a, b) => b.start - a.start || b.end - a.end)) {
       lines.splice(edit.start, edit.end - edit.start, ...edit.lines);
     }
-    graph.nodes.set(id, { ...node, body: lineText(lines.join("\n"), `节点 ${id} 编辑后的正文`) });
+    graph.nodes.set(id, { ...node, body: lines.join("\n") });
   }
-  return graph;
+  return { graph, addedNodes, changedParents, changedLinks, warnings };
 }
 
-function rewriteGraph(input: Record<string, unknown>, sources: Conversation["sources"]): Graph {
+function editGraph(current: ResearchCanvas, input: Record<string, unknown>, sources: Conversation["sources"]) {
+  const ops: unknown[] = Array.isArray(input.ops) ? input.ops : asRecord(input.ops) ? [input.ops] : [];
+  if (!ops.length) throw new ApiError(400, "invalid_canvas", "ops 至少需要一项改动。");
+  const skipped = new Set<number>();
+  const attachToRoot = new Set<number>();
+  const graphWarnings: CanvasWarning[] = [];
+  // Rebuild after dropping an invalid graph edit so forward references and same-version line edits still work.
+  for (;;) {
+    const { graph, addedNodes, changedParents, changedLinks, warnings } =
+      stageGraph(current, ops, input.revision, sources, skipped, attachToRoot);
+    try {
+      validateGraph(graph);
+      return { graph, warnings: [...graphWarnings, ...warnings].sort((a, b) => a.index - b.index) };
+    } catch (error) {
+      if (!(error instanceof GraphError)) throw error;
+      const changes = error.target === "parent" ? changedParents : error.target === "node" ? addedNodes : changedLinks;
+      const index = Math.max(0, ...error.ids.map((id) => changes.get(id) ?? 0));
+      if (!index) throw error;
+      const op = asRecord(ops[index - 1])?.op;
+      const useRoot = error.target === "parent" && typeof op === "string" && op.trim() === "add_node";
+      if (useRoot) attachToRoot.add(index);
+      else skipped.add(index);
+      graphWarnings.push({ index, code: error.code, message: `${error.message}${useRoot ? "节点已挂到根下。" : "已跳过这一项。"}` });
+    }
+  }
+}
+
+function rewriteGraph(input: Record<string, unknown>, sources: Conversation["sources"]) {
   const graph: Graph = { idea: requiredText(input.title, 100, "点子名称"), nodes: new Map(), relations: new Map() };
-  for (const entry of canvasItems(input.nodes, 64, "nodes")) {
-    addNode(graph, entry.id, { ...entry, parent_id: entry.parentId, source_ids: entry.sourceIds }, sources);
+  const warnings: CanvasWarning[] = [];
+  for (const [position, entry] of canvasItems(input.nodes, 64, "nodes").entries()) {
+    addNode(graph, entry.id, { ...entry, parent_id: entry.parentId, source_ids: entry.sourceIds }, sources,
+      (code, message) => warnings.push({ index: position + 1, code, message }));
   }
   for (const entry of canvasItems(input.relations, 64, "relations")) {
     const id = availableId(graph.relations, entry.id, "关系 ID");
     graph.relations.set(id, createRelation(id, entry));
   }
-  return graph;
+  validateGraph(graph);
+  return { graph, warnings };
 }
 
 export function updateCanvas(conversation: Conversation, input: Record<string, unknown> | undefined, rewrite = false) {
   const current = conversation.canvas;
   if (!input) throw new ApiError(400, "invalid_canvas", "请提供画布操作参数。");
-  if (input.revision !== current.revision) {
+  if (rewrite && input.revision !== current.revision) {
     throw new ApiError(409, "canvas_conflict", `当前画布版本为 ${current.revision}。请用 read_canvas 核对节点及行号后重试。`);
   }
-  const graph = rewrite ? rewriteGraph(input, conversation.sources) : editGraph(current, input, conversation.sources);
-  validateGraph(graph);
-  conversation.canvas = {
-    idea: graph.idea, revision: current.revision + 1, nodes: [...graph.nodes.values()], relations: [...graph.relations.values()],
-  };
-  return { revision: conversation.canvas.revision };
+  const { graph, warnings } = rewrite ? rewriteGraph(input, conversation.sources) : editGraph(current, input, conversation.sources);
+  const nodes = [...graph.nodes.values()];
+  const relations = [...graph.relations.values()];
+  if (current.idea !== graph.idea || JSON.stringify(nodes) !== JSON.stringify(current.nodes) ||
+    JSON.stringify(relations) !== JSON.stringify(current.relations)) {
+    conversation.canvas = { idea: graph.idea, revision: current.revision + 1, nodes, relations };
+  } else if (warnings.length) {
+    const { index, code, message } = warnings[0];
+    throw new ApiError(code === "canvas_conflict" ? 409 : 400, code, `第 ${index} 项改动：${message}`);
+  }
+  return { revision: conversation.canvas.revision, ...(warnings.length && { warnings }) };
 }
