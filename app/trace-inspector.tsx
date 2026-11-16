@@ -7,7 +7,6 @@ import { callState, formatDuration, record, responseMessage, statusText, thinkin
 import { Icon } from "./icons";
 import { SimulationTraces } from "./simulation-workspace";
 
-export type TraceTarget = { turnId: number; callId: string };
 
 type TraceTurn = {
   id: number;
@@ -111,10 +110,10 @@ function ModelOutput({ call }: { call: Call }) {
   );
 }
 
-export function Inspector({ turns, selectedTurn, target, onSelect, onInspect, onClose, onShowQuestion, traces }: {
+export function Inspector({ turns, selectedTurn, inspectedCallId, onSelect, onInspect, onClose, onShowQuestion, traces }: {
   turns: TraceTurn[];
   selectedTurn: number | null;
-  target: TraceTarget | null;
+  inspectedCallId: string | null;
   onSelect: (id: number | null) => void;
   onInspect: (turnId: number, callId: string) => void;
   onClose: () => void;
@@ -129,18 +128,18 @@ export function Inspector({ turns, selectedTurn, target, onSelect, onInspect, on
   useEffect(() => {
     const container = scrollRef.current;
     if (!container) return;
-    if (!target) {
+    if (!inspectedCallId) {
       container.scrollTop = 0;
       return;
     }
     const element = Array.from(container.querySelectorAll<HTMLDetailsElement>("[data-call-id]"))
-      .find((item) => item.dataset.callId === target.callId);
+      .find((item) => item.dataset.callId === inspectedCallId);
     if (element) {
       element.open = true;
       container.scrollTop += element.getBoundingClientRect().top - container.getBoundingClientRect().top - 12;
       element.querySelector("summary")?.focus({ preventScroll: true });
     }
-  }, [target, turn?.id]);
+  }, [inspectedCallId, turn?.id]);
 
   return (
     <aside className="inspector" id="trace-panel" aria-label="调用轨迹">
@@ -173,9 +172,8 @@ export function Inspector({ turns, selectedTurn, target, onSelect, onInspect, on
           <p>{turn?.status === "running" ? "正在等待模型请求…" : "发送一条消息后，这里会显示模型和工具调用。"}</p>
         </div>}
         {turn && calls.map((call, index) => (
-          <details className={target?.callId === call.id ? "trace-call selected" : "trace-call"}
-            key={`${turn?.id}-${call.kind}-${call.id}`} data-call-id={call.id}
-            open={target?.callId === call.id ? true : undefined}>
+          <details className={inspectedCallId === call.id ? "trace-call selected" : "trace-call"}
+            key={`${turn.id}-${call.kind}-${call.id}`} data-call-id={call.id}>
             <summary>
               <span className="expand-icon"><Icon name="chevron" size={13} /></span>
               <span className="trace-name">

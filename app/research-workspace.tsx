@@ -46,11 +46,7 @@ export function QuestionsForm({ pending, error, submitting, onAnswer }: {
   }
 
   return (
-    <form className="questions-form" aria-labelledby="questions-title" onSubmit={submit}>
-      <div className="questions-heading">
-        <h3 id="questions-title">继续研究前，请确认</h3>
-        <span className="question-count">{pending.questions.length} 个问题</span>
-      </div>
+    <form className="call-content questions-form" aria-label="确认问题" onSubmit={submit}>
       {pending.questions.map((item) => {
         const value = values.get(item.id);
         return (
@@ -79,7 +75,7 @@ export function QuestionsForm({ pending, error, submitting, onAnswer }: {
                   </label>)}
                 </div>
                 <textarea aria-label={`自定义回答 · ${item.question}`} className="question-custom"
-                  placeholder="输入你的回答…" maxLength={500} rows={2} value={custom.get(item.id) ?? ""}
+                  placeholder="补充自己的回答" maxLength={500} rows={2} value={custom.get(item.id) ?? ""}
                   onChange={(event) => {
                     const text = event.target.value;
                     if (item.type === "single_choice" && text.trim()) update(item.id, "");
@@ -143,7 +139,6 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, onClos
     <aside className="history-panel" id="research-history" aria-labelledby="history-title">
       <div className="panel-heading">
         <div>
-          <p className="panel-kicker">ARCHIVE</p>
           <h2 id="history-title">研究历史</h2>
         </div>
         <button className="icon-button panel-close" type="button" aria-label="关闭研究历史" title="关闭研究历史"
@@ -178,17 +173,19 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, onClos
               <button className="history-select" type="button" aria-current={item.id === activeId ? "page" : undefined}
                 disabled={disabled || working} onClick={() => onOpen(item.id)}>
                 <strong>{item.title}</strong>
-                <span>
-                  <time dateTime={new Date(item.updatedAt).toISOString()}>{timestamp.format(item.updatedAt)}</time>
-                  {item.status === "waiting" && <span className="history-state" data-status="waiting">等待回答</span>}
-                  {item.status === "running" && <span className="history-state" data-status="running">研究中</span>}
-                </span>
               </button>
-              <div className="history-actions">
-                <button className="secondary" type="button" disabled={disabled || working || item.status === "running"}
-                  aria-label={`重命名「${item.title}」`} onClick={() => edit("rename", item)}>重命名</button>
-                <button className="secondary" type="button" disabled={disabled || working || item.status === "running"}
-                  aria-label={`删除「${item.title}」`} onClick={() => edit("delete", item)}>删除</button>
+              <div className="history-row-footer">
+                <div className="history-meta">
+                  <time dateTime={new Date(item.updatedAt).toISOString()}>{timestamp.format(item.updatedAt)}</time>
+                  {item.status === "waiting" && <span className="history-state">等待回答</span>}
+                  {item.status === "running" && <span className="history-state" data-status="running">研究中</span>}
+                </div>
+                <div className="history-actions">
+                  <button className="history-action" type="button" disabled={disabled || working || item.status === "running"}
+                    aria-label={`重命名「${item.title}」`} onClick={() => edit("rename", item)}>重命名</button>
+                  <button className="history-action" type="button" disabled={disabled || working || item.status === "running"}
+                    aria-label={`删除「${item.title}」`} onClick={() => edit("delete", item)}>删除</button>
+                </div>
               </div>
             </>}
           </li>)}

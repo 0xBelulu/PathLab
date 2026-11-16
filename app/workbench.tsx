@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useReducer, useRef, useState, type FormEvent } from "react";
+import { useEffect, useReducer, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ConversationDetail, ConversationSummary, ProbeError, ProbeEvent } from "@/lib/probe-events";
 import { concreteSelection, configuredSelection, type ModelCatalog, type ModelOptions, type ModelSelection } from "@/lib/model-options";
-import { canvasRootId, defaultResearchTitle, emptyCanvas, type PendingQuestions, type QuestionAnswers, type ResearchCanvas, type UserQuestion } from "@/lib/research-document";
+import { canvasRootId, defaultResearchTitle, emptyCanvas, type PendingQuestions, type QuestionAnswers, type ResearchCanvas } from "@/lib/research-document";
 import { HistoryPanel, QuestionsForm, safeLink } from "./research-workspace";
 import { CanvasDetail, canvasNodeTitle, IdeaCanvas } from "./idea-canvas";
 import type { SimulationChoice, SimulationView } from "@/lib/simulation";
@@ -18,7 +18,7 @@ import {
   type AssistantText, type Call, type ToolCall,
 } from "./call-utils";
 import { Icon } from "./icons";
-import { Inspector, type TraceTarget } from "./trace-inspector";
+import { Inspector } from "./trace-inspector";
 
 type Turn = {
   id: number;
@@ -128,7 +128,7 @@ function reduceChat(chat: Chat, action: Action): Chat {
 function AnsweredQuestions({ call }: { call: ToolCall }) {
   const answers = record(record(call.output)?.answers);
   if (!answers || !call.questions) return null;
-  return <dl className="answered-questions">
+  return <dl className="call-content answered-questions">
     {call.questions.map((question) => {
       const answer = answers[question.id];
       const mixed = record(answer);
@@ -139,43 +139,48 @@ function AnsweredQuestions({ call }: { call: ToolCall }) {
   </dl>;
 }
 
-function InlineCall({ call, ended, onInspect }: { call: Call; ended: boolean; onInspect: () => void }) {
+function InlineCall({ call, ended, children, ref }: { call: Call; ended: boolean; children?: ReactNode; ref?: Ref<HTMLDivElement> }) {
   const thought = call.kind === "model" ? thinkingText(responseMessage(call.output)) : undefined;
   const canvasTool = call.name === "read_canvas" || call.name === "edit_canvas" || call.name === "rewrite_canvas";
+  const confirmation = call.kind === "tool" && call.name === "ask_user_questions";
   const query = call.kind === "tool" ? toolQuery(call) : "";
   const items = call.kind === "tool" ? resultItems(call.output) : undefined;
-  const status = call.kind === "model" && thought && call.durationMs !== undefined && !call.error
+  const status = thought && call.durationMs !== undefined && !call.error
     ? `耗时 ${elapsedLabel(call.durationMs)}`
     : statusText(call, ended);
   const icon = call.kind === "model" ? "thinking" : canvasTool || call.name.endsWith("_document_block") ? "document"
-    : call.name === "ask_user_questions" ? "question" : "search";
+    : confirmation ? "question" : "search";
+  const row = <>
+    <span className="tool-icon"><Icon name={icon} size={14} /></span>
+    <span className="inline-call-name">{call.kind === "tool" ? toolLabel(call) : thought ? "思考" : "模型响应"}</span>
+    {query && <span className="tool-query" title={query}>{query}</span>}
+    <span className="inline-call-status">{status}</span>
+  </>;
   return (
-    <details className="inline-tool" data-state={callState(call, ended)}>
-      <summary>
-        <span className="tool-icon"><Icon name={icon} size={14} /></span>
-        <span className="inline-call-name">{call.kind === "tool" ? toolLabel(call) : thought ? "思考" : "模型响应"}</span>
-        {query && <span className="tool-query" title={query}>{query}</span>}
-        <span className="inline-call-status">{status}</span>
-        <span className="expand-icon"><Icon name="chevron" size={12} /></span>
-      </summary>
-      <div className={thought ? "thinking-preview" : "tool-preview"}>
-        {query && <p className="preview-query">{query}</p>}
-        {thought && <p>{thought}</p>}
-        {call.error && <p className="call-error">{call.error.message}</p>}
-        {Boolean(items?.length) && <ul className="search-preview">
-          {items?.map((item, index) => {
-            const result = record(item);
-            const title = typeof result?.title === "string" ? result.title : "搜索结果";
-            const href = safeLink(result?.url);
-            return <li key={index}>
-              {href ? <a href={href} target="_blank" rel="noreferrer">{title}</a> : <span>{title}</span>}
-              {typeof result?.summary === "string" && result.summary && <p>{result.summary}</p>}
-            </li>;
-          })}
-        </ul>}
-        <button type="button" className="text-button" onClick={onInspect}>查看调用详情 <Icon name="arrow" size={13} /></button>
-      </div>
-    </details>
+    <div ref={ref} className="conversation-call" data-state={children ? "waiting" : callState(call, ended)}>
+      {thought || query || call.error || items?.length ? <details>
+        <summary className="inline-call-row">
+          {row}<span className="expand-icon"><Icon name="chevron" size={12} /></span>
+        </summary>
+        <div className="call-content call-preview">
+          {query && <p className="preview-query">{query}</p>}
+          {thought && <p className="thinking-preview">{thought}</p>}
+          {call.error && <p className="call-error">{call.error.message}</p>}
+          {!!items?.length && <ul className="search-preview">
+            {items.map((item, index) => {
+              const result = record(item);
+              const title = typeof result?.title === "string" ? result.title : "搜索结果";
+              const href = safeLink(result?.url);
+              return <li key={index}>
+                {href ? <a href={href} target="_blank" rel="noreferrer">{title}</a> : <span>{title}</span>}
+                {typeof result?.summary === "string" && result.summary && <p>{result.summary}</p>}
+              </li>;
+            })}
+          </ul>}
+        </div>
+      </details> : <div className="inline-call-row">{row}</div>}
+      {children ?? (confirmation && <AnsweredQuestions call={call} />)}
+    </div>
   );
 }
 
@@ -282,7 +287,7 @@ export function Workbench({ modelCatalog, zhihuReady }: {
   const [questionJump, setQuestionJump] = useState(0);
   const [traceOpen, setTraceOpen] = useState(false);
   const [selectedTurn, setSelectedTurn] = useState<number | null>(null);
-  const [target, setTarget] = useState<TraceTarget | null>(null);
+  const [inspectedCallId, setInspectedCallId] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const traceToggle = useRef<HTMLButtonElement>(null);
@@ -299,7 +304,6 @@ export function Workbench({ modelCatalog, zhihuReady }: {
   const latest = chat.turns.at(-1);
   const pending = streaming || remoteRunning;
   const simulation = chat.simulation;
-  const selectedScene = simulation?.nodes.find(({ id }) => id === selectedNode);
   const activeSimulationCalls = Boolean(simulation?.traces.some(({ durationMs }) => durationMs === undefined));
   const experience = simulation?.nodes.find(({ id }) => id === experienceFocus?.nodeId)?.experiences
     .find(({ id }) => id === experienceFocus?.experienceId);
@@ -431,7 +435,7 @@ export function Workbench({ modelCatalog, zhihuReady }: {
     setDraft("");
     setAnswerError("");
     setSelectedTurn(null);
-    setTarget(null);
+    setInspectedCallId(null);
     setTraceOpen(false);
     follow.current = true;
     replaceActiveConversation(conversation.id);
@@ -564,17 +568,10 @@ export function Workbench({ modelCatalog, zhihuReady }: {
     const message = draft.trim();
     if (!message || !canSend || pending || waiting || opening) return;
     setDraft("");
-    void startTurn(message, simulation ? selectedScene?.id : selected);
-  }
-
-  function focusScene(id: string) {
-    setSelectedNode(id);
-    setExperienceFocus(undefined);
-    setConversationOpen(true);
+    void startTurn(message, simulation ? undefined : selected);
   }
 
   function focusExperience(focus: { nodeId: string; experienceId: string }) {
-    setSelectedNode(focus.nodeId);
     setExperienceFocus(focus);
     setConversationOpen(true);
     void simulationRequest(focus.experienceId, "compare", focus);
@@ -642,7 +639,7 @@ export function Workbench({ modelCatalog, zhihuReady }: {
 
   function inspect(turnId: number, callId: string) {
     setSelectedTurn(turnId);
-    setTarget({ turnId, callId });
+    setInspectedCallId(callId);
     setTraceOpen(true);
   }
 
@@ -665,7 +662,7 @@ export function Workbench({ modelCatalog, zhihuReady }: {
     setAnswerError("");
     setTraceOpen(false);
     setSelectedTurn(null);
-    setTarget(null);
+    setInspectedCallId(null);
     setDraft("");
     nextTurn.current = 0;
     follow.current = true;
@@ -729,8 +726,8 @@ export function Workbench({ modelCatalog, zhihuReady }: {
         {historyOpen && <button type="button" className="drawer-scrim" aria-label="关闭研究历史" onClick={closeHistory} />}
         <main className="workbench-main">
           {simulation && <SimulationCanvas key={chat.conversationId} simulation={simulation} waiting={Boolean(waiting)}
-            selected={selectedScene?.id} enabled={canSend && !opening} pending={simulationPending} errors={simulationErrors}
-            onFocus={focusScene} onExpand={expandScene} onSearch={(nodeId) => { void simulationRequest(nodeId, "search", { nodeId }); }}
+            enabled={canSend && !opening} pending={simulationPending} errors={simulationErrors}
+            onExpand={expandScene} onSearch={(nodeId) => { void simulationRequest(nodeId, "search", { nodeId }); }}
             onExperience={focusExperience} />}
           {inResearch && !simulation && <IdeaCanvas key={chat.conversationId ?? "new"} canvas={canvas}
             selected={selected} questionNode={questionNode} running={pending} onSelect={selectNode} />}
@@ -780,15 +777,10 @@ export function Workbench({ modelCatalog, zhihuReady }: {
                     streaming={turn.status === "running" && index === process.length - 1} />;
                   const question = entry.kind === "tool" && turn.waiting?.id === entry.id ? turn.waiting : undefined;
                   return (
-                    <div className="conversation-call" key={entry.id}>
-                      {question ? <div ref={questionRow} className="conversation-question">
-                        <QuestionsForm pending={question} error={answerError}
-                          submitting={streaming || opening} onAnswer={answerQuestions} />
-                      </div> : <>
-                        <InlineCall call={entry} ended={ended} onInspect={() => inspect(turn.id, entry.id)} />
-                        {entry.kind === "tool" && entry.name === "ask_user_questions" && <AnsweredQuestions call={entry} />}
-                      </>}
-                    </div>
+                    <InlineCall key={entry.id} call={entry} ended={ended} ref={question ? questionRow : undefined}>
+                      {question && <QuestionsForm pending={question} error={answerError}
+                        submitting={streaming || opening} onAnswer={answerQuestions} />}
+                    </InlineCall>
                   );
                 });
                 return (
@@ -821,9 +813,6 @@ export function Workbench({ modelCatalog, zhihuReady }: {
               <h1>你正站在哪个岔路口？</h1>
               <p className="empty-sub">说清楚你正在犹豫的事。我们先问清关键条件，再把几条路各走一遍。</p>
             </div>}
-            {selectedScene && selectedScene.id !== "root" && <p className="path-focus">当前这一幕 · {selectedScene.title}{" "}
-              <button type="button" className="text-button" onClick={() => setSelectedNode(undefined)}>回到全局</button>
-            </p>}
             {!waiting && !(!inResearch && opening) && <form className={modelCatalog.models.length ? "composer with-model" : "composer"} onSubmit={submit}>
               <label className="visually-hidden" htmlFor="idea-message">你的消息</label>
               <textarea id="idea-message" ref={inputRef} value={draft} maxLength={2000} rows={2} required disabled={opening}
@@ -876,8 +865,8 @@ export function Workbench({ modelCatalog, zhihuReady }: {
           </>}
           </section>
         </main>
-        {traceOpen && <Inspector turns={chat.turns} selectedTurn={selectedTurn} target={target} onInspect={inspect}
-          onSelect={(id) => { setSelectedTurn(id); setTarget(null); }} onClose={closeTrace}
+        {traceOpen && <Inspector turns={chat.turns} selectedTurn={selectedTurn} inspectedCallId={inspectedCallId} onInspect={inspect}
+          onSelect={(id) => { setSelectedTurn(id); setInspectedCallId(null); }} onClose={closeTrace}
           onShowQuestion={waiting ? showQuestion : undefined} traces={simulation?.traces ?? []} />}
         {historyOpen && <HistoryPanel items={historyItems} activeId={chat.conversationId} loading={historyLoading} error={historyError}
           disabled={streaming || opening} onClose={closeHistory} onOpen={(id) => { void openConversation(id); }}

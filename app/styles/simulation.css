@@ -20,7 +20,7 @@
 }
 .path-canvas ::selection { background: #d5e0d1; color: #26382f; }
 .path-canvas button { color: inherit; font: inherit; }
-.path-canvas :is(button, a, summary):focus-visible { outline: 2px solid var(--path-accent); outline-offset: 4px; }
+.path-canvas :is(button, a, summary, .path-scene h2):focus-visible { outline: 2px solid var(--path-accent); outline-offset: 4px; }
 
 .path-canvas-heading {
   display: flex;
@@ -95,27 +95,6 @@
   background: var(--paper-raised);
   box-shadow: var(--shadow-sm);
 }
-.path-scene { position: relative; }
-.path-selected > .path-scene-group > .path-scene {
-  --path-text: var(--night-text);
-  --path-soft: var(--night-soft);
-  --path-faint: var(--night-soft);
-  --path-accent: var(--night-accent);
-  --path-error: #e6b3a5;
-  border-color: var(--night-line);
-  background: linear-gradient(180deg, var(--night-card), var(--night-raised));
-  color: var(--path-text);
-  box-shadow: var(--shadow-md);
-}
-.path-scene-index {
-  position: absolute;
-  top: 16px;
-  right: 18px;
-  color: var(--path-faint);
-  font-family: var(--font-mono);
-  font-size: .6rem;
-  letter-spacing: .12em;
-}
 .path-action {
   color: var(--path-accent);
   font-family: var(--font-mono);
@@ -123,22 +102,14 @@
   font-weight: 500;
   letter-spacing: .12em;
 }
+.path-action + h2 { margin-top: 7px; }
 .path-scene h2 {
-  margin-top: 7px;
   font-family: var(--font-serif-cn);
   font-size: clamp(1.14rem, 2vw, 1.46rem);
   font-weight: 600;
   line-height: 1.44;
-}
-.path-scene h2 button {
-  padding: 0;
-  border-radius: 2px;
-  background: transparent;
-  color: inherit;
-  text-align: start;
   overflow-wrap: anywhere;
 }
-.path-scene h2 button:hover:not(:disabled) { background: transparent; color: var(--path-accent); }
 .path-story { margin-top: 9px; color: var(--path-soft); font-size: .91rem; line-height: 1.78; white-space: pre-wrap; overflow-wrap: anywhere; }
 .path-profile { background: #f1f3ed; }
 .path-profile h2 { display: flex; align-items: center; gap: 6px; color: var(--path-text); font-size: .78rem; font-weight: 600; letter-spacing: .02em; }
@@ -194,14 +165,14 @@
   background: var(--path-background);
   transition: background var(--dur-1), border-color var(--dur-1), box-shadow var(--dur-2), transform var(--dur-2) var(--ease-spring);
 }
-.path-choice:is(:hover, :focus, [aria-expanded="true"]) .path-dot {
+.path-choice:is(:hover, :focus, [data-expanded="true"]) .path-dot {
   border-color: var(--path-accent);
   background: var(--path-accent);
   box-shadow: 0 0 0 4px rgb(92 106 89 / .14);
   transform: scale(1.06);
 }
 .path-choice-label { font-size: .78rem; line-height: 1.25; overflow-wrap: anywhere; transition: color var(--dur-1); }
-.path-choice:is(:hover, :focus, [aria-expanded="true"]) .path-choice-label { color: var(--path-accent); }
+.path-choice:is(:hover, :focus, [data-expanded="true"]) .path-choice-label { color: var(--path-accent); }
 .path-preview {
   position: absolute;
   inset: auto auto calc(100% - 9px) 50%;
@@ -274,7 +245,7 @@
   transform: none;
   animation: none;
 }
-.path-choices.is-stacked .path-choice:is(:hover, :focus, [aria-expanded="true"]) .path-preview { color: var(--path-soft); }
+.path-choices.is-stacked .path-choice:is(:hover, :focus) .path-preview { color: var(--path-soft); }
 
 .path-branches { position: relative; display: grid; gap: 12px; padding-block-start: 10px; }
 .path-first {
@@ -304,7 +275,6 @@
 .path-branches .path-scene { padding: 16px; }
 .path-branches .path-scene h2 { font-size: clamp(1.02rem, 1.7vw, 1.28rem); }
 .path-branches .path-story { font-size: .88rem; line-height: 1.72; }
-.path-branches .path-action { font-size: .55rem; }
 .path-branches .path-matches { font-size: .76rem; }
 .path-wait { border-style: dashed; font-size: .85rem; animation: fade-up var(--dur-3) var(--ease-out) both; }
 .path-wait strong { color: var(--path-accent); font-weight: 600; }
@@ -329,7 +299,6 @@
 .path-traces .trace-call summary { display: flex; gap: 10px; align-items: center; }
 .path-trace-icon { display: inline-grid; place-items: center; width: 22px; height: 22px; flex: none; border: 1px solid var(--line); border-radius: 6px; background: var(--paper-raised); color: var(--ink-faint); }
 .path-trace-time { margin-inline-start: auto; white-space: nowrap; color: var(--ink-ghost); font: .67rem var(--font-mono); }
-.path-focus { margin: 0 0 8px; color: var(--ink-faint); font-size: .76rem; }
 
 @media (max-width: 700px) {
   .path-canvas { padding: 16px; }

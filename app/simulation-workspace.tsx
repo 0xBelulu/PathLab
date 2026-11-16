@@ -5,25 +5,33 @@ import { Icon } from "./icons";
 
 type Selection = { nodeId: string; experienceId: string };
 type Actions = {
-  selected?: string;
   errors: ReadonlyMap<string, string>;
   pending: ReadonlySet<string>;
   enabled: boolean;
-  onFocus: (nodeId: string) => void;
   onExpand: (nodeId: string, choice: SimulationChoice) => void;
   onSearch: (nodeId: string) => void;
   onExperience: (selection: Selection) => void;
 };
 
-function ChoiceButton({ nodeId, choice, pending, expanded, enabled, onFocus, onExpand }: {
+function ChoiceButton({ nodeId, choice, pending, expanded, enabled, onExpand }: {
   nodeId: string; choice: SimulationChoice; pending: boolean; expanded: boolean; enabled: boolean;
-  onFocus: Actions["onFocus"]; onExpand: Actions["onExpand"];
+  onExpand: Actions["onExpand"];
 }) {
+  function choose() {
+    if (expanded) {
+      const heading = document.getElementById(`scene-${choice.id}`);
+      heading?.focus({ preventScroll: true });
+      heading?.scrollIntoView({ block: "nearest" });
+    } else {
+      onExpand(nodeId, choice);
+    }
+  }
+
   return (
     <button type="button" className="path-choice" disabled={pending || (!expanded && !enabled)}
-      aria-label={choice.label + " · " + choice.preview} aria-expanded={expanded}
+      aria-label={expanded ? `${choice.label} · 查看这一幕` : choice.label} data-expanded={expanded}
       aria-describedby={expanded ? undefined : `preview-${choice.id}`}
-      onClick={() => expanded ? onFocus(choice.id) : onExpand(nodeId, choice)}>
+      onClick={choose}>
       <span className="path-dot" aria-hidden="true" />
       <span className="path-choice-label">{choice.label}</span>
       {!expanded && <span className="path-preview" id={`preview-${choice.id}`}>{choice.preview}</span>}
@@ -48,12 +56,11 @@ function Scene({ node, nodes, actions, depth, profile }: {
 }) {
   const descendants = node.choices.filter(({ id }) => nodes.has(id) || actions.pending.has(id) || actions.errors.has(id));
   return (
-    <article className={`path-node ${actions.selected === node.id ? "path-selected" : ""}`} id={`scene-${node.id}`}>
+    <article className="path-node">
       <div className="path-scene-group">
         <div className="path-scene">
-          <span className="path-scene-index" aria-hidden="true">{String(depth + 1).padStart(2, "0")}</span>
-          <p className="path-action">{depth === 0 ? "开场情景" : "沿这条路往下"}</p>
-          <h2><button type="button" onClick={() => actions.onFocus(node.id)}>{node.title}</button></h2>
+          {depth === 0 && <p className="path-action">开场情景</p>}
+          <h2 id={`scene-${node.id}`} tabIndex={-1}>{node.title}</h2>
           <p className="path-story">{node.scene}</p>
           {node.search === "searching" && <p className="path-source-status" role="status">
             <span className="path-status-dot" aria-hidden="true" />正在找相似经历…
@@ -84,7 +91,7 @@ function Scene({ node, nodes, actions, depth, profile }: {
         {node.choices.map((choice) => <li key={choice.id}>
           <ChoiceButton nodeId={node.id} choice={choice} expanded={nodes.has(choice.id)}
             pending={actions.pending.has(choice.id) && !nodes.has(choice.id)} enabled={actions.enabled}
-            onFocus={actions.onFocus} onExpand={actions.onExpand} />
+            onExpand={actions.onExpand} />
         </li>)}
       </ul>
       {descendants.length > 0 && <div className={depth === 0 ? "path-branches path-first" : "path-branches"}>
