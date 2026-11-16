@@ -1,0 +1,98 @@
+import type { ProbeError } from "@/lib/probe-events";
+import type { ReasoningOption } from "@/lib/model-options";
+import type { SimulationTrace } from "@/lib/simulation";
+import type { UserQuestion } from "@/lib/research-document";
+
+export type ModelCall = {
+  kind: "model";
+  id: string;
+  name: string;
+  input: unknown;
+  output?: unknown;
+  error?: ProbeError;
+  durationMs?: number;
+  httpStatus?: number;
+  finishReason?: string;
+  reasoning?: ReasoningOption;
+  role?: "main";
+  cache?: SimulationTrace["cache"];
+};
+
+export type ToolCall = Omit<ModelCall, "kind"> & {
+  kind: "tool";
+  modelId: string;
+  callId: string;
+  questions?: UserQuestion[];
+};
+
+export type Call = ModelCall | ToolCall;
+export type AssistantText = { kind: "assistant"; id: string; text: string };
+export type CallState = "running" | "done" | "failed" | "muted";
+
+export function record(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown> : undefined;
+}
+
+export function responseMessage(output: unknown) {
+  const choices = record(output)?.choices;
+  const first = Array.isArray(choices) ? record(choices[0]) : undefined;
+  return record(first?.message);
+}
+
+export function thinkingText(message: ReturnType<typeof responseMessage>) {
+  const text = message?.reasoning_content;
+  return typeof text === "string" && text.trim() ? text : undefined;
+}
+
+export function toolLabel(call: ToolCall) {
+  if (call.name === "ask_user_questions") return "确认问题";
+  if (call.name === "start_simulation") return "开始预演";
+  if (call.name === "update_context") return "更新预演笔记";
+  if (call.name === "read_path") return "读取一条路径";
+  if (call.name === "read_canvas") return "读取导图";
+  if (call.name === "edit_canvas") return "编辑导图";
+  if (call.name === "rewrite_canvas") return "重写导图";
+  if (call.name === "upsert_document_block") return "更新文档";
+  if (call.name === "remove_document_block") return "移除文档区块";
+  const scope = record(call.input)?.scope ?? record(call.output)?.scope;
+  if (scope === "web" || /(?:web|global)/i.test(call.name)) return "全网搜索";
+  if (scope === "zhihu" || /zhihu/i.test(call.name)) return "知乎站内搜索";
+  return call.name;
+}
+
+export function toolQuery(call: ToolCall) {
+  const input = record(call.input);
+  return typeof input?.query === "string" ? input.query : "";
+}
+
+export function resultItems(output: unknown): unknown[] | undefined {
+  const items = record(output)?.items;
+  return Array.isArray(items) ? items : undefined;
+}
+
+export function formatDuration(ms: number) {
+  return ms < 1_000 ? `${ms} ms` : `${(ms / 1_000).toFixed(1)} s`;
+}
+
+export function elapsedLabel(ms: number) {
+  if (ms < 1_000) return "不到 1 秒";
+  const seconds = Math.round(ms / 1_000);
+  return seconds < 60 ? `${seconds} 秒` : `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
+}
+
+export function statusText(call: Call, ended: boolean) {
+  if (call.error) return call.error.code.includes("timeout") ? "超时" : "失败";
+  if (call.kind === "tool" && call.questions && !ended && call.durationMs === undefined) return "等待回答";
+  if (call.durationMs === undefined) return ended ? "中断" : "进行中";
+  const warnings = call.kind === "tool" && record(call.output)?.warnings;
+  if (Array.isArray(warnings) && warnings.length) return "完成 · 有提示";
+  const items = call.kind === "tool" ? resultItems(call.output) : undefined;
+  return items ? `${items.length} 条结果` : "完成";
+}
+
+export function callState(call: Call, ended: boolean): CallState {
+  if (call.error) return "failed";
+  if (call.durationMs === undefined) return ended ? "muted" : "running";
+  return "done";
+}

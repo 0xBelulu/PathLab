@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ConversationSummary } from "@/lib/probe-events";
 import type { PendingQuestions, QuestionAnswer, QuestionAnswers } from "@/lib/research-document";
+import { Icon } from "./icons";
 
 export function safeLink(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
@@ -46,7 +47,10 @@ export function QuestionsForm({ pending, error, submitting, onAnswer }: {
 
   return (
     <form className="questions-form" aria-labelledby="questions-title" onSubmit={submit}>
-      <h3 id="questions-title">继续研究前，请确认</h3>
+      <div className="questions-heading">
+        <h3 id="questions-title">继续研究前，请确认</h3>
+        <span className="question-count">{pending.questions.length} 个问题</span>
+      </div>
       {pending.questions.map((item) => {
         const value = values.get(item.id);
         return (
@@ -86,7 +90,9 @@ export function QuestionsForm({ pending, error, submitting, onAnswer }: {
         );
       })}
       {error && <p className="call-error" role="alert">{error}</p>}
-      <button type="submit" disabled={!complete || submitting}>{submitting ? "正在提交…" : "提交并继续研究"}</button>
+      <button type="submit" disabled={!complete || submitting}>
+        {submitting ? <><span className="spinner" aria-hidden="true" />正在提交…</> : <>提交并继续研究 <Icon name="arrow" size={14} /></>}
+      </button>
     </form>
   );
 }
@@ -136,13 +142,23 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, onClos
   return (
     <aside className="history-panel" id="research-history" aria-labelledby="history-title">
       <div className="panel-heading">
-        <h2 id="history-title">研究历史</h2>
-        <button className="icon-button panel-close" type="button" aria-label="关闭研究历史" ref={closeButton} onClick={onClose}>×</button>
+        <div>
+          <p className="panel-kicker">ARCHIVE</p>
+          <h2 id="history-title">研究历史</h2>
+        </div>
+        <button className="icon-button panel-close" type="button" aria-label="关闭研究历史" title="关闭研究历史"
+          ref={closeButton} onClick={onClose}><Icon name="close" size={18} /></button>
       </div>
       <div className="history-list">
-        {loading && <p className="history-notice" role="status">正在读取研究历史…</p>}
+        {loading && <span className="visually-hidden" role="status">正在读取研究历史…</span>}
+        {loading && items.length === 0 && <ul className="history-skeleton" aria-hidden="true">
+          {[0, 1, 2, 3].map((item) => <li key={item} />)}
+        </ul>}
         {error && <p className="history-notice call-error" role="alert">{error}</p>}
-        {!loading && !error && items.length === 0 && <p className="history-notice">暂无研究记录。</p>}
+        {!loading && !error && items.length === 0 && <div className="history-empty">
+          <span className="empty-mark" aria-hidden="true"><Icon name="history" size={19} /></span>
+          <p><strong>还没有研究记录</strong>从一个正在犹豫的决定开始。</p>
+        </div>}
         <ul>
           {items.map((item) => <li key={item.id} className={item.id === activeId ? "history-item is-current" : "history-item"}>
             {editing?.id === item.id ? (
@@ -164,8 +180,8 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, onClos
                 <strong>{item.title}</strong>
                 <span>
                   <time dateTime={new Date(item.updatedAt).toISOString()}>{timestamp.format(item.updatedAt)}</time>
-                  {item.status === "waiting" && <span className="history-state">等待回答</span>}
-                  {item.status === "running" && <span className="history-state">研究中</span>}
+                  {item.status === "waiting" && <span className="history-state" data-status="waiting">等待回答</span>}
+                  {item.status === "running" && <span className="history-state" data-status="running">研究中</span>}
                 </span>
               </button>
               <div className="history-actions">

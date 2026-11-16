@@ -1,104 +1,25 @@
 "use client";
 
-import { useEffect, useReducer, useRef, useState, useTransition, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ConversationDetail, ConversationSummary, ProbeError, ProbeEvent } from "@/lib/probe-events";
-import { concreteSelection, configuredSelection, type ModelCatalog, type ModelOptions, type ModelSelection, type ReasoningOption } from "@/lib/model-options";
+import { concreteSelection, configuredSelection, type ModelCatalog, type ModelOptions, type ModelSelection } from "@/lib/model-options";
 import { canvasRootId, defaultResearchTitle, emptyCanvas, type PendingQuestions, type QuestionAnswers, type ResearchCanvas, type UserQuestion } from "@/lib/research-document";
 import { HistoryPanel, QuestionsForm, safeLink } from "./research-workspace";
 import { CanvasDetail, canvasNodeTitle, IdeaCanvas } from "./idea-canvas";
-import type { SimulationChoice, SimulationTrace, SimulationView } from "@/lib/simulation";
-import { ExperiencePanel, SimulationCanvas, SimulationTraces } from "./simulation-workspace";
+import type { SimulationChoice, SimulationView } from "@/lib/simulation";
+import { ExperiencePanel, SimulationCanvas } from "./simulation-workspace";
 import { clearPendingModel, pendingModel, preferredForModel, preferredModel, rememberModel } from "./model-preferences";
+import { SignOut } from "./auth";
+import { api, isRunTerminal, ProbeRequestError, readProbe } from "./client-api";
+import {
+  callState, elapsedLabel, record, responseMessage, resultItems, statusText, thinkingText, toolLabel, toolQuery,
+  type AssistantText, type Call, type ToolCall,
+} from "./call-utils";
+import { Icon } from "./icons";
+import { Inspector, type TraceTarget } from "./trace-inspector";
 
-async function api<T>(path: string, body?: object, method = "GET"): Promise<T> {
-  const response = await fetch(path, {
-    method,
-    credentials: "same-origin",
-    cache: "no-store",
-    ...(body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
-  });
-  const data = await response.json().catch(() => null);
-  if (!response.ok || !data) {
-    throw new Error(data?.error?.message || "请求失败，请稍后重试。");
-  }
-  return data as T;
-}
-
-function useRequest<T>(path: string, method: "POST" | "DELETE" = "POST") {
-  const [pending, startTransition] = useTransition();
-  const [error, setError] = useState("");
-  const [result, setResult] = useState<T | null>(null);
-
-  function run(body: object, onSuccess?: () => void) {
-    setError("");
-    setResult(null);
-    startTransition(async () => {
-      try {
-        setResult(await api<T>(path, body, method));
-        onSuccess?.();
-      } catch (error) {
-        setError(error instanceof Error ? error.message : "请求失败，请稍后重试。");
-      }
-    });
-  }
-
-  return { pending, error, result, run };
-}
-
-export function AccessForm() {
-  const router = useRouter();
-  const { pending, error, run } = useRequest("/api/session");
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    run({ code: new FormData(event.currentTarget).get("code") }, () => router.refresh());
-  }
-
-  return (
-    <form className="entry-form panel" method="post" onSubmit={submit}>
-      <label htmlFor="code">评委访问码</label>
-      <input id="code" name="code" type="password" autoComplete="current-password" required maxLength={128} />
-      <button type="submit" disabled={pending}>{pending ? "验证中…" : "进入演示"}</button>
-      {error && <p className="error" role="alert">{error}</p>}
-    </form>
-  );
-}
-
-export function SignOut() {
-  const router = useRouter();
-  const { pending, error, run } = useRequest("/api/session", "DELETE");
-
-  return (
-    <div className="sign-out">
-      {error && <span className="error" role="alert">{error}</span>}
-      <button className="secondary" type="button" disabled={pending} onClick={() => run({}, () => router.refresh())}>
-        {pending ? "退出中…" : "退出登录"}
-      </button>
-    </div>
-  );
-}
-
-type ModelCall = {
-  kind: "model";
-  id: string;
-  name: string;
-  input: unknown;
-  output?: unknown;
-  error?: ProbeError;
-  durationMs?: number;
-  httpStatus?: number;
-  finishReason?: string;
-  reasoning?: ReasoningOption;
-  role?: "main";
-  cache?: SimulationTrace["cache"];
-};
-
-type ToolCall = Omit<ModelCall, "kind"> & { kind: "tool"; modelId: string; callId: string; questions?: UserQuestion[] };
-type Call = ModelCall | ToolCall;
-type AssistantText = { kind: "assistant"; id: string; text: string };
 type Turn = {
   id: number;
   message: string;
@@ -204,140 +125,6 @@ function reduceChat(chat: Chat, action: Action): Chat {
   };
 }
 
-class ProbeRequestError extends Error {
-  constructor(readonly code: string, message: string) {
-    super(message);
-  }
-}
-
-function isRunTerminal(event: ProbeEvent) {
-  return event.type === "run.end" || event.type === "run.error" || event.type === "run.waiting" || event.type === "run.stopped";
-}
-
-async function readProbe(body: object, signal: AbortSignal, onEvent: (event: ProbeEvent) => void, path = "/api/probe") {
-  const response = await fetch(path, {
-    method: "POST",
-    credentials: "same-origin",
-    signal,
-    headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok || !response.body) {
-    const data = await response.json().catch(() => null);
-    throw new ProbeRequestError(data?.error?.code ?? "request_failed", data?.error?.message ?? "请求失败，请稍后重试。");
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let settled = false;
-
-  function emit(line: string) {
-    if (!line.trim()) return;
-    const event = JSON.parse(line) as ProbeEvent;
-    if (isRunTerminal(event)) settled = true;
-    onEvent(event);
-  }
-
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      buffer += decoder.decode(value, { stream: !done });
-      const lines = buffer.split("\n");
-      buffer = lines.pop() ?? "";
-      for (const line of lines) emit(line);
-      if (done) break;
-    }
-    emit(buffer);
-    if (!settled) {
-      throw new ProbeRequestError("stream_closed", "连接已中断，已收到的记录仍然可见。");
-    }
-  } finally {
-    reader.releaseLock();
-  }
-}
-
-type IconName = "trace" | "new" | "send" | "stop" | "close" | "search" | "chevron" | "copy" | "arrow" | "thinking" | "history" | "document" | "question";
-
-function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
-  const paths: Record<IconName, string> = {
-    trace: "M3 4h18v16H3z M15 4v16 M18 8h.01 M18 12h.01",
-    new: "M12 5v14 M5 12h14",
-    send: "m6 11 6-6 6 6 M12 5v14",
-    stop: "M6 6h12v12H6z",
-    close: "m6 6 12 12 M18 6 6 18",
-    search: "M19 19l-4-4 M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0Z",
-    thinking: "M9 18h6m-5 3h4M8 15a6 6 0 1 1 8 0l-1 2H9l-1-2Z",
-    chevron: "m9 5 7 7-7 7",
-    copy: "M8 8h12v12H8z M16 4H4v12",
-    arrow: "M5 12h13 M13 7l5 5-5 5",
-    history: "M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2",
-    document: "M6 3h8l4 4v14H6z m8 0v5h4 M9 12h6m-6 4h6",
-    question: "M4 4h16v12H9l-5 4z m5-12a3 3 0 1 1 4 3m-1 2h.01",
-  };
-  return (
-    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none"
-      stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      <path d={paths[name]} fill={name === "stop" ? "currentColor" : undefined} />
-    </svg>
-  );
-}
-
-function record(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown> : undefined;
-}
-
-function toolLabel(call: ToolCall) {
-  if (call.name === "ask_user_questions") return "确认问题";
-  if (call.name === "start_simulation") return "开始预演";
-  if (call.name === "update_context") return "更新预演笔记";
-  if (call.name === "read_path") return "读取一条路径";
-  if (call.name === "read_canvas") return "读取导图";
-  if (call.name === "edit_canvas") return "编辑导图";
-  if (call.name === "rewrite_canvas") return "重写导图";
-  if (call.name === "upsert_document_block") return "更新文档";
-  if (call.name === "remove_document_block") return "移除文档区块";
-  const scope = record(call.input)?.scope ?? record(call.output)?.scope;
-  if (scope === "web" || /(?:web|global)/i.test(call.name)) return "全网搜索";
-  if (scope === "zhihu" || /zhihu/i.test(call.name)) return "知乎站内搜索";
-  return call.name;
-}
-
-function toolQuery(call: ToolCall) {
-  const input = record(call.input);
-  return typeof input?.query === "string" ? input.query : "";
-}
-
-function resultItems(output: unknown): unknown[] | undefined {
-  const items = record(output)?.items;
-  return Array.isArray(items) ? items : undefined;
-}
-
-function formatDuration(ms: number) {
-  return ms < 1_000 ? `${ms} ms` : `${(ms / 1_000).toFixed(1)} s`;
-}
-
-function statusText(call: Call, ended: boolean) {
-  if (call.error) return call.error.code.includes("timeout") ? "超时" : "失败";
-  if (call.kind === "tool" && call.questions && !ended && call.durationMs === undefined) return "等待回答";
-  if (call.durationMs === undefined) return ended ? "中断" : "进行中";
-  const warnings = call.kind === "tool" && record(call.output)?.warnings;
-  if (Array.isArray(warnings) && warnings.length) return "完成 · 有提示";
-  const items = call.kind === "tool" ? resultItems(call.output) : undefined;
-  return items ? `${items.length} 条结果` : "完成";
-}
-
-function Status({ call, ended }: { call: Call; ended: boolean }) {
-  const blocked = call.error || (ended && call.durationMs === undefined);
-  return (
-    <span className={blocked ? "call-status failed" : "call-status"}>
-      <span>{statusText(call, ended)}</span>
-      {call.durationMs !== undefined && <span className="duration">{formatDuration(call.durationMs)}</span>}
-    </span>
-  );
-}
-
 function AnsweredQuestions({ call }: { call: ToolCall }) {
   const answers = record(record(call.output)?.answers);
   if (!answers || !call.questions) return null;
@@ -352,75 +139,6 @@ function AnsweredQuestions({ call }: { call: ToolCall }) {
   </dl>;
 }
 
-function DataBlock({ label, value }: { label: string; value: unknown }) {
-  const [copyState, setCopyState] = useState("");
-  const content = typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? "");
-  return (
-    <div className="data-block">
-      <div className="data-label">
-        <span>{label}</span>
-        <button type="button" className="icon-button" aria-label={`复制${label}`} onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(content);
-            setCopyState("已复制");
-          } catch {
-            setCopyState("无法复制");
-          }
-        }}>
-          {copyState || <Icon name="copy" size={15} />}
-        </button>
-      </div>
-      <pre>{content}</pre>
-    </div>
-  );
-}
-
-const roles: Record<string, string> = {
-  system: "系统提示词",
-  developer: "开发者消息",
-  user: "用户消息",
-  assistant: "模型消息",
-  tool: "工具结果",
-};
-
-function ModelInput({ input }: { input: unknown }) {
-  const body = record(input);
-  const messages = Array.isArray(body?.messages) ? body.messages : [];
-  return (
-    <>
-      {messages.map((message, index) => {
-        const entry = record(message);
-        const role = typeof entry?.role === "string" ? entry.role : "";
-        const onlyContent = entry && Object.keys(entry).every((key) => key === "role" || key === "content");
-        return <DataBlock key={index} label={`${roles[role] ?? (role || "消息")} · ${index + 1}`}
-          value={onlyContent ? entry?.content : message} />;
-      })}
-      {body?.tools !== undefined && <DataBlock label="工具定义" value={body.tools} />}
-      <details className="raw-request">
-        <summary><span className="expand-icon"><Icon name="chevron" size={13} /></span>请求原始 JSON</summary>
-        <DataBlock label="实际请求正文" value={input} />
-      </details>
-    </>
-  );
-}
-
-function responseMessage(output: unknown) {
-  const choices = record(output)?.choices;
-  const first = Array.isArray(choices) ? record(choices[0]) : undefined;
-  return record(first?.message);
-}
-
-function thinkingText(message: ReturnType<typeof responseMessage>) {
-  const text = message?.reasoning_content;
-  return typeof text === "string" && text.trim() ? text : undefined;
-}
-
-function elapsedLabel(ms: number) {
-  if (ms < 1_000) return "不到 1 秒";
-  const seconds = Math.round(ms / 1_000);
-  return seconds < 60 ? `${seconds} 秒` : `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
-}
-
 function InlineCall({ call, ended, onInspect }: { call: Call; ended: boolean; onInspect: () => void }) {
   const thought = call.kind === "model" ? thinkingText(responseMessage(call.output)) : undefined;
   const canvasTool = call.name === "read_canvas" || call.name === "edit_canvas" || call.name === "rewrite_canvas";
@@ -432,12 +150,12 @@ function InlineCall({ call, ended, onInspect }: { call: Call; ended: boolean; on
   const icon = call.kind === "model" ? "thinking" : canvasTool || call.name.endsWith("_document_block") ? "document"
     : call.name === "ask_user_questions" ? "question" : "search";
   return (
-    <details className="inline-tool">
+    <details className="inline-tool" data-state={callState(call, ended)}>
       <summary>
-        <Icon name={icon} size={15} />
+        <span className="tool-icon"><Icon name={icon} size={14} /></span>
         <span className="inline-call-name">{call.kind === "tool" ? toolLabel(call) : thought ? "思考" : "模型响应"}</span>
         {query && <span className="tool-query" title={query}>{query}</span>}
-        <span className={call.error ? "inline-call-status call-error" : "inline-call-status"}>{status}</span>
+        <span className="inline-call-status">{status}</span>
         <span className="expand-icon"><Icon name="chevron" size={12} /></span>
       </summary>
       <div className={thought ? "thinking-preview" : "tool-preview"}>
@@ -461,9 +179,9 @@ function InlineCall({ call, ended, onInspect }: { call: Call; ended: boolean; on
   );
 }
 
-function AssistantMessage({ text }: { text: string }) {
+function AssistantMessage({ text, streaming }: { text: string; streaming?: boolean }) {
   return (
-    <div className="assistant-message">
+    <div className={streaming ? "assistant-message is-streaming" : "assistant-message"}>
       <Markdown remarkPlugins={[remarkGfm]} disallowedElements={["img"]}
         components={{
           a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer" />,
@@ -472,131 +190,6 @@ function AssistantMessage({ text }: { text: string }) {
         {text}
       </Markdown>
     </div>
-  );
-}
-
-function ModelOutput({ call }: { call: ModelCall }) {
-  const message = responseMessage(call.output);
-  const thinking = thinkingText(message);
-  return (
-    <>
-      {thinking && <DataBlock label="思考内容" value={thinking} />}
-      {!thinking && message && call.reasoning && call.reasoning.id !== "off" &&
-        <p className="trace-wait">本次模型响应没有返回思考内容。</p>}
-      {typeof message?.content === "string" && message.content &&
-        <DataBlock label="回复文本" value={message.content} />}
-      {message?.tool_calls !== undefined && <DataBlock label="发出的工具调用" value={message.tool_calls} />}
-      <details className="raw-request">
-        <summary><span className="expand-icon"><Icon name="chevron" size={13} /></span>响应原始 JSON</summary>
-        <DataBlock label="实际响应正文" value={call.output} />
-      </details>
-    </>
-  );
-}
-
-type TraceTarget = { turnId: number; callId: string };
-
-function Inspector({ open, turns, selectedTurn, target, onSelect, onInspect, onClose, onShowQuestion, traces }: {
-  open: boolean;
-  turns: Turn[];
-  selectedTurn: number | null;
-  target: TraceTarget | null;
-  onSelect: (id: number | null) => void;
-  onInspect: (turnId: number, callId: string) => void;
-  onClose: () => void;
-  onShowQuestion?: () => void;
-  traces: SimulationTrace[];
-}) {
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const turn = turns.find((item) => item.id === selectedTurn) ?? turns.at(-1);
-  const calls = turn?.entries.filter((entry): entry is Call => entry.kind !== "assistant") ?? [];
-  const modelCount = calls.filter((call) => call.kind === "model").length;
-
-  useEffect(() => {
-    const container = scrollRef.current;
-    if (!container || !open) return;
-    if (!target) {
-      container.scrollTop = 0;
-      return;
-    }
-    const element = Array.from(container.querySelectorAll<HTMLDetailsElement>("[data-call-id]"))
-      .find((item) => item.dataset.callId === target.callId);
-    if (element) {
-      element.open = true;
-      container.scrollTop += element.getBoundingClientRect().top - container.getBoundingClientRect().top - 12;
-      element.querySelector("summary")?.focus({ preventScroll: true });
-    }
-  }, [open, target, turn?.id]);
-
-  return (
-    <aside className="inspector" id="trace-panel" aria-label="调用轨迹" hidden={!open}>
-      <div className="inspector-header">
-        <div>
-          <h2>调用轨迹</h2>
-          {turn && <p>{modelCount} 次模型请求 · {calls.length - modelCount} 次工具调用</p>}
-        </div>
-        <button type="button" className="icon-button" aria-label="关闭调用轨迹" onClick={onClose}><Icon name="close" size={19} /></button>
-      </div>
-      {onShowQuestion && <button type="button" className="secondary trace-question" onClick={onShowQuestion}>
-        查看待答问题 <Icon name="arrow" size={14} />
-      </button>}
-      {turn && turns.length > 1 && (
-        <label className="turn-selector">
-          <span className="visually-hidden">查看对话轮次</span>
-          <select value={selectedTurn ?? "latest"} onChange={(event) => onSelect(event.target.value === "latest" ? null : Number(event.target.value))}>
-            <option value="latest">最新一轮</option>
-            {turns.map((item, index) => <option key={item.id} value={item.id}>第 {index + 1} 轮 · {item.message.slice(0, 40)}</option>)}
-          </select>
-        </label>
-      )}
-      <div className="inspector-scroll" ref={scrollRef}>
-        <SimulationTraces traces={traces} />
-        {!calls.length && <p className="inspector-empty">{turn?.status === "running" ? "正在等待模型请求…" : "发送一条消息后，这里会显示模型和工具调用。"}</p>}
-        {turn && calls.map((call, index) => (
-          <details className={target?.callId === call.id ? "trace-call selected" : "trace-call"}
-            key={`${turn?.id}-${call.kind}-${call.id}`} data-call-id={call.id}
-            open={target?.callId === call.id ? true : undefined}>
-            <summary>
-              <span className="expand-icon"><Icon name="chevron" size={13} /></span>
-              <span className="trace-name">
-                <strong>{call.kind === "model" ? call.role === "main" ? "主 Agent" : "模型请求" : toolLabel(call)}</strong>
-                <span>{call.kind === "model" ? call.name : toolQuery(call)}</span>
-              </span>
-              <span className="trace-index">{String(index + 1).padStart(2, "0")}</span>
-              <Status call={call} ended={turn.status !== "running" && turn.status !== "waiting"} />
-            </summary>
-            <div className="trace-body">
-              <h3>输入</h3>
-              {call.kind === "model" && call.cache && <p className="trace-wait">缓存命中 {call.cache.hit ?? "—"} · 未命中 {call.cache.miss ?? "—"}</p>}
-              {call.kind === "model" && call.reasoning && <p className="trace-wait">思考强度 · {call.reasoning.label}</p>}
-              {call.kind === "model" ? <ModelInput input={call.input} /> : (
-                <>
-                  <div className="tool-origin">
-                    <code title={call.callId}>{call.callId}</code>
-                    <button type="button" className="text-button" onClick={() => onInspect(turn.id, call.modelId)}>
-                      查看发起请求 <Icon name="arrow" size={14} />
-                    </button>
-                  </div>
-                  <DataBlock label="调用参数" value={call.input} />
-                </>
-              )}
-              <h3>{call.kind === "model" ? "响应" : "结果"}</h3>
-              {call.kind === "model" && (call.httpStatus !== undefined || call.finishReason) &&
-                <p className="trace-wait">
-                  {call.httpStatus !== undefined && `HTTP ${call.httpStatus}`}
-                  {call.httpStatus !== undefined && call.finishReason && " · "}
-                  {call.finishReason && <>结束原因 <code>{call.finishReason}</code></>}
-                </p>}
-              {call.output !== undefined && (call.kind === "model"
-                ? <ModelOutput call={call} /> : <DataBlock label="工具返回" value={call.output} />)}
-              {call.error && <p className="call-error"><code>{call.error.code}</code> {call.error.message}</p>}
-              {call.durationMs === undefined && <p className="trace-wait">{statusText(call, turn.status !== "running" && turn.status !== "waiting")}</p>}
-            </div>
-          </details>
-        ))}
-        {turn?.error && <p className="call-error trace-error"><code>{turn.error.code}</code> {turn.error.message}</p>}
-      </div>
-    </aside>
   );
 }
 
@@ -722,6 +315,9 @@ export function Workbench({ modelCatalog, zhihuReady }: {
   const invalidReasoning = reasoningLevel !== null && !model?.reasoningLevels.some(({ id }) => id === reasoningLevel);
   const canSend = preferencesReady && Boolean(model) && !invalidReasoning;
   const selectionLocked = !preferencesReady || opening || pending;
+  const simulationOpening = simulationPending.size > 0;
+  const busy = pending || opening || simulationOpening;
+  const runState = waiting ? "waiting" : pending || simulationOpening ? "running" : undefined;
 
   useEffect(() => {
     const saved = preferredModel();
@@ -1093,9 +689,11 @@ export function Workbench({ modelCatalog, zhihuReady }: {
     }}>
       <header className="workbench-header">
         <div className="workspace-nav">
-          <a className="wordmark" href="/">PathLab<span>.</span></a>
+          <a className="wordmark" href="/" aria-label="PathLab 首页">PathLab<span>.</span></a>
+          <span className="wordmark-cn">路径实验室</span>
+          <span className="header-divider" aria-hidden="true" />
           <button className="toolbar-button history-toggle" type="button" ref={historyToggle}
-            aria-expanded={historyOpen} aria-controls="research-history" aria-label="研究历史" onClick={() => {
+            aria-expanded={historyOpen} aria-controls="research-history" aria-label="研究历史" title="研究历史" onClick={() => {
               if (historyOpen) closeHistory();
               else {
                 setTraceOpen(false);
@@ -1107,12 +705,16 @@ export function Workbench({ modelCatalog, zhihuReady }: {
           </button>
         </div>
         <div className="top-actions">
+          {runState && <span className="run-indicator" role="status" aria-live="polite" data-state={runState}>
+            <span className="run-dot" aria-hidden="true" />
+            <span className="run-text">{waiting ? "等待你的回答" : simulationOpening && !pending ? "正在展开一条路" : "正在推演"}</span>
+          </span>}
           {(inResearch || loadError) && <button className="toolbar-button new-chat" type="button" onClick={() => startOver()}
-            disabled={streaming || opening} aria-label="新建研究">
+            disabled={streaming || opening} aria-label="新建研究" title="新建研究">
             <Icon name="new" /> <span>新建研究</span>
           </button>}
           <button className="toolbar-button trace-toggle" type="button" ref={traceToggle} aria-expanded={traceOpen}
-            aria-controls="trace-panel" aria-label="调用轨迹" onClick={() => {
+            aria-controls="trace-panel" aria-label="调用轨迹" title="调用轨迹" onClick={() => {
               setHistoryOpen(false);
               setTraceOpen(!traceOpen);
             }}>
@@ -1120,8 +722,11 @@ export function Workbench({ modelCatalog, zhihuReady }: {
           </button>
           <SignOut />
         </div>
+        <span className="workbench-progress" data-active={busy} aria-hidden="true" />
       </header>
-      <div className={traceOpen ? "workbench-layout inspector-open" : "workbench-layout"}>
+      <div className={traceOpen ? "workbench-layout inspector-open" : "workbench-layout"} aria-busy={busy}>
+        {traceOpen && <button type="button" className="drawer-scrim" aria-label="关闭调用轨迹" onClick={closeTrace} />}
+        {historyOpen && <button type="button" className="drawer-scrim" aria-label="关闭研究历史" onClick={closeHistory} />}
         <main className="workbench-main">
           {simulation && <SimulationCanvas key={chat.conversationId} simulation={simulation} waiting={Boolean(waiting)}
             selected={selectedScene?.id} enabled={canSend && !opening} pending={simulationPending} errors={simulationErrors}
@@ -1165,13 +770,14 @@ export function Workbench({ modelCatalog, zhihuReady }: {
             follow.current = scrollHeight - scrollTop - clientHeight < 72;
           }}>
             <div className="conversation-content">
-              {chat.turns.map((turn) => {
+              {chat.turns.map((turn, turnIndex) => {
                 const last = turn.entries.at(-1);
                 const reply = turn.status === "done" && last?.kind === "assistant" ? last : undefined;
                 const process = reply ? turn.entries.slice(0, -1) : turn.entries;
                 const ended = turn.status !== "running" && turn.status !== "waiting";
                 const entries = process.map((entry, index) => {
-                  if (entry.kind === "assistant") return <AssistantMessage key={`${entry.id}-${index}`} text={entry.text} />;
+                  if (entry.kind === "assistant") return <AssistantMessage key={`${entry.id}-${index}`} text={entry.text}
+                    streaming={turn.status === "running" && index === process.length - 1} />;
                   const question = entry.kind === "tool" && turn.waiting?.id === entry.id ? turn.waiting : undefined;
                   return (
                     <div className="conversation-call" key={entry.id}>
@@ -1186,7 +792,8 @@ export function Workbench({ modelCatalog, zhihuReady }: {
                   );
                 });
                 return (
-                  <section className="turn" key={turn.id} aria-label="一轮对话">
+                  <section className="turn" key={turn.id} aria-label={`第 ${turnIndex + 1} 轮对话`} aria-busy={turn.status === "running"}>
+                    <span className="turn-index" aria-hidden="true">{String(turnIndex + 1).padStart(2, "0")}</span>
                     <p className="user-message">{turn.message}</p>
                     <div className="response-flow">
                       {ended && entries.length > 0 ? <details className="conversation-process" open>
@@ -1209,7 +816,11 @@ export function Workbench({ modelCatalog, zhihuReady }: {
           <section className="compose-area" aria-label="发送消息">
             {opening && !inResearch && <p className="load-notice muted" role="status">正在打开研究…</p>}
             {loadError && <p className="load-notice call-error" role="alert">{loadError}</p>}
-            {!inResearch && !opening && <h1>你正站在哪个岔路口？</h1>}
+            {!inResearch && !opening && <div className="empty-intro">
+              <p className="kicker">A small experiment before you decide</p>
+              <h1>你正站在哪个岔路口？</h1>
+              <p className="empty-sub">说清楚你正在犹豫的事。我们先问清关键条件，再把几条路各走一遍。</p>
+            </div>}
             {selectedScene && selectedScene.id !== "root" && <p className="path-focus">当前这一幕 · {selectedScene.title}{" "}
               <button type="button" className="text-button" onClick={() => setSelectedNode(undefined)}>回到全局</button>
             </p>}
@@ -1245,9 +856,18 @@ export function Workbench({ modelCatalog, zhihuReady }: {
                 <Icon name="send" size={19} />
               </button>}
             </form>}
-            {!inResearch && !opening && <button className="example-button" type="button" onClick={() => { setDraft(example); inputRef.current?.focus(); }}>
-              <span>试试一个例子</span> 去外地工作，还是留在爱的人身边 <Icon name="arrow" size={14} />
-            </button>}
+            {!waiting && !(!inResearch && opening) && <div className="composer-hint">
+              <span className="keyboard-hint">Enter 发送 · Shift + Enter 换行</span>
+              {draft.length > 1600 && <span className="count">{draft.length} / 2000</span>}
+            </div>}
+            {!inResearch && !opening && <>
+              <button className="example-button" type="button" onClick={() => { setDraft(example); inputRef.current?.focus(); }}>
+                <span className="example-label">试试一个例子</span>
+                <span className="example-text">去外地工作，还是留在爱的人身边</span>
+                <Icon name="arrow" size={14} />
+              </button>
+              <p className="empty-note">先问清条件 · 同时预演三条路 · 带上知乎里的相似经历</p>
+            </>}
             {preferencesReady && (!model || invalidReasoning || !zhihuReady) && <p className="muted setup-hint">
               {!model ? modelCatalog.error ?? (modelCatalog.models.length ? "原来的模型已不可用，请手动选择。" : "模型尚未配置。请在服务端填写模型配置。")
                 : invalidReasoning ? "原来的思考档位已不可用，请确认新的配置。" : "搜索尚未配置。请在服务端填写知乎凭证。"}
@@ -1256,9 +876,9 @@ export function Workbench({ modelCatalog, zhihuReady }: {
           </>}
           </section>
         </main>
-        <Inspector open={traceOpen} turns={chat.turns} selectedTurn={selectedTurn} target={target} onInspect={inspect}
+        {traceOpen && <Inspector turns={chat.turns} selectedTurn={selectedTurn} target={target} onInspect={inspect}
           onSelect={(id) => { setSelectedTurn(id); setTarget(null); }} onClose={closeTrace}
-          onShowQuestion={waiting ? showQuestion : undefined} traces={simulation?.traces ?? []} />
+          onShowQuestion={waiting ? showQuestion : undefined} traces={simulation?.traces ?? []} />}
         {historyOpen && <HistoryPanel items={historyItems} activeId={chat.conversationId} loading={historyLoading} error={historyError}
           disabled={streaming || opening} onClose={closeHistory} onOpen={(id) => { void openConversation(id); }}
           onRename={renameConversation} onDelete={deleteConversation} />}

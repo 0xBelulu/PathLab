@@ -5,13 +5,15 @@ import { maxCanvasScale, minCanvasScale, type CanvasPoint } from "@/lib/canvas-v
 import { canvasRootId, type CanvasNode, type ResearchCanvas } from "@/lib/research-document";
 import { safeLink } from "./research-workspace";
 import { useCanvasViewport } from "./use-canvas-viewport";
+import { Icon } from "./icons";
 
 const relationLabels = new Map([["inspires", "启发"], ["challenges", "挑战"], ["validates", "验证"], ["supports", "支持"]]);
 const perspectiveLabels = { experience: "亲历", opinion: "观点", research: "研究", inference: "推断" };
-const nodeHeight = 36;
-const rowHeight = 50;
-const layoutWidth = 1000;
-const layoutHeight = 740;
+const nodeHeight = 40;
+const rootHeight = 144;
+const rowHeight = 54;
+const layoutWidth = 1020;
+const layoutHeight = 760;
 
 export function canvasNodeTitle(canvas: ResearchCanvas, id: string) {
   return id === canvasRootId ? canvas.idea : canvas.nodes.find((node) => node.id === id)?.title;
@@ -23,17 +25,18 @@ type Position = {
 };
 
 function positionBounds(point: Position, origin: CanvasPoint) {
+  const height = point.root ? rootHeight : nodeHeight;
   return {
     left: point.x - origin.x,
     right: point.x + point.w + (point.expanded === undefined ? 0 : 21) - origin.x,
-    top: point.y - nodeHeight / 2 - origin.y,
-    bottom: point.y + nodeHeight / 2 - origin.y,
+    top: point.y - height / 2 - origin.y,
+    bottom: point.y + height / 2 - origin.y,
   };
 }
 
 function nodeWidth(title: string, extra = 0) {
-  const length = Array.from(title).reduce((score, char) => score + (/^[\x00-\x7f]$/.test(char) ? 8 : 15), 0);
-  return Math.min(247, Math.max(73, length + 26 + extra));
+  const length = Array.from(title).reduce((score, char) => score + (/^[\x00-\x7f]$/.test(char) ? 8 : 16), 0);
+  return Math.min(247, Math.max(73, length + 28 + extra));
 }
 
 function getLayout(canvas: ResearchCanvas, collapsed: Set<string>, focused: Set<string>) {
@@ -73,7 +76,7 @@ function getLayout(canvas: ResearchCanvas, collapsed: Set<string>, focused: Set<
     (rows.length - 1) * rowHeight + rows.filter(({ gap }) => gap).length * 22;
   const innerHeight = Math.max(layoutHeight, ...sides.map((rows) => sideHeight(rows) + 135));
   const middle = innerHeight * .5;
-  const rootWidth = Math.min(layoutWidth * .27, Math.max(188, nodeWidth(canvas.idea) + 38));
+  const rootWidth = Math.min(layoutWidth * .3, Math.max(226, nodeWidth(canvas.idea) + 62));
   const positions: Position[] = [{ id: canvasRootId, title: canvas.idea, x: center - rootWidth / 2, y: middle, w: rootWidth, root: true }];
 
   sides.forEach((rows, side) => {
@@ -157,10 +160,10 @@ export function IdeaCanvas({ canvas, selected, questionNode, running, onSelect }
                 const from = node.left ? parent.x : parent.x + parent.w;
                 const to = node.left ? node.x + node.w : node.x;
                 const bend = (from + to) / 2;
-                return <path key={node.id} d={`M ${from} ${parent.y} C ${bend} ${parent.y}, ${bend} ${node.y}, ${to} ${node.y}`} />;
+                return <path key={node.id} pathLength={1} d={`M ${from} ${parent.y} C ${bend} ${parent.y}, ${bend} ${node.y}, ${to} ${node.y}`} />;
               }
               const x = parent.x + 10;
-              return <path key={node.id} className={node.id === selected ? "is-active" : ""}
+              return <path key={node.id} pathLength={1} className={node.id === selected ? "is-active" : ""}
                 d={`M ${x} ${parent.y + nodeHeight / 2} V ${node.y - 7} Q ${x} ${node.y} ${node.x} ${node.y}`} />;
             })}
             {activeRelations.map(({ id, from, to }) => {
@@ -175,16 +178,18 @@ export function IdeaCanvas({ canvas, selected, questionNode, running, onSelect }
                 d={`M ${x1} ${y1} C ${x1 + swing} ${y1 + 58 * sign}, ${x2 + swing} ${y2 - 58 * sign}, ${x2} ${y2}`} />;
             })}
           </svg>
-          {positions.map((point) => {
+          {positions.map((point, index) => {
             const isSelected = point.id === selected;
             const hasZhihu = point.node?.sources.some(({ scope }) => scope === "zhihu");
+            const height = point.root ? rootHeight : nodeHeight;
             return <div className="idea-node-wrap" key={point.id} data-canvas-position={point.id}
-              style={{ insetInlineStart: point.x, top: point.y - nodeHeight / 2, width: point.w }}>
+              style={{ insetInlineStart: point.x, top: point.y - height / 2, width: point.w, height, animationDelay: `${Math.min(index * 14, 260)}ms` }}>
               <button type="button" className={`idea-node ${point.root ? "idea-root" : point.parent === canvasRootId ? "idea-branch" : "idea-leaf"}`}
                 data-related={related.has(point.id) && !isSelected || undefined}
                 data-question={point.id === questionNode || undefined}
                 aria-pressed={isSelected} title={point.title} onClick={() => onSelect(point.id)}>
-                <span>{point.title}</span>
+                {point.root && <span className="idea-root-kicker">决策起点</span>}
+                <span className={point.root ? "idea-root-title" : undefined}>{point.title}</span>
                 {hasZhihu && <small>知乎</small>}
               </button>
               {point.expanded !== undefined && <button className="idea-fold" type="button"
@@ -197,13 +202,16 @@ export function IdeaCanvas({ canvas, selected, questionNode, running, onSelect }
           })}
         </div>
       </div>
+      <p className="idea-hint">拖拽平移 · 滚轮缩放</p>
       <div className="idea-viewport-controls" role="group" aria-label="画布缩放" data-viewport-controls>
         <button type="button" aria-label="缩小画布" title="缩小画布" onClick={viewport.zoomOut}
-          disabled={viewport.scale <= minCanvasScale}>−</button>
+          disabled={viewport.scale <= minCanvasScale}><Icon name="minus" size={14} /></button>
         <span aria-label="当前缩放比例">{Math.round(viewport.scale * 100)}%</span>
         <button type="button" aria-label="放大画布" title="放大画布" onClick={viewport.zoomIn}
-          disabled={viewport.scale >= maxCanvasScale}>+</button>
-        <button type="button" className="idea-fit" onClick={viewport.fit}>适应画布</button>
+          disabled={viewport.scale >= maxCanvasScale}><Icon name="plus" size={14} /></button>
+        <button type="button" className="idea-fit" onClick={viewport.fit} title="适应画布">
+          <Icon name="fit" size={13} /> 适应
+        </button>
       </div>
       {running && <p className="idea-progress working" role="status"><span />正在探索</p>}
     </section>
@@ -223,7 +231,11 @@ export function CanvasDetail({ canvas, selected, busy, onClose, onSelect, onFoll
 
   return (
     <aside className="idea-detail" aria-label="节点详情">
-      <button className="icon-button idea-detail-close" type="button" aria-label="关闭节点详情" onClick={onClose}>×</button>
+      <div className="idea-detail-head">
+        <p className="panel-kicker">NODE DETAIL</p>
+        <button className="icon-button idea-detail-close" type="button" aria-label="关闭节点详情" title="关闭节点详情"
+          onClick={onClose}><Icon name="close" size={18} /></button>
+      </div>
       <h2>{title}</h2>
       {node && (zhihu || node.perspective) && <p className="idea-detail-kicker">
         {[zhihu ? "知乎" : null, node.perspective ? perspectiveLabels[node.perspective] : null].filter(Boolean).join(" · ")}
@@ -231,8 +243,12 @@ export function CanvasDetail({ canvas, selected, busy, onClose, onSelect, onFoll
       {node?.body && <p className="idea-detail-body">{node.body}</p>}
       {firstSource?.author && <p className="idea-source-credit">{firstSource.author}</p>}
       <div className="idea-detail-actions">
-        {href && <a className="idea-source-link" href={href} target="_blank" rel="noreferrer" title={firstSource.title}>查看原文 ↗</a>}
-        <button type="button" disabled={busy} onClick={() => onFollow(selected, title)}>沿这条继续</button>
+        {href && <a className="idea-source-link" href={href} target="_blank" rel="noreferrer" title={firstSource.title}>
+          查看原文 <Icon name="external" size={13} />
+        </a>}
+        <button type="button" disabled={busy} onClick={() => onFollow(selected, title)}>
+          沿这条继续 <Icon name="arrow" size={14} />
+        </button>
       </div>
       {moreSources.length > 0 && <ul className="idea-extra-sources" aria-label="其他来源">
         {moreSources.map((source) => {
@@ -241,6 +257,7 @@ export function CanvasDetail({ canvas, selected, busy, onClose, onSelect, onFoll
         })}
       </ul>}
       {relations.length > 0 && <div className="idea-related" aria-label="相关线索">
+        <p className="idea-related-title">相关线索</p>
         {relations.map((relation) => {
           const other = relation.from === selected ? relation.to : relation.from;
           const label = relationLabels.get(relation.kind) ?? relation.kind;
