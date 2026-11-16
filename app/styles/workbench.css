@@ -22,6 +22,7 @@
 }
 .workspace-nav { display: flex; align-items: center; gap: clamp(8px, 1.6vw, 17px); min-width: 0; }
 .workspace-nav .wordmark { flex: none; font-size: 1.58rem; }
+.offline-label { color: var(--ink-faint); white-space: nowrap; font-size: .75rem; }
 .wordmark-cn {
   color: var(--ink-faint);
   font-size: .7rem;

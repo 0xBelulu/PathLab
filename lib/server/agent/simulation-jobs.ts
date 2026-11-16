@@ -1,4 +1,3 @@
-import "server-only";
 import { randomUUID } from "node:crypto";
 import type { SimulationExperience, SimulationNode, SimulationTrace } from "@/lib/simulation";
 import type { ReasoningOption } from "@/lib/model-options";

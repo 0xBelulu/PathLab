@@ -1,4 +1,3 @@
-import "server-only";
 import { defaultReasoning, type ReasoningOption } from "@/lib/model-options";
 import type { ModelMessage } from "./agent/conversations";
 import { ApiError } from "./http";

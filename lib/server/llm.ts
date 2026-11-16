@@ -1,9 +1,9 @@
-import "server-only";
 import { ApiError, asRecord } from "./http";
 import { invalidUpstream, readUpstream, upstreamStatus } from "./upstream";
 import { configuredProfile } from "./llm-profiles";
 import { isEventStream, readChatStream } from "./llm-stream";
 import type { ModelCatalog } from "@/lib/model-options";
+import { serverEnvironment, setting } from "./environment";
 
 type Message = { role: "system" | "user" | "assistant"; content: string };
 
@@ -22,7 +22,8 @@ function configuredEndpoint(base: string) {
 }
 
 function readModel(id: string, prefix: string) {
-  const value = (field: string) => process.env[`${prefix}${field}`]?.trim() || undefined;
+  const env = serverEnvironment();
+  const value = (field: string) => setting(env, prefix + field);
   const key = value("API_KEY");
   const model = value("MODEL");
   if (!key || !model) {
@@ -38,9 +39,10 @@ function readModel(id: string, prefix: string) {
 }
 
 function configuredModels() {
-  const list = process.env.LLM_MODELS?.trim();
+  const env = serverEnvironment();
+  const list = setting(env, "LLM_MODELS");
   if (!list) {
-    if (!process.env.LLM_API_KEY?.trim() && !process.env.LLM_MODEL?.trim()) {
+    if (!setting(env, "LLM_API_KEY") && !setting(env, "LLM_MODEL")) {
       return { models: [], defaultId: undefined };
     }
     return { models: [readModel("legacy", "LLM_")], defaultId: "legacy" };
@@ -49,7 +51,7 @@ function configuredModels() {
   if (ids.some((id) => !/^[a-z][a-z0-9_]{0,31}$/.test(id)) || new Set(ids).size !== ids.length) {
     throw new ApiError(503, "llm_config", "LLM_MODELS 应为逗号分隔且互不重复的小写模型别名，例如 deepseek,spark。");
   }
-  const defaultId = process.env.LLM_DEFAULT_MODEL?.trim() || ids[0];
+  const defaultId = setting(env, "LLM_DEFAULT_MODEL") || ids[0];
   if (!ids.includes(defaultId)) throw new ApiError(503, "llm_config", "LLM_DEFAULT_MODEL 必须是 LLM_MODELS 中的别名。");
   return { models: ids.map((id) => readModel(id, `LLM_${id.toUpperCase()}_`)), defaultId };
 }

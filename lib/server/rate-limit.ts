@@ -1,4 +1,3 @@
-import "server-only";
 import { ApiError } from "./http";
 
 type Window = { used: number; resetAt: number };

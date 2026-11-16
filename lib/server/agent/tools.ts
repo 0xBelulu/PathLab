@@ -1,4 +1,3 @@
-import "server-only";
 import type { QuestionAnswers, UserQuestion } from "@/lib/research-document";
 import { ApiError, asRecord, requiredText } from "../http";
 import { editCanvasTool, readCanvasTool, rewriteCanvasTool, stableId, stableIdParameter } from "./canvas";

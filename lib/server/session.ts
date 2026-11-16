@@ -1,63 +1,63 @@
-import "server-only";
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { cookies } from "next/headers";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { serverEnvironment, setting } from "./environment";
 import { ApiError } from "./http";
 
-export const sessionCookie = "ideabreaker_session";
+const sessionCookie = "pathlab_session";
 const sessionSeconds = 8 * 60 * 60;
 
-export const cookieOptions = {
-  httpOnly: true,
-  sameSite: "strict",
-  secure: process.env.NODE_ENV === "production",
-  path: "/",
-} as const;
+type AccountRow = { id: string; name: string; key_hash: string; key_version: number; disabled: number };
 
-function config() {
-  const code = process.env.DEMO_ACCESS_CODE;
-  const secret = process.env.SESSION_SECRET;
-  if (!code || code.length < 12 || code.length > 128 || !secret || secret.length < 32) return;
-  return { code, key: createHmac("sha256", secret).update(code).digest() };
+function secret() {
+  const value = setting(serverEnvironment(), "SESSION_SECRET");
+  if (!value || value.length < 32) throw new ApiError(503, "login_not_configured", "请在服务端配置会话密钥。");
+  return value;
 }
 
-export function loginEnabled() {
-  return Boolean(config());
+function sign(payload: string) {
+  return createHmac("sha256", secret()).update(payload).digest("base64url");
 }
 
-function hash(value: string) {
-  return createHash("sha256").update(value).digest();
+async function account(id: string) {
+  return serverEnvironment().DB.prepare("SELECT id, name, key_hash, key_version, disabled FROM accounts WHERE id = ?")
+    .bind(id).first<AccountRow>();
 }
 
-function signature(data: string, key: Buffer) {
-  return createHmac("sha256", key).update(data).digest("base64url");
+function equal(left: string, right: string) {
+  return left.length === right.length && timingSafeEqual(Buffer.from(left), Buffer.from(right));
 }
 
-export function createSession(code: unknown) {
-  const settings = config();
-  if (!settings) throw new ApiError(503, "login_not_configured", "请在服务端配置评委访问码和会话密钥。");
-  if (typeof code !== "string" || code.length > 128 || !timingSafeEqual(hash(code), hash(settings.code))) {
-    throw new ApiError(401, "invalid_access_code", "访问码有误。");
+export function sessionHeader(request: Request, value = "", maxAge = 0) {
+  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+  return `${sessionCookie}=${value}; Max-Age=${maxAge}; Path=/; HttpOnly; SameSite=Strict${secure}`;
+}
+
+export async function createSession(key: unknown) {
+  const fields = typeof key === "string" ? /^pl_([a-f0-9-]{36})\.([\w-]{43})$/.exec(key) : null;
+  const row = fields ? await account(fields[1]) : null;
+  const digest = fields ? createHash("sha256").update(fields[2]).digest("hex") : "";
+  if (!row || row.disabled || !equal(digest, row.key_hash)) {
+    throw new ApiError(401, "invalid_access_key", "个人登录 key 有误或已停用。");
   }
   const expires = Math.floor(Date.now() / 1000) + sessionSeconds;
-  const id = randomBytes(18).toString("base64url");
-  const payload = `${id}.${expires}`;
-  return { value: `${payload}.${signature(payload, settings.key)}`, maxAge: sessionSeconds };
+  const payload = `${row.id}.${row.key_version}.${expires}`;
+  return { value: `${payload}.${sign(payload)}`, maxAge: sessionSeconds, account: { id: row.id, name: row.name } };
 }
 
-export async function currentSession() {
-  const settings = config();
-  if (!settings) return;
-  const token = (await cookies()).get(sessionCookie)?.value ?? "";
-  const fields = /^([\w-]{24})\.(\d{10})\.([\w-]{43})$/.exec(token);
+export async function currentSession(request: Request) {
+  const raw = request.headers.get("Cookie")?.split(";").map((part) => part.trim())
+    .find((part) => part.startsWith(sessionCookie + "="))?.slice(sessionCookie.length + 1) ?? "";
+  const fields = /^([a-f0-9-]{36})\.(\d+)\.(\d{10})\.([\w-]{43})$/.exec(raw);
   if (!fields) return;
-  const [, id, expires, mac] = fields;
-  if (Number(expires) <= Math.floor(Date.now() / 1000)) return;
-  const expected = signature(`${id}.${expires}`, settings.key);
-  if (timingSafeEqual(Buffer.from(mac), Buffer.from(expected))) return id;
+  const [, id, version, expires, mac] = fields;
+  if (Number(expires) <= Date.now() / 1000 || !equal(mac, sign(`${id}.${version}.${expires}`))) return;
+  const row = await account(id);
+  if (row && !row.disabled && row.key_version === Number(version)) return { id, name: row.name };
 }
 
-export async function requireSession() {
-  const session = await currentSession();
-  if (!session) throw new ApiError(401, "session_required", "请先使用评委访问码登录。");
-  return session;
+export async function requireSession(request: Request) {
+  const session = await currentSession(request);
+  if (!session) throw new ApiError(401, "session_required", "请用个人 key 登录。");
+  const expected = request.headers.get("X-PathLab-Account");
+  if (expected && expected !== session.id) throw new ApiError(401, "session_changed", "当前账号已切换，请重新打开工作台。");
+  return session.id;
 }

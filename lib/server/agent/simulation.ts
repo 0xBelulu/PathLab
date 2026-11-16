@@ -1,4 +1,3 @@
-import "server-only";
 import { randomUUID } from "node:crypto";
 import type {
   SimulationChoice, SimulationComparison, SimulationNode, SimulationTrace, SimulationView,

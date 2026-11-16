@@ -55,19 +55,19 @@ function summarize(check, data) {
 }
 
 async function main() {
-  const origin = targetOrigin(process.argv[2] ?? "http://127.0.0.1:3000");
+  const origin = targetOrigin(process.argv[2] ?? "http://127.0.0.1:8788");
   nextEnv.loadEnvConfig(process.cwd(), process.env.NODE_ENV !== "production", {
     info() {},
     error() {},
   });
-  const code = process.env.DEMO_ACCESS_CODE;
-  if (!code) throw new Error("请先在 .env.local 或进程环境中设置 DEMO_ACCESS_CODE。");
+  const key = process.env.PATHLAB_ACCESS_KEY;
+  if (!key) throw new Error("请先在 .env.local 或进程环境中设置 PATHLAB_ACCESS_KEY。");
 
-  const { response, data } = await post(origin, "/api/session", { code });
-  const session = response.headers.getSetCookie().find((line) => line.startsWith("ideabreaker_session="));
-  if (data.ok !== true || !session) throw new Error("登录响应缺少会话 Cookie。");
+  const { response, data } = await post(origin, "/api/session", { key });
+  const session = response.headers.getSetCookie().find((line) => line.startsWith("pathlab_session="));
+  if (typeof data.account?.id !== "string" || !session) throw new Error("登录响应缺少账号或会话 Cookie。");
   const cookie = session.split(";", 1)[0];
-  console.log("PASS  评委登录");
+  console.log("PASS  个人 key 登录");
 
   const results = await Promise.allSettled(checks.map(async (check) => {
     const { data } = await post(origin, check.path, check.body, cookie);

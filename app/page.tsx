@@ -1,16 +1,113 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import type { SessionView } from "@/lib/account";
 import { AccessForm } from "./auth";
+import { api } from "./client-api";
+import { activeAccountKey, lockLocalAccount, readSession, rememberSession, signedOut } from "./local-history";
 import { Workbench } from "./workbench";
-import { llmOptions } from "@/lib/server/llm";
-import { currentSession, loginEnabled } from "@/lib/server/session";
-import { zhihuConfigured } from "@/lib/server/zhihu";
 
-export const dynamic = "force-dynamic";
+export default function Home() {
+  const [session, setSession] = useState<SessionView>();
+  const [booting, setBooting] = useState(true);
+  const [connected, setConnected] = useState(false);
+  const [cacheError, setCacheError] = useState("");
+  const generation = useRef(0);
+  const logout = useRef<Promise<unknown> | undefined>(undefined);
+  const loggingIn = useRef(false);
 
-export default async function Home() {
-  const session = await currentSession();
+  function accept(data: SessionView) {
+    setSession(data);
+    setConnected(true);
+    setCacheError("");
+    void rememberSession(data).catch(() => setCacheError("当前浏览器无法保存本地历史。"));
+  }
 
-  if (session) return <Workbench modelCatalog={llmOptions()} zhihuReady={zhihuConfigured()} />;
+  function signOutRequest() {
+    return logout.current ??= api("/api/session", {}, "DELETE")
+      .catch(() => undefined).finally(() => { logout.current = undefined; });
+  }
 
+  function signOut() {
+    ++generation.current;
+    lockLocalAccount();
+    setSession(undefined);
+    setConnected(false);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("conversation");
+    window.history.replaceState(null, "", url);
+    if (navigator.onLine) void signOutRequest();
+  }
+
+  useEffect(() => {
+    if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
+      void navigator.serviceWorker.register("/sw.js").catch(() => setCacheError("当前浏览器无法离线打开工作台。"));
+    }
+    async function verify(reloadLocal = false) {
+      if (loggingIn.current) return;
+      const attempt = ++generation.current;
+      if (reloadLocal) {
+        const local = await readSession().catch(() => undefined);
+        if (attempt !== generation.current) return;
+        setSession(local);
+        setConnected(false);
+        if (local) setBooting(false);
+      }
+      if (signedOut()) {
+        if (navigator.onLine) void signOutRequest();
+        if (attempt === generation.current) setBooting(false);
+        return;
+      }
+      try {
+        if (navigator.onLine) {
+          const data = await api<SessionView>("/api/session");
+          if (attempt === generation.current) accept(data);
+        }
+      } catch {
+        if (attempt === generation.current) setConnected(false);
+      } finally {
+        if (attempt === generation.current) setBooting(false);
+      }
+    }
+    const verifyOnline = () => { void verify(); };
+    const offline = () => { ++generation.current; setConnected(false); setBooting(false); };
+    const accountChanged = (event: StorageEvent) => {
+      if (event.key !== activeAccountKey) return;
+      setSession(undefined);
+      setConnected(false);
+      void verify(true);
+    };
+    void verify(true);
+    window.addEventListener("online", verifyOnline);
+    window.addEventListener("offline", offline);
+    window.addEventListener("focus", verifyOnline);
+    window.addEventListener("storage", accountChanged);
+    return () => {
+      ++generation.current;
+      window.removeEventListener("online", verifyOnline);
+      window.removeEventListener("offline", offline);
+      window.removeEventListener("focus", verifyOnline);
+      window.removeEventListener("storage", accountChanged);
+    };
+  }, []);
+
+  if (session) return <Workbench key={session.account.id} accountId={session.account.id}
+    modelCatalog={session.modelCatalog} zhihuReady={session.zhihuReady}
+    connected={connected} cacheError={cacheError} onLogout={signOut} />;
+
+  return <Landing booting={booting} login={async (key) => {
+    loggingIn.current = true;
+    ++generation.current;
+    try {
+      await logout.current;
+      accept(await api<SessionView>("/api/session", { key }, "POST"));
+    } finally {
+      loggingIn.current = false;
+    }
+  }} />;
+}
+
+function Landing({ booting, login }: { booting: boolean; login: (key: FormDataEntryValue | null) => Promise<void> }) {
   return (
     <div className="entry-shell">
       <header className="entry-topbar">
@@ -31,9 +128,7 @@ export default async function Home() {
             输入一个正在犹豫的决定。PathLab 会先问清关键条件，再同时展开几条可能的路，
             把知乎上的相似经历带进来——让你在真正选择之前，<strong>先看见每种走法的样子</strong>。
           </p>
-          {loginEnabled()
-            ? <AccessForm />
-            : <p className="entry-notice">请先在服务端填写 DEMO_ACCESS_CODE 和 SESSION_SECRET，然后重启应用。</p>}
+          {booting ? <p className="entry-notice" role="status">正在打开工作台…</p> : <AccessForm login={login} />}
           <ul className="entry-points">
             <li>
               <span>01</span>

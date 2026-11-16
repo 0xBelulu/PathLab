@@ -1,4 +1,5 @@
-import { findConversation } from "@/lib/server/agent/conversations";
+import { ConversationStore } from "../agent/conversation-store";
+import { serverEnvironment } from "../environment";
 import { snapshot } from "@/lib/server/agent/simulation";
 import { expandChoice, requireSimulation, retrySearch } from "@/lib/server/agent/simulation-jobs";
 import { ApiError, errorResponse, ndjson, readJson, requiredText } from "@/lib/server/http";
@@ -7,22 +8,31 @@ import { selectedReasoning } from "@/lib/server/llm-profiles";
 import { requireSession } from "@/lib/server/session";
 import type { ProbeEvent } from "@/lib/probe-events";
 
-export const runtime = "nodejs";
-
 export async function POST(request: Request) {
   try {
-    const session = await requireSession();
+    const session = await requireSession(request);
     const input = await readJson(request);
-    const conversation = findConversation(session, input.conversationId);
+    const store = new ConversationStore(serverEnvironment().DB, session);
+    const conversation = await store.load(input.conversationId);
     const simulation = requireSimulation(conversation);
     const retry = input.action === "search";
     const nodeId = requiredText(input.nodeId, 64, "节点 ID");
     request.signal.throwIfAborted();
-    const job = retry ? { scene: Promise.resolve(), done: retrySearch(conversation, nodeId) } : (() => {
+    const operationId = input.operationId === undefined ? crypto.randomUUID() : requiredText(input.operationId, 64, "操作 ID");
+    await store.claim(conversation, operationId);
+    const createJob = () => {
+      if (retry) return { scene: Promise.resolve(), done: retrySearch(conversation, nodeId) };
       const settings = llmSettings(input.modelId ?? conversation.modelSelection?.modelId);
       return expandChoice(conversation, nodeId, requiredText(input.choiceId, 64, "选择 ID"),
         settings, selectedReasoning(settings.profile, input.reasoningLevel));
-    })();
+    };
+    let job;
+    try {
+      job = createJob();
+    } catch (error) {
+      await store.save(conversation, conversation.run, true);
+      throw error;
+    }
     let closed = false;
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
@@ -33,12 +43,15 @@ export async function POST(request: Request) {
         try {
           send({ type: "simulation.update", simulation: snapshot(simulation) });
           await job.scene;
+          await store.save(conversation, conversation.run, false);
           send({ type: "simulation.update", simulation: snapshot(simulation) });
           await job.done;
+          await store.save(conversation, conversation.run, true);
           send({ type: "simulation.update", simulation: snapshot(simulation) });
           send({ type: "run.end" });
         } catch (error) {
-          send({ type: "simulation.update", simulation: snapshot(simulation) });
+          const saved = await store.save(conversation, conversation.run, true).then(() => true, () => false);
+          if (saved) send({ type: "simulation.update", simulation: snapshot(simulation) });
           send({ type: "run.error", error: error instanceof ApiError
             ? { code: error.code, message: error.message }
             : { code: "expand_failed", message: "展开尚未完成，请重试。" } });

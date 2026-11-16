@@ -1,4 +1,3 @@
-import "server-only";
 import { asRecord } from "./http";
 import { invalidUpstream } from "./upstream";
 import type { ToolCall } from "./agent/conversations";

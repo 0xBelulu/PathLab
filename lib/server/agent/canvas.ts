@@ -1,4 +1,3 @@
-import "server-only";
 import { canvasRootId, type CanvasNode, type CanvasRelation, type ResearchCanvas } from "@/lib/research-document";
 import { ApiError, asRecord, requiredText } from "../http";
 import type { Conversation } from "./conversations";

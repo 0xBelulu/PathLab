@@ -3,11 +3,9 @@ import { complete, llmSettings } from "@/lib/server/llm";
 import { limit } from "@/lib/server/rate-limit";
 import { requireSession } from "@/lib/server/session";
 
-export const runtime = "nodejs";
-
 export async function POST(request: Request) {
   try {
-    const session = await requireSession();
+    const session = await requireSession(request);
     const { prompt, modelId, stream } = await readJson(request);
     const content = requiredText(prompt, 1500, "提示词");
     limit(`llm:${session}`, 8, 60);

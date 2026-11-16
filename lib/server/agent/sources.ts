@@ -1,4 +1,3 @@
-import "server-only";
 import { createHash } from "node:crypto";
 import type { ResearchSource } from "@/lib/research-document";
 import type { SearchResponse } from "@/lib/search-types";

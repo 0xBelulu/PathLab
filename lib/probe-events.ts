@@ -31,6 +31,7 @@ export type ConversationSummary = {
   id: string;
   title: string;
   updatedAt: number;
+  revision: number;
   status: "ready" | "running" | "waiting";
 };
 

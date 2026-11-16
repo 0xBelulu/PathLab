@@ -95,12 +95,14 @@ export function QuestionsForm({ pending, error, submitting, onAnswer }: {
 
 const timestamp = new Intl.DateTimeFormat("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
-export function HistoryPanel({ items, activeId, loading, error, disabled, onClose, onOpen, onRename, onDelete }: {
+export function HistoryPanel({ items, activeId, loading, error, disabled, readOnly, notice, onClose, onOpen, onRename, onDelete }: {
   items: ConversationSummary[];
   activeId?: string;
   loading: boolean;
   error: string;
   disabled: boolean;
+  readOnly: boolean;
+  notice: string;
   onClose: () => void;
   onOpen: (id: string) => void;
   onRename: (id: string, title: string) => Promise<void>;
@@ -115,7 +117,7 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, onClos
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!editing || working || (editing.mode === "rename" && !title.trim())) return;
+    if (readOnly || !editing || working || (editing.mode === "rename" && !title.trim())) return;
     setWorking(true);
     setActionError("");
     try {
@@ -145,6 +147,7 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, onClos
           ref={closeButton} onClick={onClose}><Icon name="close" size={18} /></button>
       </div>
       <div className="history-list">
+        {notice && <p className="history-notice" role="status">{notice}</p>}
         {loading && <span className="visually-hidden" role="status">正在读取研究历史…</span>}
         {loading && items.length === 0 && <ul className="history-skeleton" aria-hidden="true">
           {[0, 1, 2, 3].map((item) => <li key={item} />)}
@@ -166,7 +169,7 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, onClos
                 <div className="history-actions">
                   <button className="secondary" type="button" disabled={working} onClick={() => setEditing(undefined)}>取消</button>
                   <button type="submit" className={editing.mode === "delete" ? "destructive" : ""}
-                    disabled={working || (editing.mode === "rename" && !title.trim())}>{editing.mode === "rename" ? "保存" : "确认删除"}</button>
+                    disabled={readOnly || working || (editing.mode === "rename" && !title.trim())}>{editing.mode === "rename" ? "保存" : "确认删除"}</button>
                 </div>
               </form>
             ) : <>
@@ -181,9 +184,9 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, onClos
                   {item.status === "running" && <span className="history-state" data-status="running">研究中</span>}
                 </div>
                 <div className="history-actions">
-                  <button className="history-action" type="button" disabled={disabled || working || item.status === "running"}
+                  <button className="history-action" type="button" disabled={readOnly || disabled || working || item.status === "running"}
                     aria-label={`重命名「${item.title}」`} onClick={() => edit("rename", item)}>重命名</button>
-                  <button className="history-action" type="button" disabled={disabled || working || item.status === "running"}
+                  <button className="history-action" type="button" disabled={readOnly || disabled || working || item.status === "running"}
                     aria-label={`删除「${item.title}」`} onClick={() => edit("delete", item)}>删除</button>
                 </div>
               </div>

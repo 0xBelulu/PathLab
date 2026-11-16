@@ -1,4 +1,3 @@
-import "server-only";
 import { randomUUID } from "node:crypto";
 import type { ContextBytes, ProbeError, ProbeEvent } from "@/lib/probe-events";
 import { canvasRootId } from "@/lib/research-document";
@@ -31,6 +30,7 @@ const availableTools = [...searchTools, ...researchTools];
 const mainTools = [...researchTools.filter(({ function: fn }) => fn.name === "ask_user_questions"), ...simulationTools];
 
 type Emit = (event: ProbeEvent) => void;
+type ModelStart = Extract<ProbeEvent, { type: "model.start" }>;
 type AssistantMessage = Extract<ModelMessage, { role: "assistant" }>;
 
 function canvasContext(conversation: Conversation, focusNodeId?: string) {
@@ -92,7 +92,8 @@ function measureContext(input: { messages: ModelMessage[]; tools?: unknown },
 
 export async function callModel(settings: ReturnType<typeof llmSettings>, messages: ModelMessage[],
   run: Pick<ActiveRun, "modelCalls" | "reasoning" | "userTextLength">, emit: Emit, signal: AbortSignal,
-  mode: "research" | "simulation" | "structured" = "research", historyLength?: number) {
+  mode: "research" | "simulation" | "structured" = "research", historyLength?: number,
+  onStart?: (event: ModelStart) => Promise<void>) {
   limit("llm:all", 120, 3600);
   const { model, tokenField, endpoint, key, profile } = settings;
   const { reasoning } = run;
@@ -125,7 +126,10 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
     emittedChars = end;
   };
   const contextBytes = historyLength === undefined ? undefined : measureContext(input, historyLength, run.userTextLength);
-  emit({ type: "model.start", id, model, input, reasoning, contextBytes, ...(mode === "simulation" && { role: "main" }) });
+  const event: ModelStart = { type: "model.start", id, model, input, reasoning, contextBytes,
+    ...(mode === "simulation" && { role: "main" }) };
+  if (onStart) await onStart(event);
+  else emit(event);
   try {
     const response = await fetch(endpoint, {
       method: "POST",
@@ -133,7 +137,7 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
         ...(input.stream && { Accept: "text/event-stream" }) },
       body: JSON.stringify(input),
       cache: "no-store",
-      redirect: "error",
+      redirect: "manual",
       signal: deadline,
     });
     httpStatus = response.status;
@@ -248,12 +252,9 @@ async function callTool(call: ToolCall, modelId: string, conversation: Conversat
     const { fields } = parsed;
     const simulation = conversation.simulation;
     const scope = simulation ? undefined : searchScope(name);
-    const previousCanvas = conversation.canvas;
     let output: unknown;
     if (simulation && name !== "ask_user_questions") {
-      const revision = simulation.revision;
       output = callSimulationTool(name, simulation, fields);
-      if (simulation.revision !== revision) emit({ type: "simulation.update", simulation: snapshot(simulation) });
     } else if (scope) {
       const query = requiredText(fields?.query, 200, "查询词");
       const results = await search(scope, query, 4, { signal });
@@ -279,9 +280,6 @@ async function callTool(call: ToolCall, modelId: string, conversation: Conversat
     } else {
       throw new ApiError(400, "unknown_tool", "模型请求了未注册的工具。");
     }
-    if (conversation.canvas !== previousCanvas) {
-      emit({ type: "canvas.update", canvas: conversation.canvas });
-    }
     emit({ type: "tool.finish", id, output, durationMs: Math.max(0, Date.now() - startedAt) });
     return toolResult(call.id, output);
   } catch (cause) {
@@ -293,7 +291,7 @@ async function callTool(call: ToolCall, modelId: string, conversation: Conversat
 }
 
 async function runToolBatch(calls: ToolCall[], batch: NonNullable<ActiveRun["toolBatch"]>, conversation: Conversation,
-  run: ActiveRun, emit: Emit, signal: AbortSignal) {
+  run: ActiveRun, emit: Emit, signal: AbortSignal, checkpoint: () => Promise<void>) {
   const waiting = run.waiting;
   if (waiting) {
     if (!waiting.answers) return false;
@@ -319,10 +317,20 @@ async function runToolBatch(calls: ToolCall[], batch: NonNullable<ActiveRun["too
       batch.index = end;
       continue;
     }
+    const { canvas, simulation } = conversation;
+    const revision = simulation?.revision;
     const result = await callTool(call, batch.modelId, conversation, run, emit, signal);
     if (!result) return false;
     batch.results.push(result);
     batch.index += 1;
+    if (canvas !== conversation.canvas) {
+      await checkpoint();
+      emit({ type: "canvas.update", canvas: conversation.canvas });
+    }
+    if (simulation && revision !== simulation.revision) {
+      await checkpoint();
+      emit({ type: "simulation.update", simulation: snapshot(simulation) });
+    }
   }
   run.messages.push(...batch.results);
   run.toolBatch = undefined;
@@ -330,7 +338,8 @@ async function runToolBatch(calls: ToolCall[], batch: NonNullable<ActiveRun["too
 }
 
 export async function runProbe(conversation: Conversation, run: ActiveRun, settings: ReturnType<typeof llmSettings>,
-  emit: Emit, signal: AbortSignal): Promise<"done" | "waiting"> {
+  emit: Emit, signal: AbortSignal, checkpoint: () => Promise<void>, active: () => Promise<void>,
+  startModel: (event: ModelStart) => Promise<void>): Promise<"done" | "waiting"> {
   const previous = settings.profile.previousMessages(conversation.turns.flatMap((turn) => {
     // Tool exchanges and reasoning stay with the model that produced them.
     const messages: ModelMessage[] = Array.isArray(turn) ? turn : turn.messages;
@@ -347,12 +356,13 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
   let retryToolFormat = false;
   for (;;) {
     if (signal.aborted) throw new ApiError(504, "probe_timeout", "本轮运行已超时或中断。");
+    await active();
     if (run.toolBatch) {
       const latest = run.messages.at(-1);
       if (latest?.role !== "assistant" || !latest.tool_calls?.length) {
         throw new ApiError(500, "invalid_run", "研究工具调用状态不完整。");
       }
-      if (!await runToolBatch(latest.tool_calls, run.toolBatch, conversation, run, emit, signal)) return "waiting";
+      if (!await runToolBatch(latest.tool_calls, run.toolBatch, conversation, run, emit, signal, checkpoint)) return "waiting";
       continue;
     }
     const simulation = conversation.simulation;
@@ -366,7 +376,7 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
     let result: Awaited<ReturnType<typeof callModel>>;
     try {
       const historyLength = simulation && run.userTextLength === undefined ? undefined : previous.length;
-      result = await callModel(settings, messages, run, emit, signal, simulation ? "simulation" : "research", historyLength);
+      result = await callModel(settings, messages, run, emit, signal, simulation ? "simulation" : "research", historyLength, startModel);
     } catch (error) {
       if (!(error instanceof ApiError) || error.code !== "llm_tool_format" || retryToolFormat || run.modelCalls >= modelBudget) throw error;
       retryToolFormat = true;

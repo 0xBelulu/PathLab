@@ -1,0 +1,265 @@
+import type { ConversationSummary, ProbeEvent } from "@/lib/probe-events";
+import type { Database, Statement } from "../environment";
+import { ApiError } from "../http";
+import { assertIdle, conversationDetail, type ActiveRun, type Conversation } from "./conversations";
+import { newSimulation } from "./simulation";
+
+type Row = {
+  id: string; title: string; updated_at: number; revision: number;
+  active_run: string | null; lease_until: number | null; waiting: number;
+};
+type Part = { section: string; ordinal: number; body: string };
+type StoredSimulation = NonNullable<Conversation["simulation"]>;
+type Entries<T> = T extends Map<infer K, infer V> ? [K, V][] : never;
+type State = Pick<Conversation, "canvas" | "modelSelection" | "run"> & {
+  sources: Entries<Conversation["sources"]>;
+  simulation?: Pick<StoredSimulation, "seed" | "revision" | "noteVersion" | "traces"> & {
+    nodes: Entries<StoredSimulation["nodes"]>;
+    notes: Entries<StoredSimulation["notes"]>;
+    comparisons: Entries<StoredSimulation["comparisons"]>;
+  };
+};
+
+const leaseMs = 240_000;
+const partSize = 64 * 1024;
+const columns = "id, title, updated_at, revision, active_run, lease_until, waiting";
+
+function serializeState(conversation: Conversation, waiting?: ActiveRun) {
+  const { canvas, modelSelection, sources, simulation } = conversation;
+  return JSON.stringify({
+    canvas, modelSelection, sources: [...sources], run: waiting,
+    ...(simulation && { simulation: {
+      seed: simulation.seed, revision: simulation.revision, noteVersion: simulation.noteVersion,
+      traces: simulation.traces, nodes: [...simulation.nodes], notes: [...simulation.notes],
+      comparisons: [...simulation.comparisons],
+    } }),
+  });
+}
+
+function running(row: Row) {
+  return Boolean(row.active_run && row.lease_until && row.lease_until > Date.now());
+}
+
+function summary(row: Row): ConversationSummary {
+  return {
+    id: row.id, title: row.title, updatedAt: row.updated_at, revision: row.revision,
+    status: running(row) ? "running" : row.waiting ? "waiting" : "ready",
+  };
+}
+
+function fixInterruptedHistory(conversation: Conversation, row: Row) {
+  if (!row.active_run || conversation.busy) return;
+  const simulation = conversation.simulation;
+  if (simulation) {
+    const error = { code: "run_interrupted", message: "操作已中断，可以重试。" };
+    for (const [key, node] of simulation.nodes) {
+      if (node.search === "searching") simulation.nodes.set(key, { ...node, search: "error", searchError: error.message });
+    }
+    simulation.traces = simulation.traces.map((trace) => trace.durationMs === undefined ? { ...trace, durationMs: 0, error } : trace);
+  }
+  const events = conversation.history.at(-1)?.events;
+  const last = events?.at(-1);
+  if (!events || !last || ["run.end", "run.error", "run.stopped", "run.waiting"].includes(last.type)) return;
+  const pending = conversation.run?.waiting?.pending;
+  const event: ProbeEvent = pending ? { type: "run.waiting", ...pending }
+    : row.lease_until === 0 ? { type: "run.stopped" }
+      : { type: "run.error", error: { code: "run_interrupted", message: "操作已中断，可以重试。" } };
+  events.push(event);
+}
+
+export class ConversationStore {
+  private row?: Row;
+  private parts = new Map<string, string>();
+  private eventBodies = new WeakMap<ProbeEvent, string>();
+  private lease?: string;
+
+  constructor(private db: Database, private owner: string) {}
+
+  async list() {
+    const [account, records] = await this.db.batch([
+      this.db.prepare("SELECT history_version FROM accounts WHERE id = ?").bind(this.owner),
+      this.db.prepare(`SELECT ${columns} FROM conversations WHERE owner = ? ORDER BY updated_at DESC`).bind(this.owner),
+    ]);
+    return {
+      version: (account.results[0] as { history_version: number }).history_version,
+      conversations: (records.results as Row[]).map(summary),
+    };
+  }
+
+  async load(id: unknown): Promise<Conversation> {
+    if (typeof id !== "string") throw new ApiError(404, "conversation_missing", "找不到这条研究记录。");
+    const [metadata, data] = await this.db.batch([
+      this.db.prepare(`SELECT ${columns} FROM conversations WHERE owner = ? AND id = ?`).bind(this.owner, id),
+      this.db.prepare(`SELECT section, ordinal, body FROM conversation_parts
+        WHERE conversation_id = (SELECT id FROM conversations WHERE owner = ? AND id = ?)
+        ORDER BY section, ordinal, chunk`).bind(this.owner, id),
+    ]);
+    const row = metadata.results[0] as Row | undefined;
+    if (!row) throw new ApiError(404, "conversation_missing", "找不到这条研究记录。");
+    this.row = row;
+    this.parts.clear();
+    for (const { section, ordinal, body } of data.results as Part[]) {
+      const key = `${section}:${ordinal}`;
+      this.parts.set(key, (this.parts.get(key) ?? "") + body);
+    }
+    const state = this.parts.get("state:0");
+    if (!state) throw new ApiError(409, "conversation_busy", "研究仍在初始化，请稍后再打开。");
+    const saved = JSON.parse(state) as State;
+    function readSeries<T>(parts: Map<string, string>, section: string, parse: (body: string) => T): T[] {
+      const series: T[] = [];
+      for (let i = 0; parts.has(`${section}:${i}`); i++) series.push(parse(parts.get(`${section}:${i}`)!));
+      return series;
+    }
+    const { simulation, sources, ...rest } = saved;
+    const conversation: Conversation = {
+      ...rest, id, session: this.owner, title: row.title, updatedAt: row.updated_at,
+      revision: row.revision, busy: running(row), sources: new Map(sources),
+      history: readSeries(this.parts, "message", JSON.parse).map((message, index) => ({
+        message,
+        events: readSeries(this.parts, `event-${index}`, (body) => {
+          const event = JSON.parse(body) as ProbeEvent;
+          this.eventBodies.set(event, body);
+          return event;
+        }),
+      })),
+      turns: readSeries(this.parts, "turn", JSON.parse),
+      ...(simulation && { simulation: {
+        ...newSimulation(simulation.seed), ...simulation,
+        nodes: new Map(simulation.nodes), notes: new Map(simulation.notes),
+        comparisons: new Map(simulation.comparisons),
+      } }),
+    };
+    fixInterruptedHistory(conversation, row);
+    return conversation;
+  }
+
+  async detail(id: unknown) {
+    const conversation = await this.load(id);
+    return conversationDetail(conversation, conversation.busy ? this.row?.active_run ?? undefined : undefined);
+  }
+
+  async claim(conversation: Conversation, operationId: string) {
+    assertIdle(conversation);
+    const lease = crypto.randomUUID();
+    const { id, title, revision } = conversation;
+    const now = Date.now();
+    const seed = this.row ? undefined : serializeState(conversation);
+    const statements: Statement[] = [];
+    if (!this.row) statements.push(this.db.prepare(`INSERT OR IGNORE INTO conversations (id, owner, title, updated_at)
+      SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM operations WHERE owner = ? AND id = ?)`)
+      .bind(id, this.owner, title, now, this.owner, operationId));
+    statements.push(
+      this.db.prepare(`UPDATE conversations SET active_run = ?, lease_until = ?, updated_at = ?
+        WHERE id = ? AND owner = ? AND revision = ? AND (active_run IS NULL OR lease_until <= ?)
+        AND NOT EXISTS (SELECT 1 FROM operations WHERE owner = ? AND id = ?)`)
+        .bind(lease, now + leaseMs, now, id, this.owner, revision, now, this.owner, operationId),
+      this.db.prepare(`INSERT INTO operations (owner, id, conversation_id)
+        SELECT ?, ?, id FROM conversations WHERE owner = ? AND id = ? AND active_run = ?`)
+        .bind(this.owner, operationId, this.owner, id, lease),
+    );
+    if (seed) statements.push(this.db.prepare(`INSERT INTO conversation_parts (conversation_id, section, ordinal, chunk, body)
+      SELECT id, 'state', 0, 0, ? FROM conversations WHERE id = ? AND owner = ? AND active_run = ?`)
+      .bind(seed, id, this.owner, lease));
+    const results = await this.db.batch(statements);
+    if (!results.at(-1)?.meta.changes) {
+      const duplicate = await this.db.prepare("SELECT id FROM operations WHERE owner = ? AND id = ?")
+        .bind(this.owner, operationId).first();
+      throw duplicate ? new ApiError(409, "operation_duplicate", "这个请求已经提交，请查看研究历史。")
+        : new ApiError(409, "conversation_busy", "这条研究刚有更新，请刷新后重试。");
+    }
+    if (seed) this.parts.set("state:0", seed);
+    this.lease = lease;
+    return lease;
+  }
+
+  async save(conversation: Conversation, waiting: ActiveRun | undefined, finished: boolean) {
+    if (!this.lease) throw new Error("Missing conversation lease");
+    const { id, history, turns } = conversation;
+    const next = new Map<string, string>();
+    next.set("state:0", serializeState(conversation, waiting));
+    history.forEach(({ message, events }, turnIndex) => {
+      next.set(`message:${turnIndex}`, JSON.stringify(message));
+      events.forEach((event, index) => {
+        const body = this.eventBodies.get(event) ?? JSON.stringify(event);
+        this.eventBodies.set(event, body);
+        next.set(`event-${turnIndex}:${index}`, body);
+      });
+    });
+    turns.forEach((turn, index) => next.set(`turn:${index}`, JSON.stringify(turn)));
+
+    const token = crypto.randomUUID();
+    const now = Date.now();
+    const guard = "EXISTS (SELECT 1 FROM conversations WHERE id = ? AND owner = ? AND commit_id = ?)";
+    const changes = [this.db.prepare(`UPDATE conversations SET revision = revision + 1,
+      updated_at = ?, waiting = ?, active_run = ?, lease_until = ?, commit_id = ?
+      WHERE id = ? AND owner = ? AND active_run = ? AND lease_until > ?`)
+      .bind(now, waiting ? 1 : 0, finished ? null : this.lease, finished ? null : now + leaseMs,
+        token, id, this.owner, this.lease, now)];
+    for (const key of new Set([...this.parts.keys(), ...next.keys()])) {
+      const body = next.get(key);
+      if (this.parts.get(key) === body) continue;
+      const [section, ordinal] = key.split(":");
+      changes.push(this.db.prepare(`DELETE FROM conversation_parts WHERE conversation_id = ?
+        AND section = ? AND ordinal = ? AND ${guard}`).bind(id, section, Number(ordinal), id, this.owner, token));
+      if (body === undefined) continue;
+      for (let offset = 0; offset < body.length;) {
+        let end = Math.min(body.length, offset + partSize);
+        // Do not split a UTF-16 surrogate pair across database values.
+        if (end < body.length && /[\ud800-\udbff]/.test(body[end - 1])) end--;
+        changes.push(this.db.prepare(`INSERT INTO conversation_parts (conversation_id, section, ordinal, chunk, body)
+          SELECT ?, ?, ?, ?, ? WHERE ${guard}`)
+          .bind(id, section, Number(ordinal), offset, body.slice(offset, end), id, this.owner, token));
+        offset = end;
+      }
+    }
+    changes.push(this.db.prepare(`UPDATE accounts SET history_version = history_version + 1 WHERE id = ? AND ${guard}`)
+      .bind(this.owner, id, this.owner, token));
+    const [result] = await this.db.batch(changes);
+    if (!result.meta.changes) throw new ApiError(409, "operation_interrupted", "操作已停止或超时。");
+    this.parts = next;
+    conversation.revision++;
+    conversation.updatedAt = now;
+    conversation.busy = !finished;
+  }
+
+  async active(id: string) {
+    const row = await this.db.prepare("SELECT active_run FROM conversations WHERE owner = ? AND id = ? AND active_run = ? AND lease_until > ?")
+      .bind(this.owner, id, this.lease ?? null, Date.now()).first();
+    if (!row) throw new ApiError(409, "operation_interrupted", "操作已停止或超时。");
+  }
+
+  async rename(id: unknown, title: string) {
+    const conversation = await this.load(id);
+    await this.mutate(conversation, this.db.prepare(`UPDATE conversations SET title = ?, updated_at = ?, revision = revision + 1
+      WHERE id = ? AND owner = ? AND revision = ? AND (active_run IS NULL OR lease_until <= ?)`)
+      .bind(title, Date.now(), conversation.id, this.owner, conversation.revision, Date.now()));
+    return summary(this.row = (await this.db.prepare(`SELECT ${columns} FROM conversations WHERE id = ? AND owner = ?`)
+      .bind(conversation.id, this.owner).first<Row>())!);
+  }
+
+  async delete(id: unknown) {
+    const conversation = await this.load(id);
+    await this.mutate(conversation, this.db.prepare(`DELETE FROM conversations WHERE id = ? AND owner = ?
+      AND revision = ? AND (active_run IS NULL OR lease_until <= ?)`)
+      .bind(conversation.id, this.owner, conversation.revision, Date.now()));
+  }
+
+  private async mutate(conversation: Conversation, statement: Statement) {
+    assertIdle(conversation);
+    const [result] = await this.db.batch([statement,
+      this.db.prepare("UPDATE accounts SET history_version = history_version + 1 WHERE id = ? AND changes() > 0").bind(this.owner),
+    ]);
+    if (!result.meta.changes) throw new ApiError(409, "conversation_busy", "这条研究刚有更新，请刷新后重试。");
+  }
+
+  async stop(id: unknown, runId: string) {
+    if (typeof id !== "string") throw new ApiError(404, "conversation_missing", "找不到这条研究记录。");
+    const [result] = await this.db.batch([
+      this.db.prepare(`UPDATE conversations SET lease_until = 0, revision = revision + 1, updated_at = ?
+        WHERE owner = ? AND id = ? AND active_run = ? AND lease_until > ?`)
+        .bind(Date.now(), this.owner, id, runId, Date.now()),
+      this.db.prepare("UPDATE accounts SET history_version = history_version + 1 WHERE id = ? AND changes() > 0").bind(this.owner),
+    ]);
+    return Boolean(result.meta.changes);
+  }
+}

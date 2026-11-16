@@ -3,11 +3,9 @@ import { ApiError, errorResponse, json, readJson, requiredText } from "@/lib/ser
 import { requireSession } from "@/lib/server/session";
 import { search } from "@/lib/server/zhihu";
 
-export const runtime = "nodejs";
-
 export async function POST(request: Request) {
   try {
-    await requireSession();
+    await requireSession(request);
     const { scope, query, count = 5 } = await readJson(request);
     if (scope !== "zhihu" && scope !== "web") {
       throw new ApiError(400, "invalid_scope", "请选择知乎站内或全网搜索。");

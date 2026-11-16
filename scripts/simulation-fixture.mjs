@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { setTimeout as delay } from "node:timers/promises";
 
 const initial = "我拿到了想要的外地工作，但接下来一年我们只能异地。";
 const correction = "我刚确认，对方两年内不能搬。";
@@ -12,8 +11,6 @@ const rootChoices = [
   { label: "争取推迟入职", preview: "多出的时间是准备异地，还是设定结束条件？", query: "测试异地两年" },
 ];
 
-export const simulationFixture = { holdBranch: false };
-
 export function simulationResponse(input, index, toolCall) {
   const system = input.messages[0]?.content ?? "";
   const last = input.messages.at(-1);
@@ -21,7 +18,6 @@ export function simulationResponse(input, index, toolCall) {
   const openingCall = (id, args) => toolCall(id, "start_simulation", args);
   let content = null;
   let calls = [];
-  let hold = false;
   if (system.startsWith("你是 PathLab 的主对话助手")) {
     assert.deepEqual(input.tools.map(({ function: fn }) => fn.name).sort(),
       ["ask_user_questions", "read_path", "start_simulation", "update_context"]);
@@ -57,8 +53,6 @@ export function simulationResponse(input, index, toolCall) {
     assert.equal(input.tools, undefined);
     const choice = last.content.split("用户已经执行的行动\n")[1]?.split("\n")[0];
     assert.ok(choice);
-    hold = simulationFixture.holdBranch && choice === "争取推迟入职";
-    if (hold) simulationFixture.holdBranch = false;
     const refreshed = last.content.includes(latestNote);
     content = JSON.stringify({
       title: "走到下一步 · " + choice,
@@ -83,7 +77,7 @@ export function simulationResponse(input, index, toolCall) {
   if (input.reasoning_effort && input.reasoning_effort !== "none" || input.thinking?.type === "enabled") {
     message.reasoning_content = "fixture simulation reasoning";
   }
-  return { hold, output: {
+  return { output: {
     id: "simulation-" + index, object: "chat.completion", model: input.model,
     choices: [{ index: 0, message, finish_reason: calls.length ? "tool_calls" : "stop" }],
     ...(!last.content?.startsWith(correction) && {
@@ -126,15 +120,18 @@ function checkContext(events, providerCalls) {
   }
 }
 
-export async function verifySimulation({ origin, cookie, calls, post, request, readEvents, readProbeStream, multi }) {
+export async function verifySimulation({ origin, cookie, calls, post, request, readEvents, readProbeStream, multi, restart }) {
   const waiting = await readProbeStream(origin, cookie, { mode: "simulation", message: initial });
-  assert.equal(waiting.at(-1).type, "run.waiting");
+  assert.equal(waiting.at(-1).type, "run.waiting", JSON.stringify(waiting.at(-1)));
   assert.equal(waiting.at(-1).questions.length, 2);
   assert.deepEqual(waiting.find(({ type }) => type === "simulation.update").simulation.nodes, []);
   assert.equal(waiting.find(({ type }) => type === "simulation.update").simulation.profile, undefined);
   assert.equal(waiting.find(({ type }) => type === "model.start").role, "main");
   const conversationId = waiting[0].conversationId;
   const payload = { conversationId };
+  await restart();
+  const restored = await request(origin, "/api/conversations?id=" + conversationId, cookie);
+  assert.equal((await restored.json()).conversation.status, "waiting");
   const simulation = (events) => events.findLast(({ type }) => type === "simulation.update").simulation;
   const initialSetup = await readProbeStream(origin, cookie, {
     ...payload, questionId: waiting.at(-1).id, answers: { relocation: "半年后可能搬", flexibility: "最多两个月" },
@@ -157,10 +154,17 @@ export async function verifySimulation({ origin, cookie, calls, post, request, r
   const invalid = await post(origin, "/api/probe/expand", { ...payload, nodeId: "root", choiceId: "foreign" }, cookie);
   assert.equal(invalid.status, 404);
 
-  const [one, duplicate, two] = await Promise.all([
-    startExpansion("root", first.id), startExpansion("root", first.id), startExpansion("root", second.id),
-  ]);
-  assert.equal(duplicate.at(-1).type, "run.end");
+  const one = await startExpansion("root", first.id);
+  let blocked = false;
+  const two = await readEvents(await post(origin, "/api/probe/expand", { ...payload, nodeId: "root", choiceId: second.id }, cookie),
+    async (event) => {
+      if (blocked || !event.simulation?.nodes.some(({ id, search }) => id === second.id && search === "searching")) return;
+      blocked = true;
+      const concurrent = await post(origin, "/api/probe/expand", { ...payload, nodeId: "root", choiceId: third.id }, cookie);
+      assert.equal(concurrent.status, 409);
+      assert.equal((await concurrent.json()).error.code, "conversation_busy");
+    });
+  assert.ok(blocked);
   assert.equal(two.at(-1).type, "run.end");
   const firstNode = simulation(one).nodes.find(({ id }) => id === first.id);
   const secondNode = simulation(two).nodes.find(({ id }) => id === second.id);
@@ -186,31 +190,15 @@ export async function verifySimulation({ origin, cookie, calls, post, request, r
   await comparedAgain.json();
   assert.equal(calls.filter(({ input }) => input.messages[0].content.startsWith("你是 PathLab 的经历对比")).length, 1);
 
-  simulationFixture.holdBranch = true;
-  const stale = startExpansion("root", third.id);
-  let blocked;
-  for (let attempt = 0; attempt < 100 && !blocked; attempt += 1) {
-    blocked = calls.find(({ releaseSimulation }) => releaseSimulation);
-    if (!blocked) await delay(40);
-  }
-  assert.ok(blocked, "The branch request should be in flight before the profile update");
-  let updated;
-  try {
-    updated = await readProbeStream(origin, cookie, { ...payload, message: correction, ...(multi && { modelId: "spark" }) });
-    assert.equal(updated.at(-1).type, "run.end");
-    assert.equal(simulation(updated).profile, latestNote);
-    assert.equal(simulation(updated).nodes[0].scene, root.scene);
-    assert.equal(simulation(updated).nodes.find(({ id }) => id === first.id).experiences[0].comparison, undefined);
-  } finally {
-    blocked.releaseSimulation();
-  }
-  const rejected = await stale;
-  assert.equal(rejected.at(-1).error.code, "context_changed");
-  assert.equal(simulation(rejected).nodes.some(({ id }) => id === third.id), false);
+  const updated = await readProbeStream(origin, cookie, { ...payload, message: correction, ...(multi && { modelId: "spark" }) });
+  assert.equal(updated.at(-1).type, "run.end");
+  assert.equal(simulation(updated).profile, latestNote);
+  assert.equal(simulation(updated).nodes[0].scene, root.scene);
+  assert.equal(simulation(updated).nodes.find(({ id }) => id === first.id).experiences[0].comparison, undefined);
 
-  const [retried, next, recalculated] = await Promise.all([
-    startExpansion("root", third.id), startExpansion(first.id, firstNode.choices[0].id), startComparison(first.id, source.id),
-  ]);
+  const retried = await startExpansion("root", third.id);
+  const next = await startExpansion(first.id, firstNode.choices[0].id);
+  const recalculated = await startComparison(first.id, source.id);
   assert.equal(retried.at(-1).type, "run.end");
   assert.equal(next.at(-1).type, "run.end");
   assert.match(simulation(retried).nodes.find(({ id }) => id === third.id).scene, /两年/);
@@ -241,6 +229,6 @@ export async function verifySimulation({ origin, cookie, calls, post, request, r
   }
   assert.equal(updated.find(({ type }) => type === "model.finish").output.usage, undefined);
   assert.equal(updated.findLast(({ type }) => type === "model.finish").output.usage.prompt_tokens, 146);
-  console.log("PASS  预演开局询问、并行分叉和去重、知乎超时和重试、延迟对比与上下文更新");
+  console.log("PASS  待答状态跨重启、逐条展开多个分支、并发写入拦截、知乎超时重试和比较更新");
   console.log("PASS  实际请求和分段字节、工具结果、供应商用量与历史回放");
 }

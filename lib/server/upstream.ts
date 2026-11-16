@@ -1,4 +1,3 @@
-import "server-only";
 import { ApiError } from "./http";
 
 export function upstreamStatus(provider: string, status: number) {
@@ -23,7 +22,7 @@ export async function readUpstream<T>(provider: string, url: URL, init: RequestI
   const timeout = AbortSignal.timeout(timeoutMs);
   const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   try {
-    const response = await fetch(url, { ...init, cache: "no-store", redirect: "error", signal });
+    const response = await fetch(url, { ...init, cache: "no-store", redirect: "manual", signal });
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
       throw upstreamStatus(provider, response.status);

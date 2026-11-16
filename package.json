@@ -6,9 +6,10 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "dev": "wrangler pages dev out",
+    "build": "next build && node scripts/offline-assets.mjs",
+    "start": "wrangler pages dev out",
+    "account": "node scripts/accounts.mjs",
     "smoke": "node scripts/smoke.mjs",
     "smoke:probe": "node scripts/probe-smoke.mjs",
     "test:canvas": "node --test scripts/canvas-viewport.test.mjs",
@@ -27,6 +28,7 @@
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "typescript": "^5.9.0"
+    "typescript": "^5.9.0",
+    "wrangler": "^4.163.0"
   }
 }

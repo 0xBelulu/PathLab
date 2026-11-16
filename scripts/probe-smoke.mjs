@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { setImmediate } from "node:timers/promises";
+import { setImmediate, setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { simulationResponse, verifySimulation } from "./simulation-fixture.mjs";
 
@@ -254,8 +254,29 @@ async function sendModelStream(response, call) {
 }
 
 function createModelMock(calls) {
+  let simulationTimeout = true;
   return createServer(async (request, response) => {
     try {
+      const url = new URL(request.url, "http://localhost");
+      if (url.pathname.startsWith("/zhihu/")) {
+        assert.equal(request.headers.authorization, "Bearer pathlab-test-zhihu");
+        const query = url.searchParams.get("Query");
+        if (query === "测试中止搜索" || (query === "自习室预约超时" && url.pathname.endsWith("/global_search"))) return;
+        if (query === "测试异地知乎超时" && simulationTimeout) {
+          simulationTimeout = false;
+          return;
+        }
+        const items = query.startsWith("测试异地") ? [{
+          ContentID: "fixture-long-distance", Title: "异地以后谁去见谁", AuthorName: "演示作者",
+          ContentText: "原来两个人都想见面，却默认由同一个人坐车。", Url: "https://example.com/long-distance",
+        }] : query === "校园二手 微信群" ? [{
+          ContentID: "fixture-zhihu-1", Title: "群消息怎样才能更容易找到？",
+          ContentText: "群消息难找，不能据此判断是否会迁移。", Url: "https://example.com/fixture-zhihu-1",
+        }] : [];
+        response.writeHead(200, { "Content-Type": "application/json" });
+        response.end(JSON.stringify({ Code: 0, Data: { Items: items, HasMore: false } }));
+        return;
+      }
       let body = "";
       for await (const chunk of request.setEncoding("utf8")) body += chunk;
       const input = JSON.parse(body);
@@ -280,7 +301,6 @@ function createModelMock(calls) {
       const output = simulated?.output ?? modelResponse(input, calls.length);
       const call = { input, output };
       calls.push(call);
-      if (simulated?.hold) await new Promise((resolve) => { call.releaseSimulation = resolve; });
       if (input.stream) {
         await sendModelStream(response, call);
         return;
@@ -298,94 +318,134 @@ function createModelMock(calls) {
   });
 }
 
-async function startApp(dir, modelPort, code) {
-  await Promise.all(["app", "lib", "package.json", "tsconfig.json"].map(
-    (entry) => cp(join(project, entry), join(dir, entry), { recursive: true }),
-  ));
-  await writeFile(join(dir, "test-server.cjs"), `
-    const { createServer } = require("node:http");
-    const next = require("next");
-    const realFetch = globalThis.fetch;
-    let simulationTimeout = true;
-    globalThis.fetch = async (input, init) => {
-      const url = new URL(input instanceof Request ? input.url : input);
-      if (url.origin !== "https://developer.zhihu.com" || !url.pathname.startsWith("/api/v1/content/")) {
-        if (url.hostname !== "127.0.0.1") throw new Error("External fetch blocked in probe smoke test");
-        return realFetch(input, init);
-      }
-      if (init.headers.Authorization !== "Bearer pathlab-test-zhihu") throw new Error("Unexpected test credential");
-      const query = url.searchParams.get("Query");
-      if (query === "测试中止搜索" || (query === "自习室预约超时" && url.pathname.endsWith("/global_search"))) {
-        // Reject on the Zhihu adapter's own timeout.
-        return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }));
-      }
-      if (!url.pathname.endsWith("/zhihu_search")) return Response.json({ Code: 404 });
-      if (query === "测试异地知乎超时" && simulationTimeout) {
-        simulationTimeout = false;
-        return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }));
-      }
-      if (query.startsWith("测试异地")) return Response.json({ Code: 0, Data: { HasMore: false, Items: [{
-        ContentID: "fixture-long-distance", Title: "异地以后谁去见谁", AuthorName: "演示作者",
-        ContentText: "原来两个人都想见面，却默认由同一个人坐车。", Url: "https://example.com/long-distance",
-      }] } });
-      const Items = query === "校园二手 微信群" ? [{
-        ContentID: "fixture-zhihu-1",
-        Title: "群消息怎样才能更容易找到？",
-        ContentText: "群消息难找，不能据此判断是否会迁移。",
-        Url: "https://example.com/fixture-zhihu-1",
-      }] : [];
-      return Response.json({ Code: 0, Data: { Items, HasMore: false } });
-    };
-    const server = createServer();
-    server.listen(0, "127.0.0.1", async () => {
-      try {
-        const port = server.address().port;
-        const app = next({ dev: true, webpack: true, dir: process.cwd(), hostname: "127.0.0.1", port });
-        await app.prepare();
-        server.on("request", app.getRequestHandler());
-        process.send(port);
-      } catch (error) {
-        console.error(error);
-        process.exitCode = 1;
-        server.close();
-      }
-    });
-  `);
-  return spawn(process.execPath, ["test-server.cjs"], {
-    cwd: dir,
-    env: {
-      ...process.env,
-      NODE_OPTIONS: "",
-      NODE_ENV: "development",
-      NEXT_TELEMETRY_DISABLED: "1",
-      DEMO_ACCESS_CODE: code,
-      SESSION_SECRET: randomBytes(32).toString("hex"),
-      LLM_API_KEY: "pathlab-test-llm",
-      LLM_BASE_URL: `http://${host}:${modelPort}/v1`,
-      LLM_MODEL: testModel,
-      LLM_PROFILE: deepseek ? "deepseek" : "generic",
-      LLM_MODELS: multi ? "spark,deepseek" : "",
-      LLM_DEFAULT_MODEL: multi ? "deepseek" : "",
-      LLM_DEEPSEEK_NAME: "DeepSeek 测试模型",
-      LLM_DEEPSEEK_PROFILE: "deepseek",
-      LLM_DEEPSEEK_API_KEY: "pathlab-test-llm",
-      LLM_DEEPSEEK_BASE_URL: `http://${host}:${modelPort}/v1`,
-      LLM_DEEPSEEK_MODEL: testModel,
-      LLM_DEEPSEEK_REASONING_LEVELS: "",
-      LLM_DEEPSEEK_TOKEN_LIMIT_FIELD: "",
-      LLM_SPARK_NAME: "讯飞星火 X2.6",
-      LLM_SPARK_PROFILE: "spark",
-      LLM_SPARK_API_KEY: "pathlab-test-spark",
-      LLM_SPARK_BASE_URL: `http://${host}:${modelPort}/v2/chat/completions`,
-      LLM_SPARK_MODEL: "spark-x2.6",
-      LLM_SPARK_REASONING_LEVELS: "",
-      LLM_SPARK_TOKEN_LIMIT_FIELD: "",
-      LLM_TOKEN_LIMIT_FIELD: "",
-      LLM_REASONING_LEVELS: "",
-      ZHIHU_ACCESS_SECRET: "pathlab-test-zhihu",
-    },
-    stdio: ["ignore", "inherit", "inherit", "ipc"],
-  });
+const wrangler = join(project, "node_modules", "wrangler", "bin", "wrangler.js");
+const wranglerEnv = {
+  ...process.env, WRANGLER_WRITE_LOGS: "false", WRANGLER_SEND_METRICS: "false",
+  CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: "false", CLOUDFLARE_INCLUDE_PROCESS_ENV: "false",
+};
+
+async function cli(dir, args) {
+  const child = spawn(process.execPath, [wrangler, ...args], { cwd: dir, env: wranglerEnv, stdio: ["ignore", "inherit", "inherit"] });
+  const [status] = await once(child, "exit");
+  assert.equal(status, 0, "Wrangler failed: " + args.slice(0, 3).join(" "));
+}
+
+async function startApp(dir, state, bindings, port) {
+  const app = spawn(process.execPath, [wrangler, "pages", "dev", "out", "--ip", host, "--port", String(port),
+    "--persist-to", state, "--show-interactive-dev-session=false",
+    ...Object.entries(bindings).flatMap(([key, value]) => ["--binding", `${key}=${value}`])],
+  { cwd: dir, env: wranglerEnv, stdio: "inherit" });
+  try {
+    for (let attempt = 0; attempt < 150; attempt++) {
+      if (app.exitCode !== null) throw new Error("Pages runtime exited before startup");
+      const ready = await fetch(`http://${host}:${port}/api/session`, { signal: AbortSignal.timeout(800) })
+        .then((response) => response.status === 401, () => false);
+      if (ready) return app;
+      await delay(200);
+    }
+    throw new Error("Pages runtime startup timed out");
+  } catch (error) {
+    await stopApp(app);
+    throw error;
+  }
+}
+
+async function stopApp(app) {
+  if (!app?.pid || app.exitCode !== null || app.signalCode !== null) return;
+  const exited = once(app, "exit");
+  if (process.platform === "win32") {
+    const cleanup = spawn("taskkill", ["/PID", String(app.pid), "/T", "/F"], { stdio: "ignore" });
+    await once(cleanup, "exit");
+  } else app.kill();
+  await exited;
+}
+
+function mockBindings(modelPort) {
+  return {
+    SESSION_SECRET: randomBytes(32).toString("hex"),
+    LLM_API_KEY: "pathlab-test-llm",
+    LLM_BASE_URL: `http://${host}:${modelPort}/v1`,
+    LLM_MODEL: testModel,
+    LLM_PROFILE: deepseek ? "deepseek" : "generic",
+    LLM_MODELS: multi ? "spark,deepseek" : "",
+    LLM_DEFAULT_MODEL: multi ? "deepseek" : "",
+    LLM_DEEPSEEK_NAME: "DeepSeek 测试模型",
+    LLM_DEEPSEEK_PROFILE: "deepseek",
+    LLM_DEEPSEEK_API_KEY: "pathlab-test-llm",
+    LLM_DEEPSEEK_BASE_URL: `http://${host}:${modelPort}/v1`,
+    LLM_DEEPSEEK_MODEL: testModel,
+    LLM_SPARK_NAME: "讯飞星火 X2.6",
+    LLM_SPARK_PROFILE: "spark",
+    LLM_SPARK_API_KEY: "pathlab-test-spark",
+    LLM_SPARK_BASE_URL: `http://${host}:${modelPort}/v2/chat/completions`,
+    LLM_SPARK_MODEL: "spark-x2.6",
+    ZHIHU_ACCESS_SECRET: "pathlab-test-zhihu",
+    ZHIHU_BASE_URL: `http://${host}:${modelPort}/zhihu/`,
+  };
+}
+
+function accountFixture() {
+  const id = randomUUID();
+  const secret = randomBytes(32).toString("base64url");
+  return {
+    id, key: `pl_${id}.${secret}`,
+    hash: createHash("sha256").update(secret).digest("hex"),
+  };
+}
+
+async function signIn(origin, account) {
+  const login = await post(origin, "/api/session", { key: account.key });
+  assert.equal(login.status, 200, await login.clone().text());
+  assert.equal((await login.json()).account.id, account.id);
+  const cookie = login.headers.getSetCookie().find((line) => line.startsWith("pathlab_session="))?.split(";", 1)[0];
+  assert.ok(cookie);
+  return cookie;
+}
+
+async function checkAccountRecovery({ origin, account, other, cookie, restart, dir, state }) {
+  const operationId = randomUUID();
+  const body = { mode: "simulation", message: "我想先知道下一步。", operationId };
+  const stream = await post(origin, "/api/probe", body, cookie);
+  assert.equal(stream.status, 200);
+  // Recover without consuming the terminal notification from the response stream.
+  const detail = "/api/conversations?id=" + operationId;
+  let saved;
+  for (let retry = 0; retry < 30; retry++) {
+    const response = await request(origin, detail, cookie);
+    if (response.ok) {
+      const { conversation } = await response.json();
+      if (conversation.status === "ready") { saved = conversation; break; }
+    }
+    await delay(100);
+  }
+  assert.ok(saved);
+  await stream.body.cancel();
+  assert.equal((await post(origin, "/api/probe", body, cookie)).status, 409);
+  assert.equal(saved.turns.at(-1).events.at(-1).type, "run.end");
+  const secondLogin = await signIn(origin, account);
+  assert.deepEqual((await (await request(origin, detail, secondLogin)).json()).conversation, saved);
+  const otherCookie = await signIn(origin, other);
+  assert.equal((await request(origin, detail, otherCookie)).status, 404);
+  assert.deepEqual((await (await request(origin, "/api/conversations", otherCookie)).json()).conversations, []);
+
+  const replacement = randomBytes(32).toString("base64url");
+  const hash = createHash("sha256").update(replacement).digest("hex");
+  await cli(dir, ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--command",
+    `UPDATE accounts SET key_hash = '${hash}', key_version = key_version + 1 WHERE id = '${account.id}'`]);
+  await restart();
+  assert.equal((await request(origin, "/api/session", cookie)).status, 401);
+  assert.equal((await post(origin, "/api/session", { key: account.key })).status, 401);
+  const key = `pl_${account.id}.${replacement}`;
+  const rotated = await signIn(origin, { ...account, key });
+  assert.deepEqual((await (await request(origin, detail, rotated)).json()).conversation, saved);
+  const beforeDelete = (await (await request(origin, "/api/conversations", rotated)).json()).version;
+  assert.equal((await request(origin, "/api/conversations", rotated, "DELETE", { id: operationId })).status, 200);
+  const manifest = await (await request(origin, "/api/conversations", rotated)).json();
+  assert.ok(manifest.version > beforeDelete);
+  assert.ok(manifest.conversations.every(({ id }) => id !== operationId));
+  assert.equal((await post(origin, "/api/probe", body, rotated)).status, 409, "删除后重试相同操作不能重新创建对话");
+  console.log("PASS  未消费流的结果恢复、账号隔离、轮换 key、跨重启历史、删除版本与去重");
+  return key;
 }
 
 function request(origin, path, cookie, method = "GET", body) {
@@ -707,37 +767,50 @@ async function checkStreaming(origin, cookie, calls) {
 }
 
 async function main() {
-  // Keep the copied app outside node_modules so webpack transpiles its TypeScript.
   const buildDir = join(project, ".next");
   await mkdir(buildDir, { recursive: true });
   const dir = await mkdtemp(join(buildDir, "pathlab-smoke-"));
+  const state = join(dir, ".d1");
   const calls = [];
   const mock = createModelMock(calls);
   let app;
-  const boot = new AbortController();
   try {
+    const files = ["functions", "lib", "migrations", "tsconfig.json", "wrangler.toml"];
+    if (process.argv.includes("--serve")) files.push("out");
+    await Promise.all(files.map((entry) => cp(join(project, entry), join(dir, entry), { recursive: true })));
+    if (!process.argv.includes("--serve")) {
+      await mkdir(join(dir, "out"));
+      await writeFile(join(dir, "out", "index.html"), "<!doctype html><title>PathLab fixture</title>");
+      await cp(join(project, "public", "_routes.json"), join(dir, "out", "_routes.json"));
+    }
+    const accounts = Array.from({ length: 5 }, accountFixture);
+    const [account, other, extra, research, stop] = accounts;
+    const seed = accounts.map(({ id, hash }, index) =>
+      `INSERT INTO accounts (id, name, key_hash) VALUES ('${id}', 'Fixture ${index + 1}', '${hash}');`).join("\n");
+    await writeFile(join(dir, "accounts.sql"), seed);
+    await cli(dir, ["d1", "migrations", "apply", "pathlab", "--local", "--persist-to", state]);
+    await cli(dir, ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--file", "accounts.sql"]);
     mock.listen(0, host);
     await once(mock, "listening");
-    const code = randomBytes(16).toString("hex");
-    app = await startApp(dir, mock.address().port, code);
-    const timer = setTimeout(() => boot.abort(new Error("Next.js test server startup timed out")), 35_000);
-    const [port] = await Promise.race([
-      once(app, "message", { signal: boot.signal }),
-      once(app, "exit", { signal: boot.signal }).then(([exitCode]) => {
-        throw new Error(`Next.js test server exited before startup (${exitCode})`);
-      }),
-    ]).finally(() => clearTimeout(timer));
+    const reservation = createServer().listen(0, host);
+    await once(reservation, "listening");
+    const port = reservation.address().port;
+    await new Promise((resolve) => reservation.close(resolve));
+    const bindings = mockBindings(mock.address().port);
     const origin = `http://${host}:${port}`;
+    const restart = async () => {
+      await stopApp(app);
+      app = await startApp(dir, state, bindings, port);
+    };
+    await restart();
     const unauthorized = await post(origin, "/api/probe", { message: prompts.success });
     assert.equal(unauthorized.status, 401);
-    const login = await post(origin, "/api/session", { code });
-    assert.equal(login.status, 200);
-    const cookie = login.headers.getSetCookie().find((line) => line.startsWith("ideabreaker_session="))?.split(";", 1)[0];
-    assert.ok(cookie);
+    const cookie = await signIn(origin, account);
     if (simulation) {
-      await verifySimulation({ origin, cookie, calls, post, request, readEvents, readProbeStream, multi });
+      await verifySimulation({ origin, cookie, calls, post, request, readEvents, readProbeStream, multi, restart });
+      const serveKey = await checkAccountRecovery({ origin, account, other, cookie, restart, dir, state });
       if (process.argv.includes("--serve")) {
-        console.log(`模拟演示地址 ${origin}，临时访问码 ${code}`);
+        console.log(`模拟演示地址 ${origin}，临时登录 key ${serveKey}`);
         await once(process, "SIGINT");
       }
       return;
@@ -783,10 +856,7 @@ async function main() {
       assert.deepEqual(calls[0].input.messages.filter(({ role }) => role === "assistant")
         .map(({ reasoning_content }) => reasoning_content), firstHistory);
     }
-    const otherLogin = await post(origin, "/api/session", { code });
-    assert.equal(otherLogin.status, 200);
-    const otherCookie = otherLogin.headers.getSetCookie()[0]?.split(";", 1)[0];
-    assert.ok(otherCookie);
+    const otherCookie = await signIn(origin, other);
     const foreign = await post(origin, "/api/probe", {
       message: prompts.followUp,
       conversationId: normal[0].conversationId,
@@ -864,17 +934,13 @@ async function main() {
     }
 
     if (multi) {
-      const page = await fetch(origin, { headers: { Cookie: cookie } });
-      assert.equal(page.status, 200);
-      const html = await page.text();
-      assert.match(html, /<select[^>]+aria-label="选择模型"[^>]*>/);
-      assert.match(html, /<option value="spark">讯飞星火 X2\.6<\/option>/);
-      assert.match(html, /<option value="deepseek" selected="">DeepSeek 测试模型<\/option>/);
-      assert.doesNotMatch(html, /pathlab-test-(?:spark|llm)/);
-
-      const extraLogin = await post(origin, "/api/session", { code });
-      const extraCookie = extraLogin.headers.getSetCookie()[0]?.split(";", 1)[0];
-      assert.ok(extraCookie);
+      const config = await request(origin, "/api/session", cookie);
+      assert.equal(config.status, 200);
+      const { modelCatalog } = await config.json();
+      assert.equal(modelCatalog.defaultId, "deepseek");
+      assert.equal(modelCatalog.models.find(({ id }) => id === "spark").name, "讯飞星火 X2.6");
+      assert.doesNotMatch(JSON.stringify(modelCatalog), /pathlab-test-(?:spark|llm)/);
+      const extraCookie = await signIn(origin, extra);
       const invalidModel = await post(origin, "/api/probe", { message: prompts.success, modelId: "unknown" }, extraCookie);
       assert.equal(invalidModel.status, 400);
       assert.equal((await invalidModel.json()).error.code, "invalid_model");
@@ -902,27 +968,18 @@ async function main() {
       await checkStreaming(origin, extraCookie, calls);
     }
 
-    const researchLogin = await post(origin, "/api/session", { code });
-    assert.equal(researchLogin.status, 200);
-    const researchCookie = researchLogin.headers.getSetCookie()[0]?.split(";", 1)[0];
-    assert.ok(researchCookie);
+    const researchCookie = await signIn(origin, research);
     await checkResearch(origin, researchCookie, otherCookie, calls);
-    const stopLogin = await post(origin, "/api/session", { code });
-    const stopCookie = stopLogin.headers.getSetCookie()[0]?.split(";", 1)[0];
-    assert.ok(stopCookie);
+    const stopCookie = await signIn(origin, stop);
     await checkStop(origin, stopCookie, otherCookie, calls);
 
     if (process.argv.includes("--serve")) {
-      console.log(`模拟演示地址 ${origin}，临时访问码 ${code}`);
+      console.log(`模拟演示地址 ${origin}，临时登录 key ${account.key}`);
       await once(process, "SIGINT");
     }
   } finally {
-    boot.abort();
-    if (app?.pid && app.exitCode === null && app.signalCode === null) {
-      const exited = once(app, "exit");
-      app.kill();
-      await exited;
-    }
+    await stopApp(app);
+    mock.closeAllConnections();
     await new Promise((resolve) => mock.close(resolve));
     await rm(dir, { recursive: true, force: true, maxRetries: 3 });
   }

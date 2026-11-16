@@ -1,7 +1,7 @@
-import "server-only";
 import type { SearchResponse, SearchResult, SearchScope } from "@/lib/search-types";
 import { ApiError, asRecord } from "./http";
 import { invalidUpstream, upstreamJson, upstreamStatus } from "./upstream";
+import { serverEnvironment, setting } from "./environment";
 
 const apiRoot = "https://developer.zhihu.com/api/v1/content/";
 const paths = { zhihu: "zhihu_search", web: "global_search" } as const;
@@ -11,7 +11,7 @@ const pending = new Map<string, SearchFlight>();
 const cacheTtl = 5 * 60 * 1_000;
 
 export function zhihuConfigured() {
-  return Boolean(process.env.ZHIHU_ACCESS_SECRET?.trim());
+  return Boolean(setting(serverEnvironment(), "ZHIHU_ACCESS_SECRET"));
 }
 
 function plainText(value: unknown, max: number) {
@@ -50,7 +50,7 @@ function parseResult(value: unknown): SearchResult {
 }
 
 async function fetchResults(scope: SearchScope, query: string, count: number, secret: string, signal: AbortSignal) {
-  const url = new URL(paths[scope], apiRoot);
+  const url = new URL(paths[scope], setting(serverEnvironment(), "ZHIHU_BASE_URL") ?? apiRoot);
   url.searchParams.set("Query", query);
   url.searchParams.set("Count", String(count));
   const body = asRecord(await upstreamJson("知乎", url, {
@@ -91,7 +91,7 @@ function startSearch(scope: SearchScope, query: string, count: number, secret: s
 export async function search(scope: SearchScope, query: string, count: number,
   { fresh = false, signal }: { fresh?: boolean; signal?: AbortSignal } = {}) {
   signal?.throwIfAborted();
-  const secret = process.env.ZHIHU_ACCESS_SECRET?.trim();
+  const secret = setting(serverEnvironment(), "ZHIHU_ACCESS_SECRET");
   if (!secret) {
     throw new ApiError(503, "zhihu_not_configured", "请在服务端填写 ZHIHU_ACCESS_SECRET。");
   }
