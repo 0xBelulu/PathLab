@@ -1,24 +1,27 @@
-import type { ProbeError } from "@/lib/probe-events";
+import type { ContextBytes, ProbeError } from "@/lib/probe-events";
 import type { ReasoningOption } from "@/lib/model-options";
 import type { SimulationTrace } from "@/lib/simulation";
 import type { UserQuestion } from "@/lib/research-document";
 
-export type ModelCall = {
-  kind: "model";
+type CallTrace = {
   id: string;
   name: string;
   input: unknown;
   output?: unknown;
   error?: ProbeError;
   durationMs?: number;
+};
+
+export type ModelCall = CallTrace & {
+  kind: "model";
   httpStatus?: number;
   finishReason?: string;
   reasoning?: ReasoningOption;
-  role?: "main";
+  contextBytes?: ContextBytes;
   cache?: SimulationTrace["cache"];
 };
 
-export type ToolCall = Omit<ModelCall, "kind"> & {
+export type ToolCall = CallTrace & {
   kind: "tool";
   modelId: string;
   callId: string;

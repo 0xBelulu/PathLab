@@ -1,12 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { ProbeError } from "@/lib/probe-events";
-import type { SimulationTrace } from "@/lib/simulation";
-import { callState, formatDuration, record, responseMessage, statusText, thinkingText, toolLabel, toolQuery, type AssistantText, type Call } from "./call-utils";
+import type { ContextBytes, ProbeError } from "@/lib/probe-events";
+import { callState, formatDuration, record, responseMessage, statusText, thinkingText, toolLabel, toolQuery, type AssistantText, type Call, type ModelCall } from "./call-utils";
 import { Icon } from "./icons";
-import { SimulationTraces } from "./simulation-workspace";
-
 
 type TraceTurn = {
   id: number;
@@ -91,7 +88,7 @@ function ModelInput({ input }: { input: unknown }) {
   );
 }
 
-function ModelOutput({ call }: { call: Call }) {
+function ModelOutput({ call }: { call: ModelCall }) {
   const message = responseMessage(call.output);
   const thinking = thinkingText(message);
   return (
@@ -110,88 +107,133 @@ function ModelOutput({ call }: { call: Call }) {
   );
 }
 
-export function Inspector({ turns, selectedTurn, inspectedCallId, onSelect, onInspect, onClose, onShowQuestion, traces }: {
-  turns: TraceTurn[];
-  selectedTurn: number | null;
-  inspectedCallId: string | null;
-  onSelect: (id: number | null) => void;
-  onInspect: (turnId: number, callId: string) => void;
-  onClose: () => void;
-  onShowQuestion?: () => void;
-  traces: SimulationTrace[];
-}) {
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const turn = turns.find((item) => item.id === selectedTurn) ?? turns.at(-1);
-  const calls = turn?.entries.filter((entry): entry is Call => entry.kind !== "assistant") ?? [];
-  const modelCount = calls.filter((call) => call.kind === "model").length;
+const contextLabels = {
+  system: "系统提示词",
+  history: "历史消息",
+  user: "用户原文",
+  workbench: "工作台状态",
+  exchange: "本轮模型与工具消息",
+  tools: "工具定义",
+} satisfies Record<keyof ContextBytes, string>;
+const contextKeys = Object.keys(contextLabels) as (keyof ContextBytes)[];
+const percentFormat = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
 
-  useEffect(() => {
-    const container = scrollRef.current;
-    if (!container) return;
-    if (!inspectedCallId) {
-      container.scrollTop = 0;
-      return;
-    }
-    const element = Array.from(container.querySelectorAll<HTMLDetailsElement>("[data-call-id]"))
-      .find((item) => item.dataset.callId === inspectedCallId);
-    if (element) {
-      element.open = true;
-      container.scrollTop += element.getBoundingClientRect().top - container.getBoundingClientRect().top - 12;
-      element.querySelector("summary")?.focus({ preventScroll: true });
-    }
-  }, [inspectedCallId, turn?.id]);
+function RequestContext({ call, position, ended }: { call: ModelCall; position: number; ended: boolean }) {
+  const bytes = call.contextBytes;
+  const total = bytes ? contextKeys.reduce((sum, key) => sum + bytes[key], 0) : 0;
+  const segments = bytes ? contextKeys.filter((key) => bytes[key] > 0)
+    .map((key) => ({ key, share: bytes[key] / total })) : [];
+  const promptTokens = record(record(call.output)?.usage)?.prompt_tokens;
 
   return (
-    <aside className="inspector" id="trace-panel" aria-label="调用轨迹">
-      <div className="inspector-header">
-        <div>
-          <p className="panel-kicker">TRACE</p>
-          <h2>调用轨迹</h2>
-          {turn && <p className="panel-meta">{modelCount} 次模型请求 · {calls.length - modelCount} 次工具调用</p>}
-        </div>
-        <button type="button" className="icon-button" aria-label="关闭调用轨迹" title="关闭调用轨迹" onClick={onClose}>
-          <Icon name="close" size={18} />
-        </button>
+    <section className="agent-context" aria-labelledby="agent-context-heading">
+      <div className="agent-context-heading">
+        <h3 id="agent-context-heading">上下文构成</h3>
+        <span className="agent-request-label">请求 {position} · {call.name}</span>
       </div>
-      {onShowQuestion && <button type="button" className="secondary trace-question" onClick={onShowQuestion}>
+      {bytes ? (
+        <>
+          <div className="context-bar" aria-hidden="true">
+            {segments.map(({ key, share }) => <span key={key} data-part={key} style={{ flexBasis: `${share * 100}%` }} />)}
+          </div>
+          <ul className="context-legend" aria-label="上下文各部分的字节占比">
+            {segments.map(({ key, share }) => (
+              <li key={key} data-part={key} title={`${bytes[key].toLocaleString("zh-CN")} 字节`}>
+                <span className="context-swatch" aria-hidden="true" />
+                <span>{contextLabels[key]}</span>
+                <span>{share < .001 ? "<0.1%" : percentFormat.format(share)}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="context-meta">按消息及工具定义的 JSON 字节</p>
+        </>
+      ) : <p className="context-meta">这次请求没有可用的分段数据，完整正文见调用详情。</p>}
+      <p className="context-meta">
+        {typeof promptTokens === "number" ? `供应商报告输入 ${promptTokens.toLocaleString("zh-CN")} token`
+          : !ended && call.durationMs === undefined ? "输入 token 等待供应商统计" : "供应商未报告输入 token"}
+      </p>
+    </section>
+  );
+}
+
+export function AgentStatus({ turns, onShowQuestion }: { turns: TraceTurn[]; onShowQuestion?: () => void }) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [selectedTurn, setSelectedTurn] = useState<number | null>(null);
+  const [inspectedCallId, setInspectedCallId] = useState<string | null>(null);
+  const turn = turns.find((item) => item.id === selectedTurn) ?? turns.at(-1);
+  const calls = turn?.entries.filter((entry): entry is Call => entry.kind !== "assistant") ?? [];
+  const models = calls.filter((call): call is ModelCall => call.kind === "model");
+  const selected = models.find((call) => call.id === inspectedCallId) ?? models.at(-1);
+  const ended = turn?.status !== "running" && turn?.status !== "waiting";
+
+  function inspect(turnId: number, callId: string) {
+    setSelectedTurn(turnId);
+    setInspectedCallId(callId);
+  }
+
+  function jumpToRequest(turnId: number, callId: string) {
+    inspect(turnId, callId);
+    window.requestAnimationFrame(() => {
+      const container = scrollRef.current;
+      const element = document.getElementById(`agent-call-${callId}`);
+      if (!container || !element) return;
+      container.scrollTop += element.getBoundingClientRect().top - container.getBoundingClientRect().top - 12;
+      element.querySelector("summary")?.focus({ preventScroll: true });
+    });
+  }
+
+  return (
+    <div className="agent-status-scroll" ref={scrollRef}>
+      {onShowQuestion && <button type="button" className="secondary" onClick={onShowQuestion}>
         查看待答问题 <Icon name="arrow" size={14} />
       </button>}
-      {turn && turns.length > 1 && (
+      {turn && (turns.length > 1 || selectedTurn !== null) && (
         <label className="turn-selector">
           <span className="visually-hidden">查看对话轮次</span>
-          <select value={selectedTurn ?? "latest"} onChange={(event) => onSelect(event.target.value === "latest" ? null : Number(event.target.value))}>
+          <select value={selectedTurn ?? "latest"} onChange={(event) => {
+            setSelectedTurn(event.target.value === "latest" ? null : Number(event.target.value));
+            setInspectedCallId(null);
+          }}>
             <option value="latest">最新一轮</option>
             {turns.map((item, index) => <option key={item.id} value={item.id}>第 {index + 1} 轮 · {item.message.slice(0, 40)}</option>)}
           </select>
         </label>
       )}
-      <div className="inspector-scroll" ref={scrollRef}>
-        <SimulationTraces traces={traces} />
-        {!calls.length && <div className="inspector-empty">
-          <span className="empty-mark" aria-hidden="true"><Icon name="trace" size={20} /></span>
-          <p>{turn?.status === "running" ? "正在等待模型请求…" : "发送一条消息后，这里会显示模型和工具调用。"}</p>
-        </div>}
-        {turn && calls.map((call, index) => (
-          <details className={inspectedCallId === call.id ? "trace-call selected" : "trace-call"}
-            key={`${turn.id}-${call.kind}-${call.id}`} data-call-id={call.id}>
-            <summary>
+      {selected && <RequestContext call={selected} position={calls.indexOf(selected) + 1} ended={ended} />}
+      {!calls.length && <p className="agent-status-empty">
+        {turn?.status === "running" ? "正在等待模型请求…" : "发送一条消息后，这里会显示模型和工具调用。"}
+      </p>}
+      {turn && calls.length > 0 && <section aria-labelledby="agent-trace-heading">
+        <div className="agent-trace-heading">
+          <h3 id="agent-trace-heading">调用轨迹</h3>
+          <span>{models.length} 次模型请求 · {calls.length - models.length} 次工具调用</span>
+        </div>
+        {calls.map((call, index) => (
+          <details className={selected?.id === call.id ? "trace-call selected" : "trace-call"}
+            key={call.id} id={`agent-call-${call.id}`}
+            open={call.kind === "model" ? inspectedCallId === call.id : undefined}>
+            <summary onClick={call.kind === "model" ? (event) => {
+              event.preventDefault();
+              if (inspectedCallId === call.id) setInspectedCallId(null);
+              else inspect(turn.id, call.id);
+            } : undefined}>
               <span className="expand-icon"><Icon name="chevron" size={13} /></span>
               <span className="trace-name">
-                <strong>{call.kind === "model" ? call.role === "main" ? "主 Agent" : "模型请求" : toolLabel(call)}</strong>
-                <span>{call.kind === "model" ? call.name : toolQuery(call)}</span>
+                <strong>{call.kind === "model" ? call.name : toolLabel(call)}</strong>
+                {call.kind === "tool" && <span>{toolQuery(call)}</span>}
               </span>
               <span className="trace-index">{String(index + 1).padStart(2, "0")}</span>
-              <Status call={call} ended={turn.status !== "running" && turn.status !== "waiting"} />
+              <Status call={call} ended={ended} />
             </summary>
             <div className="trace-body">
               <h3>输入</h3>
               {call.kind === "model" && call.cache && <p className="trace-wait">缓存命中 {call.cache.hit ?? "—"} · 未命中 {call.cache.miss ?? "—"}</p>}
               {call.kind === "model" && call.reasoning && <p className="trace-wait">思考强度 · {call.reasoning.label}</p>}
-              {call.kind === "model" ? <ModelInput input={call.input} /> : (
+              {call.kind === "model" ? inspectedCallId === call.id && <ModelInput input={call.input} /> : (
                 <>
                   <div className="tool-origin">
                     <code title={call.callId}>{call.callId}</code>
-                    <button type="button" className="text-button" onClick={() => onInspect(turn.id, call.modelId)}>
+                    <button type="button" className="text-button" onClick={() => jumpToRequest(turn.id, call.modelId)}>
                       查看发起请求 <Icon name="arrow" size={14} />
                     </button>
                   </div>
@@ -206,14 +248,14 @@ export function Inspector({ turns, selectedTurn, inspectedCallId, onSelect, onIn
                   {call.finishReason && <>结束原因 <code>{call.finishReason}</code></>}
                 </p>}
               {call.output !== undefined && (call.kind === "model"
-                ? <ModelOutput call={call} /> : <DataBlock label="工具返回" value={call.output} />)}
+                ? inspectedCallId === call.id && <ModelOutput call={call} /> : <DataBlock label="工具返回" value={call.output} />)}
               {call.error && <p className="call-error"><code>{call.error.code}</code> {call.error.message}</p>}
-              {call.durationMs === undefined && <p className="trace-wait">{statusText(call, turn.status !== "running" && turn.status !== "waiting")}</p>}
+              {call.durationMs === undefined && <p className="trace-wait">{statusText(call, ended)}</p>}
             </div>
           </details>
         ))}
-        {turn?.error && <p className="call-error trace-error"><code>{turn.error.code}</code> {turn.error.message}</p>}
-      </div>
-    </aside>
+      </section>}
+      {turn?.error && <p className="call-error trace-error"><code>{turn.error.code}</code> {turn.error.message}</p>}
+    </div>
   );
 }

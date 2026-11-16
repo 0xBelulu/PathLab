@@ -294,11 +294,6 @@
 .path-excerpt summary:hover { color: var(--accent-deep); }
 .path-excerpt p { margin-top: 8px; color: var(--ink-soft); line-height: 1.72; white-space: pre-wrap; }
 
-.path-traces { padding-bottom: 12px; }
-.path-traces h3 { padding: 8px 2px; color: var(--ink-faint); font-family: var(--font-mono); font-size: .61rem; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; }
-.path-traces .trace-call summary { display: flex; gap: 10px; align-items: center; }
-.path-trace-icon { display: inline-grid; place-items: center; width: 22px; height: 22px; flex: none; border: 1px solid var(--line); border-radius: 6px; background: var(--paper-raised); color: var(--ink-faint); }
-.path-trace-time { margin-inline-start: auto; white-space: nowrap; color: var(--ink-ghost); font: .67rem var(--font-mono); }
 
 @media (max-width: 700px) {
   .path-canvas { padding: 16px; }

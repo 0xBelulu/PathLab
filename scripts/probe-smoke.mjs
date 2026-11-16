@@ -437,9 +437,13 @@ async function readProbe(origin, cookie, input, onEvent) {
 function checkTrace(events, calls) {
   const requests = events.filter(({ type }) => type === "model.start");
   assert.equal(requests.length, calls.length);
-  requests.forEach(({ id, input }, index) => {
+  requests.forEach(({ id, input, contextBytes }, index) => {
     const actual = calls[index];
     assert.deepEqual(input, actual.input, "Inspector model input must equal mock model's actual request");
+    const jsonBytes = (value) => Buffer.byteLength(JSON.stringify(value));
+    assert.equal(contextBytes.workbench, 0);
+    assert.equal(Object.values(contextBytes).reduce((sum, bytes) => sum + bytes, 0),
+      input.messages.reduce((sum, message) => sum + jsonBytes(message), jsonBytes(input.tools)));
     assert.ok(input.messages.some(({ role, content }) => role === "system" &&
       content.startsWith("你是 PathLab 的研究搭档")));
     const toolNames = input.tools?.map((tool) => tool.function.name).sort();
@@ -653,6 +657,9 @@ async function checkStop(origin, cookie, otherCookie, calls) {
     assert.equal(conversation.status, "ready");
     assert.equal(conversation.activeRunId, undefined);
     assert.equal(conversation.turns.at(-1).events.at(-1).type, "run.stopped");
+    const started = events.find(({ type }) => type === "model.start");
+    assert.ok(started.contextBytes.user > 0);
+    assert.deepEqual(conversation.turns.at(-1).events.find(({ type }) => type === "model.start"), started);
     if (eventType === "tool.start") assert.equal(conversation.canvas.nodes[0].id, "kept");
     calls.length = 0;
     await readProbe(origin, cookie, { message: prompts.followUp, conversationId: target.conversationId });
@@ -728,7 +735,7 @@ async function main() {
     const cookie = login.headers.getSetCookie().find((line) => line.startsWith("ideabreaker_session="))?.split(";", 1)[0];
     assert.ok(cookie);
     if (simulation) {
-      await verifySimulation({ origin, cookie, calls, post, request, readEvents, readProbeStream });
+      await verifySimulation({ origin, cookie, calls, post, request, readEvents, readProbeStream, multi });
       if (process.argv.includes("--serve")) {
         console.log(`模拟演示地址 ${origin}，临时访问码 ${code}`);
         await once(process, "SIGINT");

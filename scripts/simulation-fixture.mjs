@@ -86,11 +86,47 @@ export function simulationResponse(input, index, toolCall) {
   return { hold, output: {
     id: "simulation-" + index, object: "chat.completion", model: input.model,
     choices: [{ index: 0, message, finish_reason: calls.length ? "tool_calls" : "stop" }],
-    usage: { prompt_tokens: 146, prompt_cache_hit_tokens: 64, prompt_cache_miss_tokens: 82 },
+    ...(!last.content?.startsWith(correction) && {
+      usage: { prompt_tokens: 146, prompt_cache_hit_tokens: 64, prompt_cache_miss_tokens: 82 },
+    }),
   } };
 }
 
-export async function verifySimulation({ origin, cookie, calls, post, request, readEvents, readProbeStream }) {
+function checkContext(events, providerCalls) {
+  const requests = events.filter(({ type }) => type === "model.start");
+  assert.equal(requests.length, providerCalls.length);
+  const jsonBytes = (value) => Buffer.byteLength(JSON.stringify(value));
+  const messageBytes = (messages) => messages.reduce((sum, message) => sum + jsonBytes(message), 0);
+  for (const [index, { input, contextBytes }] of requests.entries()) {
+    assert.deepEqual(input, providerCalls[index].input, "The snapshot must match the actual provider request");
+    const { messages, tools } = providerCalls[index].input;
+    const userIndex = messages.findLastIndex(({ role }) => role === "user");
+    const userMessage = messages[userIndex];
+    const [userText] = userMessage.content.split("\n\n本轮工作台状态\n");
+    const user = jsonBytes({ ...userMessage, content: userText });
+    assert.deepEqual(contextBytes, {
+      system: jsonBytes(messages[0]),
+      history: messageBytes(messages.slice(1, userIndex)),
+      user,
+      workbench: jsonBytes(userMessage) - user,
+      exchange: messageBytes(messages.slice(userIndex + 1)),
+      tools: jsonBytes(tools),
+    });
+    assert.ok(contextBytes.workbench > 0);
+  }
+  for (const tool of events.filter(({ type }) => type === "tool.start")) {
+    const origin = requests.findIndex(({ id }) => id === tool.modelId);
+    assert.notEqual(origin, -1);
+    const previous = providerCalls[origin].output.choices[0].message.tool_calls;
+    assert.ok(previous.some(({ id, function: fn }) => id === tool.callId && fn.name === tool.name));
+    const finish = events.find(({ type, id }) => type === "tool.finish" && id === tool.id);
+    const result = requests[origin + 1].input.messages.findLast(({ role, tool_call_id }) =>
+      role === "tool" && tool_call_id === tool.callId);
+    assert.deepEqual(JSON.parse(result.content), finish.error ? { error: finish.error } : finish.output);
+  }
+}
+
+export async function verifySimulation({ origin, cookie, calls, post, request, readEvents, readProbeStream, multi }) {
   const waiting = await readProbeStream(origin, cookie, { mode: "simulation", message: initial });
   assert.equal(waiting.at(-1).type, "run.waiting");
   assert.equal(waiting.at(-1).questions.length, 2);
@@ -158,8 +194,9 @@ export async function verifySimulation({ origin, cookie, calls, post, request, r
     if (!blocked) await delay(40);
   }
   assert.ok(blocked, "The branch request should be in flight before the profile update");
+  let updated;
   try {
-    const updated = await readProbeStream(origin, cookie, { ...payload, message: correction });
+    updated = await readProbeStream(origin, cookie, { ...payload, message: correction, ...(multi && { modelId: "spark" }) });
     assert.equal(updated.at(-1).type, "run.end");
     assert.equal(simulation(updated).profile, latestNote);
     assert.equal(simulation(updated).nodes[0].scene, root.scene);
@@ -186,9 +223,24 @@ export async function verifySimulation({ origin, cookie, calls, post, request, r
   assert.equal(rechecked.scene, firstNode.scene);
 
   const reopened = await request(origin, "/api/conversations?id=" + conversationId, cookie);
-  assert.equal((await reopened.json()).conversation.simulation.nodes.length, 5);
-  const mainPrompts = calls.filter(({ input }) => input.messages[0].content.startsWith("你是 PathLab 的主对话"))
-    .map(({ input }) => input.messages[0].content);
-  assert.equal(new Set(mainPrompts).size, 1);
+  const { conversation } = await reopened.json();
+  assert.equal(conversation.simulation.nodes.length, 5);
+  const mainCalls = calls.filter(({ input }) => input.messages[0].content.startsWith("你是 PathLab 的主对话"));
+  assert.equal(new Set(mainCalls.map(({ input }) => input.messages[0].content)).size, 1);
+  const allEvents = [...waiting, ...initialSetup, ...updated];
+  checkContext(allEvents, mainCalls);
+  const requests = (events) => events.filter(({ type }) => type === "model.start");
+  assert.deepEqual(requests(conversation.turns.flatMap(({ events }) => events)), requests(allEvents));
+  const resumes = requests(initialSetup);
+  assert.ok(resumes.every(({ contextBytes }) => contextBytes.history === 0 && contextBytes.exchange > 0));
+  const followup = requests(updated)[0];
+  assert.ok(followup.contextBytes.history > 0);
+  if (multi) {
+    assert.equal(followup.model, "spark-x2.6");
+    assert.deepEqual(followup.input.messages.slice(1, -1).map(({ role }) => role), ["user", "assistant"]);
+  }
+  assert.equal(updated.find(({ type }) => type === "model.finish").output.usage, undefined);
+  assert.equal(updated.findLast(({ type }) => type === "model.finish").output.usage.prompt_tokens, 146);
   console.log("PASS  预演开局询问、并行分叉和去重、知乎超时和重试、延迟对比与上下文更新");
+  console.log("PASS  实际请求和分段字节、工具结果、供应商用量与历史回放");
 }

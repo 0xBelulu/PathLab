@@ -53,7 +53,7 @@ function prepareRun(session: string, payload: Record<string, unknown>) {
   const modelText = context ? input + "\n\n本轮工作台状态\n" + context : input;
   const run: ActiveRun = {
     modelId: settings.id, reasoning, messages: [{ role: "user", content: modelText }], modelCalls: 0,
-    focusNodeId: focusId,
+    focusNodeId: focusId, userTextLength: input.length,
   };
   const archive = { message: input, events: [] as ProbeEvent[] };
   conversation.history.push(archive);
@@ -111,7 +111,7 @@ export async function POST(request: Request) {
           } else {
             const detail = error instanceof ApiError ? { code: error.code, message: error.message }
               : signal.aborted ? { code: "probe_timeout", message: "本轮运行已超时。" }
-              : { code: "probe_failed", message: "本次运行中断，请查看调用轨迹。" };
+              : { code: "probe_failed", message: "本次运行中断，请在 Agent 状态中查看调用轨迹。" };
             emit({ type: "run.error", error: detail, elapsedMs: elapsed() });
           }
         } finally {

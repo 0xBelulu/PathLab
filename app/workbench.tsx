@@ -18,7 +18,7 @@ import {
   type AssistantText, type Call, type ToolCall,
 } from "./call-utils";
 import { Icon } from "./icons";
-import { Inspector } from "./trace-inspector";
+import { AgentStatus } from "./trace-inspector";
 
 type Turn = {
   id: number;
@@ -59,7 +59,7 @@ function reduceTurn(turn: Turn, event: ProbeEvent): Turn {
     case "model.start":
     case "tool.start": {
       const call: Call = event.type === "model.start"
-        ? { kind: "model", id: event.id, name: event.model, input: event.input, reasoning: event.reasoning, role: event.role }
+        ? { kind: "model", id: event.id, name: event.model, input: event.input, reasoning: event.reasoning, contextBytes: event.contextBytes }
         : { kind: "tool", id: event.id, modelId: event.modelId, callId: event.callId, name: event.name, input: event.input };
       return { ...turn, entries: [...turn.entries, call] };
     }
@@ -285,12 +285,10 @@ export function Workbench({ modelCatalog, zhihuReady }: {
   const simulationRequests = useRef(new Set<string>());
   const [conversationOpen, setConversationOpen] = useState(false);
   const [questionJump, setQuestionJump] = useState(0);
-  const [traceOpen, setTraceOpen] = useState(false);
-  const [selectedTurn, setSelectedTurn] = useState<number | null>(null);
-  const [inspectedCallId, setInspectedCallId] = useState<string | null>(null);
+  const [agentStatusOpen, setAgentStatusOpen] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const traceToggle = useRef<HTMLButtonElement>(null);
+  const agentStatusToggle = useRef<HTMLButtonElement>(null);
   const historyToggle = useRef<HTMLButtonElement>(null);
   const conversationToggle = useRef<HTMLButtonElement>(null);
   const conversationCollapse = useRef<HTMLButtonElement>(null);
@@ -310,6 +308,7 @@ export function Workbench({ modelCatalog, zhihuReady }: {
   const canStop = streaming || (remoteRunning && Boolean(chat.activeRunId));
   const waiting = latest?.status === "waiting" ? latest.waiting : undefined;
   const inResearch = Boolean(latest || chat.canvas);
+  const legacyResearch = Boolean(chat.canvas && !simulation);
   const canvas = chat.canvas ?? emptyCanvas(defaultResearchTitle(chat.turns[0]?.message ?? ""));
   const questionNode = waiting ? waiting.nodeId ?? canvasRootId : undefined;
   const selected = selectedNode && canvasNodeTitle(canvas, selectedNode) ? selectedNode : undefined;
@@ -340,13 +339,12 @@ export function Workbench({ modelCatalog, zhihuReady }: {
     if (!waiting?.id) return;
     setExperienceFocus(undefined);
     follow.current = true;
-    setConversationOpen(true);
-    setTraceOpen(false);
+    if (!agentStatusOpen) setConversationOpen(true);
   }, [waiting?.id]);
 
   useEffect(() => {
     const container = scrollRef.current;
-    if (!conversationOpen || !container) return;
+    if (!conversationOpen || agentStatusOpen || !container) return;
     const form = questionRow.current;
     if (waiting?.id && form && (follow.current || focusQuestion.current)) {
       const y = container.scrollTop + form.getBoundingClientRect().top - container.getBoundingClientRect().top;
@@ -434,9 +432,7 @@ export function Workbench({ modelCatalog, zhihuReady }: {
     setConversationOpen(true);
     setDraft("");
     setAnswerError("");
-    setSelectedTurn(null);
-    setInspectedCallId(null);
-    setTraceOpen(false);
+    setAgentStatusOpen(false);
     follow.current = true;
     replaceActiveConversation(conversation.id);
   }
@@ -574,6 +570,7 @@ export function Workbench({ modelCatalog, zhihuReady }: {
   function focusExperience(focus: { nodeId: string; experienceId: string }) {
     setExperienceFocus(focus);
     setConversationOpen(true);
+    setAgentStatusOpen(false);
     void simulationRequest(focus.experienceId, "compare", focus);
   }
 
@@ -614,14 +611,17 @@ export function Workbench({ modelCatalog, zhihuReady }: {
   function selectNode(id: string) {
     setSelectedNode(id);
     if (id === questionNode) showQuestion();
-    else setConversationOpen(false);
+    else {
+      setConversationOpen(false);
+      setAgentStatusOpen(false);
+    }
   }
 
   function showQuestion() {
     if (!waiting) return;
     focusQuestion.current = true;
     setConversationOpen(true);
-    setTraceOpen(false);
+    setAgentStatusOpen(false);
     setQuestionJump((count) => count + 1);
   }
 
@@ -637,15 +637,9 @@ export function Workbench({ modelCatalog, zhihuReady }: {
     void streamTurn(latest.id, { conversationId: chat.conversationId, questionId: waiting.id, answers }, true);
   }
 
-  function inspect(turnId: number, callId: string) {
-    setSelectedTurn(turnId);
-    setInspectedCallId(callId);
-    setTraceOpen(true);
-  }
-
-  function closeTrace() {
-    setTraceOpen(false);
-    traceToggle.current?.focus();
+  function closeAgentStatus() {
+    setAgentStatusOpen(false);
+    agentStatusToggle.current?.focus();
   }
 
   function startOver(focus = true) {
@@ -660,9 +654,7 @@ export function Workbench({ modelCatalog, zhihuReady }: {
     setConversationOpen(false);
     setLoadError("");
     setAnswerError("");
-    setTraceOpen(false);
-    setSelectedTurn(null);
-    setInspectedCallId(null);
+    setAgentStatusOpen(false);
     setDraft("");
     nextTurn.current = 0;
     follow.current = true;
@@ -680,7 +672,7 @@ export function Workbench({ modelCatalog, zhihuReady }: {
     <div className={inResearch ? "workbench canvas-workbench" : "workbench"} onKeyDown={(event) => {
       if (event.key !== "Escape") return;
       if (historyOpen) closeHistory();
-      else if (traceOpen) closeTrace();
+      else if (agentStatusOpen) closeAgentStatus();
       else if (conversationOpen) closeConversation();
       else setSelectedNode(undefined);
     }}>
@@ -693,7 +685,7 @@ export function Workbench({ modelCatalog, zhihuReady }: {
             aria-expanded={historyOpen} aria-controls="research-history" aria-label="研究历史" title="研究历史" onClick={() => {
               if (historyOpen) closeHistory();
               else {
-                setTraceOpen(false);
+                setAgentStatusOpen(false);
                 setHistoryOpen(true);
                 void refreshHistory();
               }
@@ -710,19 +702,16 @@ export function Workbench({ modelCatalog, zhihuReady }: {
             disabled={streaming || opening} aria-label="新建研究" title="新建研究">
             <Icon name="new" /> <span>新建研究</span>
           </button>}
-          <button className="toolbar-button trace-toggle" type="button" ref={traceToggle} aria-expanded={traceOpen}
-            aria-controls="trace-panel" aria-label="调用轨迹" title="调用轨迹" onClick={() => {
-              setHistoryOpen(false);
-              setTraceOpen(!traceOpen);
-            }}>
-            <Icon name="trace" /> <span>调用轨迹</span>
+          <button className="toolbar-button agent-status-toggle" type="button" ref={agentStatusToggle} aria-expanded={agentStatusOpen}
+            aria-controls="agent-status-panel" aria-label="Agent 状态" title="Agent 状态"
+            onClick={() => setAgentStatusOpen((open) => !open)}>
+            <Icon name="trace" /> <span>Agent 状态</span>
           </button>
           <SignOut />
         </div>
         <span className="workbench-progress" data-active={busy} aria-hidden="true" />
       </header>
-      <div className={traceOpen ? "workbench-layout inspector-open" : "workbench-layout"} aria-busy={busy}>
-        {traceOpen && <button type="button" className="drawer-scrim" aria-label="关闭调用轨迹" onClick={closeTrace} />}
+      <div className="workbench-layout" aria-busy={busy}>
         {historyOpen && <button type="button" className="drawer-scrim" aria-label="关闭研究历史" onClick={closeHistory} />}
         <main className="workbench-main">
           {simulation && <SimulationCanvas key={chat.conversationId} simulation={simulation} waiting={Boolean(waiting)}
@@ -731,17 +720,16 @@ export function Workbench({ modelCatalog, zhihuReady }: {
             onExperience={focusExperience} />}
           {inResearch && !simulation && <IdeaCanvas key={chat.conversationId ?? "new"} canvas={canvas}
             selected={selected} questionNode={questionNode} running={pending} onSelect={selectNode} />}
-          {inResearch && !simulation && selected && !conversationOpen && <CanvasDetail canvas={canvas} selected={selected}
+          {inResearch && !simulation && selected && !conversationOpen && !agentStatusOpen && <CanvasDetail canvas={canvas} selected={selected}
             busy={pending || Boolean(waiting) || !canSend || opening || !chat.conversationId}
             onClose={() => setSelectedNode(undefined)} onSelect={selectNode}
             onFollow={(id, title) => { void startTurn(`沿「${title}」继续研究。`, id); }} />}
-          {inResearch && !conversationOpen && <aside className="conversation-rail" aria-label="已收起的研究对话">
+          {inResearch && !conversationOpen && !agentStatusOpen && <aside className="conversation-rail" aria-label="已收起的研究对话">
             <button type="button" ref={conversationToggle} aria-controls="research-conversation" aria-expanded={false}
               aria-label={waiting ? "展开研究对话，有待回答的问题" : "展开研究对话"} onClick={() => {
                 if (waiting) showQuestion();
                 else {
                   setConversationOpen(true);
-                  setTraceOpen(false);
                   window.requestAnimationFrame(() => conversationCollapse.current?.focus());
                 }
               }}>
@@ -750,15 +738,23 @@ export function Workbench({ modelCatalog, zhihuReady }: {
               {waiting && <span className="conversation-rail-waiting">待回答</span>}
             </button>
           </aside>}
-          <section className={inResearch ? "conversation canvas-conversation" : "conversation is-empty"}
-            id="research-conversation" aria-label="研究对话" hidden={inResearch && !conversationOpen}>
-          {inResearch && <div className="panel-heading conversation-header"><h2>{experience ? "相似经历" : simulation ? "主对话" : "研究对话"}</h2>
-            <div className="path-sidebar-actions">
-              {experience && <button type="button" className="text-button" onClick={() => setExperienceFocus(undefined)}>返回主对话</button>}
-              <button type="button" className="icon-button" ref={conversationCollapse} aria-label="收起侧栏"
-                aria-controls="research-conversation" aria-expanded onClick={closeConversation}><Icon name="chevron" size={17} /></button>
+          <div className={inResearch || agentStatusOpen ? "workspace-sidebar" : "workspace-conversation-home"}
+            hidden={inResearch && !conversationOpen && !agentStatusOpen}>
+          {(inResearch || agentStatusOpen) && <header className="panel-heading workspace-sidebar-heading">
+            <div>
+              <h2 id="workspace-sidebar-heading">{agentStatusOpen ? "Agent 状态" : experience ? "相似经历" : legacyResearch ? "研究对话" : "主对话"}</h2>
+              {agentStatusOpen && <p className="panel-meta">{legacyResearch ? "研究 Agent" : "主对话 Agent"}</p>}
             </div>
-          </div>}
+            <div className="workspace-sidebar-actions">
+              {!agentStatusOpen && experience && <button type="button" className="text-button" onClick={() => setExperienceFocus(undefined)}>返回主对话</button>}
+              <button type="button" className="icon-button sidebar-collapse" ref={agentStatusOpen ? undefined : conversationCollapse}
+                aria-label={agentStatusOpen ? "收起 Agent 状态" : "收起侧栏"} aria-expanded
+                aria-controls={agentStatusOpen ? "agent-status-panel" : "research-conversation"}
+                onClick={agentStatusOpen ? closeAgentStatus : closeConversation}><Icon name="chevron" size={17} /></button>
+            </div>
+          </header>}
+          <section className={inResearch ? "conversation canvas-conversation" : "conversation is-empty"}
+            id="research-conversation" aria-label="研究对话" hidden={agentStatusOpen || (inResearch && !conversationOpen)}>
           {experience && experienceFocus ? <ExperiencePanel experience={experience}
             pending={simulationPending.has(experience.id)} error={simulationErrors.get(experience.id)}
             onRetry={() => { void simulationRequest(experience.id, "compare", experienceFocus); }} /> : <>
@@ -864,10 +860,11 @@ export function Workbench({ modelCatalog, zhihuReady }: {
           </section>
           </>}
           </section>
+          <section className="agent-status-panel" id="agent-status-panel" aria-labelledby="workspace-sidebar-heading" hidden={!agentStatusOpen}>
+            <AgentStatus key={chat.conversationId} turns={chat.turns} onShowQuestion={waiting ? showQuestion : undefined} />
+          </section>
+          </div>
         </main>
-        {traceOpen && <Inspector turns={chat.turns} selectedTurn={selectedTurn} inspectedCallId={inspectedCallId} onInspect={inspect}
-          onSelect={(id) => { setSelectedTurn(id); setInspectedCallId(null); }} onClose={closeTrace}
-          onShowQuestion={waiting ? showQuestion : undefined} traces={simulation?.traces ?? []} />}
         {historyOpen && <HistoryPanel items={historyItems} activeId={chat.conversationId} loading={historyLoading} error={historyError}
           disabled={streaming || opening} onClose={closeHistory} onOpen={(id) => { void openConversation(id); }}
           onRename={renameConversation} onDelete={deleteConversation} />}

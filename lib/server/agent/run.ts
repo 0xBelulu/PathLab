@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import type { ProbeError, ProbeEvent } from "@/lib/probe-events";
+import type { ContextBytes, ProbeError, ProbeEvent } from "@/lib/probe-events";
 import { canvasRootId } from "@/lib/research-document";
 import { ApiError, asRecord, requiredText } from "../http";
 import { checkCompletionError, type llmSettings } from "../llm";
@@ -70,9 +70,29 @@ function modelMessage(choice: Record<string, unknown> | undefined): AssistantMes
   return result;
 }
 
+function measureContext(input: { messages: ModelMessage[]; tools?: unknown },
+  historyLength: number, userTextLength: number | undefined): ContextBytes {
+  const jsonBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value), "utf8");
+  const messageBytes = (messages: ModelMessage[]) =>
+    messages.reduce((total, message) => total + jsonBytes(message), 0);
+  const userIndex = 1 + historyLength;
+  const user = input.messages[userIndex];
+  // Charge the message wrapper and string quotes to the user, and the escaped suffix to the workbench.
+  const workbench = user.role === "user" && userTextLength !== undefined
+    ? jsonBytes(user.content.slice(userTextLength)) - 2 : 0;
+  return {
+    system: jsonBytes(input.messages[0]),
+    history: messageBytes(input.messages.slice(1, userIndex)),
+    user: jsonBytes(user) - workbench,
+    workbench,
+    exchange: messageBytes(input.messages.slice(userIndex + 1)),
+    tools: input.tools === undefined ? 0 : jsonBytes(input.tools),
+  };
+}
+
 export async function callModel(settings: ReturnType<typeof llmSettings>, messages: ModelMessage[],
-  run: Pick<ActiveRun, "modelCalls" | "reasoning">, emit: Emit, signal: AbortSignal,
-  mode: "research" | "simulation" | "structured" = "research") {
+  run: Pick<ActiveRun, "modelCalls" | "reasoning" | "userTextLength">, emit: Emit, signal: AbortSignal,
+  mode: "research" | "simulation" | "structured" = "research", historyLength?: number) {
   limit("llm:all", 120, 3600);
   const { model, tokenField, endpoint, key, profile } = settings;
   const { reasoning } = run;
@@ -104,7 +124,8 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
     emit({ type: "assistant.delta", id, text: text.slice(emittedChars, end) });
     emittedChars = end;
   };
-  emit({ type: "model.start", id, model, input, reasoning, ...(mode === "simulation" && { role: "main" }) });
+  const contextBytes = historyLength === undefined ? undefined : measureContext(input, historyLength, run.userTextLength);
+  emit({ type: "model.start", id, model, input, reasoning, contextBytes, ...(mode === "simulation" && { role: "main" }) });
   try {
     const response = await fetch(endpoint, {
       method: "POST",
@@ -344,7 +365,8 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
     run.modelCalls += 1;
     let result: Awaited<ReturnType<typeof callModel>>;
     try {
-      result = await callModel(settings, messages, run, emit, signal, simulation ? "simulation" : "research");
+      const historyLength = simulation && run.userTextLength === undefined ? undefined : previous.length;
+      result = await callModel(settings, messages, run, emit, signal, simulation ? "simulation" : "research", historyLength);
     } catch (error) {
       if (!(error instanceof ApiError) || error.code !== "llm_tool_format" || retryToolFormat || run.modelCalls >= modelBudget) throw error;
       retryToolFormat = true;

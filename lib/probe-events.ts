@@ -4,9 +4,18 @@ import type { PendingQuestions, ResearchCanvas } from "./research-document";
 
 export type ProbeError = { code: string; message: string };
 
+export type ContextBytes = {
+  system: number;
+  history: number;
+  user: number;
+  workbench: number;
+  exchange: number;
+  tools: number;
+};
+
 export type ProbeEvent =
   | { type: "run.start"; conversationId: string; runId?: string }
-  | { type: "model.start"; id: string; model: string; input: unknown; reasoning?: ReasoningOption; role?: "main" }
+  | { type: "model.start"; id: string; model: string; input: unknown; reasoning?: ReasoningOption; role?: "main"; contextBytes?: ContextBytes }
   | { type: "model.finish"; id: string; output?: unknown; error?: ProbeError; durationMs: number; httpStatus?: number; finishReason?: string; cache?: { hit?: number; miss?: number } }
   | { type: "assistant.delta"; id: string; text: string }
   | { type: "tool.start"; id: string; modelId: string; callId: string; name: string; input: unknown }

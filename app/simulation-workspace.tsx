@@ -1,6 +1,6 @@
 "use client";
 
-import type { SimulationChoice, SimulationExperience, SimulationNode, SimulationTrace, SimulationView } from "@/lib/simulation";
+import type { SimulationChoice, SimulationExperience, SimulationNode, SimulationView } from "@/lib/simulation";
 import { Icon } from "./icons";
 
 type Selection = { nodeId: string; experienceId: string };
@@ -50,7 +50,6 @@ function WaitCard({ choice, error, enabled, onRetry }: {
     </> : <p role="status">正在推演下一幕…</p>}
   </div>;
 }
-
 function Scene({ node, nodes, actions, depth, profile }: {
   node: SimulationNode; nodes: ReadonlyMap<string, SimulationNode>; actions: Actions; depth: number; profile?: string;
 }) {
@@ -163,25 +162,4 @@ export function ExperiencePanel({ experience, pending, error, onRetry }: {
       <p>{experience.excerpt}</p>
     </details>
   </div>;
-}
-
-const traceLabels = { branch: "分支 Agent", compare: "对比 Agent", search: "知乎搜索" };
-
-export function SimulationTraces({ traces }: { traces: SimulationTrace[] }) {
-  if (!traces.length) return null;
-  return <section className="path-traces" aria-label="分支、对比和搜索调用">
-    <h3>分支与经历</h3>
-    {[...traces].reverse().map((trace) => <details className="trace-call" key={trace.id}>
-      <summary>
-        <span className="path-trace-icon"><Icon name={trace.role === "search" ? "search" : trace.role === "branch" ? "branch" : "thinking"} size={13} /></span>
-        <span className="trace-name"><strong>{traceLabels[trace.role]}</strong><span>{trace.label}</span></span>
-        <span className="path-trace-time">{trace.durationMs === undefined ? "处理中" : `${trace.durationMs} ms`}</span>
-      </summary>
-      <div className="trace-body">
-        {trace.model && <p>{trace.model}</p>}
-        {trace.cache && <p>缓存命中 {trace.cache.hit ?? "—"} · 未命中 {trace.cache.miss ?? "—"}</p>}
-        {trace.error && <p className="call-error"><code>{trace.error.code}</code> {trace.error.message}</p>}
-      </div>
-    </details>)}
-  </section>;
 }

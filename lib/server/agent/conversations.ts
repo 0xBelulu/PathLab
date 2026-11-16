@@ -23,6 +23,7 @@ export type ModelMessage =
 type Turn = { modelId: string; messages: ModelMessage[] };
 export type ActiveRun = Turn & {
   reasoning?: ReasoningOption;
+  userTextLength?: number;
   modelCalls: number;
   elapsedMs?: number;
   focusNodeId?: string;
