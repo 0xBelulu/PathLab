@@ -35,6 +35,7 @@ type Action =
   | { type: "submit"; id: number; message: string }
   | { type: "event"; id: number; event: ProbeEvent }
   | { type: "restore"; detail: ConversationDetail }
+  | { type: "recover"; conversationId?: string }
   | { type: "simulation"; conversationId: string; simulation: SimulationView }
   | { type: "reset" };
 
@@ -90,6 +91,7 @@ function reduceTurn(turn: Turn, event: ProbeEvent): Turn {
 
 function reduceChat(chat: Chat, action: Action): Chat {
   if (action.type === "reset") return { turns: [] };
+  if (action.type === "recover") return { ...chat, conversationId: action.conversationId };
   if (action.type === "simulation") {
     if (chat.conversationId !== action.conversationId || (chat.simulation?.revision ?? -1) > action.simulation.revision) return chat;
     return { ...chat, simulation: action.simulation };
@@ -127,16 +129,18 @@ function reduceChat(chat: Chat, action: Action): Chat {
 }
 
 function AnsweredQuestions({ call }: { call: ToolCall }) {
-  const answers = record(record(call.output)?.answers);
+  const output = record(call.output);
+  const answers = record(output?.answers);
   if (!answers || !call.questions) return null;
   return <dl className="call-content answered-questions">
     {call.questions.map((question) => {
       const answer = answers[question.id];
       const mixed = record(answer);
       const text = mixed ? [...(Array.isArray(mixed.choices) ? mixed.choices : []), mixed.custom].join("、")
-        : Array.isArray(answer) ? answer.join("、") : String(answer ?? "");
+        : Array.isArray(answer) ? answer.join("、") : String(answer ?? "暂未回答");
       return <div key={question.id}><dt>{question.question}</dt><dd>{text}</dd></div>;
     })}
+    {typeof output?.message === "string" && <div><dt>补充消息</dt><dd>{output.message}</dd></div>}
   </dl>;
 }
 
@@ -386,6 +390,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
       try {
         const conversation = await downloadConversation(id);
         if (ignore) return;
+        setLoadError("");
         applyDetail(conversation);
         if (conversation.status === "running") timer = setTimeout(update, 1300);
         else {
@@ -395,9 +400,22 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
         }
       } catch (error) {
         if (!ignore) {
-          setLoadError(error instanceof Error ? error.message : "无法读取研究进度，请重新打开这段研究。");
-          setRemoteRunning(false);
-          setStopping(false);
+          if (error instanceof ApiRequestError && [401, 403, 404].includes(error.status)) {
+            setLoadError(error.message);
+            setRemoteRunning(false);
+            setStopping(false);
+            if (error.status === 404) {
+              viewId.current = undefined;
+              dispatch({ type: "recover" });
+              replaceActiveConversation();
+              dispatch({ type: "event", id: nextTurn.current, event: { type: "run.error", error: {
+                code: "request_unconfirmed", message: "消息尚未确认送达，请重试。",
+              } } });
+            }
+          } else {
+            setLoadError("连接中断，正在找回已保存的进度…");
+            timer = setTimeout(update, 2500);
+          }
         }
       }
     }
@@ -553,8 +571,10 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
     sending.current = true;
     setStreaming(true);
     let started = false;
+    let recovering = false;
     const operationId = crypto.randomUUID();
     const target = payload.conversationId ?? operationId;
+    request.conversationId = target;
     try {
       await readProbe({ ...payload, operationId }, request.controller.signal, (update) => {
         if (update.type === "run.start") {
@@ -570,13 +590,18 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
       }, "/api/probe", accountId);
     } catch (error) {
       const message = error instanceof ProbeRequestError ? error.message : "读取调用结果失败，请检查连接。";
-      if (request.controller.signal.aborted) {
-        if (!answering || started) dispatch({ type: "event", id, event: { type: "run.stopped" } });
-      } else if (answering && !started) setAnswerError(message);
+      recovering = started || !(error instanceof ProbeRequestError) || error.code === "stream_closed" || error.code === "operation_duplicate";
+      if (recovering) {
+        viewId.current = target;
+        replaceActiveConversation(target);
+        dispatch({ type: "recover", conversationId: target });
+        setRemoteRunning(true);
+        setLoadError("连接中断，正在找回已保存的进度…");
+      } else if (answering) setAnswerError(message);
       else {
         setConversationOpen(true);
         dispatch({ type: "event", id, event: { type: "run.error", error: {
-          code: error instanceof ProbeRequestError ? error.code : "stream_error", message,
+          code: "request_unconfirmed", message,
         } } });
       }
     } finally {
@@ -584,7 +609,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
       sending.current = false;
       setStreaming(false);
       setStopping(false);
-      if (started || !payload.conversationId) {
+      if (!recovering && (started || !payload.conversationId)) {
         if (!started && !payload.conversationId) {
           void downloadConversation(target).then((detail) => {
             if (viewId.current === undefined && nextTurn.current === id && !sending.current) restore(detail);
@@ -600,17 +625,18 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
   async function stopRun() {
     if (stopping) return;
     const request = localRun.current;
-    const conversationId = request ? request.conversationId : chat.conversationId;
-    const runId = request ? request.runId : chat.activeRunId;
-    if (!conversationId || !runId) {
-      request?.controller.abort();
-      return;
-    }
+    const conversationId = request?.conversationId ?? chat.conversationId;
+    if (!conversationId) return;
     setStopping(true);
     setLoadError("");
     try {
+      const runId = request?.runId ?? chat.activeRunId ?? (await downloadConversation(conversationId)).activeRunId;
+      if (!runId) {
+        setStopping(false);
+        return;
+      }
       await accountApi("/api/probe", { conversationId, runId }, "DELETE");
-      request?.controller.abort();
+      if (!request) void reconcile(conversationId);
     } catch (error) {
       if (request && request !== localRun.current) return;
       setStopping(false);
@@ -619,7 +645,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
   }
 
   async function startTurn(message: string, nodeId?: string) {
-    if (!message || !model || !canSend || sending.current || simulationRequests.current.size || remoteRunning || waiting || opening) return;
+    if (!message || !model || !canSend || sending.current || simulationRequests.current.size || remoteRunning || opening) return;
+    if (waiting) {
+      answerQuestions({}, message);
+      return;
+    }
     const id = ++nextTurn.current;
     follow.current = true;
     setLoadError("");
@@ -634,7 +664,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const message = draft.trim();
-    if (!message || !canSend || busy || waiting) return;
+    if (!message || !canSend || busy) return;
     setDraft("");
     void startTurn(message, simulation ? undefined : selected);
   }
@@ -705,11 +735,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
     window.requestAnimationFrame(() => conversationToggle.current?.focus());
   }
 
-  function answerQuestions(answers: QuestionAnswers) {
+  function answerQuestions(answers: QuestionAnswers, message?: string) {
     if (!connected || !chat.conversationId || !latest || !waiting || sending.current || opening || simulationOpening) return;
     setAnswerError("");
     follow.current = true;
-    void streamTurn(latest.id, { conversationId: chat.conversationId, questionId: waiting.id, answers }, true);
+    void streamTurn(latest.id, { conversationId: chat.conversationId, questionId: waiting.id, answers, ...(message && { message }) }, true);
   }
 
   function closeAgentStatus() {
@@ -873,8 +903,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
                       </details> : entries}
                       {reply && <AssistantMessage text={reply.text} />}
                       {turn.status === "running" && <p className="working" role="status"><span />正在处理</p>}
-                      {turn.status === "stopped" && <p className="muted" role="status">已停止本轮研究</p>}
+                      {turn.status === "stopped" && <p className="muted" role="status">本轮已停止，以上回复未完成。已保存的消息和答案会带入下一轮。</p>}
                       {turn.error && <p className="call-error" role="alert">{turn.error.message}</p>}
+                      {turn.status === "error" && turn.error?.code !== "request_unconfirmed" && <p className="muted">本轮回复未完成。已保存的消息和答案会带入下一轮。</p>}
                     </div>
                   </section>
                 );
@@ -889,7 +920,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
               <h1>你正站在哪个岔路口？</h1>
               <p className="empty-sub">说清楚你正在犹豫的事。我们先问清关键条件，再把几条路各走一遍。</p>
             </div>}
-            {!waiting && !(!inResearch && opening) && <form className={modelCatalog.models.length ? "composer with-model" : "composer"} onSubmit={submit}>
+            {!(!inResearch && opening) && <form className={modelCatalog.models.length ? "composer with-model" : "composer"} onSubmit={submit}>
               <label className="visually-hidden" htmlFor="idea-message">你的消息</label>
               <textarea id="idea-message" ref={inputRef} value={draft} maxLength={2000} rows={2} required disabled={opening}
                 onChange={(event) => setDraft(event.target.value)}
@@ -921,7 +952,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
                 <Icon name="send" size={19} />
               </button>}
             </form>}
-            {!waiting && !(!inResearch && opening) && <div className="composer-hint">
+            {!(!inResearch && opening) && <div className="composer-hint">
               <span className="keyboard-hint">Enter 发送 · Shift + Enter 换行</span>
               {draft.length > 1600 && <span className="count">{draft.length} / 2000</span>}
             </div>}
@@ -931,12 +962,13 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
                 <span className="example-text">去外地工作，还是留在爱的人身边</span>
                 <Icon name="arrow" size={14} />
               </button>
-              <p className="empty-note">先问清条件 · 同时预演三条路 · 带上知乎里的相似经历</p>
+              <p className="empty-note">先问清条件 · 预演不同走法 · 带上知乎里的相似经历</p>
             </>}
             {preferencesReady && (!model || invalidReasoning || !zhihuReady) && <p className="muted setup-hint">
               {!model ? modelCatalog.error ?? (modelCatalog.models.length ? "原来的模型已不可用，请手动选择。" : "模型尚未配置。请在服务端填写模型配置。")
                 : invalidReasoning ? "原来的思考档位已不可用，请确认新的配置。" : "搜索尚未配置。请在服务端填写知乎凭证。"}
             </p>}
+            {model && Boolean(modelCatalog.warnings?.length) && <p className="muted setup-hint">{modelCatalog.warnings?.join(" ")}</p>}
           </section>
           </>}
           </section>

@@ -52,5 +52,5 @@ export type UserQuestion = { id: string; question: string } & (
 );
 
 export type PendingQuestions = { id: string; nodeId?: string; questions: UserQuestion[] };
-export type QuestionAnswer = string | string[] | { choices: string[]; custom: string };
+export type QuestionAnswer = string | string[] | { choices: string[]; custom: string } | null;
 export type QuestionAnswers = Record<string, QuestionAnswer>;

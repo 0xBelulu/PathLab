@@ -1,7 +1,7 @@
 import type { ProbeError } from "./probe-events";
 
 export type SimulationChoice = { id: string; label: string; preview: string; query: string };
-export type SimulationComparison = { transferable: string; limit: string };
+export type SimulationComparison = { transferable: string; limit: string; incomplete?: boolean };
 export type SimulationExperience = {
   id: string;
   title: string;
@@ -19,6 +19,7 @@ export type SimulationNode = {
   experiences: SimulationExperience[];
   search: "idle" | "searching" | "ready" | "error";
   searchError?: string;
+  warnings?: string[];
 };
 export type SimulationTrace = {
   id: string;

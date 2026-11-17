@@ -47,21 +47,31 @@ function configuredModels() {
     }
     return { models: [readModel("legacy", "LLM_")], defaultId: "legacy" };
   }
-  const ids = list.split(",").map((id) => id.trim());
-  if (ids.some((id) => !/^[a-z][a-z0-9_]{0,31}$/.test(id)) || new Set(ids).size !== ids.length) {
-    throw new ApiError(503, "llm_config", "LLM_MODELS 应为逗号分隔且互不重复的小写模型别名，例如 deepseek,spark。");
+  const ids = [...new Set(list.split(",").map((id) => id.trim()).filter(Boolean))];
+  const models: ReturnType<typeof readModel>[] = [];
+  const errors = new Map<string, ApiError>();
+  for (const id of ids) {
+    try {
+      if (!/^[a-z][a-z0-9_]{0,31}$/.test(id)) throw new ApiError(503, "llm_config", "模型别名需使用小写英文字母、数字和下划线。");
+      models.push(readModel(id, `LLM_${id.toUpperCase()}_`));
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      errors.set(id, error);
+    }
   }
-  const defaultId = setting(env, "LLM_DEFAULT_MODEL") || ids[0];
-  if (!ids.includes(defaultId)) throw new ApiError(503, "llm_config", "LLM_DEFAULT_MODEL 必须是 LLM_MODELS 中的别名。");
-  return { models: ids.map((id) => readModel(id, `LLM_${id.toUpperCase()}_`)), defaultId };
+  const warnings = [...errors].map(([id, error]) => `模型 ${id} 暂不可用。${error.message}`);
+  const preferred = setting(env, "LLM_DEFAULT_MODEL") || ids[0];
+  const defaultId = models.find(({ id }) => id === preferred)?.id ?? models[0]?.id;
+  if (defaultId && defaultId !== preferred) warnings.push(`默认模型 ${preferred} 不可用，当前使用 ${defaultId}。`);
+  return { models, defaultId, errors, warnings };
 }
 
 export function llmOptions(): ModelCatalog {
   try {
-    const { models, defaultId } = configuredModels();
+    const { models, defaultId, warnings } = configuredModels();
     return { defaultId, models: models.map(({ id, name, profile }) => ({
       id, name, reasoningLevels: profile.reasoningLevels, defaultReasoningLevel: profile.defaultReasoningLevel,
-    })) };
+    })), ...(warnings?.length && { warnings }), ...(!models.length && warnings?.length && { error: warnings.join(" ") }) };
   } catch (error) {
     if (!(error instanceof ApiError)) throw error;
     return { models: [], error: error.message };
@@ -69,7 +79,9 @@ export function llmOptions(): ModelCatalog {
 }
 
 export function llmSettings(id?: unknown) {
-  const { models, defaultId } = configuredModels();
+  const { models, defaultId, errors } = configuredModels();
+  const selectedError = typeof id === "string" ? errors?.get(id) : undefined;
+  if (selectedError) throw selectedError;
   if (!models.length) throw new ApiError(503, "llm_not_configured", "请在服务端填写模型配置。");
   const model = models.find((item) => item.id === (id === undefined ? defaultId : id));
   if (!model) throw new ApiError(400, "invalid_model", "请选择一个已配置的模型。");

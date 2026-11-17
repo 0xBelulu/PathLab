@@ -1,6 +1,6 @@
 import type { ConversationSummary, ProbeEvent } from "@/lib/probe-events";
 import type { Database, Statement } from "../environment";
-import { ApiError } from "../http";
+import { ApiError, asRecord } from "../http";
 import { assertIdle, conversationDetail, type ActiveRun, type Conversation } from "./conversations";
 import { newSimulation } from "./simulation";
 
@@ -48,6 +48,16 @@ function summary(row: Row): ConversationSummary {
 }
 
 function fixInterruptedHistory(conversation: Conversation, row: Row) {
+  const events = conversation.history.at(-1)?.events;
+  const waiting = conversation.run?.waiting;
+  const previous = events?.at(-2);
+  // Older failed answer submissions restored the already-answered question.
+  if (!conversation.busy && waiting && events?.at(-1)?.type === "run.waiting" &&
+    (previous?.type === "run.error" || previous?.type === "run.stopped") &&
+    events.some((event) => event.type === "tool.finish" && event.id === waiting.pending.id && asRecord(event.output)?.answers)) {
+    events.pop();
+    conversation.run = undefined;
+  }
   if (!row.active_run || conversation.busy) return;
   const simulation = conversation.simulation;
   if (simulation) {
@@ -57,14 +67,20 @@ function fixInterruptedHistory(conversation: Conversation, row: Row) {
     }
     simulation.traces = simulation.traces.map((trace) => trace.durationMs === undefined ? { ...trace, durationMs: 0, error } : trace);
   }
-  const events = conversation.history.at(-1)?.events;
   const last = events?.at(-1);
   if (!events || !last || ["run.end", "run.error", "run.stopped", "run.waiting"].includes(last.type)) return;
-  const pending = conversation.run?.waiting?.pending;
+  const interrupted = conversation.run?.waiting;
+  if (interrupted?.answers && !events.some((event) => event.type === "tool.finish" && event.id === interrupted.pending.id)) {
+    events.push({ type: "tool.finish", id: interrupted.pending.id, output: {
+      questions: interrupted.pending.questions, answers: interrupted.answers, ...(interrupted.message && { message: interrupted.message }),
+    }, durationMs: 0 });
+  }
+  const pending = interrupted && !interrupted.answers ? interrupted.pending : undefined;
   const event: ProbeEvent = pending ? { type: "run.waiting", ...pending }
     : row.lease_until === 0 ? { type: "run.stopped" }
       : { type: "run.error", error: { code: "run_interrupted", message: "操作已中断，可以重试。" } };
   events.push(event);
+  if (!pending) conversation.run = undefined;
 }
 
 export class ConversationStore {
@@ -193,7 +209,7 @@ export class ConversationStore {
     const changes = [this.db.prepare(`UPDATE conversations SET revision = revision + 1,
       updated_at = ?, waiting = ?, active_run = ?, lease_until = ?, commit_id = ?
       WHERE id = ? AND owner = ? AND active_run = ? AND lease_until > ?`)
-      .bind(now, waiting ? 1 : 0, finished ? null : this.lease, finished ? null : now + leaseMs,
+      .bind(now, waiting?.waiting && !waiting.waiting.answers ? 1 : 0, finished ? null : this.lease, finished ? null : now + leaseMs,
         token, id, this.owner, this.lease, now)];
     for (const key of new Set([...this.parts.keys(), ...next.keys()])) {
       const body = next.get(key);

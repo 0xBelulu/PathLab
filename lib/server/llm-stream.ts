@@ -58,7 +58,7 @@ function mergeToolCalls(calls: Map<number, ToolCall>, fragments: unknown) {
 }
 
 export async function readChatStream(response: Response, checkError: (payload: Record<string, unknown>) => void,
-  onText: (delta: string, content: string) => void) {
+  onText: (delta: string, content: string) => void | Promise<void>) {
   const metadata: Record<string, unknown> = {};
   const calls = new Map<number, ToolCall>();
   let content: string | null = null;
@@ -90,7 +90,7 @@ export async function readChatStream(response: Response, checkError: (payload: R
     if (typeof delta?.reasoning_content === "string") reasoning = (reasoning ?? "") + delta.reasoning_content;
     if (typeof delta?.content === "string") {
       content = (content ?? "") + delta.content;
-      if (delta.content) onText(delta.content, content);
+      if (delta.content) await onText(delta.content, content);
     }
     if (typeof choice.finish_reason === "string") finishReason = choice.finish_reason;
   }

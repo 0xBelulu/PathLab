@@ -18,15 +18,15 @@ export type ModelMessage =
   | { role: "assistant"; content: string | null; tool_calls?: ToolCall[]; reasoning_content?: string }
   | { role: "tool"; tool_call_id: string; content: string };
 
-type Turn = { modelId: string; messages: ModelMessage[] };
+export type Turn = { modelId: string; messages: ModelMessage[]; historyIndex?: number };
 export type ActiveRun = Turn & {
   reasoning?: ReasoningOption;
   userTextLength?: number;
   modelCalls: number;
   elapsedMs?: number;
   focusNodeId?: string;
-  toolBatch?: { modelId: string; results: ModelMessage[]; index: number };
-  waiting?: { pending: PendingQuestions; callId: string; startedAt: number; answers?: QuestionAnswers };
+  toolBatch?: { modelId: string; results: ModelMessage[]; index: number; userMessages?: string[] };
+  waiting?: { pending: PendingQuestions; callId: string; startedAt: number; answers?: QuestionAnswers; message?: string };
 };
 
 export type Conversation = {

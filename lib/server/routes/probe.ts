@@ -19,32 +19,30 @@ const live = new Map<string, AbortController>();
 
 async function prepareRun(session: string, store: ConversationStore, payload: Record<string, unknown>, operationId: string) {
   const { message, conversationId, modelId, reasoningLevel, questionId, answers, nodeId, mode } = payload;
-  if (questionId !== undefined || answers !== undefined) {
-    const conversation = await store.load(conversationId);
+  const existing = conversationId === undefined ? undefined : await store.load(conversationId);
+  if (questionId !== undefined || answers !== undefined || existing?.run?.waiting) {
+    const conversation = existing ?? await store.load(conversationId);
     assertIdle(conversation);
     const run = conversation.run;
     const archive = conversation.history.at(-1);
-    if (!run?.waiting || !archive || questionId !== run.waiting.pending.id) {
+    if (!run?.waiting || !archive || questionId !== undefined && questionId !== run.waiting.pending.id) {
       throw new ApiError(409, "question_stale", "这组问题已处理或失效，请重新打开研究记录。");
     }
-    const validated = validateQuestionAnswers(answers, run.waiting.pending.questions);
+    const validated = validateQuestionAnswers(answers ?? {}, run.waiting.pending.questions);
+    const followup = message === undefined ? undefined : requiredText(message, 2_000, "补充消息");
     const settings = llmSettings(run.modelId);
-    const previousWaiting = structuredClone(run);
     run.reasoning ??= selectedReasoning(settings.profile, undefined);
     conversation.modelSelection = { modelId: settings.id, reasoningLevel: run.reasoning?.id ?? null };
     run.waiting.answers = validated;
+    run.waiting.message = followup;
     run.focusNodeId = run.waiting.pending.nodeId ?? run.focusNodeId;
-    return { conversation, run, settings, archive, previousWaiting };
+    return { conversation, run, settings, archive };
   }
 
   const input = requiredText(message, 2_000, "想法或追问");
   const settings = llmSettings(modelId);
   const reasoning = selectedReasoning(settings.profile, reasoningLevel);
-  const existing = conversationId === undefined ? undefined : await store.load(conversationId);
-  if (existing) {
-    assertIdle(existing);
-    if (existing.run?.waiting) throw new ApiError(409, "answers_required", "请先回答当前研究提问。");
-  }
+  if (existing) assertIdle(existing);
   const validFocus = (id: string) => existing?.simulation ? existing.simulation.nodes.has(id) : existing && hasCanvasNode(existing, id);
   if (nodeId !== undefined && (typeof nodeId !== "string" || !validFocus(nodeId))) {
     throw new ApiError(400, "invalid_node", "找不到这条研究线索，请重新打开导图。");
@@ -61,98 +59,125 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
   const archive = { message: input, events: [] as ProbeEvent[] };
   conversation.history.push(archive);
   conversation.modelSelection = { modelId: settings.id, reasoningLevel: reasoning?.id ?? null };
-  return { conversation, run, settings, archive, previousWaiting: undefined };
+  return { conversation, run, settings, archive };
 }
 
-export async function POST(request: Request) {
+export async function POST(request: Request, waitUntil?: (task: Promise<void>) => void) {
   try {
     const session = await requireSession(request);
     const payload = await readJson(request);
     request.signal.throwIfAborted();
     const operationId = payload.operationId === undefined ? randomUUID() : requiredText(payload.operationId, 64, "操作 ID");
     const store = new ConversationStore(serverEnvironment().DB, session);
-    const { conversation, run, settings, archive, previousWaiting } = await prepareRun(session, store, payload, operationId);
+    const { conversation, run, settings, archive } = await prepareRun(session, store, payload, operationId);
     const runId = await store.claim(conversation, operationId);
     conversation.run = run;
     const stop = new AbortController();
     live.set(runId, stop);
-    const disconnected = new AbortController();
-    const signal = AbortSignal.any([request.signal, disconnected.signal, stop.signal, AbortSignal.timeout(settings.profile.runTimeoutMs)]);
+    const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(settings.profile.runTimeoutMs)]);
     const encoder = new TextEncoder();
     const started: ProbeEvent = { type: "run.start", conversationId: conversation.id, runId };
     archive.events.push(started);
     try {
-      await store.save(conversation, previousWaiting, false);
+      await store.save(conversation, run, false);
     } catch (error) {
       live.delete(runId);
       throw error;
     }
+    let closed = false;
     const body = new ReadableStream<Uint8Array>({
-      async start(controller) {
-        const startedAt = performance.now();
-        const elapsed = () => (run.elapsedMs ?? 0) + Math.round(performance.now() - startedAt);
-        const send = (event: ProbeEvent) => {
-          if (!disconnected.signal.aborted && !request.signal.aborted) {
-            controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
-          }
-        };
-        const emit = (event: ProbeEvent) => {
-          // The current canvas is stored separately from the replayable transcript.
-          const last = archive.events.at(-1);
-          if (event.type === "assistant.delta" && last?.type === "assistant.delta" && last.id === event.id) {
-            archive.events[archive.events.length - 1] = { ...last, text: last.text + event.text };
-          } else if (event.type !== "canvas.update" && event.type !== "simulation.update") {
-            archive.events.push({ ...event });
-          }
-          send(event);
-        };
-        let terminal: ProbeEvent;
-        let waiting = previousWaiting;
-        try {
-          send(started);
-          if (conversation.simulation) emit({ type: "simulation.update", simulation: snapshot(conversation.simulation) });
-          const status = await runProbe(conversation, run, settings, emit, signal,
-            () => store.save(conversation, previousWaiting, false), () => store.active(conversation.id), async (event) => {
-              archive.events.push(event);
-              await store.save(conversation, previousWaiting, false);
-              send(event);
+      start(controller) {
+        const work = async () => {
+          const startedAt = performance.now();
+          const elapsed = () => (run.elapsedMs ?? 0) + Math.round(performance.now() - startedAt);
+          const send = (event: ProbeEvent) => {
+            if (closed || request.signal.aborted) return;
+            try { controller.enqueue(encoder.encode(JSON.stringify(event) + "\n")); }
+            catch { closed = true; }
+          };
+          let saves = Promise.resolve();
+          let pending: ProbeEvent[] = [];
+          let lastFlush = 0;
+          let lastTextId: string | undefined;
+          const flush = () => {
+            const batch = pending;
+            pending = [];
+            const saved = saves.then(async () => {
+              await store.save(conversation, run, false);
+              for (const event of batch) send(event);
+              lastFlush = performance.now();
             });
-          const elapsedMs = elapsed();
-          if (status === "waiting" && run.waiting) {
-            run.elapsedMs = elapsedMs;
-            waiting = run;
-            terminal = { type: "run.waiting", ...run.waiting.pending, elapsedMs };
-          } else {
-            waiting = undefined;
-            terminal = { type: "run.end", elapsedMs };
+            saves = saved.catch(() => {});
+            return saved;
+          };
+          const emit = async (event: ProbeEvent) => {
+            // The current canvas is stored separately from the replayable transcript.
+            const last = archive.events.at(-1);
+            if (event.type === "assistant.delta" && last?.type === "assistant.delta" && last.id === event.id) {
+              archive.events[archive.events.length - 1] = { ...last, text: last.text + event.text };
+            } else if (event.type !== "canvas.update" && event.type !== "simulation.update") {
+              archive.events.push({ ...event });
+            }
+            pending.push(event);
+            // Persist small text batches before publishing them to the browser.
+            if (event.type !== "assistant.delta" || event.id !== lastTextId || performance.now() - lastFlush >= 100) await flush();
+            if (event.type === "assistant.delta") lastTextId = event.id;
+          };
+          let terminal: ProbeEvent;
+          let waiting: ActiveRun | undefined;
+          let checking = false;
+          const heartbeat = setInterval(() => {
+            if (checking) return;
+            checking = true;
+            void store.active(conversation.id).catch(() => stop.abort()).finally(() => { checking = false; });
+          }, 1000);
+          try {
+            send(started);
+            if (conversation.simulation) await emit({ type: "simulation.update", simulation: snapshot(conversation.simulation) });
+            const status = await runProbe(conversation, run, settings, emit, signal,
+              flush, () => store.active(conversation.id), emit);
+            signal.throwIfAborted();
+            const elapsedMs = elapsed();
+            if (status === "waiting" && run.waiting) {
+              run.elapsedMs = elapsedMs;
+              waiting = run;
+              terminal = { type: "run.waiting", ...run.waiting.pending, elapsedMs };
+            } else {
+              waiting = undefined;
+              terminal = { type: "run.end", elapsedMs };
+            }
+          } catch (error) {
+            if (stop.signal.aborted ||
+              (error instanceof ApiError && error.code === "operation_interrupted")) {
+              terminal = { type: "run.stopped", elapsedMs: elapsed() };
+            } else {
+              const detail = error instanceof ApiError ? { code: error.code, message: error.message }
+                : signal.aborted ? { code: "probe_timeout", message: "本轮运行已超时。" }
+                : { code: "probe_failed", message: "本次运行中断，请在 Agent 状态中查看调用轨迹。" };
+              terminal = { type: "run.error", error: detail, elapsedMs: elapsed() };
+            }
           }
-        } catch (error) {
-          if (stop.signal.aborted || request.signal.aborted || disconnected.signal.aborted ||
-            (error instanceof ApiError && error.code === "operation_interrupted")) {
-            terminal = { type: "run.stopped", elapsedMs: elapsed() };
-          } else {
-            const detail = error instanceof ApiError ? { code: error.code, message: error.message }
-              : signal.aborted ? { code: "probe_timeout", message: "本轮运行已超时。" }
-              : { code: "probe_failed", message: "本次运行中断，请在 Agent 状态中查看调用轨迹。" };
-            terminal = { type: "run.error", error: detail, elapsedMs: elapsed() };
+          try {
+            await saves;
+            archive.events.push(terminal);
+            await store.save(conversation, waiting, true);
+            for (const event of pending) send(event);
+            send(terminal);
+          } catch (error) {
+            send(error instanceof ApiError && error.code === "operation_interrupted"
+              ? { type: "run.stopped", elapsedMs: elapsed() }
+              : { type: "run.error", error: { code: "save_failed", message: "保存未完成，请刷新研究历史后重试。" } });
+          } finally {
+            clearInterval(heartbeat);
+            live.delete(runId);
+            if (!closed && !request.signal.aborted) controller.close();
           }
-          if (waiting?.waiting) archive.events.push(terminal);
-          if (waiting?.waiting) terminal = { type: "run.waiting", ...waiting.waiting.pending, elapsedMs: elapsed() };
-        }
-        try {
-          archive.events.push(terminal);
-          await store.save(conversation, waiting, true);
-          send(terminal);
-        } catch (error) {
-          send(error instanceof ApiError && error.code === "operation_interrupted"
-            ? { type: "run.stopped", elapsedMs: elapsed() }
-            : { type: "run.error", error: { code: "save_failed", message: "保存未完成，请刷新研究历史后重试。" } });
-        } finally {
-          live.delete(runId);
-          if (!disconnected.signal.aborted) controller.close();
-        }
+        };
+        const task = work();
+        waitUntil?.(task);
+        return task;
       },
-      cancel() { disconnected.abort(); },
+      cancel() { closed = true; },
     });
     return ndjson(body);
   } catch (error) {

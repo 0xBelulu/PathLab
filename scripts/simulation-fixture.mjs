@@ -10,6 +10,14 @@ const rootChoices = [
   { label: "留在本地", preview: "对方也接到外地机会，你们要重谈留下的意义。", query: "测试异地知乎超时" },
   { label: "争取推迟入职", preview: "多出的时间是准备异地，还是设定结束条件？", query: "测试异地两年" },
 ];
+const choiceCounts = new Map([[1, 4], [2, 1], [4, 2], [7, 5]]);
+
+function choicesFor(count) {
+  return Array.from({ length: count }, (_, index) => ({
+    label: "可行行动 " + (index + 1), preview: "这一行动带来的下一个难题 " + (index + 1),
+    query: "测试异地可变选择 " + (index + 1),
+  }));
+}
 
 export function simulationResponse(input, index, toolCall) {
   const system = input.messages[0]?.content ?? "";
@@ -19,9 +27,16 @@ export function simulationResponse(input, index, toolCall) {
   let content = null;
   let calls = [];
   if (system.startsWith("你是 PathLab 的主对话助手")) {
+    assert.ok(system.includes("通常提供三个，可按实际可行的走法增减"));
     assert.deepEqual(input.tools.map(({ function: fn }) => fn.name).sort(),
       ["ask_user_questions", "read_path", "start_simulation", "update_context"]);
-    if (last.role === "user" && last.content.startsWith(initial)) {
+    const count = Number(/^测试选择数量 (\d+)/.exec(last.content)?.[1]);
+    if (last.role === "user" && choiceCounts.has(count)) {
+      const schema = input.tools.find(({ function: fn }) => fn.name === "start_simulation").function.parameters.properties.choices;
+      assert.equal(schema.minItems, 1);
+      assert.equal(schema.maxItems, undefined);
+      calls = [openingCall("open-variable-choices", { ...opening, choices: choicesFor(count) })];
+    } else if (last.role === "user" && last.content.startsWith(initial)) {
       calls = [toolCall("ask-relocation", "ask_user_questions", {
         questions: [
           { id: "relocation", type: "text", question: "未来有没有可能在同一个城市？" },
@@ -39,25 +54,26 @@ export function simulationResponse(input, index, toolCall) {
       calls = [openingCall("wrong-shape", [])];
     } else if (last.tool_call_id === "wrong-shape") {
       assert.equal(JSON.parse(last.content).error.code, "invalid_tool_arguments");
-      calls = [openingCall("bad-preview", { ...opening, choices: rootChoices.map((choice, index) => index === 1 ? { ...choice, preview: "" } : choice) })];
-    } else if (last.tool_call_id === "bad-preview") {
-      assert.match(JSON.parse(last.content).error.message, /choices\[1\]\.preview/);
       calls = [openingCall("open-story", JSON.stringify(opening))];
     } else if (last.role === "user" && last.content.startsWith(correction)) {
       assert.ok(last.content.includes(initialNote));
       calls = [toolCall("correct-note", "update_context", { scope: "global", audience: "both", text: latestNote })];
+    } else if (last.role === "user" && last.content.includes("尚未开局")) {
+      calls = [openingCall("default-opening", opening)];
     } else {
       content = last.tool_call_id === "correct-note" ? "我已经按两年内不能搬更新了这次预演。" : "你可以先选一条路试试看。";
     }
   } else if (system.startsWith("你是 PathLab 的分支 Agent")) {
+    assert.ok(system.includes("通常提供三个，可按实际可行的走法增减"));
     assert.equal(input.tools, undefined);
     const choice = last.content.split("用户已经执行的行动\n")[1]?.split("\n")[0];
     assert.ok(choice);
     const refreshed = last.content.includes(latestNote);
+    const count = Number(/测试选择数量 (\d+)/.exec(last.content)?.[1]);
     content = JSON.stringify({
       title: "走到下一步 · " + choice,
       scene: "你选了「" + choice + "」。" + (refreshed ? "两年内只能继续异地。" : "半年后仍可能搬到一起。"),
-      choices: [
+      choices: choiceCounts.has(count) ? choicesFor(choiceCounts.get(count)) : [
         { label: "先谈分工", preview: "你们开始按周分担奔波。", query: "测试异地轮流见面" },
         { label: "约定重谈日期", preview: "再过一个月，你们决定要不要调整目标。", query: "测试异地两年" },
         { label: "把新情况告诉对方", preview: "对方很意外，希望你先说清现在最看重什么。", query: "测试异地新的取舍" },
@@ -84,6 +100,36 @@ export function simulationResponse(input, index, toolCall) {
       usage: { prompt_tokens: 146, prompt_cache_hit_tokens: 64, prompt_cache_miss_tokens: 82 },
     }),
   } };
+}
+
+export async function verifyChoiceCounts({ origin, cookie, request, readEvents, post, readProbeStream }) {
+  for (const [count, childCount] of choiceCounts) {
+    const opened = await readProbeStream(origin, cookie, { mode: "simulation", message: "测试选择数量 " + count });
+    assert.equal(opened.at(-1).type, "run.end");
+    assert.ok(!opened.some(({ type, error }) => type === "tool.finish" && error));
+    const view = opened.findLast(({ type }) => type === "simulation.update").simulation;
+    const root = view.nodes[0];
+    assert.equal(root.choices.length, count);
+    assert.deepEqual(root.choices.map(({ label, preview, query }) => ({ label, preview, query })), choicesFor(count));
+    const conversationId = opened[0].conversationId;
+    const choice = root.choices.at(-1);
+    const expanded = await readEvents(await post(origin, "/api/probe/expand", {
+      conversationId, nodeId: root.id, choiceId: choice.id,
+    }, cookie));
+    assert.equal(expanded.at(-1).type, "run.end");
+    const child = expanded.findLast(({ type }) => type === "simulation.update").simulation.nodes.find(({ id }) => id === choice.id);
+    assert.equal(child.choices.length, childCount);
+    assert.equal(child.parentId, root.id);
+    const nestedChoice = child.choices.at(-1);
+    const nested = await readEvents(await post(origin, "/api/probe/expand", {
+      conversationId, nodeId: child.id, choiceId: nestedChoice.id,
+    }, cookie));
+    assert.equal(nested.at(-1).type, "run.end");
+    const { conversation } = await (await request(origin, "/api/conversations?id=" + conversationId, cookie)).json();
+    assert.equal(conversation.simulation.nodes[0].choices.length, count);
+    assert.equal(conversation.simulation.nodes.find(({ id }) => id === nestedChoice.id).parentId, child.id);
+  }
+  console.log("PASS  1、2、4、7 个开场选择均可开局，后续场景按各自数量展开并恢复历史");
 }
 
 function checkContext(events, providerCalls) {

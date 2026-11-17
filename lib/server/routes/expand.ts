@@ -24,7 +24,7 @@ export async function POST(request: Request) {
       if (retry) return { scene: Promise.resolve(), done: retrySearch(conversation, nodeId) };
       const settings = llmSettings(input.modelId ?? conversation.modelSelection?.modelId);
       return expandChoice(conversation, nodeId, requiredText(input.choiceId, 64, "选择 ID"),
-        settings, selectedReasoning(settings.profile, input.reasoningLevel));
+        settings, selectedReasoning(settings.profile, input.reasoningLevel), () => store.active(conversation.id));
     };
     let job;
     try {

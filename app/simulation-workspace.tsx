@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import type { SimulationChoice, SimulationExperience, SimulationNode, SimulationView } from "@/lib/simulation";
 import { Icon } from "./icons";
 
@@ -30,11 +31,11 @@ function ChoiceButton({ nodeId, choice, pending, expanded, enabled, onExpand }: 
   return (
     <button type="button" className="path-choice" disabled={pending || (!expanded && !enabled)}
       aria-label={expanded ? `${choice.label} · 查看这一幕` : choice.label} data-expanded={expanded}
-      aria-describedby={expanded ? undefined : `preview-${choice.id}`}
+      aria-describedby={!expanded && choice.preview ? `preview-${choice.id}` : undefined}
       onClick={choose}>
       <span className="path-dot" aria-hidden="true" />
       <span className="path-choice-label">{choice.label}</span>
-      {!expanded && <span className="path-preview" id={`preview-${choice.id}`}>{choice.preview}</span>}
+      {!expanded && choice.preview && <span className="path-preview" id={`preview-${choice.id}`}>{choice.preview}</span>}
     </button>
   );
 }
@@ -54,13 +55,15 @@ function Scene({ node, nodes, actions, depth, profile }: {
   node: SimulationNode; nodes: ReadonlyMap<string, SimulationNode>; actions: Actions; depth: number; profile?: string;
 }) {
   const descendants = node.choices.filter(({ id }) => nodes.has(id) || actions.pending.has(id) || actions.errors.has(id));
+  const spread = depth === 0 && node.choices.length <= 3;
   return (
-    <article className="path-node">
+    <article className="path-node" style={{ "--path-choice-count": node.choices.length } as CSSProperties}>
       <div className="path-scene-group">
         <div className="path-scene">
           {depth === 0 && <p className="path-action">开场情景</p>}
           <h2 id={`scene-${node.id}`} tabIndex={-1}>{node.title}</h2>
           <p className="path-story">{node.scene}</p>
+          {Boolean(node.warnings?.length) && <p className="path-source-status">{node.warnings?.join(" ")}</p>}
           {node.search === "searching" && <p className="path-source-status" role="status">
             <span className="path-status-dot" aria-hidden="true" />正在找相似经历…
           </p>}
@@ -86,19 +89,19 @@ function Scene({ node, nodes, actions, depth, profile }: {
           <p className="path-story">{profile || "暂无已确认的画像信息。"}</p>
         </aside>}
       </div>
-      <ul className={depth === 0 ? "path-choices" : "path-choices is-stacked"} aria-label="接下来的三个选择">
+      <ul className={spread ? "path-choices" : "path-choices is-stacked"} aria-label="接下来的选择">
         {node.choices.map((choice) => <li key={choice.id}>
           <ChoiceButton nodeId={node.id} choice={choice} expanded={nodes.has(choice.id)}
             pending={actions.pending.has(choice.id) && !nodes.has(choice.id)} enabled={actions.enabled}
             onExpand={actions.onExpand} />
         </li>)}
       </ul>
-      {descendants.length > 0 && <div className={depth === 0 ? "path-branches path-first" : "path-branches"}>
+      {descendants.length > 0 && <div className={spread ? "path-branches path-first" : "path-branches"}>
         {descendants.map((choice) => {
           const child = nodes.get(choice.id);
           const choiceIndex = node.choices.findIndex(({ id }) => id === choice.id);
           return <div className="path-branch-slot" key={choice.id}
-            style={depth === 0 ? { gridColumn: choiceIndex + 1 } : undefined}>
+            style={spread ? { "--path-choice-column": choiceIndex + 1 } as CSSProperties : undefined}>
             {child ? <Scene node={child} nodes={nodes} actions={actions}
               depth={depth + 1} /> : <WaitCard choice={choice}
               error={actions.errors.get(choice.id)} enabled={actions.enabled}
@@ -150,13 +153,14 @@ export function ExperiencePanel({ experience, pending, error, onRetry }: {
     <p className="path-experience-credit">{experience.author ? `知乎 · ${experience.author}` : "知乎相似经历"}</p>
     <h2>{experience.title}</h2>
     <a href={experience.url} target="_blank" rel="noreferrer">看原文 <Icon name="external" size={12} /></a>
-    {experience.comparison ? <dl>
-      <dt>可参考</dt><dd>{experience.comparison.transferable}</dd>
-      <dt>不可照搬</dt><dd>{experience.comparison.limit}</dd>
-    </dl> : pending ? <p role="status">正在比较这段经历和你的处境…</p> : <div>
+    {experience.comparison && <dl>
+      <dt>可参考</dt><dd>{experience.comparison.transferable || "这部分对比尚未生成。"}</dd>
+      <dt>不可照搬</dt><dd>{experience.comparison.limit || "这部分对比尚未生成。"}</dd>
+    </dl>}
+    {(!experience.comparison || experience.comparison.incomplete) && (pending ? <p role="status">正在比较这段经历和你的处境…</p> : <div>
       {error && <p role="alert" className="call-error">{error}</p>}
-      <button type="button" className="secondary" onClick={onRetry}>{error ? "重试对比" : "按当前情况对比"}</button>
-    </div>}
+      <button type="button" className="secondary" onClick={onRetry}>{error ? "重试对比" : experience.comparison?.incomplete ? "补全对比" : "按当前情况对比"}</button>
+    </div>)}
     <details className="path-excerpt">
       <summary>查看知乎摘录</summary>
       <p>{experience.excerpt}</p>

@@ -7,7 +7,9 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { setImmediate, setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { simulationResponse, verifySimulation } from "./simulation-fixture.mjs";
+import { simulationResponse, verifyChoiceCounts, verifySimulation } from "./simulation-fixture.mjs";
+import { recoveryResponse, verifyRecovery } from "./recovery-fixture.mjs";
+import { resilienceResponse, verifyResilience } from "./resilience-fixture.mjs";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
 const host = "127.0.0.1";
@@ -235,7 +237,7 @@ async function sendModelStream(response, call) {
     const split = bytes.indexOf(Buffer.from(first)) + 1;
     response.write(bytes.subarray(0, split));
     await setImmediate();
-    if (prompt === prompts.liveChunks) {
+    if (prompt === prompts.liveChunks || call.holdStream) {
       const ready = new Promise((resolve) => { call.releaseStream = resolve; });
       response.write(bytes.subarray(split));
       await Promise.race([ready, once(response, "close")]);
@@ -266,7 +268,11 @@ function createModelMock(calls) {
           simulationTimeout = false;
           return;
         }
-        const items = query.startsWith("测试异地") ? [{
+        const items = query === "测试坏搜索结果" ? [{}, {
+          Title: "容错来源一", ContentText: "容错来源里两个人轮流见面。", Url: "https://example.com/resilience-one",
+        }, null, {
+          Title: "容错来源二", ContentText: "容错来源里的另一段经历。", Url: "https://example.com/resilience-two",
+        }] : query.startsWith("测试异地") ? [{
           ContentID: "fixture-long-distance", Title: "异地以后谁去见谁", AuthorName: "演示作者",
           ContentText: "原来两个人都想见面，却默认由同一个人坐车。", Url: "https://example.com/long-distance",
         }] : query === "校园二手 微信群" ? [{
@@ -284,7 +290,8 @@ function createModelMock(calls) {
       assert.equal(request.url, spark ? "/v2/chat/completions" : "/v1/chat/completions");
       assert.equal(request.headers.authorization, spark ? "Bearer pathlab-test-spark" : "Bearer pathlab-test-llm");
       const prompt = input.messages.at(-1).content;
-      const simulated = simulationResponse(input, calls.length, toolCall);
+      const simulated = resilienceResponse(input, calls.length, toolCall) ?? recoveryResponse(input, calls.length, toolCall)
+        ?? simulationResponse(input, calls.length, toolCall);
       const expectedStream = simulated || input.tools ? spark || deepseek : prompt === prompts.liveChunks;
       assert.equal(input.stream, expectedStream);
       if (prompt === prompts.stopModel && !input.stream) {
@@ -299,7 +306,7 @@ function createModelMock(calls) {
         return;
       }
       const output = simulated?.output ?? modelResponse(input, calls.length);
-      const call = { input, output };
+      const call = { input, output, holdStream: simulated?.holdStream };
       calls.push(call);
       if (input.stream) {
         await sendModelStream(response, call);
@@ -367,7 +374,8 @@ function mockBindings(modelPort) {
     LLM_BASE_URL: `http://${host}:${modelPort}/v1`,
     LLM_MODEL: testModel,
     LLM_PROFILE: deepseek ? "deepseek" : "generic",
-    LLM_MODELS: multi ? "spark,deepseek" : "",
+    LLM_MODELS: multi ? "spark,broken,deepseek,broken,," : "",
+    LLM_BROKEN_MODEL: "missing-key", LLM_BROKEN_API_KEY: "",
     LLM_DEFAULT_MODEL: multi ? "deepseek" : "",
     LLM_DEEPSEEK_NAME: "DeepSeek 测试模型",
     LLM_DEEPSEEK_PROFILE: "deepseek",
@@ -591,10 +599,9 @@ async function checkResearch(origin, cookie, otherCookie, calls) {
     },
   };
   assert.equal((await post(origin, "/api/probe", reply, otherCookie)).status, 404);
-  assert.equal((await post(origin, "/api/probe", { conversationId, message: "尝试跳过等待" }, cookie)).status, 409);
   assert.equal((await post(origin, "/api/probe", { ...reply, questionId: "stale-question" }, cookie)).status, 409);
   assert.equal((await post(origin, "/api/probe", {
-    ...reply, answers: { ...reply.answers, direction: "任意选项" },
+    ...reply, answers: { ...reply.answers, direction: 42 },
   }, cookie)).status, 400);
   assert.equal(calls.length, 3, "Rejected replies must leave the run paused");
 
@@ -605,7 +612,7 @@ async function checkResearch(origin, cookie, otherCookie, calls) {
   assert.deepEqual(resumed.messages.filter(({ role }) => role === "user").map(({ content }) => content), [prompts.research]);
   assert.deepEqual(resumed.messages.slice(-3).map(({ role, tool_call_id }) => [role, tool_call_id]),
     [["tool", "write-evidence"], ["tool", questionTool.callId], ["tool", "stale-edit"]]);
-  assert.deepEqual(JSON.parse(resumed.messages.at(-2).content), { answers: reply.answers });
+  assert.deepEqual(JSON.parse(resumed.messages.at(-2).content), { questions, answers: reply.answers });
   if (deepseek) assert.equal(resumed.reasoning_effort, "high");
   checkTrace([...beforeAnswer, ...afterAnswer], calls.splice(0));
   assert.equal(afterAnswer.filter(({ type }) => type === "assistant.delta").map(({ text }) => text).join(""), answers[prompts.research]);
@@ -723,8 +730,10 @@ async function checkStop(origin, cookie, otherCookie, calls) {
     if (eventType === "tool.start") assert.equal(conversation.canvas.nodes[0].id, "kept");
     calls.length = 0;
     await readProbe(origin, cookie, { message: prompts.followUp, conversationId: target.conversationId });
-    assert.deepEqual(calls[0].input.messages.filter(({ role }) => role === "user").map(({ content }) => content),
-      [prompts.followUp], "The stopped input should stay out of the next model turn");
+    const nextMessages = calls[0].input.messages;
+    assert.equal(nextMessages[1].content, message, "The next turn must retain the stopped user input");
+    assert.ok(nextMessages.some(({ content }) => content?.includes("上轮运行未完成")));
+    assert.equal(nextMessages.at(-1).content, prompts.followUp);
     calls.length = 0;
   }
   console.log("PASS  停止模型与搜索、保留已提交的导图改动，并立即允许发送新一轮");
@@ -783,8 +792,8 @@ async function main() {
       await writeFile(join(dir, "out", "index.html"), "<!doctype html><title>PathLab fixture</title>");
       await cp(join(project, "public", "_routes.json"), join(dir, "out", "_routes.json"));
     }
-    const accounts = Array.from({ length: 5 }, accountFixture);
-    const [account, other, extra, research, stop] = accounts;
+    const accounts = Array.from({ length: 6 }, accountFixture);
+    const [account, other, extra, research, stop, resilience] = accounts;
     const seed = accounts.map(({ id, hash }, index) =>
       `INSERT INTO accounts (id, name, key_hash) VALUES ('${id}', 'Fixture ${index + 1}', '${hash}');`).join("\n");
     await writeFile(join(dir, "accounts.sql"), seed);
@@ -808,6 +817,13 @@ async function main() {
     const cookie = await signIn(origin, account);
     if (simulation) {
       await verifySimulation({ origin, cookie, calls, post, request, readEvents, readProbeStream, multi, restart });
+      await verifyChoiceCounts({ origin, cookie: await signIn(origin, research), request, readEvents, post, readProbeStream });
+      await verifyResilience({ origin, cookie: await signIn(origin, resilience), post, request, readEvents, readProbeStream, multi });
+      await verifyRecovery({ origin, cookie: await signIn(origin, extra), calls, post, request, readEvents, readProbeStream, multi, restart,
+        expire: (id) => cli(dir, ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--command",
+          `UPDATE conversations SET lease_until = 1 WHERE id = '${id}'`]),
+      });
+      await checkStop(origin, await signIn(origin, stop), await signIn(origin, other), calls);
       const serveKey = await checkAccountRecovery({ origin, account, other, cookie, restart, dir, state });
       if (process.argv.includes("--serve")) {
         console.log(`模拟演示地址 ${origin}，临时登录 key ${serveKey}`);

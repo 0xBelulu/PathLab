@@ -20,7 +20,8 @@ export async function POST(request: Request) {
     const operationId = input.operationId === undefined ? crypto.randomUUID() : requiredText(input.operationId, 64, "操作 ID");
     await store.claim(conversation, operationId);
     try {
-      await compareExperience(conversation, nodeId, experienceId, settings, selectedReasoning(settings.profile, input.reasoningLevel));
+      await compareExperience(conversation, nodeId, experienceId, settings, selectedReasoning(settings.profile, input.reasoningLevel),
+        () => store.active(conversation.id));
     } finally {
       await store.save(conversation, conversation.run, true);
     }

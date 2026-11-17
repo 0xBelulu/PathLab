@@ -13,6 +13,7 @@
     "smoke": "node scripts/smoke.mjs",
     "smoke:probe": "node scripts/probe-smoke.mjs",
     "test:canvas": "node --test scripts/canvas-viewport.test.mjs",
+    "test:agent": "node --test scripts/agent-resilience.test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

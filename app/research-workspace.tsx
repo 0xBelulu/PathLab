@@ -37,16 +37,16 @@ export function QuestionsForm({ pending, error, submitting, onAnswer }: {
     const answer = answerFor(id, type);
     return answer === undefined ? [] : [[id, answer] as const];
   });
-  const complete = answers.length === pending.questions.length;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!complete || submitting) return;
+    if (!answers.length || submitting) return;
     onAnswer(Object.fromEntries(answers));
   }
 
   return (
     <form className="call-content questions-form" aria-label="确认问题" onSubmit={submit}>
+      <p className="question-hint">可以先回答已知的部分，也可以暂时跳过。</p>
       {pending.questions.map((item) => {
         const value = values.get(item.id);
         return (
@@ -54,7 +54,7 @@ export function QuestionsForm({ pending, error, submitting, onAnswer }: {
             <legend>{item.question}</legend>
             {item.type === "text" ? <textarea
               aria-label={item.question} value={typeof value === "string" ? value : ""}
-              placeholder="填写你的回答" maxLength={500} rows={2} required
+              placeholder="填写你的回答，也可暂时留空" maxLength={500} rows={2}
               onChange={(event) => update(item.id, event.target.value)} />
               : <>
                 {item.type === "multiple_choice" && <p className="question-hint">可多选</p>}
@@ -86,9 +86,10 @@ export function QuestionsForm({ pending, error, submitting, onAnswer }: {
         );
       })}
       {error && <p className="call-error" role="alert">{error}</p>}
-      <button type="submit" disabled={!complete || submitting}>
-        {submitting ? <><span className="spinner" aria-hidden="true" />正在提交…</> : <>提交并继续研究 <Icon name="arrow" size={14} /></>}
+      <button type="submit" disabled={!answers.length || submitting}>
+        {submitting ? <><span className="spinner" aria-hidden="true" />正在提交…</> : <>提交已填内容并继续 <Icon name="arrow" size={14} /></>}
       </button>
+      <button type="button" className="secondary" disabled={submitting} onClick={() => onAnswer({})}>暂时跳过，继续</button>
     </form>
   );
 }

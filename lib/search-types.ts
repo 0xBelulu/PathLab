@@ -17,4 +17,5 @@ export type SearchResponse = {
   scope: SearchScope;
   items: SearchResult[];
   hasMore: boolean;
+  warnings?: string[];
 };

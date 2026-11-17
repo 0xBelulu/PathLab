@@ -7,7 +7,7 @@ export type ModelOptions = {
   defaultReasoningLevel?: string;
 };
 
-export type ModelCatalog = { models: ModelOptions[]; defaultId?: string; error?: string };
+export type ModelCatalog = { models: ModelOptions[]; defaultId?: string; error?: string; warnings?: string[] };
 
 export type ModelSelection = { modelId: string; reasoningLevel: string | null };
 

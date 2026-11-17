@@ -8,17 +8,19 @@ import * as compare from "@/lib/server/routes/compare";
 import * as search from "@/lib/server/routes/search";
 import * as session from "@/lib/server/routes/session";
 
-type Handler = (request: Request) => Promise<Response>;
+type Handler = (request: Request, waitUntil?: (task: Promise<void>) => void) => Promise<Response>;
 const routes = new Map<string, Record<string, Handler>>([
   ["/api/session", session], ["/api/conversations", conversations],
   ["/api/probe", probe], ["/api/probe/expand", expand], ["/api/probe/compare", compare],
   ["/api/llm", llm], ["/api/search", search],
 ]);
 
-export function onRequest({ request, env }: { request: Request; env: ServerEnvironment }) {
+export function onRequest({ request, env, waitUntil }: {
+  request: Request; env: ServerEnvironment; waitUntil: (task: Promise<void>) => void;
+}) {
   const route = routes.get(new URL(request.url).pathname.replace(/\/$/, ""));
   if (!route) return json({ error: { code: "not_found", message: "找不到接口。" } }, 404);
   const handler = route[request.method];
-  return handler ? environment.run(env, () => handler(request))
+  return handler ? environment.run(env, () => handler(request, waitUntil))
     : json({ error: { code: "method_not_allowed", message: "接口不支持此方法。" } }, 405);
 }

@@ -33,9 +33,9 @@ function countValue(value: unknown) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
-function parseResult(value: unknown): SearchResult {
+function parseResult(value: unknown): SearchResult | undefined {
   const item = asRecord(value);
-  if (!item || typeof item.Title !== "string") throw invalidUpstream("知乎");
+  if (!item || !plainText(item.Title, 300)) return;
   return {
     id: plainText(item.ContentID, 128),
     title: plainText(item.Title, 300),
@@ -69,7 +69,12 @@ async function fetchResults(scope: SearchScope, query: string, count: number, se
   }
   const data = asRecord(body.Data);
   if (!Array.isArray(data?.Items)) throw invalidUpstream("知乎");
-  return { scope, hasMore: data.HasMore === true, items: data.Items.slice(0, count).map(parseResult) };
+  const parsed = data.Items.map(parseResult);
+  const items = parsed.filter((item): item is SearchResult => item !== undefined);
+  if (data.Items.length && !items.length) throw invalidUpstream("知乎");
+  return { scope, hasMore: data.HasMore === true, items: items.slice(0, count),
+    ...(items.length < parsed.length && { warnings: ["部分搜索结果缺少有效标题，已略过。"] }),
+  };
 }
 
 function startSearch(scope: SearchScope, query: string, count: number, secret: string, key: string) {

@@ -130,7 +130,7 @@
 .path-choices {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--path-choice-count), minmax(0, 1fr));
   max-width: 56rem;
   margin: 0 auto;
   padding: 0;
@@ -138,7 +138,7 @@
 }
 .path-choices::before, .path-choices::after { content: ""; position: absolute; background: var(--path-line); pointer-events: none; }
 .path-choices::before { top: 0; left: 50%; width: 1px; height: 18px; }
-.path-choices::after { top: 17px; left: 16.67%; right: 16.67%; height: 1px; }
+.path-choices::after { top: 17px; left: calc(50% / var(--path-choice-count)); right: calc(50% / var(--path-choice-count)); height: 1px; }
 .path-canvas .path-choice {
   position: relative;
   display: grid;
@@ -204,6 +204,8 @@
   max-width: none;
   margin-top: 14px;
 }
+.path-canvas > .path-node > .path-choices.is-stacked,
+.path-canvas > .path-node > .path-branches:not(.path-first) { max-width: 56rem; margin-inline: auto; }
 .path-choices.is-stacked::before,
 .path-choices.is-stacked::after { display: none; }
 .path-canvas .path-choices.is-stacked .path-choice {
@@ -249,7 +251,7 @@
 
 .path-branches { position: relative; display: grid; gap: 12px; padding-block-start: 10px; }
 .path-first {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--path-choice-count), minmax(0, 1fr));
   gap: 0;
   max-width: 56rem;
   margin-inline: auto;
@@ -257,8 +259,8 @@
   align-items: start;
 }
 .path-branch-slot { position: relative; min-width: 0; }
-.path-first .path-branch-slot { padding: 16px 6px 0; }
-.path-first .path-branch-slot::before {
+.path-first > .path-branch-slot { grid-column: var(--path-choice-column); padding: 16px 6px 0; }
+.path-first > .path-branch-slot::before {
   content: "";
   position: absolute;
   top: 0;
@@ -302,7 +304,7 @@
   .path-scene, .path-profile, .path-wait { padding: 16px; }
   .path-opening { min-height: 46vh; }
   .path-first { grid-template-columns: 1fr; }
-  .path-first .path-branch-slot { padding-inline: 0; }
-  .path-first .path-branch-slot::before { display: none; }
-  .path-first .path-branch-slot + .path-branch-slot { margin-top: 12px; }
+  .path-first > .path-branch-slot { grid-column: auto; padding-inline: 0; }
+  .path-first > .path-branch-slot::before { display: none; }
+  .path-first > .path-branch-slot + .path-branch-slot { margin-top: 12px; }
 }
