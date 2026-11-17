@@ -19,8 +19,9 @@ import {
   type AssistantText, type Call, type ToolCall,
 } from "./call-utils";
 import { Icon } from "./icons";
-import { AgentStatus } from "./trace-inspector";
+import { AgentStatus, DataBlock } from "./trace-inspector";
 import { ExperienceGallery } from "./experience-gallery";
+import { ExperienceToolPreview } from "./experience-call";
 import type { ExperienceCollection } from "@/lib/experiences";
 
 type Turn = {
@@ -151,17 +152,26 @@ function AnsweredQuestions({ call }: { call: ToolCall }) {
   </dl>;
 }
 
-function InlineCall({ call, ended, children, ref }: { call: Call; ended: boolean; children?: ReactNode; ref?: Ref<HTMLDivElement> }) {
+export function InlineCall({ call, ended, children, ref }: { call: Call; ended: boolean; children?: ReactNode; ref?: Ref<HTMLDivElement> }) {
   const thought = call.kind === "model" ? thinkingText(responseMessage(call.output)) : undefined;
   const canvasTool = call.name === "read_canvas" || call.name === "edit_canvas" || call.name === "rewrite_canvas";
+  const experienceTool = call.name === "read_experiences" || call.name === "edit_experiences";
   const confirmation = call.kind === "tool" && call.name === "ask_user_questions";
+  const search = call.kind === "tool" && call.name.startsWith("search_");
   const query = call.kind === "tool" ? toolQuery(call) : "";
-  const items = call.kind === "tool" ? resultItems(call.output) : undefined;
+  const items = search ? resultItems(call.output) : undefined;
   const status = thought && call.durationMs !== undefined && !call.error
     ? `耗时 ${elapsedLabel(call.durationMs)}`
     : statusText(call, ended);
-  const icon = call.kind === "model" ? "thinking" : canvasTool || call.name.endsWith("_document_block") ? "document"
+  const icon = call.kind === "model" ? "thinking" : canvasTool || experienceTool || call.name.endsWith("_document_block") ? "document"
     : confirmation ? "question" : "search";
+  const toolData = call.kind === "tool" && <>
+    <DataBlock label="调用参数" value={call.input} />
+    {call.output !== undefined && <DataBlock label="工具返回" value={call.output} />}
+    {call.output === undefined && !call.error && <p className="tool-result-note">
+      {call.durationMs === undefined ? ended ? "调用已中断，未收到工具结果。" : "正在等待工具结果…" : "工具未返回内容。"}
+    </p>}
+  </>;
   const row = <>
     <span className="tool-icon"><Icon name={icon} size={14} /></span>
     <span className="inline-call-name">{call.kind === "tool" ? toolLabel(call) : thought ? "思考" : "模型响应"}</span>
@@ -170,14 +180,14 @@ function InlineCall({ call, ended, children, ref }: { call: Call; ended: boolean
   </>;
   return (
     <div ref={ref} className="conversation-call" data-state={children ? "waiting" : callState(call, ended)}>
-      {thought || query || call.error || items?.length ? <details>
+      {call.kind === "tool" || thought || call.error ? <details>
         <summary className="inline-call-row">
           {row}<span className="expand-icon"><Icon name="chevron" size={12} /></span>
         </summary>
         <div className="call-content call-preview">
           {query && <p className="preview-query">{query}</p>}
           {thought && <p className="thinking-preview">{thought}</p>}
-          {call.error && <p className="call-error">{call.error.message}</p>}
+          {call.error && <p className="call-error">{!experienceTool && <code>{call.error.code} </code>}{call.error.message}</p>}
           {!!items?.length && <ul className="search-preview">
             {items.map((item, index) => {
               const result = record(item);
@@ -189,6 +199,9 @@ function InlineCall({ call, ended, children, ref }: { call: Call; ended: boolean
               </li>;
             })}
           </ul>}
+          {items && !items.length && <p className="tool-result-note">本次搜索没有找到结果。</p>}
+          {call.kind === "tool" && experienceTool ? <ExperienceToolPreview call={call} ended={ended} />
+            : search ? call.output === undefined && !call.error && <p className="tool-result-note">{call.durationMs === undefined && !ended ? "正在搜索…" : "未收到搜索结果。"}</p> : toolData}
         </div>
       </details> : <div className="inline-call-row">{row}</div>}
       {children ?? (confirmation && <AnsweredQuestions call={call} />)}

@@ -1,0 +1,85 @@
+import { record, type ToolCall } from "./call-utils";
+import { Icon } from "./icons";
+import type { ExperienceChange } from "@/lib/experiences";
+
+const actions = { add: "新建", update: "修改", remove: "删除" };
+const fieldNames: Record<string, string> = {
+  title: "故事标题", personLabel: "处境称呼", tags: "标签", identity: "人物背景",
+  summary: "摘要", relevance: "关联说明", sections: "经历详情",
+};
+type ChangeRow = Omit<ExperienceChange, "status"> & {
+  status: ExperienceChange["status"] | "pending" | "unknown" | "failed";
+  count?: number;
+};
+function text(value: unknown) { return typeof value === "string" ? value : ""; }
+function list(value: unknown): unknown[] { return Array.isArray(value) ? value : []; }
+
+function changeRows(call: ToolCall, ended: boolean): ChangeRow[] {
+  const output = record(call.output), input = record(call.input);
+  if (Array.isArray(output?.changes)) return output.changes.flatMap((raw) => {
+    const row = record(raw);
+    if (!row || !(row.operation === "add" || row.operation === "update" || row.operation === "remove") ||
+      !(row.status === "success" || row.status === "skipped")) return [];
+    return [{ operation: row.operation, status: row.status, label: text(row.label) || "人物卡片",
+      fields: list(row.fields).filter((field): field is string => typeof field === "string"), message: text(row.message) }];
+  });
+  // Older archives have only successful ID lists. Show confirmed counts, without
+  // matching additions by position: skipped items and upserts can change their order.
+  if (output && ["added", "updated", "removed"].some((key) => Array.isArray(output[key]))) {
+    return ([ ["add", "added"], ["update", "updated"], ["remove", "removed"] ] as const).flatMap(([operation, key]) => {
+      const count = list(output[key]).length;
+      return count ? [{ operation, status: "success" as const, label: `${count} 张人物卡片`, count }] : [];
+    });
+  }
+  const status = call.error ? "failed" : call.durationMs === undefined && !ended ? "pending" : "unknown";
+  return (["add", "update", "remove"] as const).flatMap((operation) => list(input?.[operation]).map((raw, index) => {
+    const value = record(raw);
+    return { operation, status, label: text(value?.personLabel) || text(value?.title) ||
+      (operation === "remove" ? "待删除的卡片" : `第 ${index + 1} 张待${actions[operation]}卡片`) };
+  }));
+}
+
+export function ExperienceToolPreview({ call, ended }: { call: ToolCall; ended: boolean }) {
+  const output = record(call.output);
+  const waiting = call.durationMs === undefined && !ended && !call.error;
+  if (call.name === "read_experiences") {
+    const items = list(output?.items).map(record).filter((item) => item !== undefined);
+    const missing = list(output?.missing).length;
+    return <div className="experience-tool-preview">
+      <p className="experience-change-summary">{output ? `已读取 ${items.length} 张人物卡片`
+        : call.error ? "未能读取人物卡片" : waiting ? "正在读取人物卡片…" : "未收到读取结果"}</p>
+      {items.length > 0 && <ul className="experience-read-list">{items.map((item, index) => <li key={index}>
+        <strong>{text(item.personLabel) || text(item.title) || "人物卡片"}</strong>
+        {typeof item.summary === "string" && <p>{item.summary}</p>}
+      </li>)}</ul>}
+      {missing > 0 && <p className="experience-change-warning">{missing} 张指定卡片未找到</p>}
+    </div>;
+  }
+  const rows = changeRows(call, ended);
+  const summary = (Object.keys(actions) as (keyof typeof actions)[]).flatMap((operation) => {
+    const count = rows.filter((row) => row.operation === operation && row.status === "success")
+      .reduce((sum, row) => sum + (row.count ?? 1), 0);
+    return count ? [`${actions[operation]} ${count} 张`] : [];
+  }).join(" · ");
+  const legacyWarnings = Array.isArray(output?.changes) ? [] : list(output?.warnings).filter((warning): warning is string => typeof warning === "string");
+  return <div className="experience-tool-preview">
+    <p className="experience-change-summary">{summary || (waiting ? "正在整理人物卡片…"
+      : call.error ? "本次整理未完成" : rows.some((row) => row.status === "unknown") || !output ? "整理结果未确认" : "本次没有改动卡片")}</p>
+    {rows.length > 0 && <ul className="experience-change-list">{rows.map((row, index) => {
+      const fields = row.fields?.map((field) => fieldNames[field]).filter(Boolean);
+      return <li key={index} data-result={row.status}>
+        <div className="experience-change-heading">
+          <span className="experience-change-action" data-operation={row.operation}>{actions[row.operation]}</span>
+          <strong>{row.label}</strong>
+          <span className="experience-change-status"><Icon name={row.status === "success" ? "check" : row.status === "skipped" || row.status === "failed" ? "close" : "clock"} size={12} />
+            {row.status === "success" ? "成功" : row.status === "pending" ? "处理中" : row.status === "unknown" ? "未确认" : "未成功"}</span>
+        </div>
+        {row.operation === "update" && row.status === "success" && row.fields && <p>{fields?.length ? `已更新：${fields.join("、")}` : "内容没有变化"}</p>}
+        {row.message && <p className="experience-change-warning">{row.message}</p>}
+        {row.status === "unknown" && <p>未收到执行回执，尚不能确认是否生效。</p>}
+      </li>;
+    })}</ul>}
+    {legacyWarnings.map((warning, index) => <p className="experience-change-warning" key={index}>{warning.replace(/^(?:add|update)\[\d+\]：|^remove：/, "")}</p>)}
+    {typeof output?.count === "number" && <p className="tool-result-note">本次整理后共 {output.count} 张人物卡片</p>}
+  </div>;
+}

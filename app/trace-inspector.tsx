@@ -23,7 +23,7 @@ function Status({ call, ended }: { call: Call; ended: boolean }) {
   );
 }
 
-function DataBlock({ label, value }: { label: string; value: unknown }) {
+export function DataBlock({ label, value }: { label: string; value: unknown }) {
   const [copyState, setCopyState] = useState<"" | "ok" | "fail">("");
   const content = typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? "");
 

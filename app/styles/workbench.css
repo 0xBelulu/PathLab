@@ -335,10 +335,29 @@ details[open] > summary > .expand-icon { transform: rotate(90deg); }
 }
 .call-preview {
   display: grid;
+  min-width: 0;
   gap: 8px;
   font-size: .82rem;
   line-height: 1.65;
 }
+.call-preview .data-block { min-width: 0; padding-inline: 0; border-top: 0; }
+.tool-result-note { color: var(--ink-faint); font-size: .76rem; }
+.experience-tool-preview { display: grid; gap: 12px; min-width: 0; }
+.experience-change-summary { color: var(--ink-faint); font-size: .75rem; }
+.experience-change-list, .experience-read-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.experience-change-list li + li, .experience-read-list li + li { padding-top: 12px; border-top: 1px solid var(--line); }
+.experience-change-heading { display: flex; align-items: baseline; gap: 8px; }
+.experience-change-heading strong { min-width: 0; flex: 1; color: var(--ink-soft); font-size: .82rem; font-weight: 550; overflow-wrap: anywhere; }
+.experience-change-action { flex: none; padding: 1px 5px; border: 1px solid #76876c38; border-radius: 3px; color: var(--sage); font-size: .65rem; }
+.experience-change-action[data-operation="update"] { border-color: #9c80513d; color: #8c703f; }
+.experience-change-action[data-operation="remove"] { border-color: #96716b38; color: #8e665e; }
+.experience-change-status { display: inline-flex; align-items: center; gap: 3px; flex: none; color: var(--sage); font-size: .69rem; }
+.experience-change-list li:not([data-result="success"]) .experience-change-status { color: var(--ink-faint); }
+.experience-change-list li[data-result="skipped"] .experience-change-status, .experience-change-list li[data-result="failed"] .experience-change-status { color: var(--error); }
+.experience-change-list li > p { margin: 5px 0 0; color: var(--ink-faint); font-size: .74rem; }
+.experience-change-warning, .experience-change-list li > p.experience-change-warning { color: var(--error); font-size: .74rem; }
+.experience-read-list strong { color: var(--ink-soft); font-size: .82rem; font-weight: 550; }
+.experience-read-list p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 4px; color: var(--ink-faint); font-size: .76rem; }
 .preview-query {
   color: var(--ink-soft);
   font-family: var(--font-mono);

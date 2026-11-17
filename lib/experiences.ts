@@ -21,3 +21,12 @@ export type Experience = {
 };
 
 export type ExperienceCollection = { query: string; revision: number; items: Experience[] };
+
+export type ExperienceChange = {
+  operation: "add" | "update" | "remove";
+  status: "success" | "skipped";
+  id?: string;
+  label: string;
+  fields?: string[];
+  message?: string;
+};

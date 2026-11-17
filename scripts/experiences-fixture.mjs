@@ -83,6 +83,9 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, po
   assert.ok(collection.items.every((item) => item.sections.length > 0));
   assert.equal(collection.items[0].personLabel, "为工作去外地的人");
   assert.deepEqual(collection.items[0].tags, ["伴侣留在原城", "计划每月见面"]);
+  const changes = events.filter(({ type, output }) => type === "tool.finish" && output?.changes).flatMap(({ output }) => output.changes);
+  assert.deepEqual(changes.map(({ operation, status }) => [operation, status]), [["add", "success"], ["add", "skipped"], ["add", "success"], ["add", "success"]]);
+  assert.equal(changes[0].label, collection.items[0].personLabel);
   const id = events.find(({ type }) => type === "run.start").conversationId;
   assert.equal((await request(origin, `/api/conversations?id=${id}`, otherCookie)).status, 404);
   let detail = (await (await request(origin, `/api/conversations?id=${id}`, cookie)).json()).conversation;
@@ -92,6 +95,8 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, po
   await restart();
   detail = (await (await request(origin, `/api/conversations?id=${id}`, cookie)).json()).conversation;
   assert.deepEqual(detail.experiences, collection, "cards and long source material survive a worker restart");
+  assert.deepEqual(detail.turns[0].events.filter(({ type, output }) => type === "tool.finish" && output?.changes).flatMap(({ output }) => output.changes), changes,
+    "readable receipts survive restart with their original names and outcomes");
   const changed = await readEvents(await post(origin, "/api/probe", { conversationId: id, message: "测试经历修改：读详情，修改第一张并删除第二张。", ...(multi && { modelId: "spark", reasoningLevel: "auto" }) }, cookie));
   assert.equal(changed.at(-1).type, "run.end");
   checkTrace(changed, calls.splice(0), true);
@@ -102,6 +107,11 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, po
   assert.equal(next.items[0].personLabel, "重新安排见面的人");
   assert.deepEqual(next.items[0].tags, ["轮流安排见面"]);
   assert.deepEqual(next.items[0].sections, collection.items[0].sections);
+  const changedReceipt = changed.find(({ type, output }) => type === "tool.finish" && output?.changes).output.changes;
+  assert.deepEqual(changedReceipt.map(({ operation, status, label }) => [operation, status, label]), [
+    ["update", "success", "重新安排见面的人"], ["remove", "success", collection.items[1].personLabel],
+  ]);
+  assert.deepEqual(changedReceipt[0].fields, ["title", "personLabel", "tags"]);
   const empty = await readEvents(await post(origin, "/api/probe", { mode: "experiences", message: "测试经历空结果" }, cookie));
   assert.equal(empty.at(-1).type, "run.end");
   assert.equal(empty.findLast(({ type }) => type === "experiences.update").experiences.items.length, 0);

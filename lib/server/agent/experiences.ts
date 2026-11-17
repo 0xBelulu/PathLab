@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Experience, ExperienceCollection, ExperienceSection } from "@/lib/experiences";
+import type { Experience, ExperienceChange, ExperienceCollection, ExperienceSection } from "@/lib/experiences";
 import { ApiError, asRecord } from "../http";
 import type { Conversation } from "./conversations";
 
@@ -137,6 +137,7 @@ export function callExperienceTool(name: string, conversation: Conversation, inp
   }
   if (name !== "edit_experiences") throw new ApiError(400, "unknown_tool", "模型请求了未注册的经历工具。");
   const warnings: string[] = [], added: string[] = [], updated: string[] = [], removed: string[] = [];
+  const changes: ExperienceChange[] = [];
   for (const operation of ["add", "update", "remove"] as const) {
     if (input?.[operation] !== undefined && !Array.isArray(input[operation])) {
       throw new ApiError(400, "invalid_input", `${operation} 需要是数组。`);
@@ -144,11 +145,11 @@ export function callExperienceTool(name: string, conversation: Conversation, inp
   }
   for (const operation of ["add", "update"] as const) {
     for (const [index, raw] of (input?.[operation] as unknown[] ?? []).entries()) {
+      const value = asRecord(raw);
+      const existing = operation === "update" ? collection.items.find(({ id }) => id === text(value?.id))
+        : collection.items.find(({ source }) => source.ref === text(value?.sourceRef));
       try {
-        const value = asRecord(raw);
         if (!value) throw new ApiError(400, "invalid_experience", "卡片需要是对象。");
-        const existing = operation === "update" ? collection.items.find(({ id }) => id === text(value.id))
-          : collection.items.find(({ source }) => source.ref === text(value.sourceRef));
         if (operation === "update" && !existing) throw new ApiError(404, "experience_missing", "找不到指定卡片，请先 read_experiences。");
         // An add must include the whole experience even when its source was already presented.
         const parsed = parseExperience(conversation, value, operation === "update" ? existing : undefined);
@@ -159,17 +160,31 @@ export function callExperienceTool(name: string, conversation: Conversation, inp
         const position = collection.items.findIndex(({ id }) => id === item.id);
         if (position < 0) { collection.items.push(item); added.push(item.id); }
         else { collection.items[position] = item; updated.push(item.id); }
+        const fields = existing ? (["title", "personLabel", "tags", "identity", "summary", "relevance", "sections"] as const)
+          .filter((key) => JSON.stringify(existing[key]) !== JSON.stringify(item[key])) : undefined;
+        changes.push({ operation: existing ? "update" : "add", status: "success", id: item.id,
+          label: item.personLabel || item.title, ...(fields && { fields }) });
       } catch (error) {
-        warnings.push(`${operation}[${index}]：${error instanceof ApiError ? error.message : "卡片格式无效。"}`);
+        const message = error instanceof ApiError ? error.message : "卡片格式无效。";
+        warnings.push(`${operation}[${index}]：${message}`);
+        changes.push({ operation, status: "skipped", ...(existing && { id: existing.id }),
+          label: text(value?.personLabel) || existing?.personLabel || text(value?.title) || existing?.title || `第 ${index + 1} 张待${operation === "add" ? "新建" : "修改"}卡片`, message });
       }
     }
   }
   for (const id of input?.remove as unknown[] ?? []) {
     const index = collection.items.findIndex((item) => item.id === id);
-    if (index < 0) warnings.push("remove：找不到指定卡片，其他操作已保留。");
-    else { collection.items.splice(index, 1); removed.push(String(id)); }
+    if (index < 0) {
+      const message = "找不到指定卡片，其他操作已保留。";
+      warnings.push("remove：" + message);
+      changes.push({ operation: "remove", status: "skipped", label: "待删除的卡片", message });
+    } else {
+      const [item] = collection.items.splice(index, 1);
+      removed.push(String(id));
+      changes.push({ operation: "remove", status: "success", id: item.id, label: item.personLabel || item.title });
+    }
   }
   if (added.length || updated.length || removed.length) collection.revision += 1;
-  return { revision: collection.revision, added, updated, removed, count: collection.items.length,
+  return { revision: collection.revision, added, updated, removed, count: collection.items.length, changes,
     ...(warnings.length && { warnings }) };
 }

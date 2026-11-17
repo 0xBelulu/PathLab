@@ -34,8 +34,9 @@ const { ExperiencePanel } = require("../app/simulation-workspace.tsx");
 const { HistoryPanel } = require("../app/research-workspace.tsx");
 const { api, readProbe } = require("../app/client-api.ts");
 const localHistory = require("../app/local-history.ts");
-const { Workbench } = require("../app/workbench.tsx");
+const { Workbench, InlineCall } = require("../app/workbench.tsx");
 const { ExperienceGallery } = require("../app/experience-gallery.tsx");
+const { AgentStatus } = require("../app/trace-inspector.tsx");
 const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
 Module._load = originalLoad;
@@ -85,6 +86,9 @@ test("experience cards bind actual sources, keep IDs and support partial CRUD an
   const result = callExperienceTool("edit_experiences", conversation, { add: [card, { ...card, sourceRef: "invented" }] });
   assert.equal(result.added.length, 1);
   assert.equal(result.warnings.length, 1);
+  assert.deepEqual(result.changes.map(({ operation, status, label }) => ({ operation, status, label })), [
+    { operation: "add", status: "success", label: card.title }, { operation: "add", status: "skipped", label: card.title },
+  ]);
   const id = result.added[0];
   const overview = callExperienceTool("read_experiences", conversation);
   assert.equal(overview.items[0].id, id);
@@ -93,7 +97,9 @@ test("experience cards bind actual sources, keep IDs and support partial CRUD an
   assert.equal(full.items[0].source.excerpt, excerpt);
   assert.equal(full.items[0].source.author, "来源作者");
   assert.deepEqual(full.missing, ["missing"]);
-  callExperienceTool("edit_experiences", conversation, { add: [{ ...card, title: "再次提交同一来源" }] });
+  const upsert = callExperienceTool("edit_experiences", conversation, { add: [{ ...card, title: "再次提交同一来源" }] });
+  assert.equal(upsert.changes[0].operation, "update", "upserts report the actual action");
+  assert.deepEqual(upsert.changes[0].fields, ["title"]);
   assert.equal(conversation.experiences.items.length, 1);
   assert.equal(conversation.experiences.items[0].id, id);
   callExperienceTool("edit_experiences", conversation, { update: [{ id, identity: "来源明确的背景" }] });
@@ -105,7 +111,9 @@ test("experience cards bind actual sources, keep IDs and support partial CRUD an
   const revision = conversation.experiences.revision;
   assert.throws(() => callExperienceTool("edit_experiences", conversation, { add: [card], remove: "bad" }), /remove/);
   assert.equal(conversation.experiences.revision, revision, "malformed batches cannot partly mutate before validation");
-  callExperienceTool("edit_experiences", conversation, { remove: [id] });
+  const removal = callExperienceTool("edit_experiences", conversation, { remove: [id] });
+  assert.deepEqual(removal.changes, [{ operation: "remove", status: "success", id, label: "再次提交同一来源" }]);
+  assert.equal(result.changes[0].label, card.title, "old receipts keep the name at the time of the action");
   assert.equal(conversation.experiences.items.length, 0);
   assert.ok(conversation.sources.has(ref), "removing a card keeps the retrieved source available");
 });
@@ -159,6 +167,54 @@ test("name cards keep real nicknames out of the first layer and render older sav
   assert.match(current, /280 公里/);
   assert.doesNotMatch(current, /突兀的原始昵称|旧版保存的经历标题/);
   assert.match(current, /aria-expanded="false"/);
+});
+
+test("card edits show named actions and confirmed outcomes instead of raw JSON", () => {
+  const call = { kind: "tool", id: "edit", modelId: "model", callId: "tool-call", name: "edit_experiences",
+    input: { remove: ["saved-card"] } };
+  const render = (updates, ended = true) => renderToStaticMarkup(React.createElement(InlineCall, { call: { ...call, ...updates }, ended }));
+  const completed = render({ durationMs: 3, output: { added: ["new-card"], updated: ["edited-card"], removed: ["saved-card"], count: 2, changes: [
+    { operation: "add", status: "success", label: "新婚后去外地的人", id: "new-card" },
+    { operation: "update", status: "success", label: "重新安排见面的人", id: "edited-card", fields: ["personLabel", "tags"] },
+    { operation: "remove", status: "success", label: "为伴侣留下的人", id: "saved-card" },
+    { operation: "add", status: "skipped", label: "没有来源的人", message: "缺少实际检索来源" },
+  ] } });
+  assert.match(completed, /<details><summary class="inline-call-row"/);
+  for (const value of ["新建 1 张", "修改 1 张", "删除 1 张", "新婚后去外地的人", "重新安排见面的人", "为伴侣留下的人", "成功", "未成功", "已更新：处境称呼、标签", "缺少实际检索来源"]) assert.ok(completed.includes(value), value);
+  assert.doesNotMatch(completed, /<pre>|调用参数|工具返回|saved-card|edited-card|new-card/);
+  assert.match(render({}, false), /处理中/);
+  assert.match(render({}), /未确认/);
+  const failed = render({ durationMs: 2, error: { code: "invalid_input", message: "参数需要是数组" } });
+  assert.match(failed, /<details>/);
+  assert.match(failed, /参数需要是数组/);
+  assert.match(failed, /未成功/);
+  assert.doesNotMatch(failed, /invalid_input|<pre>/);
+  const legacy = render({ durationMs: 3, output: { added: [], updated: [], removed: ["saved-card"], count: 0, warnings: ["remove：找不到指定卡片，其他操作已保留。"] } });
+  assert.match(legacy, /删除 1 张/);
+  assert.match(legacy, /找不到指定卡片/);
+  assert.doesNotMatch(legacy, /saved-card|<pre>/);
+});
+
+test("card reads and empty searches have readable previews while the inspector keeps full data", () => {
+  const base = { kind: "tool", id: "read", modelId: "model", callId: "tool-call", durationMs: 1 };
+  const read = renderToStaticMarkup(React.createElement(InlineCall, { ended: true, call: { ...base,
+    name: "read_experiences", input: { ids: ["saved-card"] }, output: { items: [{ title: "已存经历", sections: [{ heading: "后来", text: "已存详情" }] }], missing: ["missing-card"] } } }));
+  assert.match(read, /<details><summary class="inline-call-row"/);
+  assert.match(read, /已读取 1 张人物卡片/);
+  assert.match(read, /已存经历/);
+  assert.match(read, /1 张指定卡片未找到/);
+  assert.doesNotMatch(read, /<pre>|missing-card|调用参数|工具返回/);
+  assert.doesNotMatch(read, /class="search-preview"/);
+  const search = renderToStaticMarkup(React.createElement(InlineCall, { ended: true, call: { ...base,
+    name: "search_zhihu", input: { query: "异地" }, output: { items: [] } } }));
+  assert.match(search, /本次搜索没有找到结果/);
+  assert.doesNotMatch(search, /<pre>|调用参数|工具返回|调用数据/);
+  const inspector = renderToStaticMarkup(React.createElement(AgentStatus, { turns: [{ id: 1, message: "读取", status: "done", entries: [{ ...base,
+    name: "read_experiences", input: { ids: ["saved-card"] }, output: { items: [{ sections: [{ heading: "后来", text: "已存详情" }] }] } }] }] }));
+  assert.match(inspector, /调用参数/);
+  assert.match(inspector, /工具返回/);
+  assert.match(inspector, /saved-card/);
+  assert.match(inspector, /已存详情/);
 });
 
 test("a usable scene survives missing fields, duplicate actions and long confirmed facts", () => {
