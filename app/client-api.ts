@@ -6,22 +6,54 @@ export class ApiRequestError extends Error {
   }
 }
 
-export async function api<T>(path: string, body?: object, method = "GET", accountId?: string): Promise<T> {
-  const response = await fetch(path, {
-    method,
-    credentials: "same-origin",
-    cache: "no-store",
-    headers: {
-      ...(accountId && { "X-PathLab-Account": accountId }),
-      ...(body && { "Content-Type": "application/json" }),
-    },
-    ...(body && { body: JSON.stringify(body) }),
-  });
-  const data = await response.json().catch(() => null);
-  if (!response.ok || !data) {
-    throw new ApiRequestError(response.status, data?.error?.code, data?.error?.message || "请求失败，请稍后重试。");
+type RequestOptions = { signal?: AbortSignal; timeoutMs?: number };
+export const probeTimeouts = { connect: 20_000, idle: 75_000, total: 210_000 };
+
+function forwardAbort(source: AbortSignal | undefined, target: AbortController) {
+  const abort = () => target.abort(source?.reason);
+  if (source?.aborted) abort();
+  else source?.addEventListener("abort", abort, { once: true });
+  return () => source?.removeEventListener("abort", abort);
+}
+
+function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    void promise.catch(() => {});
+    return Promise.reject(signal.reason);
   }
-  return data as T;
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
+export async function api<T>(path: string, body?: object, method = "GET", accountId?: string, options: RequestOptions = {}): Promise<T> {
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(new ApiRequestError(408, "request_timeout", "请求超时，请重试。")), options.timeoutMs ?? 15_000);
+  const detach = forwardAbort(options.signal, deadline);
+  const signal = deadline.signal;
+  try {
+    const response = await abortable(fetch(path, {
+      method,
+      signal,
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: {
+        ...(accountId && { "X-PathLab-Account": accountId }),
+        ...(body && { "Content-Type": "application/json" }),
+      },
+      ...(body && { body: JSON.stringify(body) }),
+    }), signal);
+    const data = await abortable(response.json().catch(() => null), signal);
+    if (!response.ok || !data) {
+      throw new ApiRequestError(response.status, data?.error?.code ?? "request_failed", data?.error?.message || "请求失败，请稍后重试。");
+    }
+    return data as T;
+  } finally {
+    clearTimeout(timer);
+    detach();
+  }
 }
 
 export class ProbeRequestError extends Error {
@@ -40,48 +72,67 @@ export async function readProbe(
   onEvent: (event: ProbeEvent) => void,
   path = "/api/probe",
   accountId?: string,
+  timeouts: { connect?: number; idle?: number; total?: number } = {},
 ) {
-  const response = await fetch(path, {
-    method: "POST",
-    credentials: "same-origin",
-    signal,
-    headers: {
-      "Content-Type": "application/json", Accept: "application/x-ndjson",
-      ...(accountId && { "X-PathLab-Account": accountId }),
-    },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok || !response.body) {
-    const data = await response.json().catch(() => null);
-    throw new ProbeRequestError(data?.error?.code ?? "request_failed", data?.error?.message ?? "请求失败，请稍后重试。");
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let settled = false;
-
-  function emit(line: string) {
-    if (!line.trim()) return;
-    const event = JSON.parse(line) as ProbeEvent;
-    if (isRunTerminal(event)) settled = true;
-    onEvent(event);
-  }
-
+  const deadline = new AbortController();
+  const detach = forwardAbort(signal, deadline);
+  const requestSignal = deadline.signal;
+  const totalTimer = setTimeout(() => deadline.abort(new ProbeRequestError("stream_timeout", "本次连接等待超时，正在核对已保存的进度。")), timeouts.total ?? probeTimeouts.total);
+  const connectTimer = setTimeout(() => deadline.abort(new ProbeRequestError("stream_connect_timeout", "提交尚未收到确认，正在核对是否已送达。")), timeouts.connect ?? probeTimeouts.connect);
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  const resetIdle = () => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => deadline.abort(new ProbeRequestError("stream_idle_timeout", "连接长时间没有更新，正在核对已保存的进度。")), timeouts.idle ?? probeTimeouts.idle);
+  };
   try {
+    const response = await abortable(fetch(path, {
+      method: "POST",
+      credentials: "same-origin",
+      signal: requestSignal,
+      headers: {
+        "Content-Type": "application/json", Accept: "application/x-ndjson",
+        ...(accountId && { "X-PathLab-Account": accountId }),
+      },
+      body: JSON.stringify(body),
+    }), requestSignal);
+    if (!response.ok || !response.body) {
+      const data = await abortable(response.json().catch(() => null), requestSignal);
+      throw new ProbeRequestError(data?.error?.code ?? "request_failed", data?.error?.message ?? "请求失败，请稍后重试。");
+    }
+
+    reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    function emit(line: string) {
+      if (!line.trim()) return false;
+      const event = JSON.parse(line) as ProbeEvent;
+      clearTimeout(connectTimer);
+      onEvent(event);
+      return isRunTerminal(event);
+    }
+
+    resetIdle();
     for (;;) {
-      const { done, value } = await reader.read();
+      const { done, value } = await abortable(reader.read(), requestSignal);
+      resetIdle();
       buffer += decoder.decode(value, { stream: !done });
       const lines = buffer.split("\n");
       buffer = lines.pop() ?? "";
-      for (const line of lines) emit(line);
+      for (const line of lines) if (emit(line)) return;
       if (done) break;
     }
-    emit(buffer);
-    if (!settled) {
-      throw new ProbeRequestError("stream_closed", "连接已中断，已收到的记录仍然可见。");
-    }
+    if (emit(buffer)) return;
+    throw new ProbeRequestError("stream_closed", "连接已中断，已收到的记录仍然可见。");
   } finally {
-    reader.releaseLock();
+    clearTimeout(totalTimer);
+    clearTimeout(connectTimer);
+    clearTimeout(idleTimer);
+    detach();
+    if (reader) {
+      void reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
   }
 }

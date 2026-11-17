@@ -254,10 +254,18 @@ export class ConversationStore {
   }
 
   async delete(id: unknown) {
-    const conversation = await this.load(id);
-    await this.mutate(conversation, this.db.prepare(`DELETE FROM conversations WHERE id = ? AND owner = ?
-      AND revision = ? AND (active_run IS NULL OR lease_until <= ?)`)
-      .bind(conversation.id, this.owner, conversation.revision, Date.now()));
+    if (typeof id !== "string" || !id || id.length > 64) throw new ApiError(404, "conversation_missing", "找不到这条研究记录。");
+    const results = await this.db.batch([
+      // Reserve the initial operation ID so a delayed first request cannot recreate a deleted chat.
+      this.db.prepare(`INSERT OR IGNORE INTO operations (owner, id, conversation_id)
+        SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM conversations WHERE id = ? AND owner != ?)`)
+        .bind(this.owner, id, id, id, this.owner),
+      this.db.prepare("DELETE FROM conversations WHERE id = ? AND owner = ?").bind(id, this.owner),
+      this.db.prepare(`UPDATE accounts SET history_version = history_version + 1 WHERE id = ? AND
+        (changes() > 0 OR EXISTS (SELECT 1 FROM operations WHERE owner = ? AND id = ? AND conversation_id = ?))`)
+        .bind(this.owner, this.owner, id, id),
+    ]);
+    if (!results.at(-1)?.meta.changes) throw new ApiError(404, "conversation_missing", "找不到这条研究记录。");
   }
 
   private async mutate(conversation: Conversation, statement: Statement) {

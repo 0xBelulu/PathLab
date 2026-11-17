@@ -2,7 +2,7 @@ import type { SessionView } from "@/lib/account";
 import type { ConversationDetail, ConversationSummary } from "@/lib/probe-events";
 
 export type HistoryManifest = { version: number; conversations: ConversationSummary[] };
-type CachedManifest = HistoryManifest & { removed?: string[] };
+type CachedManifest = HistoryManifest & { removed?: string[]; pendingDeletes?: string[] };
 type Store = "accounts" | "history" | "details";
 export const activeAccountKey = "pathlab:active-account";
 const offlineSignOut = "signed-out";
@@ -10,12 +10,17 @@ let connection: Promise<IDBDatabase> | undefined;
 
 function database() {
   return connection ??= new Promise<IDBDatabase>((resolve, reject) => {
+    let expired = false;
+    const timer = setTimeout(() => { expired = true; reject(new Error("本机存储连接超时。")); }, 5000);
     const request = indexedDB.open("pathlab", 1);
     request.onupgradeneeded = () => {
       for (const name of ["accounts", "history", "details"]) request.result.createObjectStore(name);
     };
-    request.onerror = () => reject(request.error);
+    request.onerror = () => { clearTimeout(timer); reject(request.error); };
+    request.onblocked = () => { clearTimeout(timer); expired = true; reject(new Error("本机存储暂时被其他页面占用。")); };
     request.onsuccess = () => {
+      clearTimeout(timer);
+      if (expired) { request.result.close(); return; }
       request.result.onversionchange = () => { request.result.close(); connection = undefined; };
       resolve(request.result);
     };
@@ -27,16 +32,23 @@ function database() {
 
 function value<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    const timer = setTimeout(() => reject(new Error("读取本机存储超时。")), 5000);
+    request.onsuccess = () => { clearTimeout(timer); resolve(request.result); };
+    request.onerror = () => { clearTimeout(timer); reject(request.error); };
   });
 }
 
 function completion(transaction: IDBTransaction) {
-  return new Promise<void>((resolve, reject) => {
-    transaction.oncomplete = () => resolve();
-    transaction.onabort = () => reject(transaction.error);
+  const done = new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error("保存到本机超时。"));
+      try { transaction.abort(); } catch { /* the transaction may have finished */ }
+    }, 5000);
+    transaction.oncomplete = () => { clearTimeout(timer); resolve(); };
+    transaction.onabort = () => { clearTimeout(timer); reject(transaction.error ?? new Error("本机存储操作已中断。")); };
   });
+  void done.catch(() => {});
+  return done;
 }
 
 async function read<T>(name: Store, key: IDBValidKey): Promise<T | undefined> {
@@ -69,7 +81,7 @@ export function readSession() {
 }
 
 export function localManifest(account: string) {
-  return read<HistoryManifest>("history", account);
+  return read<CachedManifest>("history", account);
 }
 
 export function localConversation(account: string, id: string) {
@@ -81,16 +93,43 @@ export async function saveManifest(account: string, manifest: HistoryManifest) {
   const done = completion(transaction);
   const summaries = transaction.objectStore("history");
   const previous = await value(summaries.get(account)) as CachedManifest | undefined;
-  const current = previous && previous.version > manifest.version ? previous : manifest;
+  let current: CachedManifest = previous && previous.version > manifest.version ? previous : manifest;
   if (current === manifest) {
     const ids = new Set(manifest.conversations.map(({ id }) => id));
     const removed = (previous?.conversations ?? []).map(({ id }) => id).filter((id) => !ids.has(id));
-    summaries.put({ ...manifest, removed: [...new Set([...(previous?.removed ?? []), ...removed])] }, account);
+    const excluded = new Set([...(previous?.removed ?? []), ...removed, ...(previous?.pendingDeletes ?? [])]);
+    current = { ...manifest, conversations: manifest.conversations.filter(({ id }) => !excluded.has(id)),
+      removed: [...excluded], pendingDeletes: previous?.pendingDeletes ?? [],
+    };
+    summaries.put(current, account);
     const details = transaction.objectStore("details");
     for (const id of removed) details.delete([account, id]);
   }
   await done;
   return current;
+}
+
+export async function deleteLocalConversation(account: string, id: string) {
+  const transaction = (await database()).transaction(["history", "details"], "readwrite");
+  const done = completion(transaction);
+  const history = transaction.objectStore("history");
+  const previous = await value(history.get(account)) as CachedManifest | undefined;
+  history.put({ version: previous?.version ?? -1,
+    conversations: (previous?.conversations ?? []).filter((item) => item.id !== id),
+    removed: [...new Set([...(previous?.removed ?? []), id])],
+    pendingDeletes: [...new Set([...(previous?.pendingDeletes ?? []), id])],
+  } satisfies CachedManifest, account);
+  transaction.objectStore("details").delete([account, id]);
+  await done;
+}
+
+export async function confirmConversationDeletion(account: string, id: string) {
+  const transaction = (await database()).transaction("history", "readwrite");
+  const done = completion(transaction);
+  const history = transaction.objectStore("history");
+  const previous = await value(history.get(account)) as CachedManifest | undefined;
+  if (previous) history.put({ ...previous, pendingDeletes: previous.pendingDeletes?.filter((item) => item !== id) }, account);
+  await done;
 }
 
 export async function saveLocalConversation(account: string, conversation: ConversationDetail) {

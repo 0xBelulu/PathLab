@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { SessionView } from "@/lib/account";
 import { AccessForm } from "./auth";
-import { api } from "./client-api";
+import { api, ApiRequestError } from "./client-api";
 import { activeAccountKey, lockLocalAccount, readSession, rememberSession, signedOut } from "./local-history";
 import { Workbench } from "./workbench";
 
@@ -11,6 +11,10 @@ export default function Home() {
   const [session, setSession] = useState<SessionView>();
   const [booting, setBooting] = useState(true);
   const [connected, setConnected] = useState(false);
+  const [checkingConnection, setCheckingConnection] = useState(false);
+  const [connectionError, setConnectionError] = useState("");
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const reconnect = useRef<() => void>(() => {});
   const [cacheError, setCacheError] = useState("");
   const generation = useRef(0);
   const logout = useRef<Promise<unknown> | undefined>(undefined);
@@ -19,6 +23,9 @@ export default function Home() {
   function accept(data: SessionView) {
     setSession(data);
     setConnected(true);
+    setCheckingConnection(false);
+    setConnectionError("");
+    setSessionExpired(false);
     setCacheError("");
     void rememberSession(data).catch(() => setCacheError("当前浏览器无法保存本地历史。"));
   }
@@ -43,34 +50,67 @@ export default function Home() {
     if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
       void navigator.serviceWorker.register("/sw.js").catch(() => setCacheError("当前浏览器无法离线打开工作台。"));
     }
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
+    let inFlight: number | undefined;
     async function verify(reloadLocal = false) {
-      if (loggingIn.current) return;
+      if (loggingIn.current || (!reloadLocal && inFlight === generation.current)) return;
+      clearTimeout(retryTimer);
       const attempt = ++generation.current;
-      if (reloadLocal) {
-        const local = await readSession().catch(() => undefined);
-        if (attempt !== generation.current) return;
-        setSession(local);
-        setConnected(false);
-        if (local) setBooting(false);
-      }
-      if (signedOut()) {
-        if (navigator.onLine) void signOutRequest();
-        if (attempt === generation.current) setBooting(false);
-        return;
-      }
+      inFlight = attempt;
+      setCheckingConnection(true);
       try {
-        if (navigator.onLine) {
-          const data = await api<SessionView>("/api/session");
-          if (attempt === generation.current) accept(data);
+        if (reloadLocal) {
+          const local = await readSession().catch(() => undefined);
+          if (attempt !== generation.current) return;
+          setSession(local);
+          setConnected(false);
+          if (local) setBooting(false);
         }
-      } catch {
-        if (attempt === generation.current) setConnected(false);
+        if (signedOut()) {
+          if (navigator.onLine) void signOutRequest();
+          return;
+        }
+        if (!navigator.onLine) {
+          setConnected(false);
+          setConnectionError("当前离线，联网后可发送消息。");
+          return;
+        }
+        const data = await api<SessionView>("/api/session");
+        if (attempt === generation.current) {
+          failures = 0;
+          accept(data);
+        }
+      } catch (error) {
+        if (attempt === generation.current) {
+          const expired = error instanceof ApiRequestError && [401, 403].includes(error.status);
+          // A temporary background check failure does not invalidate a verified session.
+          setConnected((verified) => expired || !navigator.onLine ? false : verified);
+          setSessionExpired(expired);
+          setConnectionError(expired ? "登录已失效，请重新登录后发送。" : "暂时无法连接服务器，草稿仍保留。请检查网络或重新连接。");
+          if (!expired && navigator.onLine && ++failures < 3) {
+            retryTimer = setTimeout(() => { void verify(); }, failures === 1 ? 2000 : 5000);
+          }
+        }
       } finally {
-        if (attempt === generation.current) setBooting(false);
+        if (inFlight === attempt) inFlight = undefined;
+        if (attempt === generation.current) {
+          setCheckingConnection(false);
+          setBooting(false);
+        }
       }
     }
+    reconnect.current = () => { failures = 0; void verify(); };
     const verifyOnline = () => { void verify(); };
-    const offline = () => { ++generation.current; setConnected(false); setBooting(false); };
+    const backOnline = () => { failures = 0; void verify(); };
+    const offline = () => {
+      ++generation.current;
+      clearTimeout(retryTimer);
+      setConnected(false);
+      setCheckingConnection(false);
+      setConnectionError("当前离线，联网后可发送消息。");
+      setBooting(false);
+    };
     const accountChanged = (event: StorageEvent) => {
       if (event.key !== activeAccountKey) return;
       setSession(undefined);
@@ -78,13 +118,15 @@ export default function Home() {
       void verify(true);
     };
     void verify(true);
-    window.addEventListener("online", verifyOnline);
+    window.addEventListener("online", backOnline);
     window.addEventListener("offline", offline);
     window.addEventListener("focus", verifyOnline);
     window.addEventListener("storage", accountChanged);
     return () => {
       ++generation.current;
-      window.removeEventListener("online", verifyOnline);
+      clearTimeout(retryTimer);
+      reconnect.current = () => {};
+      window.removeEventListener("online", backOnline);
       window.removeEventListener("offline", offline);
       window.removeEventListener("focus", verifyOnline);
       window.removeEventListener("storage", accountChanged);
@@ -93,7 +135,8 @@ export default function Home() {
 
   if (session) return <Workbench key={session.account.id} accountId={session.account.id}
     modelCatalog={session.modelCatalog} zhihuReady={session.zhihuReady}
-    connected={connected} cacheError={cacheError} onLogout={signOut} />;
+    connected={connected} checkingConnection={checkingConnection} connectionError={connectionError} sessionExpired={sessionExpired}
+    onReconnect={() => reconnect.current()} cacheError={cacheError} onLogout={signOut} />;
 
   return <Landing booting={booting} login={async (key) => {
     loggingIn.current = true;

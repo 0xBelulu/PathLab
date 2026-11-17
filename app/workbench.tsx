@@ -12,8 +12,8 @@ import type { SimulationChoice, SimulationView } from "@/lib/simulation";
 import { ExperiencePanel, SimulationCanvas } from "./simulation-workspace";
 import { clearPendingModel, pendingModel, preferredForModel, preferredModel, rememberModel } from "./model-preferences";
 import { SignOut } from "./auth";
-import { api, ApiRequestError, isRunTerminal, ProbeRequestError, readProbe } from "./client-api";
-import { localConversation, localManifest, saveLocalConversation, saveManifest, type HistoryManifest } from "./local-history";
+import { api, ApiRequestError, isRunTerminal, probeTimeouts, ProbeRequestError, readProbe } from "./client-api";
+import { confirmConversationDeletion, deleteLocalConversation, localConversation, localManifest, saveLocalConversation, saveManifest, type HistoryManifest } from "./local-history";
 import {
   callState, elapsedLabel, record, responseMessage, resultItems, statusText, thinkingText, toolLabel, toolQuery,
   type AssistantText, type Call, type ToolCall,
@@ -264,11 +264,12 @@ function replaceActiveConversation(id?: string) {
   window.history.replaceState(null, "", url);
 }
 
-export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cacheError, onLogout }: {
+export function Workbench({ modelCatalog, zhihuReady, accountId, connected, checkingConnection, connectionError, sessionExpired, onReconnect, cacheError, onLogout }: {
   modelCatalog: ModelCatalog; zhihuReady: boolean; accountId: string; connected: boolean;
+  checkingConnection: boolean; connectionError: string; sessionExpired: boolean; onReconnect: () => void;
   cacheError: string; onLogout: () => void;
 }) {
-  const configuredModel = modelCatalog.models.find(({ id }) => id === modelCatalog.defaultId);
+  const configuredModel = modelCatalog.models.find(({ id }) => id === modelCatalog.defaultId) ?? modelCatalog.models[0];
   const [chat, dispatch] = useReducer(reduceChat, { turns: [] });
   const [draft, setDraft] = useState("");
   const [selection, setSelection] = useState(() => configuredModel ? configuredSelection(configuredModel) : undefined);
@@ -278,18 +279,23 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
   const [historyItems, setHistoryItems] = useState<ConversationSummary[]>([]);
   const [historyError, setHistoryError] = useState("");
   const [localError, setLocalError] = useState("");
+  const [deletionNotice, setDeletionNotice] = useState("");
   const [historyLoading, setHistoryLoading] = useState(false);
   const [opening, setOpening] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [answerError, setAnswerError] = useState("");
   const [streaming, setStreaming] = useState(false);
+  const [answerSubmitting, setAnswerSubmitting] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [remoteRunning, setRemoteRunning] = useState(false);
   const [selectedNode, setSelectedNode] = useState<string>();
   const [experienceFocus, setExperienceFocus] = useState<{ nodeId: string; experienceId: string }>();
   const [simulationPending, setSimulationPending] = useState<ReadonlySet<string>>(new Set());
   const [simulationErrors, setSimulationErrors] = useState<ReadonlyMap<string, string>>(new Map());
-  const simulationRequests = useRef(new Set<string>());
+  const simulationRequests = useRef(new Map<string, AbortController>());
+  const deletedConversations = useRef(new Set<string>());
+  const queuedDeletions = useRef(new Set<string>());
+  const deletionSync = useRef<Promise<void> | null>(null);
   const [conversationOpen, setConversationOpen] = useState(false);
   const [questionJump, setQuestionJump] = useState(0);
   const [agentStatusOpen, setAgentStatusOpen] = useState(false);
@@ -307,14 +313,14 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
   const viewRevision = useRef(-1);
   const nextTurn = useRef(0);
   const sending = useRef(false);
-  const localRun = useRef<{ controller: AbortController; conversationId?: string; runId?: string } | null>(null);
+  const localRun = useRef<{ controller: AbortController; conversationId?: string; runId?: string; stopRequested?: boolean } | null>(null);
   const follow = useRef(true);
   const latest = chat.turns.at(-1);
   const pending = streaming || remoteRunning;
   const simulation = chat.simulation;
   const experience = simulation?.nodes.find(({ id }) => id === experienceFocus?.nodeId)?.experiences
     .find(({ id }) => id === experienceFocus?.experienceId);
-  const canStop = connected && (streaming || (remoteRunning && Boolean(chat.activeRunId)));
+  const canStop = connected && (streaming || remoteRunning || Boolean(chat.activeRunId));
   const waiting = latest?.status === "waiting" ? latest.waiting : undefined;
   const inResearch = Boolean(latest || chat.canvas);
   const legacyResearch = Boolean(chat.canvas && !simulation);
@@ -329,7 +335,22 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
   const selectionLocked = !preferencesReady || opening || pending;
   const simulationOpening = simulationPending.size > 0;
   const busy = pending || opening || simulationOpening;
+  const sendBlockedReason = !connected
+    ? checkingConnection ? "正在确认连接和登录状态，确认后即可发送。" : connectionError || "连接尚未确认，请重新连接后发送。"
+    : !preferencesReady ? "正在读取模型偏好…"
+      : !model ? modelCatalog.error ?? (modelCatalog.models.length ? "请选择一个可用模型后发送。" : "模型尚未配置。")
+        : invalidReasoning ? "原来的思考档位已不可用，请选择新的档位。"
+          : opening ? "正在打开对话，请稍候。"
+            : pending ? "本轮正在处理，完成或停止后可发送下一条消息。"
+              : simulationOpening ? "正在处理场景或对比，完成后可发送消息。" : "";
+  const composerNotice = sendBlockedReason || connectionError;
   const runState = waiting ? "waiting" : pending || simulationOpening ? "running" : undefined;
+  const historyConversationId = chat.conversationId ?? localRun.current?.conversationId;
+  const historyView = historyConversationId && latest && !deletedConversations.current.has(historyConversationId) &&
+    !historyItems.some(({ id }) => id === historyConversationId)
+    ? [{ id: historyConversationId, title: defaultResearchTitle(chat.turns[0]?.message ?? "新的预演"),
+      updatedAt: Date.now(), revision: 0, status: pending ? "running" as const : waiting ? "waiting" as const : "ready" as const }, ...historyItems]
+    : historyItems;
 
   useEffect(() => {
     const saved = preferredModel();
@@ -378,18 +399,46 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
     return () => { ++detailRequest.current; ++historyRequest.current; };
   }, [connected]);
 
-  useEffect(() => () => localRun.current?.controller.abort(), []);
+  useEffect(() => () => {
+    const request = localRun.current;
+    localRun.current = null;
+    request?.controller.abort();
+    for (const controller of simulationRequests.current.values()) controller.abort();
+    simulationRequests.current.clear();
+  }, []);
+
+  useEffect(() => {
+    if (connected) return;
+    const id = localRun.current?.conversationId;
+    cancelCurrentRequests();
+    setRemoteRunning(false);
+    if (id) {
+      viewId.current = id;
+      dispatch({ type: "recover", conversationId: id });
+      replaceActiveConversation(id);
+      setLoadError("当前离线，联网后可同步已保存的进度。仍可新建或删除对话。");
+    }
+  }, [connected]);
 
   useEffect(() => {
     if (!connected || !remoteRunning || !chat.conversationId) return;
     const id = chat.conversationId;
     let ignore = false;
     let timer: ReturnType<typeof setTimeout>;
+    let failures = 0;
+    const deadline = Date.now() + probeTimeouts.total;
 
     async function update() {
+      if (Date.now() >= deadline) {
+        setRemoteRunning(false);
+        setStopping(false);
+        setLoadError("等待进度超时，运行状态暂未确认。可重新同步或删除对话。");
+        return;
+      }
       try {
         const conversation = await downloadConversation(id);
-        if (ignore) return;
+        if (ignore || viewId.current !== id) return;
+        failures = 0;
         setLoadError("");
         applyDetail(conversation);
         if (conversation.status === "running") timer = setTimeout(update, 1300);
@@ -399,7 +448,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
           void refreshHistory();
         }
       } catch (error) {
-        if (!ignore) {
+        if (!ignore && viewId.current === id) {
           if (error instanceof ApiRequestError && [401, 403, 404].includes(error.status)) {
             setLoadError(error.message);
             setRemoteRunning(false);
@@ -413,8 +462,15 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
               } } });
             }
           } else {
-            setLoadError("连接中断，正在找回已保存的进度…");
-            timer = setTimeout(update, 2500);
+            failures++;
+            if (failures >= 3) {
+              setRemoteRunning(false);
+              setStopping(false);
+              setLoadError("同步进度失败，运行状态暂未确认。可以重新同步或删除对话。");
+            } else {
+              setLoadError("连接中断，正在找回已保存的进度…");
+              timer = setTimeout(update, 2500);
+            }
           }
         }
       }
@@ -434,12 +490,13 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
     return () => window.removeEventListener("focus", refreshOnFocus);
   }, [connected]);
 
-  function accountApi<T>(path: string, body?: object, method?: string) {
-    return api<T>(path, body, method, accountId);
+  function accountApi<T>(path: string, body?: object, method?: string, options?: { signal?: AbortSignal; timeoutMs?: number }) {
+    return api<T>(path, body, method, accountId, options);
   }
 
   async function downloadConversation(id: string) {
     const { conversation } = await accountApi<{ conversation: ConversationDetail }>(conversationPath(id));
+    if (deletedConversations.current.has(id)) throw new ApiRequestError(404, "conversation_missing", "这条对话已删除。");
     await saveLocalConversation(accountId, conversation)
       .catch(() => setLocalError("无法保存到本机，联网后仍可查看。"));
     return conversation;
@@ -447,23 +504,32 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
 
   async function reconcile(id: string) {
     if (!connected) return;
+    const attempt = detailRequest.current;
     try {
       const conversation = await downloadConversation(id);
-      if (viewId.current === id && !sending.current && !simulationRequests.current.size) applyDetail(conversation);
+      if (attempt === detailRequest.current && viewId.current === id && !sending.current && !simulationRequests.current.size) {
+        setLoadError("");
+        applyDetail(conversation);
+      }
     } catch (error) {
-      if (error instanceof ApiRequestError && error.status === 404 && viewId.current === id) {
+      if (attempt !== detailRequest.current || viewId.current !== id || sending.current || simulationRequests.current.size) return;
+      if (error instanceof ApiRequestError && error.status === 404) {
         startOver(false);
         setLoadError("这条研究已删除。");
+      } else {
+        setRemoteRunning(false);
+        setStopping(false);
+        setLoadError(error instanceof Error ? error.message : "同步失败，请重试。");
       }
     }
   }
 
   function applyDetail(conversation: ConversationDetail) {
-    if (viewId.current !== conversation.id || conversation.revision < viewRevision.current) return;
+    if (deletedConversations.current.has(conversation.id) || viewId.current !== conversation.id || conversation.revision < viewRevision.current) return;
     viewRevision.current = conversation.revision;
     dispatch({ type: "restore", detail: conversation });
     nextTurn.current = conversation.turns.length;
-    setRemoteRunning(conversation.status === "running");
+    setRemoteRunning(connected && conversation.status === "running");
   }
 
   function restore(conversation: ConversationDetail) {
@@ -490,14 +556,16 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
     setHistoryError("");
     try {
       const cached = await localManifest(accountId).catch(() => undefined);
-      if (cached && request === historyRequest.current) setHistoryItems(cached.conversations);
+      for (const id of cached?.removed ?? []) deletedConversations.current.add(id);
+      if (cached && request === historyRequest.current) setHistoryItems(cached.conversations.filter(({ id }) => !deletedConversations.current.has(id)));
       if (!connected) return;
+      await flushDeletions();
       const data = await accountApi<HistoryManifest>("/api/conversations");
       const manifest = await saveManifest(accountId, data).catch(() => {
         setLocalError("无法保存到本机，联网后仍可查看。");
         return data;
       });
-      if (request === historyRequest.current) setHistoryItems(manifest.conversations);
+      if (request === historyRequest.current) setHistoryItems(manifest.conversations.filter(({ id }) => !deletedConversations.current.has(id)));
     } catch (error) {
       if (request === historyRequest.current) {
         setHistoryError("同步失败，正在显示本机已保存的历史。");
@@ -513,7 +581,10 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
   }
 
   async function openConversation(id: string, fromHistory = true) {
-    if (sending.current || (fromHistory && opening)) return;
+    if (deletedConversations.current.has(id)) return;
+    startOver(false);
+    viewId.current = id;
+    viewRevision.current = -1;
     const attempt = ++detailRequest.current;
     setOpening(true);
     setHistoryError("");
@@ -558,18 +629,64 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
   }
 
   async function deleteConversation(id: string) {
-    await accountApi("/api/conversations", { id }, "DELETE");
+    deletedConversations.current.add(id);
+    queuedDeletions.current.add(id);
+    ++historyRequest.current;
     clearPendingModel(id);
     setHistoryItems((items) => items.filter((item) => item.id !== id));
-    if (chat.conversationId === id) startOver(false);
-    await refreshHistory();
+    if (chat.conversationId === id || viewId.current === id || localRun.current?.conversationId === id) startOver(false);
+    setDeletionNotice(connected ? "已从本机移除，正在同步删除。" : "已从本机移除，联网后同步删除。");
+    void deleteLocalConversation(accountId, id).catch(() => {
+      setLocalError("删除请求暂存在当前页面，本机存储恢复后可保存。请保持页面打开至同步完成。");
+    }).then(() => flushDeletions()).then(() => refreshHistory());
+  }
+
+  function flushDeletions() {
+    if (!connected) return Promise.resolve();
+    if (deletionSync.current) return deletionSync.current;
+    const sync = async () => {
+      const cached = await localManifest(accountId).catch(() => undefined);
+      for (const id of cached?.pendingDeletes ?? []) queuedDeletions.current.add(id);
+      for (const id of queuedDeletions.current) {
+        try {
+          await accountApi("/api/conversations", { id }, "DELETE");
+        } catch (error) {
+          if (!(error instanceof ApiRequestError) || error.status !== 404) {
+            setDeletionNotice("已从本机移除，服务端删除尚未确认，联网后会继续同步。");
+            continue;
+          }
+        }
+        queuedDeletions.current.delete(id);
+        setLocalError((previous) => previous.startsWith("删除请求暂存在") ? "" : previous);
+        await confirmConversationDeletion(accountId, id).catch(() => setLocalError("本机删除状态尚未保存，联网后会重新核对。"));
+      }
+      if (!queuedDeletions.current.size) setDeletionNotice("");
+    };
+    const task = sync().finally(() => { deletionSync.current = null; });
+    deletionSync.current = task;
+    return task;
+  }
+
+  function cancelCurrentRequests() {
+    const request = localRun.current;
+    localRun.current = null;
+    request?.controller.abort();
+    for (const controller of simulationRequests.current.values()) controller.abort();
+    simulationRequests.current.clear();
+    sending.current = false;
+    setStreaming(false);
+    setAnswerSubmitting(false);
+    setStopping(false);
+    setSimulationPending(new Set());
   }
 
   async function streamTurn(id: number, payload: { conversationId?: string } & Record<string, unknown>, answering: boolean) {
+    const viewAttempt = detailRequest.current;
     const request: NonNullable<typeof localRun.current> = { controller: new AbortController() };
     localRun.current = request;
     sending.current = true;
     setStreaming(true);
+    setAnswerSubmitting(answering);
     let started = false;
     let recovering = false;
     const operationId = crypto.randomUUID();
@@ -577,7 +694,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
     request.conversationId = target;
     try {
       await readProbe({ ...payload, operationId }, request.controller.signal, (update) => {
+        if (localRun.current !== request || deletedConversations.current.has(target)) return;
         if (update.type === "run.start") {
+          setAnswerSubmitting(false);
           started = true;
           request.conversationId = update.conversationId;
           request.runId = update.runId;
@@ -589,30 +708,34 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
         dispatch({ type: "event", id, event: update });
       }, "/api/probe", accountId);
     } catch (error) {
+      if (localRun.current !== request) return;
       const message = error instanceof ProbeRequestError ? error.message : "读取调用结果失败，请检查连接。";
-      recovering = started || !(error instanceof ProbeRequestError) || error.code === "stream_closed" || error.code === "operation_duplicate";
+      recovering = !request.stopRequested && (started || !(error instanceof ProbeRequestError) || error.code.startsWith("stream_") || error.code === "operation_duplicate");
+      if (request.stopRequested) dispatch({ type: "event", id, event: { type: "run.stopped" } });
       if (recovering) {
         viewId.current = target;
         replaceActiveConversation(target);
         dispatch({ type: "recover", conversationId: target });
         setRemoteRunning(true);
         setLoadError("连接中断，正在找回已保存的进度…");
-      } else if (answering) setAnswerError(message);
-      else {
+      } else if (!request.stopRequested && answering) setAnswerError(message);
+      else if (!request.stopRequested) {
         setConversationOpen(true);
         dispatch({ type: "event", id, event: { type: "run.error", error: {
           code: "request_unconfirmed", message,
         } } });
       }
     } finally {
+      if (localRun.current !== request) return;
       localRun.current = null;
       sending.current = false;
       setStreaming(false);
+      setAnswerSubmitting(false);
       setStopping(false);
       if (!recovering && (started || !payload.conversationId)) {
         if (!started && !payload.conversationId) {
           void downloadConversation(target).then((detail) => {
-            if (viewId.current === undefined && nextTurn.current === id && !sending.current) restore(detail);
+            if (viewAttempt === detailRequest.current && viewId.current === undefined && nextTurn.current === id && !sending.current) restore(detail);
           }).catch(() => {});
         } else {
           void reconcile(target);
@@ -624,6 +747,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
 
   async function stopRun() {
     if (stopping) return;
+    const attempt = detailRequest.current;
     const request = localRun.current;
     const conversationId = request?.conversationId ?? chat.conversationId;
     if (!conversationId) return;
@@ -636,9 +760,16 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
         return;
       }
       await accountApi("/api/probe", { conversationId, runId }, "DELETE");
-      if (!request) void reconcile(conversationId);
+      if (attempt !== detailRequest.current) return;
+      if (request && localRun.current === request) {
+        request.stopRequested = true;
+        request.controller.abort();
+      } else if (viewId.current === conversationId) {
+        setStopping(false);
+        void reconcile(conversationId);
+      }
     } catch (error) {
-      if (request && request !== localRun.current) return;
+      if (attempt !== detailRequest.current || (request && request !== localRun.current)) return;
       setStopping(false);
       setLoadError(error instanceof Error ? error.message : "停止失败，请重试。");
     }
@@ -682,17 +813,20 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
       || (action !== "search" && !canSend)) return;
     const requestKey = id + "/" + key;
     if (simulationRequests.current.has(requestKey)) return;
-    simulationRequests.current.add(requestKey);
+    const controller = new AbortController();
+    simulationRequests.current.set(requestKey, controller);
     setSimulationPending((old) => new Set(old).add(key));
     setSimulationErrors((old) => { const next = new Map(old); next.delete(key); return next; });
     const payload = { conversationId: id, operationId: crypto.randomUUID(),
       modelId: model?.id, reasoningLevel: reasoningLevel ?? undefined, ...fields };
     try {
       if (action === "compare") {
-        const result = await accountApi<{ simulation: SimulationView }>("/api/probe/compare", payload, "POST");
+        const result = await accountApi<{ simulation: SimulationView }>("/api/probe/compare", payload, "POST", { signal: controller.signal, timeoutMs: probeTimeouts.total });
+        if (simulationRequests.current.get(requestKey) !== controller) return;
         dispatch({ type: "simulation", conversationId: id, simulation: result.simulation });
       } else {
-        await readProbe({ ...payload, action }, new AbortController().signal, (event) => {
+        await readProbe({ ...payload, action }, controller.signal, (event) => {
+          if (simulationRequests.current.get(requestKey) !== controller) return;
           if (event.type === "simulation.update") {
             dispatch({ type: "simulation", conversationId: id, simulation: event.simulation });
           }
@@ -700,8 +834,10 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
         }, "/api/probe/expand", accountId);
       }
     } catch (error) {
+      if (simulationRequests.current.get(requestKey) !== controller) return;
       setSimulationErrors((old) => new Map(old).set(key, error instanceof Error ? error.message : "请求未完成，请重试。"));
     } finally {
+      if (simulationRequests.current.get(requestKey) !== controller) return;
       simulationRequests.current.delete(requestKey);
       setSimulationPending((old) => { const next = new Set(old); next.delete(key); return next; });
       void reconcile(id);
@@ -748,6 +884,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
   }
 
   function startOver(focus = true) {
+    cancelCurrentRequests();
     ++detailRequest.current;
     viewId.current = undefined;
     viewRevision.current = -1;
@@ -808,7 +945,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
             <span className="run-text">{waiting ? "等待你的回答" : simulationOpening && !pending ? "正在展开一条路" : "正在推演"}</span>
           </span>}
           {(inResearch || loadError) && <button className="toolbar-button new-chat" type="button" onClick={() => startOver()}
-            disabled={streaming || opening} aria-label="新建研究" title="新建研究">
+            aria-label="新建研究" title="新建研究">
             <Icon name="new" /> <span>新建研究</span>
           </button>}
           <button className="toolbar-button agent-status-toggle" type="button" ref={agentStatusToggle} aria-expanded={agentStatusOpen}
@@ -816,7 +953,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
             onClick={() => setAgentStatusOpen((open) => !open)}>
             <Icon name="trace" /> <span>Agent 状态</span>
           </button>
-          {!connected && <span className="offline-label" role="status">本机历史</span>}
+          {!connected && <span className="offline-label" role="status">{checkingConnection ? "正在连接" : sessionExpired ? "登录已失效" : "连接未确认"}</span>}
           <SignOut onLogout={onLogout} />
         </div>
         <span className="workbench-progress" data-active={busy} aria-hidden="true" />
@@ -885,7 +1022,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
                   return (
                     <InlineCall key={entry.id} call={entry} ended={ended} ref={question ? questionRow : undefined}>
                       {question && <QuestionsForm pending={question} error={answerError}
-                        submitting={!connected || busy} onAnswer={answerQuestions} />}
+                        submitting={answerSubmitting} disabled={!connected || busy} onAnswer={answerQuestions} />}
                     </InlineCall>
                   );
                 });
@@ -902,7 +1039,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
                         <div className="response-flow">{entries}</div>
                       </details> : entries}
                       {reply && <AssistantMessage text={reply.text} />}
-                      {turn.status === "running" && <p className="working" role="status"><span />正在处理</p>}
+                      {turn.status === "running" && (pending || simulationOpening ? <p className="working" role="status"><span />正在处理</p>
+                        : <p className="muted" role="status">进度暂未确认，已保存的内容仍可查看。</p>)}
                       {turn.status === "stopped" && <p className="muted" role="status">本轮已停止，以上回复未完成。已保存的消息和答案会带入下一轮。</p>}
                       {turn.error && <p className="call-error" role="alert">{turn.error.message}</p>}
                       {turn.status === "error" && turn.error?.code !== "request_unconfirmed" && <p className="muted">本轮回复未完成。已保存的消息和答案会带入下一轮。</p>}
@@ -915,6 +1053,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
           <section className="compose-area" aria-label="发送消息">
             {opening && !inResearch && <p className="load-notice muted" role="status">正在打开研究…</p>}
             {loadError && <p className="load-notice call-error" role="alert">{loadError}</p>}
+            {loadError && chat.conversationId && !busy && <button className="secondary" type="button" disabled={!connected}
+              onClick={() => { void reconcile(chat.conversationId!); }}>重新同步进度</button>}
             {!inResearch && !opening && <div className="empty-intro">
               <p className="kicker">A small experiment before you decide</p>
               <h1>你正站在哪个岔路口？</h1>
@@ -948,13 +1088,20 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
               {canStop ? <button className="send-button stop-button" type="button" onClick={() => { void stopRun(); }}
                 disabled={stopping} aria-label={stopping ? "正在停止" : "停止本轮"} title={stopping ? "正在停止" : "停止本轮"}>
                 <Icon name="stop" size={18} />
-              </button> : <button className="send-button" type="submit" disabled={busy || !canSend || !draft.trim()} aria-label="发送消息">
+              </button> : <button className="send-button" type="submit" disabled={busy || !canSend || !draft.trim()} aria-label="发送消息"
+                aria-describedby={sendBlockedReason ? "message-send-status" : undefined} title={sendBlockedReason || (!draft.trim() ? "请输入消息" : "发送消息")}>
                 <Icon name="send" size={19} />
               </button>}
             </form>}
             {!(!inResearch && opening) && <div className="composer-hint">
               <span className="keyboard-hint">Enter 发送 · Shift + Enter 换行</span>
               {draft.length > 1600 && <span className="count">{draft.length} / 2000</span>}
+            </div>}
+            {composerNotice && <div className="composer-status">
+              <p id="message-send-status" role="status">{composerNotice}</p>
+              {(!connected || connectionError) && (sessionExpired
+                ? <button className="secondary" type="button" onClick={onLogout}>重新登录</button>
+                : <button className="secondary" type="button" disabled={checkingConnection} onClick={onReconnect}>{checkingConnection ? "正在连接…" : "重新连接"}</button>)}
             </div>}
             {!inResearch && !opening && <>
               <button className="example-button" type="button" onClick={() => { setDraft(example); inputRef.current?.focus(); }}>
@@ -977,8 +1124,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, cach
           </section>
           </div>
         </main>
-        {historyOpen && <HistoryPanel items={historyItems} activeId={chat.conversationId} loading={historyLoading} error={historyError}
-          disabled={streaming || opening || simulationOpening} readOnly={!connected} notice={!connected ? "当前显示本机历史。联网登录后可继续研究。" : localError || cacheError}
+        {historyOpen && <HistoryPanel items={historyView} activeId={historyConversationId} loading={historyLoading} error={historyError}
+          disabled={false} readOnly={!connected} notice={[deletionNotice || (!connected ? "当前显示本机历史。可删除本机记录，联网后同步删除。" : ""), localError || cacheError].filter(Boolean).join(" ")}
           onClose={closeHistory} onOpen={(id) => { void openConversation(id); }}
           onRename={renameConversation} onDelete={deleteConversation} />}
       </div>

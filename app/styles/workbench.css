@@ -520,6 +520,8 @@ details[open] > summary > .expand-icon { transform: rotate(90deg); }
   letter-spacing: .04em;
 }
 .composer-hint .count { color: var(--amber); }
+.composer-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 12px 8px 0; color: var(--ink-faint); font-size: .85rem; }
+.composer-status p { margin: 0; }
 
 .example-button {
   width: 100%;

@@ -15,8 +15,8 @@ export function safeLink(value: unknown): string | undefined {
   }
 }
 
-export function QuestionsForm({ pending, error, submitting, onAnswer }: {
-  pending: PendingQuestions; error: string; submitting: boolean; onAnswer: (answers: QuestionAnswers) => void;
+export function QuestionsForm({ pending, error, submitting, disabled = false, onAnswer }: {
+  pending: PendingQuestions; error: string; submitting: boolean; disabled?: boolean; onAnswer: (answers: QuestionAnswers) => void;
 }) {
   const [values, setValues] = useState(() => new Map<string, string | string[]>());
   const [custom, setCustom] = useState(() => new Map<string, string>());
@@ -40,7 +40,7 @@ export function QuestionsForm({ pending, error, submitting, onAnswer }: {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!answers.length || submitting) return;
+    if (!answers.length || submitting || disabled) return;
     onAnswer(Object.fromEntries(answers));
   }
 
@@ -50,7 +50,7 @@ export function QuestionsForm({ pending, error, submitting, onAnswer }: {
       {pending.questions.map((item) => {
         const value = values.get(item.id);
         return (
-          <fieldset key={item.id} disabled={submitting} className="research-question">
+          <fieldset key={item.id} disabled={submitting || disabled} className="research-question">
             <legend>{item.question}</legend>
             {item.type === "text" ? <textarea
               aria-label={item.question} value={typeof value === "string" ? value : ""}
@@ -86,10 +86,10 @@ export function QuestionsForm({ pending, error, submitting, onAnswer }: {
         );
       })}
       {error && <p className="call-error" role="alert">{error}</p>}
-      <button type="submit" disabled={!answers.length || submitting}>
+      <button type="submit" disabled={!answers.length || submitting || disabled}>
         {submitting ? <><span className="spinner" aria-hidden="true" />正在提交…</> : <>提交已填内容并继续 <Icon name="arrow" size={14} /></>}
       </button>
-      <button type="button" className="secondary" disabled={submitting} onClick={() => onAnswer({})}>暂时跳过，继续</button>
+      <button type="button" className="secondary" disabled={submitting || disabled} onClick={() => onAnswer({})}>暂时跳过，继续</button>
     </form>
   );
 }
@@ -118,7 +118,7 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, readOn
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (readOnly || !editing || working || (editing.mode === "rename" && !title.trim())) return;
+    if (!editing || working || (editing.mode === "rename" && (readOnly || !title.trim()))) return;
     setWorking(true);
     setActionError("");
     try {
@@ -170,7 +170,7 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, readOn
                 <div className="history-actions">
                   <button className="secondary" type="button" disabled={working} onClick={() => setEditing(undefined)}>取消</button>
                   <button type="submit" className={editing.mode === "delete" ? "destructive" : ""}
-                    disabled={readOnly || working || (editing.mode === "rename" && !title.trim())}>{editing.mode === "rename" ? "保存" : "确认删除"}</button>
+                    disabled={working || (editing.mode === "rename" && (readOnly || !title.trim()))}>{editing.mode === "rename" ? "保存" : "确认删除"}</button>
                 </div>
               </form>
             ) : <>
@@ -187,7 +187,7 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, readOn
                 <div className="history-actions">
                   <button className="history-action" type="button" disabled={readOnly || disabled || working || item.status === "running"}
                     aria-label={`重命名「${item.title}」`} onClick={() => edit("rename", item)}>重命名</button>
-                  <button className="history-action" type="button" disabled={readOnly || disabled || working || item.status === "running"}
+                  <button className="history-action" type="button" disabled={working}
                     aria-label={`删除「${item.title}」`} onClick={() => edit("delete", item)}>删除</button>
                 </div>
               </div>

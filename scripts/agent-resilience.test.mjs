@@ -29,6 +29,10 @@ const { expandChoice, compareExperience } = require("../lib/server/agent/simulat
 const { runProbe } = require("../lib/server/agent/run.ts");
 const { QuestionsForm } = require("../app/research-workspace.tsx");
 const { ExperiencePanel } = require("../app/simulation-workspace.tsx");
+const { HistoryPanel } = require("../app/research-workspace.tsx");
+const { api, readProbe } = require("../app/client-api.ts");
+const localHistory = require("../app/local-history.ts");
+const { Workbench } = require("../app/workbench.tsx");
 const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
 Module._load = originalLoad;
@@ -269,4 +273,154 @@ test("question forms expose skipping and incomplete comparison panels retain gen
   }, pending: false, onRetry() {} }));
   assert.ok(panel.includes("已保留的做法"));
   assert.ok(panel.includes("补全对比"));
+});
+
+test("a terminal probe event finishes immediately even if the connection stays open", { timeout: 2000 }, async () => {
+  for (const type of ["run.waiting", "run.end", "run.stopped", "run.error"]) {
+    let canceled = false;
+    const events = [];
+    await withFetch(async () => new Response(new ReadableStream({
+      start(controller) { controller.enqueue(new TextEncoder().encode(JSON.stringify({ type }) + "\n")); },
+      cancel() { canceled = true; return new Promise(() => {}); },
+    })), async () => {
+      await readProbe({}, new AbortController().signal, (event) => events.push(event), "/api/probe", undefined,
+        { connect: 100, idle: 100, total: 300 });
+      assert.deepEqual(events.map(({ type }) => type), [type]);
+      assert.equal(canceled, true);
+    });
+  }
+});
+
+test("probe submission and silent streams both time out and release the reader", { timeout: 2000 }, async () => {
+  await withFetch(() => new Promise(() => {}), async () => {
+    await assert.rejects(readProbe({}, new AbortController().signal, () => {}, "/api/probe", undefined,
+      { connect: 20, idle: 200, total: 300 }), { code: "stream_connect_timeout" });
+  });
+  let canceled = false;
+  await withFetch(async () => new Response(new ReadableStream({
+    start(controller) { controller.enqueue(new TextEncoder().encode('{"type":"run.start","conversationId":"test"}\n')); },
+    cancel() { canceled = true; },
+  })), async () => {
+    await assert.rejects(readProbe({}, new AbortController().signal, () => {}, "/api/probe", undefined,
+      { connect: 100, idle: 20, total: 300 }), { code: "stream_idle_timeout" });
+    assert.equal(canceled, true);
+  });
+});
+
+test("regular API requests time out during both connection and JSON reading", { timeout: 2000 }, async () => {
+  await withFetch(() => new Promise(() => {}), async () => {
+    await assert.rejects(api("/api/conversations", undefined, "GET", undefined, { timeoutMs: 20 }), { code: "request_timeout" });
+  });
+  await withFetch(async () => ({ ok: true, json: () => new Promise(() => {}) }), async () => {
+    await assert.rejects(api("/api/conversations", undefined, "GET", undefined, { timeoutMs: 20 }), { code: "request_timeout" });
+  });
+});
+
+test("active streams still have a total deadline and cancellation does not depend on the transport", { timeout: 2000 }, async () => {
+  let heartbeat;
+  let canceled = false;
+  await withFetch(async () => new Response(new ReadableStream({
+    start(controller) {
+      const emit = () => controller.enqueue(new TextEncoder().encode('{"type":"assistant.delta","id":"reply","text":"."}\n'));
+      emit();
+      heartbeat = setInterval(emit, 5);
+    },
+    cancel() { canceled = true; clearInterval(heartbeat); },
+  })), async () => {
+    try {
+      await assert.rejects(readProbe({}, new AbortController().signal, () => {}, "/api/probe", undefined,
+        { connect: 100, idle: 100, total: 30 }), { code: "stream_timeout" });
+      assert.equal(canceled, true);
+    } finally { clearInterval(heartbeat); }
+  });
+  await withFetch(() => new Promise(() => {}), async () => {
+    const controller = new AbortController();
+    const reason = new Error("已切换对话");
+    const stream = readProbe({}, controller.signal, () => {});
+    const request = api("/api/conversations", undefined, "GET", undefined, { signal: controller.signal });
+    const results = [assert.rejects(stream, (error) => error === reason), assert.rejects(request, (error) => error === reason)];
+    controller.abort(reason);
+    await Promise.all(results);
+  });
+});
+
+test("offline questions do not say submitting, and busy or offline chats remain deletable", () => {
+  const form = renderToStaticMarkup(React.createElement(QuestionsForm, { pending: { id: "q", questions: [
+    { id: "one", type: "text", question: "已知条件" },
+  ] }, submitting: false, disabled: true, error: "", onAnswer() {} }));
+  assert.ok(!form.includes("正在提交"));
+  assert.ok(form.includes("<fieldset disabled="));
+  const history = renderToStaticMarkup(React.createElement(HistoryPanel, {
+    items: [{ id: "busy", title: "运行中的对话", updatedAt: 1, revision: 1, status: "running" }],
+    loading: false, error: "", disabled: true, readOnly: true, notice: "", onClose() {}, onOpen() {}, onRename() {}, onDelete() {},
+  }));
+  const button = history.match(/<button\b[^>]*aria-label="删除[^"]*"[^>]*>/u)?.[0];
+  assert.ok(button);
+  assert.ok(!button.includes("disabled"));
+});
+
+test("a disabled composer explains connection failures and exposes reconnect or sign-in", () => {
+  const props = { modelCatalog: { models: [{ id: "deepseek", name: "DeepSeek", reasoningLevels: [] }] },
+    zhihuReady: true, accountId: "account", connected: false, checkingConnection: false, connectionError: "",
+    sessionExpired: false, cacheError: "", onReconnect() {}, onLogout() {},
+  };
+  const disconnected = renderToStaticMarkup(React.createElement(Workbench, props));
+  assert.ok(disconnected.includes("连接尚未确认，请重新连接后发送。"));
+  assert.ok(disconnected.includes("重新连接</button>"));
+  assert.ok(disconnected.includes('aria-describedby="message-send-status"'));
+  const expired = renderToStaticMarkup(React.createElement(Workbench, { ...props,
+    sessionExpired: true, connectionError: "登录已失效，请重新登录后发送。",
+  }));
+  assert.ok(expired.includes("登录已失效，请重新登录后发送。"));
+  assert.ok(expired.includes("重新登录</button>"));
+  assert.ok(!expired.includes("重新连接</button>"));
+});
+
+function memoryIndexedDB() {
+  const stores = new Map(["accounts", "history", "details"].map((name) => [name, new Map()]));
+  const db = { close() {}, transaction() {
+    let timer;
+    const transaction = { abort() { clearTimeout(timer); transaction.onabort?.(); }, objectStore(name) {
+      const data = stores.get(name);
+      const complete = () => { clearTimeout(timer); timer = setTimeout(() => transaction.oncomplete?.(), 0); };
+      return {
+        get(key) {
+          const request = {};
+          queueMicrotask(() => { request.result = structuredClone(data.get(JSON.stringify(key))); request.onsuccess?.(); complete(); });
+          return request;
+        },
+        put(value, key) { data.set(JSON.stringify(key), structuredClone(value)); complete(); },
+        delete(key) { data.delete(JSON.stringify(key)); complete(); },
+      };
+    } };
+    return transaction;
+  } };
+  return { open() {
+    const request = {};
+    queueMicrotask(() => { request.result = db; request.onsuccess?.(); });
+    return request;
+  } };
+}
+
+test("offline deletion survives stale history, late details and confirmation", async () => {
+  const previous = globalThis.indexedDB;
+  globalThis.indexedDB = memoryIndexedDB();
+  try {
+    const conversation = { id: "deleted", title: "测试", updatedAt: 1, revision: 2, status: "running", turns: [], canvas: { nodes: [] } };
+    await localHistory.saveManifest("account", { version: 1, conversations: [conversation] });
+    await localHistory.saveLocalConversation("account", conversation);
+    await localHistory.deleteLocalConversation("account", conversation.id);
+    const deleted = await localHistory.localManifest("account");
+    assert.deepEqual(deleted.conversations, []);
+    assert.deepEqual(deleted.pendingDeletes, [conversation.id]);
+    assert.equal(await localHistory.localConversation("account", conversation.id), undefined);
+    const stale = await localHistory.saveManifest("account", { version: 2, conversations: [conversation] });
+    assert.deepEqual(stale.conversations, []);
+    await localHistory.saveLocalConversation("account", { ...conversation, revision: 3 });
+    assert.equal(await localHistory.localConversation("account", conversation.id), undefined);
+    await localHistory.confirmConversationDeletion("account", conversation.id);
+    assert.deepEqual((await localHistory.localManifest("account")).pendingDeletes, []);
+    await localHistory.saveLocalConversation("different-account", conversation);
+    assert.ok(await localHistory.localConversation("different-account", conversation.id));
+  } finally { globalThis.indexedDB = previous; }
 });

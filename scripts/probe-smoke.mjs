@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { simulationResponse, verifyChoiceCounts, verifySimulation } from "./simulation-fixture.mjs";
 import { recoveryResponse, verifyRecovery } from "./recovery-fixture.mjs";
 import { resilienceResponse, verifyResilience } from "./resilience-fixture.mjs";
+import { deletionResponse, verifyDeletion } from "./deletion-fixture.mjs";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
 const host = "127.0.0.1";
@@ -290,7 +291,7 @@ function createModelMock(calls) {
       assert.equal(request.url, spark ? "/v2/chat/completions" : "/v1/chat/completions");
       assert.equal(request.headers.authorization, spark ? "Bearer pathlab-test-spark" : "Bearer pathlab-test-llm");
       const prompt = input.messages.at(-1).content;
-      const simulated = resilienceResponse(input, calls.length, toolCall) ?? recoveryResponse(input, calls.length, toolCall)
+      const simulated = deletionResponse(input, calls.length, toolCall) ?? resilienceResponse(input, calls.length, toolCall) ?? recoveryResponse(input, calls.length, toolCall)
         ?? simulationResponse(input, calls.length, toolCall);
       const expectedStream = simulated || input.tools ? spark || deepseek : prompt === prompts.liveChunks;
       assert.equal(input.stream, expectedStream);
@@ -792,8 +793,8 @@ async function main() {
       await writeFile(join(dir, "out", "index.html"), "<!doctype html><title>PathLab fixture</title>");
       await cp(join(project, "public", "_routes.json"), join(dir, "out", "_routes.json"));
     }
-    const accounts = Array.from({ length: 6 }, accountFixture);
-    const [account, other, extra, research, stop, resilience] = accounts;
+    const accounts = Array.from({ length: 7 }, accountFixture);
+    const [account, other, extra, research, stop, resilience, deletion] = accounts;
     const seed = accounts.map(({ id, hash }, index) =>
       `INSERT INTO accounts (id, name, key_hash) VALUES ('${id}', 'Fixture ${index + 1}', '${hash}');`).join("\n");
     await writeFile(join(dir, "accounts.sql"), seed);
@@ -819,6 +820,11 @@ async function main() {
       await verifySimulation({ origin, cookie, calls, post, request, readEvents, readProbeStream, multi, restart });
       await verifyChoiceCounts({ origin, cookie: await signIn(origin, research), request, readEvents, post, readProbeStream });
       await verifyResilience({ origin, cookie: await signIn(origin, resilience), post, request, readEvents, readProbeStream, multi });
+      await verifyDeletion({ origin, cookie: await signIn(origin, deletion), otherCookie: await signIn(origin, other),
+        post, request, readEvents, readProbeStream, calls,
+        initialize: (id) => cli(dir, ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--command",
+          `INSERT INTO conversations (id, owner, title, updated_at, active_run, lease_until) VALUES ('${id}', '${deletion.id}', 'Initializing', ${Date.now()}, '${randomUUID()}', ${Date.now() + 240000})`]),
+      });
       await verifyRecovery({ origin, cookie: await signIn(origin, extra), calls, post, request, readEvents, readProbeStream, multi, restart,
         expire: (id) => cli(dir, ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--command",
           `UPDATE conversations SET lease_until = 1 WHERE id = '${id}'`]),
