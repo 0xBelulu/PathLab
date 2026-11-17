@@ -25,6 +25,8 @@ const { parseModelJson } = require("../lib/server/agent/model-json.ts");
 const { callSimulationTool, newSimulation, parseScene, snapshot } = require("../lib/server/agent/simulation.ts");
 const { parseQuestions, validateQuestionAnswers } = require("../lib/server/agent/tools.ts");
 const { createConversation } = require("../lib/server/agent/conversations.ts");
+const { callExperienceTool } = require("../lib/server/agent/experiences.ts");
+const { registerSources } = require("../lib/server/agent/sources.ts");
 const { expandChoice, compareExperience } = require("../lib/server/agent/simulation-jobs.ts");
 const { runProbe } = require("../lib/server/agent/run.ts");
 const { QuestionsForm } = require("../app/research-workspace.tsx");
@@ -33,6 +35,7 @@ const { HistoryPanel } = require("../app/research-workspace.tsx");
 const { api, readProbe } = require("../app/client-api.ts");
 const localHistory = require("../app/local-history.ts");
 const { Workbench } = require("../app/workbench.tsx");
+const { ExperienceGallery } = require("../app/experience-gallery.tsx");
 const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
 Module._load = originalLoad;
@@ -70,6 +73,93 @@ async function withFetch(fetch, callback, extra = {}) {
   try { return await environment.run({ ...settings, ...extra }, callback); }
   finally { globalThis.fetch = original; }
 }
+
+test("experience cards bind actual sources, keep IDs and support partial CRUD and targeted reads", () => {
+  const conversation = createConversation("owner", crypto.randomUUID(), "外地工作", "experiences");
+  const excerpt = "真实来源里的经历。".repeat(500);
+  const { items: [{ ref }] } = registerSources(conversation.sources, { scope: "zhihu", hasMore: false, items: [{
+    id: "first", title: "作者亲历", summary: excerpt, url: "https://example.com/person", author: "来源作者",
+  }] });
+  const card = { sourceRef: ref, title: "一段异地经历", summary: "来源摘要", relevance: "相似的异地条件",
+    sections: [{ heading: "当时", text: "作者接受了外地工作。" }] };
+  const result = callExperienceTool("edit_experiences", conversation, { add: [card, { ...card, sourceRef: "invented" }] });
+  assert.equal(result.added.length, 1);
+  assert.equal(result.warnings.length, 1);
+  const id = result.added[0];
+  const overview = callExperienceTool("read_experiences", conversation);
+  assert.equal(overview.items[0].id, id);
+  assert.equal(overview.items[0].sections, undefined);
+  const full = callExperienceTool("read_experiences", conversation, { ids: [id, "missing"] });
+  assert.equal(full.items[0].source.excerpt, excerpt);
+  assert.equal(full.items[0].source.author, "来源作者");
+  assert.deepEqual(full.missing, ["missing"]);
+  callExperienceTool("edit_experiences", conversation, { add: [{ ...card, title: "再次提交同一来源" }] });
+  assert.equal(conversation.experiences.items.length, 1);
+  assert.equal(conversation.experiences.items[0].id, id);
+  callExperienceTool("edit_experiences", conversation, { update: [{ id, identity: "来源明确的背景" }] });
+  assert.equal(conversation.experiences.items[0].identity, "来源明确的背景");
+  assert.equal(conversation.experiences.items[0].summary, card.summary);
+  const rebound = callExperienceTool("edit_experiences", conversation, { update: [{ id, sourceRef: "unretrieved" }] });
+  assert.equal(rebound.warnings.length, 1);
+  assert.equal(conversation.experiences.items[0].source.ref, ref, "edits cannot rebind an old story to a different source");
+  const revision = conversation.experiences.revision;
+  assert.throws(() => callExperienceTool("edit_experiences", conversation, { add: [card], remove: "bad" }), /remove/);
+  assert.equal(conversation.experiences.revision, revision, "malformed batches cannot partly mutate before validation");
+  callExperienceTool("edit_experiences", conversation, { remove: [id] });
+  assert.equal(conversation.experiences.items.length, 0);
+  assert.ok(conversation.sources.has(ref), "removing a card keeps the retrieved source available");
+});
+
+test("Zhihu ContentText survives the former 1600 character boundary", async () => {
+  const content = "亲历材料".repeat(1800) + "最后的后续也必须保留。";
+  await withFetch(async () => Response.json({ Code: 0, Data: { Items: [{
+    Title: "长经历", ContentText: content, Url: "https://example.com/long-experience",
+  }] } }), async () => {
+    const result = await search("zhihu", "test-full-content-preservation", 1);
+    assert.equal(result.items[0].summary, content);
+  });
+});
+
+test("person labels and fact tags survive partial edits without overwriting the story or source", () => {
+  const conversation = createConversation("owner", crypto.randomUUID(), "工作与关系", "experiences");
+  const { items: [{ ref }] } = registerSources(conversation.sources, { scope: "zhihu", hasMore: false, items: [{
+    id: "person", title: "亲历来源", summary: "我去外地工作，每月回去见伴侣。", url: "https://example.com/card-tags", author: "原始作者昵称",
+  }] });
+  callExperienceTool("edit_experiences", conversation, { add: [{ sourceRef: ref, title: "每个月往返的后来",
+    personLabel: "为工作去外地的人", tags: ["每月见面", " 每月见面 ", "", "外地工作"],
+    summary: "一段关于往返的经历。", relevance: "相同的工作安排。", sections: [{ heading: "当时", text: "当事人去了外地工作。" }],
+  }] });
+  const original = structuredClone(conversation.experiences.items[0]);
+  assert.deepEqual(original.tags, ["每月见面", "外地工作"]);
+  const outline = callExperienceTool("read_experiences", conversation);
+  assert.equal(outline.items[0].personLabel, original.personLabel);
+  assert.deepEqual(outline.items[0].tags, original.tags);
+  callExperienceTool("edit_experiences", conversation, { update: [{ id: original.id, personLabel: "定期回去见面的人" }] });
+  const edited = conversation.experiences.items[0];
+  assert.equal(edited.personLabel, "定期回去见面的人");
+  assert.deepEqual(edited.tags, original.tags);
+  assert.equal(edited.title, original.title);
+  assert.deepEqual(edited.source, original.source);
+  const invalid = callExperienceTool("edit_experiences", conversation, { update: [{ id: original.id, tags: "擅自改成字符串" }] });
+  assert.equal(invalid.warnings.length, 1);
+  assert.deepEqual(conversation.experiences.items[0].tags, original.tags);
+  callExperienceTool("edit_experiences", conversation, { update: [{ id: original.id, tags: [] }] });
+  assert.deepEqual(conversation.experiences.items[0].tags, [], "explicitly clearing tags is supported");
+});
+
+test("name cards keep real nicknames out of the first layer and render older saved cards", () => {
+  const base = { id: "legacy", title: "旧版保存的经历标题", identity: "已知背景", summary: "保存的摘要。", relevance: "相关性。",
+    sections: [{ heading: "当时", text: "来源材料。" }], source: { ref: "saved-source", author: "突兀的原始昵称", title: "来源", url: "https://example.com/saved", excerpt: "摘录" } };
+  const legacy = renderToStaticMarkup(React.createElement(ExperienceGallery, { collection: { query: "问题", revision: 1, items: [base] }, running: false, failed: false }));
+  assert.match(legacy, /旧版保存的经历标题/);
+  assert.doesNotMatch(legacy, /突兀的原始昵称/);
+  const current = renderToStaticMarkup(React.createElement(ExperienceGallery, { collection: { query: "问题", revision: 2,
+    items: [{ ...base, personLabel: "靠请假凑见面的人", tags: ["280 公里", "休息日错开"] }] }, running: false, failed: false }));
+  assert.match(current, /靠请假凑见面的人/);
+  assert.match(current, /280 公里/);
+  assert.doesNotMatch(current, /突兀的原始昵称|旧版保存的经历标题/);
+  assert.match(current, /aria-expanded="false"/);
+});
 
 test("a usable scene survives missing fields, duplicate actions and long confirmed facts", () => {
   const simulation = newSimulation("原始条件");

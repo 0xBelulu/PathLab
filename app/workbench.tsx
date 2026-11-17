@@ -20,6 +20,8 @@ import {
 } from "./call-utils";
 import { Icon } from "./icons";
 import { AgentStatus } from "./trace-inspector";
+import { ExperienceGallery } from "./experience-gallery";
+import type { ExperienceCollection } from "@/lib/experiences";
 
 type Turn = {
   id: number;
@@ -30,7 +32,7 @@ type Turn = {
   waiting?: PendingQuestions;
   entries: (Call | AssistantText)[];
 };
-type Chat = { turns: Turn[]; conversationId?: string; activeRunId?: string; canvas?: ResearchCanvas; simulation?: SimulationView };
+type Chat = { turns: Turn[]; conversationId?: string; activeRunId?: string; canvas?: ResearchCanvas; simulation?: SimulationView; experiences?: ExperienceCollection };
 type Action =
   | { type: "submit"; id: number; message: string }
   | { type: "event"; id: number; event: ProbeEvent }
@@ -85,6 +87,7 @@ function reduceTurn(turn: Turn, event: ProbeEvent): Turn {
     }
     case "canvas.update":
     case "simulation.update":
+    case "experiences.update":
       return turn;
   }
 }
@@ -103,6 +106,8 @@ function reduceChat(chat: Chat, action: Action): Chat {
       canvas: action.detail.canvas,
       simulation: chat.conversationId === action.detail.id && (chat.simulation?.revision ?? -1) > (action.detail.simulation?.revision ?? -1)
         ? chat.simulation : action.detail.simulation,
+      experiences: chat.conversationId === action.detail.id && (chat.experiences?.revision ?? -1) > (action.detail.experiences?.revision ?? -1)
+        ? chat.experiences : action.detail.experiences,
       turns: action.detail.turns.map(({ message, events }, index) => events.reduce<Turn>(reduceTurn, {
         id: index + 1, message, status: "running", entries: [],
       })),
@@ -119,6 +124,8 @@ function reduceChat(chat: Chat, action: Action): Chat {
   if (event.type === "canvas.update") return { ...chat, canvas: event.canvas };
   if (event.type === "simulation.update") return chat.conversationId
     ? reduceChat(chat, { type: "simulation", conversationId: chat.conversationId, simulation: event.simulation }) : chat;
+  if (event.type === "experiences.update") return (chat.experiences?.revision ?? -1) > event.experiences.revision ? chat
+    : { ...chat, experiences: event.experiences };
 
   return {
     ...chat,
@@ -318,12 +325,14 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const latest = chat.turns.at(-1);
   const pending = streaming || remoteRunning;
   const simulation = chat.simulation;
+  const experiences = chat.experiences;
+  const cardResearch = Boolean(experiences || (latest && !chat.canvas && !simulation));
   const experience = simulation?.nodes.find(({ id }) => id === experienceFocus?.nodeId)?.experiences
     .find(({ id }) => id === experienceFocus?.experienceId);
   const canStop = connected && (streaming || remoteRunning || Boolean(chat.activeRunId));
   const waiting = latest?.status === "waiting" ? latest.waiting : undefined;
   const inResearch = Boolean(latest || chat.canvas);
-  const legacyResearch = Boolean(chat.canvas && !simulation);
+  const legacyResearch = Boolean(chat.canvas && !simulation && !experiences);
   const canvas = chat.canvas ?? emptyCanvas(defaultResearchTitle(chat.turns[0]?.message ?? ""));
   const questionNode = waiting ? waiting.nodeId ?? canvasRootId : undefined;
   const selected = selectedNode && canvasNodeTitle(canvas, selectedNode) ? selectedNode : undefined;
@@ -348,7 +357,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const historyConversationId = chat.conversationId ?? localRun.current?.conversationId;
   const historyView = historyConversationId && latest && !deletedConversations.current.has(historyConversationId) &&
     !historyItems.some(({ id }) => id === historyConversationId)
-    ? [{ id: historyConversationId, title: defaultResearchTitle(chat.turns[0]?.message ?? "新的预演"),
+    ? [{ id: historyConversationId, title: defaultResearchTitle(chat.turns[0]?.message ?? "新的寻找"),
       updatedAt: Date.now(), revision: 0, status: pending ? "running" as const : waiting ? "waiting" as const : "ready" as const }, ...historyItems]
     : historyItems;
 
@@ -371,6 +380,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     follow.current = true;
     if (!agentStatusOpen) setConversationOpen(true);
   }, [waiting?.id]);
+
+  const hasPeople = Boolean(experiences?.items.length);
+  useEffect(() => {
+    if (hasPeople) setConversationOpen(false);
+  }, [hasPeople, chat.conversationId]);
 
   useEffect(() => {
     const container = scrollRef.current;
@@ -788,7 +802,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     dispatch({ type: "submit", id, message });
     await streamTurn(id, {
       message, conversationId: chat.conversationId, modelId: model.id, reasoningLevel: reasoningLevel ?? undefined, nodeId,
-      ...(!chat.conversationId && { mode: "simulation" }),
+      ...(!chat.conversationId && { mode: "experiences" }),
     }, false);
   }
 
@@ -797,7 +811,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     const message = draft.trim();
     if (!message || !canSend || busy) return;
     setDraft("");
-    void startTurn(message, simulation ? undefined : selected);
+    void startTurn(message, simulation || cardResearch ? undefined : selected);
   }
 
   function focusExperience(focus: { nodeId: string; experienceId: string }) {
@@ -915,7 +929,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   }
 
   return (
-    <div className={inResearch ? "workbench canvas-workbench" : "workbench"} onKeyDown={(event) => {
+    <div className={inResearch ? `workbench canvas-workbench${cardResearch ? " experience-workbench" : ""}` : "workbench"} onKeyDown={(event) => {
       if (event.key !== "Escape") return;
       if (historyOpen) closeHistory();
       else if (agentStatusOpen) closeAgentStatus();
@@ -942,7 +956,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
         <div className="top-actions">
           {runState && <span className="run-indicator" role="status" aria-live="polite" data-state={runState}>
             <span className="run-dot" aria-hidden="true" />
-            <span className="run-text">{waiting ? "等待你的回答" : simulationOpening && !pending ? "正在展开一条路" : "正在推演"}</span>
+            <span className="run-text">{waiting ? "等待你的回答" : cardResearch ? "正在寻找经历" : simulationOpening && !pending ? "正在展开一条路" : "正在研究"}</span>
           </span>}
           {(inResearch || loadError) && <button className="toolbar-button new-chat" type="button" onClick={() => startOver()}
             aria-label="新建研究" title="新建研究">
@@ -961,13 +975,16 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       <div className="workbench-layout" aria-busy={busy}>
         {historyOpen && <button type="button" className="drawer-scrim" aria-label="关闭研究历史" onClick={closeHistory} />}
         <main className="workbench-main">
+          {cardResearch && <ExperienceGallery key={chat.conversationId ?? "new"}
+            collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, items: [] }}
+            running={pending} failed={latest?.status === "error" || latest?.status === "stopped"} />}
           {simulation && <SimulationCanvas key={chat.conversationId} simulation={simulation} waiting={Boolean(waiting)}
             enabled={canSend && !busy} pending={simulationPending} errors={simulationErrors}
             onExpand={expandScene} onSearch={(nodeId) => { void simulationRequest(nodeId, "search", { nodeId }); }}
             onExperience={focusExperience} />}
-          {inResearch && !simulation && <IdeaCanvas key={chat.conversationId ?? "new"} canvas={canvas}
+          {inResearch && !simulation && !cardResearch && <IdeaCanvas key={chat.conversationId ?? "new"} canvas={canvas}
             selected={selected} questionNode={questionNode} running={pending} onSelect={selectNode} />}
-          {inResearch && !simulation && selected && !conversationOpen && !agentStatusOpen && <CanvasDetail canvas={canvas} selected={selected}
+          {inResearch && !simulation && !cardResearch && selected && !conversationOpen && !agentStatusOpen && <CanvasDetail canvas={canvas} selected={selected}
             busy={pending || Boolean(waiting) || !canSend || opening || !chat.conversationId}
             onClose={() => setSelectedNode(undefined)} onSelect={selectNode}
             onFollow={(id, title) => { void startTurn(`沿「${title}」继续研究。`, id); }} />}
@@ -981,7 +998,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                 }
               }}>
               <span className="conversation-rail-chevron"><Icon name="chevron" size={15} /></span>
-              <span>{simulation ? "主对话" : "研究对话"}</span>
+              <span>{cardResearch ? "寻找记录" : simulation ? "主对话" : "研究对话"}</span>
               {waiting && <span className="conversation-rail-waiting">待回答</span>}
             </button>
           </aside>}
@@ -989,8 +1006,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             hidden={inResearch && !conversationOpen && !agentStatusOpen}>
           {(inResearch || agentStatusOpen) && <header className="panel-heading workspace-sidebar-heading">
             <div>
-              <h2 id="workspace-sidebar-heading">{agentStatusOpen ? "Agent 状态" : experience ? "相似经历" : legacyResearch ? "研究对话" : "主对话"}</h2>
-              {agentStatusOpen && <p className="panel-meta">{legacyResearch ? "研究 Agent" : "主对话 Agent"}</p>}
+              <h2 id="workspace-sidebar-heading">{agentStatusOpen ? "Agent 状态" : cardResearch ? "寻找记录" : experience ? "相似经历" : legacyResearch ? "研究对话" : "主对话"}</h2>
+              {agentStatusOpen && <p className="panel-meta">{cardResearch ? "经历寻找 Agent" : legacyResearch ? "研究 Agent" : "主对话 Agent"}</p>}
             </div>
             <div className="workspace-sidebar-actions">
               {!agentStatusOpen && experience && <button type="button" className="text-button" onClick={() => setExperienceFocus(undefined)}>返回主对话</button>}
@@ -1056,9 +1073,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             {loadError && chat.conversationId && !busy && <button className="secondary" type="button" disabled={!connected}
               onClick={() => { void reconcile(chat.conversationId!); }}>重新同步进度</button>}
             {!inResearch && !opening && <div className="empty-intro">
-              <p className="kicker">A small experiment before you decide</p>
-              <h1>你正站在哪个岔路口？</h1>
-              <p className="empty-sub">说清楚你正在犹豫的事。我们先问清关键条件，再把几条路各走一遍。</p>
+              <p className="kicker">Someone has been here before</p>
+              <h1>这个选择，别人也经历过。</h1>
+              <p className="empty-sub">说说你正在犹豫的事。找几个处境值得对照的人，读读他们后来经历了什么。</p>
             </div>}
             {!(!inResearch && opening) && <form className={modelCatalog.models.length ? "composer with-model" : "composer"} onSubmit={submit}>
               <label className="visually-hidden" htmlFor="idea-message">你的消息</label>
@@ -1070,7 +1087,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                     event.currentTarget.form?.requestSubmit();
                   }
                 }}
-                placeholder={inResearch ? "继续聊，或者补充你刚想起的情况…" : "写下一个正在犹豫的决定…"} />
+                placeholder={inResearch ? cardResearch ? "补充一个条件，或说说想找什么样的经历…" : "继续聊，或者补充你刚想起的情况…" : "写下你的处境，看看谁也走过这段路…"} />
               {modelCatalog.models.length > 0 && <div className="composer-options" data-preferences-ready={preferencesReady}>
                 <select className="model-picker" aria-label="选择模型" value={selection?.modelId ?? ""} disabled={selectionLocked} onChange={(event) => {
                   const next = modelCatalog.models.find(({ id }) => id === event.target.value);
@@ -1109,7 +1126,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                 <span className="example-text">去外地工作，还是留在爱的人身边</span>
                 <Icon name="arrow" size={14} />
               </button>
-              <p className="empty-note">先问清条件 · 预演不同走法 · 带上知乎里的相似经历</p>
+              <p className="empty-note">找到相似的人 · 读真实经历 · 看原文</p>
             </>}
             {preferencesReady && (!model || invalidReasoning || !zhihuReady) && <p className="muted setup-hint">
               {!model ? modelCatalog.error ?? (modelCatalog.models.length ? "原来的模型已不可用，请手动选择。" : "模型尚未配置。请在服务端填写模型配置。")

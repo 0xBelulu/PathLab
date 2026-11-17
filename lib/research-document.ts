@@ -8,6 +8,7 @@ export type ResearchSource = {
   author: string;
   url: string;
   scope: SearchScope;
+  excerpt?: string;
 };
 
 export type ResearchBlock = {

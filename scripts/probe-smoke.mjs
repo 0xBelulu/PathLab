@@ -11,6 +11,7 @@ import { simulationResponse, verifyChoiceCounts, verifySimulation } from "./simu
 import { recoveryResponse, verifyRecovery } from "./recovery-fixture.mjs";
 import { resilienceResponse, verifyResilience } from "./resilience-fixture.mjs";
 import { deletionResponse, verifyDeletion } from "./deletion-fixture.mjs";
+import { experiencesResponse, experienceSearchItems, verifyExperiences } from "./experiences-fixture.mjs";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
 const host = "127.0.0.1";
@@ -18,6 +19,7 @@ const testModel = "pathlab-fixture";
 const multi = process.argv.includes("--multi");
 const deepseek = multi || process.argv.includes("--deepseek");
 const simulation = process.argv.includes("--simulation");
+const experiences = process.argv.includes("--experiences");
 const prompts = {
   stopModel: "测试中止模型",
   stopSearch: "测试中止搜索",
@@ -269,7 +271,7 @@ function createModelMock(calls) {
           simulationTimeout = false;
           return;
         }
-        const items = query === "测试坏搜索结果" ? [{}, {
+        const items = query === "卡片样例 异地工作" ? experienceSearchItems : query === "测试坏搜索结果" ? [{}, {
           Title: "容错来源一", ContentText: "容错来源里两个人轮流见面。", Url: "https://example.com/resilience-one",
         }, null, {
           Title: "容错来源二", ContentText: "容错来源里的另一段经历。", Url: "https://example.com/resilience-two",
@@ -291,7 +293,7 @@ function createModelMock(calls) {
       assert.equal(request.url, spark ? "/v2/chat/completions" : "/v1/chat/completions");
       assert.equal(request.headers.authorization, spark ? "Bearer pathlab-test-spark" : "Bearer pathlab-test-llm");
       const prompt = input.messages.at(-1).content;
-      const simulated = deletionResponse(input, calls.length, toolCall) ?? resilienceResponse(input, calls.length, toolCall) ?? recoveryResponse(input, calls.length, toolCall)
+      const simulated = experiencesResponse(input, calls.length, toolCall) ?? deletionResponse(input, calls.length, toolCall) ?? resilienceResponse(input, calls.length, toolCall) ?? recoveryResponse(input, calls.length, toolCall)
         ?? simulationResponse(input, calls.length, toolCall);
       const expectedStream = simulated || input.tools ? spark || deepseek : prompt === prompts.liveChunks;
       assert.equal(input.stream, expectedStream);
@@ -503,20 +505,21 @@ async function readProbe(origin, cookie, input, onEvent) {
   return events;
 }
 
-function checkTrace(events, calls) {
+function checkTrace(events, calls, experienceMode = false) {
   const requests = events.filter(({ type }) => type === "model.start");
   assert.equal(requests.length, calls.length);
   requests.forEach(({ id, input, contextBytes }, index) => {
     const actual = calls[index];
     assert.deepEqual(input, actual.input, "Inspector model input must equal mock model's actual request");
     const jsonBytes = (value) => Buffer.byteLength(JSON.stringify(value));
-    assert.equal(contextBytes.workbench, 0);
+    if (experienceMode) assert.ok(contextBytes.workbench > 0);
+    else assert.equal(contextBytes.workbench, 0);
     assert.equal(Object.values(contextBytes).reduce((sum, bytes) => sum + bytes, 0),
       input.messages.reduce((sum, message) => sum + jsonBytes(message), jsonBytes(input.tools)));
     assert.ok(input.messages.some(({ role, content }) => role === "system" &&
-      content.startsWith("你是 PathLab 的研究搭档")));
+      content.startsWith(experienceMode ? "你是 PathLab 的经历寻找助手" : "你是 PathLab 的研究搭档")));
     const toolNames = input.tools?.map((tool) => tool.function.name).sort();
-    assert.deepEqual(toolNames, [...searchTools, ...workspaceTools].sort());
+    assert.deepEqual(toolNames, experienceMode ? ["edit_experiences", "read_experiences", "search_zhihu"] : [...searchTools, ...workspaceTools].sort());
     const finish = events.find(({ type, id: otherId }) => type === "model.finish" && id === otherId);
     assert.deepEqual(finish?.output, actual.output, "Inspector must retain the full model response, including assembled deltas");
     assert.ok(finish.durationMs >= 0);
@@ -816,6 +819,14 @@ async function main() {
     const unauthorized = await post(origin, "/api/probe", { message: prompts.success });
     assert.equal(unauthorized.status, 401);
     const cookie = await signIn(origin, account);
+    if (experiences) {
+      await verifyExperiences({ origin, cookie, otherCookie: await signIn(origin, other), calls, post, request, readEvents, multi, restart, checkTrace });
+      if (process.argv.includes("--serve")) {
+        console.log(`模拟演示地址 ${origin}，临时登录 key ${account.key}`);
+        await once(process, "SIGINT");
+      }
+      return;
+    }
     if (simulation) {
       await verifySimulation({ origin, cookie, calls, post, request, readEvents, readProbeStream, multi, restart });
       await verifyChoiceCounts({ origin, cookie: await signIn(origin, research), request, readEvents, post, readProbeStream });

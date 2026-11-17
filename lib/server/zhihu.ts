@@ -14,8 +14,9 @@ export function zhihuConfigured() {
   return Boolean(setting(serverEnvironment(), "ZHIHU_ACCESS_SECRET"));
 }
 
-function plainText(value: unknown, max: number) {
-  return typeof value === "string" ? value.replace(/<\/?em>/gi, "").trim().slice(0, max) : "";
+function plainText(value: unknown, max?: number) {
+  const content = typeof value === "string" ? value.replace(/<\/?em>/gi, "").trim() : "";
+  return max === undefined ? content : content.slice(0, max);
 }
 
 function safeLink(value: unknown) {
@@ -39,7 +40,7 @@ function parseResult(value: unknown): SearchResult | undefined {
   return {
     id: plainText(item.ContentID, 128),
     title: plainText(item.Title, 300),
-    summary: plainText(item.ContentText, 1600),
+    summary: plainText(item.ContentText),
     url: safeLink(item.Url),
     author: plainText(item.AuthorName, 100),
     contentType: plainText(item.ContentType, 32),

@@ -5,10 +5,11 @@ import "./styles/entry.css";
 import "./styles/workbench.css";
 import "./styles/canvas.css";
 import "./styles/simulation.css";
+import "./styles/experiences.css";
 
 export const metadata: Metadata = {
   title: "PathLab｜路径实验室",
-  description: "在做决定之前，先体验几种可能的走法。",
+  description: "找到走过相似处境的人，读读他们真实的选择和经历。",
   applicationName: "PathLab",
   robots: { index: false, follow: false },
 };

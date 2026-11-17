@@ -15,6 +15,7 @@ import { deepSeekVisibleLength, recoverDeepSeekCanvasCalls } from "./deepseek-ca
 import { registerSources } from "./sources";
 import { parseQuestions, researchTools, searchTools } from "./tools";
 import { callSimulationTool, mainPrompt, simulationTools, snapshot } from "./simulation";
+import { callExperienceTool, experiencesPrompt, experienceTools } from "./experiences";
 
 const systemPrompt = [
   "你是 PathLab 的研究搭档，帮助用户把一个点子想清楚，发现新方向，并找到能改变判断的证据。",
@@ -31,6 +32,7 @@ const systemPrompt = [
 const modelBudget = 8;
 const availableTools = [...searchTools, ...researchTools];
 const mainTools = [...researchTools.filter(({ function: fn }) => fn.name === "ask_user_questions"), ...simulationTools];
+const findingTools = [searchTools.find(({ function: fn }) => fn.name === "search_zhihu")!, ...experienceTools];
 
 type Emit = (event: ProbeEvent) => void | Promise<void>;
 type ModelStart = Extract<ProbeEvent, { type: "model.start" }>;
@@ -95,7 +97,7 @@ function measureContext(input: { messages: ModelMessage[]; tools?: unknown },
 
 export async function callModel(settings: ReturnType<typeof llmSettings>, messages: ModelMessage[],
   run: Pick<ActiveRun, "modelCalls" | "reasoning" | "userTextLength">, emit: Emit, signal: AbortSignal,
-  mode: "research" | "simulation" | "structured" = "research", historyLength?: number,
+  mode: "research" | "simulation" | "experiences" | "structured" = "research", historyLength?: number,
   onStart?: (event: ModelStart) => Promise<void>) {
   limit("llm:all", 120, 3600);
   const { model, tokenField, endpoint, key, profile } = settings;
@@ -111,7 +113,7 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
     [tokenField]: profile.maxProbeTokens(reasoning?.id),
     ...profile.requestOptions(reasoning?.id),
     ...(mode !== "structured" && {
-      tools: mode === "simulation" ? mainTools : canAsk ? availableTools
+      tools: mode === "experiences" ? findingTools : mode === "simulation" ? mainTools : canAsk ? availableTools
         : availableTools.filter((tool) => tool.function.name !== "ask_user_questions"),
       tool_choice: toolsAvailable ? "auto" : "none",
     }),
@@ -130,7 +132,7 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
   };
   const contextBytes = historyLength === undefined ? undefined : measureContext(input, historyLength, run.userTextLength);
   const event: ModelStart = { type: "model.start", id, model, input, reasoning, contextBytes,
-    ...(mode === "simulation" && { role: "main" }) };
+    ...((mode === "simulation" || mode === "experiences") && { role: "main" }) };
   if (onStart) await onStart(event);
   else await emit(event);
   try {
@@ -176,8 +178,8 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
     const hasToolCalls = Array.isArray(rawMessage?.tool_calls) && rawMessage.tool_calls.length > 0;
     const recovered = recoverCanvas && !hasToolCalls && toolsAvailable && markup?.toolCalls.length ? markup.toolCalls : undefined;
     if (markup && !hasToolCalls && !recovered) {
-      throw new ApiError(502, "llm_tool_format", mode === "simulation"
-        ? "模型把工具调用写成了正文，预演工具未执行。"
+      throw new ApiError(502, "llm_tool_format", mode === "simulation" || mode === "experiences"
+        ? "模型把工具调用写成了正文，工具未执行。"
         : "模型把导图调用写成了正文，未能提交导图改动。");
     }
     if (finishReason === "length" && !recovered) {
@@ -254,11 +256,13 @@ async function callTool(call: ToolCall, modelId: string, conversation: Conversat
     const simulation = conversation.simulation;
     const scope = simulation ? undefined : searchScope(name);
     let output: unknown;
-    if (simulation && name !== "ask_user_questions") {
+    if (conversation.experiences && name !== "search_zhihu") {
+      output = callExperienceTool(name, conversation, fields);
+    } else if (simulation && name !== "ask_user_questions") {
       output = callSimulationTool(name, simulation, fields);
     } else if (scope) {
       const query = requiredText(fields?.query, 200, "查询词");
-      const results = await search(scope, query, 4, { signal });
+      const results = await search(scope, query, conversation.experiences ? 8 : 4, { signal });
       signal.throwIfAborted();
       output = registerSources(conversation.sources, results);
     } else if (name === "read_canvas") {
@@ -316,8 +320,9 @@ async function runToolBatch(calls: ToolCall[], batch: NonNullable<ActiveRun["too
       batch.index = end;
       continue;
     }
-    const { canvas, simulation } = conversation;
+    const { canvas, simulation, experiences } = conversation;
     const revision = simulation?.revision;
+    const experienceRevision = experiences?.revision;
     const result = await callTool(call, batch.modelId, conversation, run, emit, signal);
     if (!result) return false;
     batch.results.push(result);
@@ -329,6 +334,10 @@ async function runToolBatch(calls: ToolCall[], batch: NonNullable<ActiveRun["too
     if (simulation && revision !== simulation.revision) {
       await checkpoint();
       await emit({ type: "simulation.update", simulation: snapshot(simulation) });
+    }
+    if (experiences && experienceRevision !== experiences.revision) {
+      await checkpoint();
+      await emit({ type: "experiences.update", experiences });
     }
   }
   run.messages.push(...batch.results);
@@ -367,17 +376,18 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
       continue;
     }
     const simulation = conversation.simulation;
-    const context = simulation ? mainPrompt : canvasContext(conversation, run.focusNodeId);
+    const context = conversation.experiences ? experiencesPrompt : simulation ? mainPrompt : canvasContext(conversation, run.focusNodeId);
     const correction = "\n上次回复里的导图调用没有提交。请通过正式工具调用重试，用小批次提交。若无法调用工具，请用自然语言给出结论。";
     const messages: ModelMessage[] = [
-      { role: "system", content: retryToolFormat && !simulation ? context + correction : context }, ...previous, ...run.messages,
+      { role: "system", content: retryToolFormat && !simulation && !conversation.experiences ? context + correction : context }, ...previous, ...run.messages,
     ];
-    if (simulation && retryToolFormat) messages.push({ role: "user", content: "上条回复中的工具调用未被处理。请使用正式工具调用重试。" });
+    if ((simulation || conversation.experiences) && retryToolFormat) messages.push({ role: "user", content: "上条回复中的工具调用未被处理。请使用正式工具调用重试。" });
     run.modelCalls += 1;
     let result: Awaited<ReturnType<typeof callModel>>;
     try {
       const historyLength = simulation && run.userTextLength === undefined ? undefined : previous.length;
-      result = await callModel(settings, messages, run, emit, signal, simulation ? "simulation" : "research", historyLength, startModel);
+      result = await callModel(settings, messages, run, emit, signal,
+        conversation.experiences ? "experiences" : simulation ? "simulation" : "research", historyLength, startModel);
     } catch (error) {
       if (!(error instanceof ApiError) || error.code !== "llm_tool_format" || retryToolFormat || run.modelCalls >= modelBudget) throw error;
       retryToolFormat = true;
@@ -401,6 +411,6 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
     run.toolBatch = { modelId: id, results: [], index: 0 };
   }
   conversation.turns.push({ modelId: settings.id, messages: run.messages, historyIndex: conversation.history.length - 1 });
-  if (!conversation.simulation) conversation.turns = conversation.turns.slice(-4);
+  if (!conversation.simulation && !conversation.experiences) conversation.turns = conversation.turns.slice(-4);
   return "done";
 }

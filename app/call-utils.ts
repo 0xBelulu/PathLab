@@ -53,6 +53,8 @@ export function toolLabel(call: ToolCall) {
   if (call.name === "start_simulation") return "开始预演";
   if (call.name === "update_context") return "更新预演笔记";
   if (call.name === "read_path") return "读取一条路径";
+  if (call.name === "read_experiences") return "读取人物经历";
+  if (call.name === "edit_experiences") return "整理人物卡片";
   if (call.name === "read_canvas") return "读取导图";
   if (call.name === "edit_canvas") return "编辑导图";
   if (call.name === "rewrite_canvas") return "重写导图";

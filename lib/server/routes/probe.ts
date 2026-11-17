@@ -7,6 +7,7 @@ import { ConversationStore } from "../agent/conversation-store";
 import { serverEnvironment } from "../environment";
 import { validateQuestionAnswers } from "@/lib/server/agent/tools";
 import { mainContext, snapshot } from "@/lib/server/agent/simulation";
+import { experienceContext } from "@/lib/server/agent/experiences";
 import { hasCanvasNode } from "@/lib/server/agent/canvas";
 import { ApiError, errorResponse, json, ndjson, readJson, requiredText } from "@/lib/server/http";
 import { limit } from "@/lib/server/rate-limit";
@@ -48,9 +49,11 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
     throw new ApiError(400, "invalid_node", "找不到这条研究线索，请重新打开导图。");
   }
   limit(`probe:${session}`, 6, 60);
-  const conversation = existing ?? createConversation(session, operationId, input, mode === "simulation" ? mode : undefined);
+  const conversation = existing ?? createConversation(session, operationId, input,
+    mode === "simulation" || mode === "experiences" ? mode : undefined);
   const focusId = typeof nodeId === "string" ? nodeId : undefined;
-  const context = conversation.simulation ? mainContext(conversation.simulation, focusId) : "";
+  const context = conversation.experiences ? experienceContext(conversation.experiences)
+    : conversation.simulation ? mainContext(conversation.simulation, focusId) : "";
   const modelText = context ? input + "\n\n本轮工作台状态\n" + context : input;
   const run: ActiveRun = {
     modelId: settings.id, reasoning, messages: [{ role: "user", content: modelText }], modelCalls: 0,
@@ -115,7 +118,7 @@ export async function POST(request: Request, waitUntil?: (task: Promise<void>) =
             const last = archive.events.at(-1);
             if (event.type === "assistant.delta" && last?.type === "assistant.delta" && last.id === event.id) {
               archive.events[archive.events.length - 1] = { ...last, text: last.text + event.text };
-            } else if (event.type !== "canvas.update" && event.type !== "simulation.update") {
+            } else if (event.type !== "canvas.update" && event.type !== "simulation.update" && event.type !== "experiences.update") {
               archive.events.push({ ...event });
             }
             pending.push(event);
@@ -134,6 +137,7 @@ export async function POST(request: Request, waitUntil?: (task: Promise<void>) =
           try {
             send(started);
             if (conversation.simulation) await emit({ type: "simulation.update", simulation: snapshot(conversation.simulation) });
+            if (conversation.experiences) await emit({ type: "experiences.update", experiences: conversation.experiences });
             const status = await runProbe(conversation, run, settings, emit, signal,
               flush, () => store.active(conversation.id), emit);
             signal.throwIfAborted();

@@ -6,6 +6,8 @@ import {
 } from "@/lib/research-document";
 import { ApiError } from "../http";
 import { newSimulation, snapshot, type Simulation } from "./simulation";
+import { newExperiences } from "./experiences";
+import type { ExperienceCollection } from "@/lib/experiences";
 
 export type ToolCall = {
   id: string;
@@ -40,6 +42,7 @@ export type Conversation = {
   history: ConversationDetail["turns"];
   canvas: ResearchCanvas;
   simulation?: Simulation;
+  experiences?: ExperienceCollection;
   modelSelection?: ModelSelection;
   sources: Map<string, ResearchSource>;
   run?: ActiveRun;
@@ -49,11 +52,12 @@ export function assertIdle(conversation: Conversation) {
   if (conversation.busy) throw new ApiError(409, "conversation_busy", "这条研究正在运行。");
 }
 
-export function createConversation(session: string, id: string, idea: string, mode?: "simulation"): Conversation {
+export function createConversation(session: string, id: string, idea: string, mode?: "simulation" | "experiences"): Conversation {
   return {
     id, session, updatedAt: Date.now(), revision: 0, title: defaultResearchTitle(idea), busy: false,
     turns: [], history: [], canvas: emptyCanvas(idea), sources: new Map(),
     ...(mode === "simulation" && { simulation: newSimulation(idea) }),
+    ...(mode === "experiences" && { experiences: newExperiences(idea) }),
   };
 }
 
@@ -79,5 +83,6 @@ export function conversationDetail(conversation: Conversation, activeRunId?: str
     ...summarize(conversation), canvas: conversation.canvas, turns: history, modelSelection: selection,
     activeRunId,
     ...(conversation.simulation && { simulation: snapshot(conversation.simulation) }),
+    ...(conversation.experiences && { experiences: conversation.experiences }),
   };
 }

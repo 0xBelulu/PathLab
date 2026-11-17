@@ -12,7 +12,7 @@ export function registerSources(sources: Conversation["sources"], output: Search
     ...output,
     items: output.items.map((item) => {
       if (!item.url) return item;
-      const source = { scope: output.scope, title: item.title, author: item.author, url: item.url };
+      const source = { scope: output.scope, title: item.title, author: item.author, url: item.url, excerpt: item.summary };
       const ref = sourceRef(source);
       sources.set(ref, source);
       return { ...item, ref };

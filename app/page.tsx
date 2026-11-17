@@ -156,42 +156,42 @@ function Landing({ booting, login }: { booting: boolean; login: (key: FormDataEn
       <header className="entry-topbar">
         <div className="entry-brand">
           <a className="wordmark" href="/" aria-label="PathLab 首页">PathLab<span>.</span></a>
-          <span className="topbar-note">Decision simulation</span>
+          <span className="topbar-note">Experience discovery</span>
         </div>
-        <span className="topbar-note">Try a few paths before choosing one</span>
+        <span className="topbar-note">Someone has been here before</span>
       </header>
       <main className="entry-main">
         <section className="entry-copy">
           <p className="kicker entry-kicker">PATHLAB · 路径实验室</p>
           <h1 className="entry-title">
-            在做决定之前，<br />
-            先体验<span className="entry-mark">几种可能的走法</span>。
+            你正在犹豫的事，<br />
+            <span className="entry-mark">有人也曾经历过</span>。
           </h1>
           <p className="entry-intro">
-            输入一个正在犹豫的决定。PathLab 会先问清关键条件，再同时展开几条可能的路，
-            把知乎上的相似经历带进来——让你在真正选择之前，<strong>先看见每种走法的样子</strong>。
+            说说你现在的处境。PathLab 会去知乎寻找值得对照的人，
+            把他们真实发生过的选择和转折，整理成一张张<strong>可以打开阅读的经历卡片</strong>。
           </p>
           {booting ? <p className="entry-notice" role="status">正在打开工作台…</p> : <AccessForm login={login} />}
           <ul className="entry-points">
             <li>
               <span>01</span>
               <div>
-                <strong>先问清条件</strong>
-                <p>主 Agent 会先确认真正影响方向的条件，而不是急着给建议。</p>
+                <strong>说说你的处境</strong>
+                <p>一份外地工作、一段关系，或一个迟迟下不了的决定。</p>
               </div>
             </li>
             <li>
               <span>02</span>
               <div>
-                <strong>同时预演几条路</strong>
-                <p>每条路都有具体的下一幕，可以并行比较，也可以随时回到岔口。</p>
+                <strong>遇见有过相似经历的人</strong>
+                <p>看看他们当时面对什么，又经历了哪些没想到的变化。</p>
               </div>
             </li>
             <li>
               <span>03</span>
               <div>
-                <strong>带上真实经历</strong>
-                <p>从知乎找到相似处境的人，看看哪些能参考，哪些不能照搬。</p>
+                <strong>打开卡片，读读后来</strong>
+                <p>每段经历都有出处，可以沿着链接去看原文。</p>
               </div>
             </li>
           </ul>
@@ -199,30 +199,25 @@ function Landing({ booting, login }: { booting: boolean; login: (key: FormDataEn
         <aside className="entry-map" aria-hidden="true">
           <div className="entry-map-frame">
             <svg className="entry-map-svg" viewBox="0 0 420 560" fill="none">
-              <path className="route route-faint" d="M210 546V440" pathLength={1} />
-              <path className="route" d="M210 440C210 388 118 394 118 332V212" pathLength={1} />
-              <path className="route route-accent" d="M210 440C210 392 210 392 210 334V182" pathLength={1} />
-              <path className="route" d="M210 440C210 388 302 394 302 332V240" pathLength={1} />
-              <path className="route route-link" d="M126 224C170 154 262 154 294 236" pathLength={1} />
-              <circle className="route-pulse" cx="210" cy="546" r="4.5" />
-              <circle className="route-node" cx="210" cy="440" r="4" />
-              <circle className="route-node" cx="118" cy="198" r="7" />
-              <circle className="route-node route-node-accent" cx="210" cy="168" r="7" />
-              <circle className="route-node" cx="302" cy="226" r="7" />
-              <text className="route-num" x="70" y="196">01</text>
-              <text className="route-label" x="70" y="212">条件</text>
-              <text className="route-num" x="226" y="156">02</text>
-              <text className="route-label" x="226" y="172">分叉</text>
-              <text className="route-num" x="318" y="224">03</text>
-              <text className="route-label" x="318" y="240">经历</text>
+              <g transform="rotate(-9 210 280)"><rect x="53" y="100" width="264" height="335" rx="3" fill="#e8eddf" stroke="#b6c1a7" /></g>
+              <g transform="rotate(7 210 280)"><rect x="98" y="140" width="264" height="335" rx="3" fill="#f6e7d1" stroke="#ceb797" /></g>
+              <rect x="72" y="122" width="270" height="340" rx="3" fill="#fffdf5" stroke="#c8bfab" />
+              <text className="route-num" x="98" y="157">FIELD NOTES / 01</text>
+              <rect x="280" y="144" width="36" height="42" fill="#edf0e4" stroke="#8e9d7b" strokeDasharray="3 2" />
+              <text className="route-label" x="286" y="170">知乎</text>
+              <text className="route-label" x="98" y="236" style={{ fontSize: 24 }}>一段亲历，</text>
+              <text className="route-label" x="98" y="275" style={{ fontSize: 24 }}>一些没想到的后来。</text>
+              <path d="M98 309h190 M98 329h155 M98 349h170" stroke="#d6d0c1" />
+              <path d="M72 405h270" stroke="#d6d0c1" />
+              <text className="route-label" x="98" y="437">寄给此刻正在犹豫的你</text>
             </svg>
-            <p className="entry-map-caption">一张可以反复走的地图</p>
+            <p className="entry-map-caption">先认识他们，再想想自己</p>
           </div>
         </aside>
       </main>
       <footer className="entry-footer">
         <span>PathLab · 路径实验室</span>
-        <span>Every choice deserves a rehearsal</span>
+        <span>Someone has been here before</span>
       </footer>
     </div>
   );

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-PathLab is a Next.js 16 / React 19 demo of a Chinese-language decision-simulation app. `README.md` is the authoritative product/API guide (including probe request shapes); keep it in sync when behavior changes.
+PathLab is a Next.js 16 / React 19 demo of Chinese-language experience discovery, with legacy decision-simulation histories. `README.md` is the authoritative product/API guide (including probe request shapes); keep it in sync when behavior changes.
 
 ## Commands
 
@@ -13,12 +13,13 @@ npm.cmd run build
 npm.cmd run dev -- --ip 127.0.0.1
 npm.cmd run typecheck
 npm.cmd run test:canvas
+npm.cmd run smoke:probe -- --experiences --multi
 npm.cmd run smoke:probe -- --simulation --multi
 ```
 
 - There is no lint script, ESLint config, CI, or pre-commit hook; `typecheck` is the static gate, so run checks locally.
 - `smoke:probe` is self-contained. It starts mock LLM and Zhihu APIs, Wrangler Pages and an isolated local D1 under `.next/pathlab-smoke-*`. It uses generated keys and loopback only.
-- Without flags, `smoke:probe` exercises the legacy research flow. Use `--simulation` for the current product. `--multi` covers DeepSeek and Spark. Run a build before using `--serve` to keep a mock workbench running with a temporary personal key.
+- Without flags, `smoke:probe` exercises the legacy research flow. Use `--experiences` for the current card product and `--simulation` for old preview compatibility. `--multi` covers DeepSeek and Spark. Run a build before using `--serve` to keep a mock workbench running with a temporary personal key.
 - `smoke` targets an already running app and consumes real LLM and Zhihu quota. It reads `PATHLAB_ACCESS_KEY` from the shell or `.env.local`.
 
 ## Configuration
@@ -31,15 +32,17 @@ npm.cmd run smoke:probe -- --simulation --multi
 ## Architecture
 
 - The Next.js App Router builds a static shell. Pages Functions route `/api/*` to handlers under `lib/server/routes/`. Conversation APIs use the account from the signed `pathlab_session` cookie.
-- `app/workbench.tsx` is the client shell. `simulation-workspace.tsx` renders the current simulation; `research-workspace.tsx` + `idea-canvas.tsx` are the legacy research UI. `client-api.ts` parses probe NDJSON.
+- `app/workbench.tsx` is the client shell. `experience-gallery.tsx` renders current person postcards and saved details. `simulation-workspace.tsx` renders old simulations; `research-workspace.tsx` + `idea-canvas.tsx` are the legacy research UI. `client-api.ts` parses probe NDJSON.
 - `lib/server/agent/` is the agent runtime:
   - `run.ts`: model/tool loop, max 8 model calls per run; streams `probe-events`.
   - `conversations.ts` and `conversation-store.ts`: conversation types, account-scoped D1 history, runtime checkpoints and operation leases.
   - `simulation.ts`: prompts, tool schemas, simulation state; `simulation-jobs.ts`: branch expansion, Zhihu search, comparison.
+  - `experiences.ts`: current finding prompt, read/edit tools, source-bound cards and details. `personLabel` is the source-grounded card caption; `tags` are up to three factual labels. Shared client types are in `lib/experiences.ts`. Older records can omit both fields.
   - `canvas.ts`: legacy line-numbered canvas editing.
-- Two flows coexist and the server dispatches on `conversation.simulation`. New UI chats send `mode: "simulation"` on the first `/api/probe`; omitting it creates the legacy research flow. Old conversations without simulation state still open in the research workspace.
+- Three flows coexist. New UI chats send `mode: "experiences"` on the first `/api/probe`; `conversation.experiences` uses one main agent with `search_zhihu`, `read_experiences`, `edit_experiences`. Source refs bind authors, URLs and untruncated provider ContentText on the server. Clicking a card reads saved details without a model call. `mode: "simulation"` retains old simulations; omitting mode creates the legacy research flow. Keep old histories readable.
 - The browser reads IndexedDB first and syncs the account history from D1. The service worker caches the public shell for offline startup. D1 stores full history and durable checkpoints. Search cache and rate limits are per isolate.
-- Probe endpoints return NDJSON. `run.start` carries `conversationId`/`runId`; `run.waiting` pauses for answers and is resumed by POSTing `{conversationId, questionId, answers}` to the same `/api/probe`; `DELETE` with `conversationId`/`runId` stops a run. In `/api/probe`, all events except `canvas.update` / `simulation.update` are archived for replay.
+- Name cards show stable fictional line avatars from `public/avatars/`, captions and tags. Hover/focus reveals the summary in place; touch previews first and opens detail on a second tap. Raw author nicknames belong in detail attribution. Avatar assets are included in the offline shell cache.
+- Probe endpoints return NDJSON. `run.start` carries `conversationId`/`runId`; `run.waiting` pauses for legacy answers and is resumed by POSTing `{conversationId, questionId, answers}` to the same `/api/probe`; `DELETE` with `conversationId`/`runId` stops a run. In `/api/probe`, all events except `canvas.update` / `simulation.update` / `experiences.update` are archived for replay. Collections are stored separately in D1 state.
 - Each conversation accepts one operation at a time. An expansion uses the choice ID as the child node ID and still runs scene generation alongside Zhihu search.
 - User-facing copy and agent prompts are Chinese (`zh-CN`); keep new strings consistent with that.
 
@@ -54,3 +57,4 @@ npm.cmd run smoke:probe -- --simulation --multi
 - `test:canvas` tests only `lib/canvas-viewport.ts` and transpiles it via TypeScript because it is dependency-free. It cannot import server/app modules; add a separate `node:test` harness for other code.
 - `scripts/probe-smoke.mjs` copies Functions, server code, migrations and Wrangler configuration into an isolated test project. It uses the production static output for `--serve`.
 - `scripts/simulation-fixture.mjs` asserts exact prompt prefixes, tool lists, event shapes, and text. Prompt/tool/API changes usually require fixture updates, and `npm run smoke:probe -- --simulation --multi` is the acceptance check.
+- `scripts/experiences-fixture.mjs` covers card CRUD, source binding, long content, progressive updates and persistence. Current acceptance is `npm run smoke:probe -- --experiences --multi`; also run the old simulation check when shared runtime changes.

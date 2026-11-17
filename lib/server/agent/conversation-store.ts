@@ -11,7 +11,7 @@ type Row = {
 type Part = { section: string; ordinal: number; body: string };
 type StoredSimulation = NonNullable<Conversation["simulation"]>;
 type Entries<T> = T extends Map<infer K, infer V> ? [K, V][] : never;
-type State = Pick<Conversation, "canvas" | "modelSelection" | "run"> & {
+type State = Pick<Conversation, "canvas" | "modelSelection" | "run" | "experiences"> & {
   sources: Entries<Conversation["sources"]>;
   simulation?: Pick<StoredSimulation, "seed" | "revision" | "noteVersion" | "traces"> & {
     nodes: Entries<StoredSimulation["nodes"]>;
@@ -25,9 +25,9 @@ const partSize = 64 * 1024;
 const columns = "id, title, updated_at, revision, active_run, lease_until, waiting";
 
 function serializeState(conversation: Conversation, waiting?: ActiveRun) {
-  const { canvas, modelSelection, sources, simulation } = conversation;
+  const { canvas, modelSelection, sources, simulation, experiences } = conversation;
   return JSON.stringify({
-    canvas, modelSelection, sources: [...sources], run: waiting,
+    canvas, modelSelection, sources: [...sources], run: waiting, ...(experiences && { experiences }),
     ...(simulation && { simulation: {
       seed: simulation.seed, revision: simulation.revision, noteVersion: simulation.noteVersion,
       traces: simulation.traces, nodes: [...simulation.nodes], notes: [...simulation.notes],

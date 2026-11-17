@@ -1,5 +1,6 @@
 import type { ModelSelection, ReasoningOption } from "./model-options";
 import type { SimulationView } from "./simulation";
+import type { ExperienceCollection } from "./experiences";
 import type { PendingQuestions, ResearchCanvas } from "./research-document";
 
 export type ProbeError = { code: string; message: string };
@@ -22,6 +23,7 @@ export type ProbeEvent =
   | { type: "tool.finish"; id: string; output?: unknown; error?: ProbeError; durationMs: number }
   | { type: "canvas.update"; canvas: ResearchCanvas }
   | { type: "simulation.update"; simulation: SimulationView }
+  | { type: "experiences.update"; experiences: ExperienceCollection }
   | ({ type: "run.waiting"; elapsedMs?: number } & PendingQuestions)
   | { type: "run.end"; elapsedMs?: number }
   | { type: "run.stopped"; elapsedMs?: number }
@@ -38,6 +40,7 @@ export type ConversationSummary = {
 export type ConversationDetail = ConversationSummary & {
   canvas: ResearchCanvas;
   simulation?: SimulationView;
+  experiences?: ExperienceCollection;
   modelSelection?: ModelSelection;
   activeRunId?: string;
   turns: { message: string; events: ProbeEvent[] }[];

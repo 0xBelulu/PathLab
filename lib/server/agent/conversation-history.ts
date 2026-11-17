@@ -27,11 +27,11 @@ function interruptedMessages({ message, events }: ConversationDetail["turns"][nu
   }
   for (const { name, input } of tools.values()) {
     messages.push({ role: "user", content: "【工具结果尚未确认】\n" + JSON.stringify({ name, input }) +
-      "\n执行在返回结果前中断，继续前先核对当前画布和笔记。" });
+      "\n执行在返回结果前中断，继续前先核对当前人物卡片、画布或笔记。" });
   }
   const terminal = events.at(-1);
   messages.push({ role: "user", content: "【上轮运行未完成】\n" + JSON.stringify(terminal) +
-    "\n以上是已保存的对话进度。保留用户已提交的条件和答案，结合当前画布、画像和工具执行记录继续。回复可能停在半句，完成的写入已生效。" });
+    "\n以上是已保存的对话进度。保留用户已提交的条件和答案，结合当前人物卡片或旧版画布、画像及工具执行记录继续。回复可能停在半句，完成的写入已生效。" });
   return messages;
 }
 
