@@ -223,7 +223,24 @@ function AssistantMessage({ text, streaming }: { text: string; streaming?: boole
   );
 }
 
-const example = "我拿到了很想要的外地工作，周五前得答复。伴侣刚在现在的城市找到一份喜欢的工作。如果我接下，至少一年只能异地。";
+const examples = [
+  {
+    label: "去外地工作，还是留在爱的人身边",
+    draft: "我拿到了很想要的外地工作，周五前得答复。伴侣刚在现在的城市找到一份喜欢的工作。如果我接下，至少一年只能异地。",
+  },
+  {
+    label: "三十岁，要不要辞职去读研",
+    draft: "我二十九岁，做运营七年，升不上去也走不掉。想辞职读全日制研究生，又怕毕业时年纪更大、工作更难找。存款大概够撑三年。",
+  },
+  {
+    label: "留在大城市，还是回老家",
+    draft: "在北京工作六年，房租每年都涨，父母年纪大了希望我回去。老家有现成的工作机会，但收入要打对折，也怕回去就再也出不来了。",
+  },
+  {
+    label: "做了五年本行，要不要转行",
+    draft: "我做行政五年，工资一直没什么变化，最近在自学设计。想辞职转行，又担心作品集不够、投出去没人要，也不确定该不该先考证。",
+  },
+];
 
 function ReasoningPicker({ options, value, disabled, onChange }: {
   options: ModelOptions;
@@ -292,6 +309,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const configuredModel = modelCatalog.models.find(({ id }) => id === modelCatalog.defaultId) ?? modelCatalog.models[0];
   const [chat, dispatch] = useReducer(reduceChat, { turns: [] });
   const [draft, setDraft] = useState("");
+  const [exampleIndex, setExampleIndex] = useState(0);
   const [selection, setSelection] = useState(() => configuredModel ? configuredSelection(configuredModel) : undefined);
   const [preferencesReady, setPreferencesReady] = useState(false);
   const browserSelection = useRef<ModelSelection | undefined>(selection);
@@ -1134,11 +1152,20 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                 : <button className="secondary" type="button" disabled={checkingConnection} onClick={onReconnect}>{checkingConnection ? "正在连接…" : "重新连接"}</button>)}
             </div>}
             {!inResearch && !opening && <>
-              <button className="example-button" type="button" onClick={() => { setDraft(example); inputRef.current?.focus(); }}>
-                <span className="example-label">试试一个例子</span>
-                <span className="example-text">去外地工作，还是留在爱的人身边</span>
-                <Icon name="arrow" size={14} />
-              </button>
+              <div className="example-bar">
+                <button className="example-button" type="button"
+                  onClick={() => { setDraft(examples[exampleIndex].draft); inputRef.current?.focus(); }}>
+                  <span className="example-label">试试一个例子</span>
+                  <span className="example-text" aria-live="polite">{examples[exampleIndex].label}</span>
+                  <Icon name="arrow" size={14} />
+                </button>
+                <button className="example-shuffle" type="button" aria-label="换一个例子"
+                  onClick={() => {
+                    const next = (exampleIndex + 1) % examples.length;
+                    setDraft((current) => current === examples[exampleIndex].draft ? examples[next].draft : current);
+                    setExampleIndex(next);
+                  }}>换一换</button>
+              </div>
               <p className="empty-note">找到相似的人 · 读真实经历 · 看原文</p>
             </>}
             {preferencesReady && (!model || invalidReasoning || !zhihuReady) && <p className="muted setup-hint">

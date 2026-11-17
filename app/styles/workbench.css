@@ -542,27 +542,54 @@ details[open] > summary > .expand-icon { transform: rotate(90deg); }
 .composer-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 12px 8px 0; color: var(--ink-faint); font-size: .85rem; }
 .composer-status p { margin: 0; }
 
-.example-button {
+.example-bar {
+  display: flex;
+  align-items: stretch;
   width: 100%;
-  max-width: 570px;
-  margin: 15px auto 0;
-  padding: 12px 16px;
+  margin: 15px 0 0;
   border: 1px dashed var(--line-strong);
   border-radius: 14px;
+  transition: border-color var(--dur-2) var(--ease-out), background-color var(--dur-2) var(--ease-out);
+}
+.example-bar:hover {
+  border-color: var(--accent);
+  background: var(--paper-raised);
+}
+.example-button {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 14px 0 0 14px;
   background: transparent;
   color: var(--ink-soft);
   font-size: .84rem;
   text-align: start;
 }
 .example-button:hover:not(:disabled) {
-  border-color: var(--accent);
-  background: var(--paper-raised);
+  background: transparent;
   color: var(--ink);
-  box-shadow: var(--shadow-sm);
+}
+.example-shuffle {
+  flex: none;
+  padding: 0 14px;
+  border: 0;
+  border-inline-start: 1px solid var(--line);
+  border-radius: 0 13px 13px 0;
+  background: transparent;
+  color: var(--ink-faint);
+  font-family: var(--font-mono);
+  font-size: .61rem;
+  letter-spacing: .08em;
+  transition: color var(--dur-2) var(--ease-out), background-color var(--dur-2) var(--ease-out);
+}
+.example-shuffle:hover:not(:disabled) {
+  background: var(--paper-sunken);
+  color: var(--ink);
 }
 .example-label { flex: none; color: var(--accent); font-family: var(--font-mono); font-size: .61rem; letter-spacing: .12em; text-transform: uppercase; }
 .example-text { flex: 1; min-width: 0; text-align: start; }
-.example-button > svg { transition: transform var(--dur-2) var(--ease-out); }
+.example-button > svg { flex: none; transition: transform var(--dur-2) var(--ease-out); }
 .example-button:hover > svg { transform: translateX(3px); }
 
 .agent-status-scroll {
@@ -849,6 +876,7 @@ details[open] > summary > .expand-icon { transform: rotate(90deg); }
   .model-picker { max-width: 150px; }
   .reasoning-trigger { min-width: 10.5em; }
   .example-button { padding: 11px 13px; }
+  .example-shuffle { padding: 0 11px; }
   .example-label { display: none; }
   .empty-intro { margin-bottom: 22px; }
   .empty-note { font-size: .68rem; }
