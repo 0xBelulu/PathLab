@@ -1,4 +1,5 @@
 export type ExperienceSection = { heading: string; text: string };
+export type ExperienceGender = "male" | "female" | "unknown";
 
 export type ExperienceSource = {
   ref: string;
@@ -11,7 +12,9 @@ export type ExperienceSource = {
 export type Experience = {
   id: string;
   title: string;
+  nickname?: string;
   personLabel?: string;
+  gender?: ExperienceGender;
   tags?: string[];
   identity: string;
   summary: string;
@@ -21,6 +24,10 @@ export type Experience = {
 };
 
 export type ExperienceCollection = { query: string; revision: number; items: Experience[] };
+
+export function experienceName(item: Pick<Experience, "nickname" | "personLabel" | "title">) {
+  return item.nickname || item.personLabel || item.title;
+}
 
 export type ExperienceChange = {
   operation: "add" | "update" | "remove";

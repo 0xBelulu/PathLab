@@ -46,15 +46,23 @@ npm.cmd run dev -- --ip 127.0.0.1
 
 新研究由一个经历寻找 Agent 完成，只有 `search_zhihu`、`read_experiences` 和 `edit_experiences` 三个工具。检索每次最多取 8 条，材料不足可换词补搜。优先筛选明确的亲历，不将作者昵称套给其转述的他人，不按同名合并人物，不预设固定数量或固定选择方向。
 
-人物名片保留明信片纸感、三色配色、双层细边、衬线字和轻微错落。卡片顶部左侧为淡色 `FIELD NOTES`，右侧为小号编号；“整理自知乎”集中在卡片组上方展示一次。首层仅展示线描头像、`personLabel` 处境称呼和最多三个 `tags`，作者昵称在详情署名中展示。鼠标悬浮或键盘聚焦时，在原卡固定区域内切换为短摘要，整张卡片的大小与排布不变；移开或按 Escape 可收起。点击或按 Enter 阅读完整经历。触屏第一次轻触预览，第二次打开详情。返回名片保留原滚动位置与焦点。
+人物名片保留明信片纸感、三色配色、双层细边、衬线字和轻微错落。卡片顶部左侧为淡色 `FIELD NOTES`，右侧为小号编号；“整理自知乎”集中在卡片组上方展示一次。首层展示线描头像、LLM 生成的简短阅读昵称 `nickname`、一句处境说明 `personLabel` 和最多三个 `tags`。阅读昵称与原作者网名分开；原网名只在详情的「原文作者」署名中展示。鼠标悬浮或键盘聚焦时，在原卡固定区域内切换为短摘要，整张卡片的大小与排布不变；移开或按 Escape 可收起。点击或按 Enter 阅读完整经历。触屏第一次轻触预览，第二次打开详情。返回名片保留原滚动位置与焦点。
 
-`read_experiences({})` 返回当前卡片大纲（`id`、故事标题、处境称呼、标签、背景、摘要、`sourceRef`）及集合版本。传 `ids:["卡片 ID"]` 返回指定卡片、完整经历段落和来源材料，未命中项在 `missing` 中返回。
+`read_experiences({})` 返回当前卡片大纲（`id`、故事标题、阅读昵称、处境说明、`gender`、标签、背景、摘要、`sourceRef`）及集合版本。传 `ids:["卡片 ID"]` 返回指定卡片、完整经历段落和来源材料，未命中项在 `missing` 中返回。后续请求的工作台状态也包含昵称与稳定 ID，用户说「再看看阿舟」时模型可以定位原卡；昵称默认沿用，不无故重命名，不同来源避免重名，不能按昵称合并人物。
 
-`edit_experiences` 支持 `add`、`update`、`remove` 三个数组，可分批写入。新增每项包含 `sourceRef`、`title`、`personLabel`、`tags`、可选的 `identity`、`summary`、`relevance` 和非空的 `sections:[{heading,text}]`。`title` 是详情页的故事标题；`personLabel` 是 LLM 根据来源概括的简短处境称呼，如「新婚后去省城的人」，不用作者昵称或虚构姓名。`tags` 只选原文明确的事实，通常两个、最多三个；信息不足可传空数组，空白和重复标签会规范化。`summary` 建议 45–80 个汉字，只抓一个具体细节或转折，完整经过留在详情中。旧数据缺少处境称呼时使用已有故事标题显示，缺少标签时不补造，不需要调用模型才能打开历史。
+`edit_experiences` 支持 `add`、`update`、`remove` 三个数组，可分批写入。新增每项包含 `sourceRef`、`title`、`nickname`、`personLabel`、`tags`、可选的 `gender` / `identity`、`summary`、`relevance` 和非空的 `sections:[{heading,text}]`。`nickname` 通常 2–4 个汉字，如「阿舟」「小禾」「阿岚」，是阅读代称，不是作者网名或真实姓名。`title` 是详情页的故事标题；`personLabel` 是 LLM 根据来源概括的 6–14 字处境说明，如「工作七年后辞职读研」，不必写成「xxx 的人」。`tags` 只选原文明确的事实，通常两个、最多三个；信息不足可传空数组，空白和重复标签会规范化。`summary` 建议 45–80 个汉字，只抓一个具体细节或转折，完整经过留在详情中。旧数据缺少昵称时回退到处境说明或故事标题，缺少标签时不补造，不需要调用模型才能打开历史。
+
+名片字段示例（省略了工具调用中其余必需的经历和来源字段，示例事实不可照抄）：
+
+```json
+{"nickname":"阿舟","personLabel":"新婚后每月往返两座城","gender":"unknown","tags":["每月见面","两地工作"]}
+```
+
+`gender` 只用于匹配插画，推荐 `male` / `female` / `unknown`。LLM 可依据来源对当事人本人的可靠描述判断，不从网名、阅读昵称、职业或伴侣性别猜测。它不是必填项；省略时保留已有值，新卡默认 `unknown`。显式空字符串、`null`、「不清楚」「不知道」及其他未识别值均规范为 `unknown`，不会因头像提示缺失而拒绝卡片。部分更新和省略昵称或性别的旧形状重复新增均保留已存的昵称与性别。
 
 修改项必须提供 `id`，只需传变更字段；删除为 ID 数组。ID 由服务端生成；重复新增同一来源会更新原卡并保留 ID。一个来源只对应一张卡，修改不能与另一张卡的来源重复。无效项略过并返回 `warnings`，同批有效操作保留；数组格式错误则整批不执行。返回的 `changes` 逐项记录实际 `operation`（`add` / `update` / `remove`）、`status`（`success` / `skipped`）、操作当时的 `label`，以及成功项的 `id`、修改项实际变化的 `fields` 或跳过原因 `message`。重复新增按实际修改记录；删除仍保留原处境称呼。回执随调用事件保存，旧回执仅有 ID 列表时显示可确认的成功数量，不猜测 ID 与输入项的对应关系。旧形状的有效新增仍可恢复保存，展示使用兼容回退。
 
-头像是预先生成的虚拟线描素材，由来源 ref 稳定分配，不根据叙述猜测作者长相，也不为悬浮或点击增加模型请求。素材及生成说明在 `public/avatars/`；三张 PNG 均包含在离线公开壳缓存中。名片旁统一标明「插画头像，非本人形象」。
+头像是预先准备的虚拟线描素材：`male` 在两张短发插画中按来源 ref 稳定分配，`female` 使用齐肩发插画，未知或旧数据缺少性别时使用中性 SVG。头像不代表本人长相，也不为悬浮或点击增加模型请求。素材及生成说明在 `public/avatars/`；PNG 与 SVG 均包含在离线公开壳缓存中。名片旁统一标明「昵称为代称，头像为插画」。
 
 来源必须是实际知乎检索注册的 `ref`，且包含来源材料。作者、链接和摘录由服务端绑定。卡片和详情一起保存，点击只打开已有内容；返回卡片保留阅读前的位置。来源中的年龄、性别、职业、地点和后续不完整时不补造。搜索返回的 `ContentText` 不再本地截断，完整保留接口实际返回的内容；它未必是原文全文，详情只能整理已有材料。已保存的卡片、来源和调用轨迹随 D1 历史和本机缓存恢复。增删改只改变展示卡片，不删除已检索来源。
 
@@ -139,7 +147,7 @@ npm.cmd run smoke
 
 主流程的 `model.start` 事件包含实际发送给模型的请求正文 `input` 和可选的 `contextBytes`。后者记录 `system`、`history`、`user`、`workbench`、`exchange` 和 `tools` 各段的 JSON 字节数。两者随调用事件一同归档。
 
-人物卡模式返回 `experiences.update`，其 `experiences` 为 `{query,revision,items}`。每项含稳定 `id`、`title`、新名片的 `personLabel` / `tags`、`identity`、`summary`、`relevance`、`sections` 和服务端绑定的 `source:{ref,title,author,url,excerpt}`。旧数据可能缺少 `personLabel` / `tags`。`GET /api/conversations?id=…` 的详情同样包含 `experiences`，用于历史与离线恢复。集合更新独立保存在状态中，不重复归档到调用事件；模型和工具的实际输入输出全部归档。继续同一研究只传 `conversationId` 与消息，无需重传 mode。
+人物卡模式返回 `experiences.update`，其 `experiences` 为 `{query,revision,items}`。每项含稳定 `id`、`title`、新名片的 `nickname` / `personLabel` / `gender` / `tags`、`identity`、`summary`、`relevance`、`sections` 和服务端绑定的 `source:{ref,title,author,url,excerpt}`。旧数据可能缺少这些名片字段。`GET /api/conversations?id=…` 的详情同样包含 `experiences`，用于历史与离线恢复。集合更新独立保存在状态中，不重复归档到调用事件；模型和工具的实际输入输出全部归档。继续同一研究只传 `conversationId` 与消息，无需重传 mode。
 
 ## 部署给评委
 

@@ -25,7 +25,7 @@ const { parseModelJson } = require("../lib/server/agent/model-json.ts");
 const { callSimulationTool, newSimulation, parseScene, snapshot } = require("../lib/server/agent/simulation.ts");
 const { parseQuestions, validateQuestionAnswers } = require("../lib/server/agent/tools.ts");
 const { createConversation } = require("../lib/server/agent/conversations.ts");
-const { callExperienceTool } = require("../lib/server/agent/experiences.ts");
+const { callExperienceTool, experienceContext } = require("../lib/server/agent/experiences.ts");
 const { registerSources } = require("../lib/server/agent/sources.ts");
 const { expandChoice, compareExperience } = require("../lib/server/agent/simulation-jobs.ts");
 const { runProbe } = require("../lib/server/agent/run.ts");
@@ -35,7 +35,7 @@ const { HistoryPanel } = require("../app/research-workspace.tsx");
 const { api, readProbe } = require("../app/client-api.ts");
 const localHistory = require("../app/local-history.ts");
 const { Workbench, InlineCall } = require("../app/workbench.tsx");
-const { ExperienceGallery } = require("../app/experience-gallery.tsx");
+const { ExperienceGallery, experienceAvatar } = require("../app/experience-gallery.tsx");
 const { AgentStatus } = require("../app/trace-inspector.tsx");
 const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
@@ -155,15 +155,65 @@ test("person labels and fact tags survive partial edits without overwriting the 
   assert.deepEqual(conversation.experiences.items[0].tags, [], "explicitly clearing tags is supported");
 });
 
-test("name cards keep real nicknames out of the first layer and render older saved cards", () => {
+test("reading nicknames and optional gender persist across edits, reads and source upserts", () => {
+  const conversation = createConversation("owner", crypto.randomUUID(), "读取昵称", "experiences");
+  const { items: [{ ref }] } = registerSources(conversation.sources, { scope: "zhihu", hasMore: false, items: [{
+    id: "nicknamed", title: "来源", summary: "当事人说自己是男性，每月往返两座城。", url: "https://example.com/nickname", author: "作者的原网名",
+  }] });
+  const card = { sourceRef: ref, title: "每月往返的经历", nickname: " 阿舟 ", personLabel: "每月往返两座城", gender: " male ",
+    tags: [], summary: "当事人往返两地。", relevance: "相似处境。", sections: [{ heading: "当时", text: "当事人去了外地工作。" }] };
+  const saved = callExperienceTool("edit_experiences", conversation, { add: [card] });
+  const id = saved.added[0];
+  assert.equal(saved.changes[0].label, "阿舟");
+  assert.equal(conversation.experiences.items[0].nickname, "阿舟");
+  assert.equal(conversation.experiences.items[0].gender, "male");
+  assert.equal(conversation.experiences.items[0].source.author, "作者的原网名");
+  assert.match(experienceContext(conversation.experiences), /"nickname":"阿舟"/);
+  const outline = callExperienceTool("read_experiences", conversation).items[0];
+  assert.equal(outline.nickname, "阿舟");
+  assert.equal(outline.gender, "male");
+  callExperienceTool("edit_experiences", conversation, { update: [{ id, summary: "更新摘要。" }] });
+  const { nickname: _nickname, gender: _gender, ...olderAdd } = card;
+  callExperienceTool("edit_experiences", conversation, { add: [olderAdd] });
+  assert.equal(conversation.experiences.items[0].nickname, "阿舟", "upserts without presentation fields preserve the saved name");
+  assert.equal(conversation.experiences.items[0].gender, "male");
+  for (const gender of [null, "", "unknown", "不清楚", "不知道", "unexpected", {}, 0]) {
+    const result = callExperienceTool("edit_experiences", conversation, { update: [{ id, gender }] });
+    assert.equal(result.warnings, undefined, "an optional avatar hint must not reject an otherwise valid edit");
+    assert.equal(conversation.experiences.items[0].gender, "unknown");
+    assert.equal(conversation.experiences.items[0].nickname, "阿舟");
+  }
+  callExperienceTool("edit_experiences", conversation, { update: [{ id, gender: "FEMALE", nickname: "小禾" }] });
+  const read = callExperienceTool("read_experiences", conversation, { ids: [id] }).items[0];
+  assert.equal(read.gender, "female");
+  assert.equal(read.nickname, "小禾");
+  assert.equal(read.source.author, "作者的原网名");
+  const removed = callExperienceTool("edit_experiences", conversation, { remove: [id] });
+  assert.equal(removed.changes[0].label, "小禾");
+  assert.equal(saved.changes[0].label, "阿舟", "renaming does not rewrite earlier receipts");
+});
+
+test("avatars respect gender hints and unknown or older records use a neutral illustration", () => {
+  assert.equal(experienceAvatar("source-one", "female"), "/avatars/line-bob.png");
+  for (const ref of ["source-one", "source-two", "source-three"]) {
+    assert.match(experienceAvatar(ref, "male"), /line-(glasses|waves)\.png$/);
+    assert.equal(experienceAvatar(ref, "male"), experienceAvatar(ref, "male"));
+    assert.equal(experienceAvatar(ref, "unknown"), "/avatars/line-neutral.svg");
+    assert.equal(experienceAvatar(ref), "/avatars/line-neutral.svg");
+  }
+});
+
+test("name cards separate generated nicknames from source handles and render older saved cards", () => {
   const base = { id: "legacy", title: "旧版保存的经历标题", identity: "已知背景", summary: "保存的摘要。", relevance: "相关性。",
     sections: [{ heading: "当时", text: "来源材料。" }], source: { ref: "saved-source", author: "突兀的原始昵称", title: "来源", url: "https://example.com/saved", excerpt: "摘录" } };
   const legacy = renderToStaticMarkup(React.createElement(ExperienceGallery, { collection: { query: "问题", revision: 1, items: [base] }, running: false, failed: false }));
   assert.match(legacy, /旧版保存的经历标题/);
   assert.doesNotMatch(legacy, /突兀的原始昵称/);
   const current = renderToStaticMarkup(React.createElement(ExperienceGallery, { collection: { query: "问题", revision: 2,
-    items: [{ ...base, personLabel: "靠请假凑见面的人", tags: ["280 公里", "休息日错开"] }] }, running: false, failed: false }));
-  assert.match(current, /靠请假凑见面的人/);
+    items: [{ ...base, nickname: "小禾", personLabel: "靠请假凑见面", gender: "female", tags: ["280 公里", "休息日错开"] }] }, running: false, failed: false }));
+  assert.match(current, /class="postcard-title">小禾/);
+  assert.match(current, /class="postcard-description">靠请假凑见面/);
+  assert.match(current, /line-bob\.png/);
   assert.match(current, /280 公里/);
   assert.doesNotMatch(current, /突兀的原始昵称|旧版保存的经历标题/);
   assert.match(current, /aria-expanded="false"/);
@@ -180,7 +230,7 @@ test("card edits show named actions and confirmed outcomes instead of raw JSON",
     { operation: "add", status: "skipped", label: "没有来源的人", message: "缺少实际检索来源" },
   ] } });
   assert.match(completed, /<details><summary class="inline-call-row"/);
-  for (const value of ["新建 1 张", "修改 1 张", "删除 1 张", "新婚后去外地的人", "重新安排见面的人", "为伴侣留下的人", "成功", "未成功", "已更新：处境称呼、标签", "缺少实际检索来源"]) assert.ok(completed.includes(value), value);
+  for (const value of ["新建 1 张", "修改 1 张", "删除 1 张", "新婚后去外地的人", "重新安排见面的人", "为伴侣留下的人", "成功", "未成功", "已更新：处境说明、标签", "缺少实际检索来源"]) assert.ok(completed.includes(value), value);
   assert.doesNotMatch(completed, /<pre>|调用参数|工具返回|saved-card|edited-card|new-card/);
   assert.match(render({}, false), /处理中/);
   assert.match(render({}), /未确认/);

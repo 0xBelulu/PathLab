@@ -2,11 +2,14 @@
 
 These are fictional decorative illustrations, not portraits of the people whose stories appear in the app. The gallery labels them as illustrations. Source authors are credited separately in the experience detail.
 
-The three transparent PNG assets were generated with the built-in image generation tool and selected during the November 17, 2026 design discussion. The UI selects an asset deterministically from the registered source ref; reordering, editing or reopening a card does not reassign its avatar. All three are included in the public-shell offline cache.
+The three transparent PNG assets were generated with the built-in image generation tool and selected during the November 17, 2026 design discussion. A fourth, code-authored SVG provides a neutral fallback. The UI uses the optional saved gender hint, then the registered source ref to select a stable illustration. Reordering or reopening a card does not reassign it; editing the gender hint can change the illustration. All four are included in the public-shell offline cache.
 
-- `line-glasses.png`: short hair and round glasses.
-- `line-waves.png`: short wavy hair.
-- `line-bob.png`: a simple bob silhouette.
+- `line-glasses.png`: short hair and round glasses; one male presentation variant.
+- `line-waves.png`: short wavy hair; another male presentation variant.
+- `line-bob.png`: a simple bob silhouette; the female presentation variant.
+- `line-neutral.svg`: minimal neutral line portrait, used for unknown or missing gender. Authored directly as SVG, without a generation request.
+
+These are presentation choices, not claims that hairstyles determine gender. The backend model should use reliable source context for the optional hint and leave it unknown when unclear. Reading nicknames are generated separately and do not determine the portrait.
 
 Final generation/edit prompt (applied to three fictional portrait variants):
 

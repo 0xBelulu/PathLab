@@ -32,10 +32,13 @@
 .postcard-portrait::before { content: ""; position: absolute; inset: 12px; border: 1px solid #9c9b8028; border-radius: 50%; background: #ffffff35; }
 .postcard-avatar { position: relative; display: block; width: 113px; height: 113px; object-fit: contain; user-select: none; }
 .postcard-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 100%; color: #333c31; font: 500 clamp(21px, 1.8vw, 25px)/1.45 var(--font-serif-cn); letter-spacing: -.025em; text-align: center; overflow-wrap: anywhere; text-wrap: balance; }
+.postcard-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 100%; margin-top: 7px; color: var(--ink-faint); font-size: 12px; line-height: 1.65; text-align: center; text-wrap: balance; }
 .postcard-tags { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px 7px; margin-top: 15px; max-width: 100%; }
 .postcard-tags > span { padding: 3px 8px; border: 1px solid #9c9b8026; border-radius: 3px; background: #ffffff40; color: var(--card-ink); font-size: 10px; line-height: 1.65; overflow-wrap: anywhere; }
 .postcard-preview { align-items: stretch; justify-content: flex-start; padding: 14px 1px 10px; opacity: 0; transform: translateY(5px); pointer-events: none; }
 .postcard-preview-person { display: flex; align-items: center; gap: 11px; min-height: 44px; padding-bottom: 13px; margin-bottom: 14px; border-bottom: 1px dashed #9c9b8040; color: var(--card-ink); font: 500 17px/1.55 var(--font-serif-cn); }
+.postcard-preview-person > span { min-width: 0; }
+.postcard-preview-person small { display: block; color: var(--ink-faint); font: 11px/1.6 var(--font-sans); }
 .postcard-avatar-small { width: 41px; height: 41px; flex: none; object-fit: contain; }
 .postcard-preview-mark { display: block; margin-bottom: 7px; color: var(--card-ink); font-size: 10px; letter-spacing: .1em; }
 .postcard-summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; color: var(--ink-soft); font-size: 13px; line-height: 1.9; overflow-wrap: anywhere; }
@@ -65,6 +68,9 @@
 .letter-person { display: flex; align-items: center; gap: 14px; margin-top: 24px; }
 .letter-avatar { width: 58px; height: 58px; flex: none; object-fit: contain; border: 1px solid #d8ddcb; border-radius: 50%; background: #f1f3e9; }
 .letter-person .letter-author { margin: 0; gap: 5px; }
+.letter-nickname { color: #343e35; font: 500 22px/1.5 var(--font-serif-cn); }
+.letter-nickname > span { margin-left: 9px; color: var(--ink-ghost); font: 10px var(--font-sans); }
+.letter-person-description { margin: 3px 0 7px; color: var(--ink-soft); font-size: 12px; }
 .letter-heading h1 { margin-top: 17px; color: #343e35; font: 600 clamp(27px, 3.1vw, 37px)/1.5 var(--font-serif-cn); overflow-wrap: anywhere; }
 .letter-intro { margin-top: 19px; color: var(--ink-soft); font-size: 14px; line-height: 1.95; white-space: pre-wrap; }
 .letter-relevance { margin: 28px 0 38px; padding: 17px 20px; border-left: 2px solid #8b9975; background: #eef0e7; }

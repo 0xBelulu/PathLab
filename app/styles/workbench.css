@@ -357,6 +357,7 @@ details[open] > summary > .expand-icon { transform: rotate(90deg); }
 .experience-change-list li > p { margin: 5px 0 0; color: var(--ink-faint); font-size: .74rem; }
 .experience-change-warning, .experience-change-list li > p.experience-change-warning { color: var(--error); font-size: .74rem; }
 .experience-read-list strong { color: var(--ink-soft); font-size: .82rem; font-weight: 550; }
+.experience-read-description { margin-left: 8px; color: var(--ink-faint); font-size: .74rem; }
 .experience-read-list p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 4px; color: var(--ink-faint); font-size: .76rem; }
 .preview-query {
   color: var(--ink-soft);

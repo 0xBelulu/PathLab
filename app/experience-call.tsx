@@ -4,7 +4,7 @@ import type { ExperienceChange } from "@/lib/experiences";
 
 const actions = { add: "新建", update: "修改", remove: "删除" };
 const fieldNames: Record<string, string> = {
-  title: "故事标题", personLabel: "处境称呼", tags: "标签", identity: "人物背景",
+  title: "故事标题", nickname: "昵称", personLabel: "处境说明", gender: "性别标记", tags: "标签", identity: "人物背景",
   summary: "摘要", relevance: "关联说明", sections: "经历详情",
 };
 type ChangeRow = Omit<ExperienceChange, "status"> & {
@@ -34,7 +34,7 @@ function changeRows(call: ToolCall, ended: boolean): ChangeRow[] {
   const status = call.error ? "failed" : call.durationMs === undefined && !ended ? "pending" : "unknown";
   return (["add", "update", "remove"] as const).flatMap((operation) => list(input?.[operation]).map((raw, index) => {
     const value = record(raw);
-    return { operation, status, label: text(value?.personLabel) || text(value?.title) ||
+    return { operation, status, label: text(value?.nickname) || text(value?.personLabel) || text(value?.title) ||
       (operation === "remove" ? "待删除的卡片" : `第 ${index + 1} 张待${actions[operation]}卡片`) };
   }));
 }
@@ -49,7 +49,8 @@ export function ExperienceToolPreview({ call, ended }: { call: ToolCall; ended: 
       <p className="experience-change-summary">{output ? `已读取 ${items.length} 张人物卡片`
         : call.error ? "未能读取人物卡片" : waiting ? "正在读取人物卡片…" : "未收到读取结果"}</p>
       {items.length > 0 && <ul className="experience-read-list">{items.map((item, index) => <li key={index}>
-        <strong>{text(item.personLabel) || text(item.title) || "人物卡片"}</strong>
+        <strong>{text(item.nickname) || text(item.personLabel) || text(item.title) || "人物卡片"}</strong>
+        {typeof item.nickname === "string" && typeof item.personLabel === "string" && <span className="experience-read-description">{item.personLabel}</span>}
         {typeof item.summary === "string" && <p>{item.summary}</p>}
       </li>)}</ul>}
       {missing > 0 && <p className="experience-change-warning">{missing} 张指定卡片未找到</p>}
