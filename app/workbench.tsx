@@ -21,7 +21,7 @@ import {
 import { Icon } from "./icons";
 import { AgentStatus, DataBlock } from "./trace-inspector";
 import { ExperienceGallery } from "./experience-gallery";
-import { ExperienceToolPreview } from "./experience-call";
+import { ExperienceToolPreview, writtenCanvasQuestions } from "./experience-call";
 import { ModelDraftRows, ModelInlineCall, modelDraftActivity } from "./model-call";
 import { CallDisclosure, Disclosure } from "./disclosure";
 import { WorkspaceSidebar } from "./workspace-sidebar";
@@ -1246,11 +1246,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                 const last = turn.entries.at(-1);
                 const reply = turn.status === "done" && last?.kind === "assistant" ? last : undefined;
                 const process = reply ? turn.entries.slice(0, -1) : turn.entries;
-                const canvasQuestions = process.flatMap((entry) => {
-                  if (entry.kind !== "tool" || entry.name !== "ask_canvas_question") return [];
-                  const question = record(entry.output)?.question;
-                  return typeof question === "string" ? [{ id: entry.id, question }] : [];
-                });
+                const canvasQuestions = process.flatMap((entry) => entry.kind === "tool" ? writtenCanvasQuestions(entry) : []);
                 const ended = turn.status !== "running" && turn.status !== "waiting";
                 const showSummary = ended && process.some((entry) => entry.kind !== "model" || entry.error || modelThought(entry));
                 const entries = process.map((entry, index) => {

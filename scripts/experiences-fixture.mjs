@@ -50,13 +50,16 @@ const testExperiment = {
   ],
 };
 
+const timeQuestion = "哪段时间是你想留给自己的？";
+
 export function experiencesResponse(input, index, toolCall) {
   if (!input.messages[0]?.content?.startsWith("你是 PathLab 的探索搭档")) return;
   assert.ok(!Object.hasOwn(input, "max_tokens") && !Object.hasOwn(input, "max_completion_tokens"));
-  assert.deepEqual(input.tools.map(({ function: fn }) => fn.name).sort(), ["ask_canvas_question", "edit_experiences", "read_experiences", "search_zhihu"]);
-  const questionTool = input.tools.find(({ function: fn }) => fn.name === "ask_canvas_question").function;
-  assert.ok(!Object.hasOwn(questionTool.parameters.properties, "wait"));
-  const people = input.tools.find(({ function: fn }) => fn.name === "edit_experiences").function.parameters.properties.groups.items.properties.people;
+  assert.deepEqual(input.tools.map(({ function: fn }) => fn.name).sort(), ["edit_experiences", "read_experiences", "search_zhihu"]);
+  const fields = input.tools.find(({ function: fn }) => fn.name === "edit_experiences").function.parameters.properties;
+  assert.ok(!Object.hasOwn(fields.questions.items.properties, "wait"));
+  assert.ok(fields.layout.properties.rows);
+  const people = fields.groups.items.properties.people;
   assert.equal(people.maxItems, 3);
   const addSchema = people.items;
   assert.ok(addSchema.required.includes("personLabel") && addSchema.required.includes("tags"));
@@ -67,10 +70,10 @@ export function experiencesResponse(input, index, toolCall) {
   const truncation = input.messages[1]?.content?.startsWith("测试经历截断");
   let content = null, tools = [], finishReason;
   if (last.role === "user" && last.content.startsWith("测试画布实验")) {
-    tools = [toolCall("canvas-first", "ask_canvas_question", { question: "每周必须去另一座城吗？",
-      type: "single_choice", options: ["每周要去", "只在需要时去"] })];
+    tools = [toolCall("canvas-first", "edit_experiences", { questions: [{ question: "每周必须去另一座城吗？",
+      type: "single_choice", options: ["每周要去", "只在需要时去"] }] })];
   } else if (last.tool_call_id === "canvas-first") {
-    assert.ok(JSON.parse(last.content).questionId);
+    assert.ok(JSON.parse(last.content).changes.some(({ kind, status }) => kind === "question" && status === "success"));
     content = "画布上留了一个问题。";
   } else if (last.role === "user" && last.content.startsWith("测试先聊")) {
     const outline = JSON.parse(last.content.split("\n").at(-1));
@@ -79,25 +82,48 @@ export function experiencesResponse(input, index, toolCall) {
   } else if (last.role === "user" && last.content.startsWith("画布问答｜每周必须去另一座城吗？")) {
     const outline = JSON.parse(last.content.split("\n").at(-1));
     assert.equal(outline.questions[0].answer, "只在需要时去");
-    tools = [toolCall("canvas-experiment", "edit_experiences", { experiments: [testExperiment,
-      { ...testExperiment, title: "无效配置", outputs: [{ ...testExperiment.outputs[0], values: ["missing"] }] }] })];
+    tools = [toolCall("canvas-materials", "search_zhihu", { query: "卡片样例 异地工作" })];
+  } else if (last.tool_call_id === "canvas-materials") {
+    const user = input.messages.findLast(({ role }) => role === "user");
+    const { questions } = JSON.parse(user.content.split("\n").at(-1));
+    const { items } = JSON.parse(last.content);
+    tools = [toolCall("canvas-experiment", "edit_experiences", {
+      groups: [
+        { ref: "two_cities", title: "接了外地工作，两城生活", people: [card(items[0], 0), card(items[2], 2)] },
+        { title: "留下来，在同城重新找", people: [card(items[1], 1)] },
+      ],
+      questions: [{ ref: "free_time", question: timeQuestion, type: "multiple_choice", options: ["周六下午",
+        "周六早上，平时工作日收尾太晚，想留一整个上午自然醒，再在家附近走走。",
+        "周六晚上，希望和家人慢慢吃一顿饭，饭后也有时间聊聊最近发生的事。",
+        "周日早上，想在一周快结束时留点安静的时间，自己看书或者准备下一周。",
+        "周日下午，通常会留给和朋友见面，如果要往返两座城，可能得重新安排。",
+        "周日晚上，希望不用到很晚才回到住处，想早点把东西放下、好好休息。"] },
+        { question: "缺少选项的题", type: "single_choice", options: ["一个选项"] }],
+      experiments: [{ ...testExperiment, ref: "week" },
+        { ...testExperiment, title: "无效配置", outputs: [{ ...testExperiment.outputs[0], values: ["missing"] }] }],
+      layout: { rows: [
+        { columns: [[`question:${questions[0].id}`, "question:free_time"], ["path:two_cities", "paths"]] },
+        { full: "experiment:week" },
+      ] },
+    })];
   } else if (last.tool_call_id === "canvas-experiment") {
-    assert.deepEqual(JSON.parse(last.content).changes.map(({ kind, status }) => [kind, status]),
-      [["experiment", "success"], ["experiment", "skipped"]]);
-    tools = [toolCall("canvas-late", "ask_canvas_question", { question: "哪段时间是你想留给自己的？", type: "text" })];
-  } else if (last.tool_call_id === "canvas-late") {
-    assert.ok(JSON.parse(last.content).questionId);
+    assert.deepEqual(JSON.parse(last.content).changes.filter(({ kind }) => kind === "question" || kind === "experiment" || kind === "layout")
+      .map(({ kind, status }) => [kind, status]),
+      [["question", "success"], ["question", "skipped"], ["experiment", "success"], ["experiment", "skipped"], ["layout", "success"]]);
     content = "可以在画布上试排时间。有想法时，也可以在那里留下回答。";
   } else if (last.role === "user" && last.content.startsWith("画布问答｜")) {
     const outline = JSON.parse(last.content.split("\n").at(-1));
-    const question = outline.questions.find((item) => item.type === "text");
-    assert.equal(question.answer, "周六下午");
+    const question = outline.questions.find((item) => item.question === timeQuestion);
+    assert.deepEqual(question.answer, ["周六下午"]);
+    assert.equal(outline.layout.rows.length, 2);
     tools = [toolCall("canvas-update", "edit_experiences", {
+      questions: [{ id: question.id, question: "换一个题干", type: "text" }],
       remove: [question.id], experiments: [{ id: outline.experiments[0].id, title: "给自己留一段时间" }],
+      layout: { rows: [] },
     })];
   } else if (last.tool_call_id === "canvas-update") {
     assert.deepEqual(JSON.parse(last.content).changes.map(({ kind, status }) => [kind, status]),
-      [["experiment", "success"], ["question", "skipped"]]);
+      [["question", "skipped"], ["experiment", "success"], ["question", "skipped"], ["layout", "success"]]);
     content = "周六下午的答案已经留在画布上。";
   } else if (last.role === "user" && last.content.startsWith("分享实验｜")) {
     assert.match(last.content, /陪伴：6 小时；往返：本周不往返/);
@@ -278,13 +304,14 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, po
   const starterCanvas = collectionOf(canvasStart);
   const early = starterCanvas.questions[0];
   assert.equal(canvasStart.at(-1).type, "run.end");
-  assert.deepEqual(canvasStart.filter(({ type }) => type === "tool.start").map(({ name }) => name), ["ask_canvas_question"]);
+  assert.deepEqual(canvasStart.filter(({ type }) => type === "tool.start").map(({ name }) => name), ["edit_experiences"]);
   assert.equal(starterCanvas.questions.length, 1);
   assert.equal(starterCanvas.groups.length, 0);
   assert.equal(starterCanvas.experiments, undefined);
   if (streaming) {
-    const questionDraft = canvasStart.findIndex(({ type, update }) => type === "model.stream" && update.kind === "question_draft");
-    const savedQuestion = canvasStart.findIndex(({ type, name }) => type === "tool.start" && name === "ask_canvas_question");
+    const questionDraft = canvasStart.findIndex(({ type, update }) => type === "model.stream" && update.kind === "card_progress" &&
+      (update.progress.operation === "questions" || update.progress.questions > 0));
+    const savedQuestion = canvasStart.findIndex(({ type, name }) => type === "tool.start" && name === "edit_experiences");
     assert.ok(questionDraft >= 0 && questionDraft < savedQuestion);
   }
   assert.equal((await request(origin, `/api/conversations?id=${canvasId}`, cookie)).status, 404);
@@ -312,19 +339,32 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, po
   assert.equal(initialCanvas.questions[0].answer, "只在需要时去");
   const late = initialCanvas.questions[1];
   assert.equal(late.answer, undefined);
+  assert.equal(initialCanvas.questions.length, 2);
+  assert.equal(initialCanvas.groups.length, 2);
   assert.equal(initialCanvas.experiments.length, 1);
+  assert.deepEqual(initialCanvas.layout, { rows: [
+    { columns: [[`question:${early.id}`, `question:${late.id}`], [`path:${initialCanvas.groups[0].id}`, "paths"]] },
+    { full: `experiment:${initialCanvas.experiments[0].id}` },
+  ] });
+  const finishedWrite = continued.find(({ type, output }) => type === "tool.finish" && output?.layout);
+  assert.deepEqual(finishedWrite.output.layout, initialCanvas.layout);
   if (streaming) {
     const experimentDraft = continued.findIndex(({ type, update }) => type === "model.stream" && update.kind === "card_progress" &&
       (update.progress.operation === "experiments" || update.progress.experiments > 0));
     const savedExperiment = continued.findIndex(({ type, name }) => type === "tool.start" && name === "edit_experiences");
     assert.ok(experimentDraft >= 0 && experimentDraft < savedExperiment);
   }
-  assert.equal((await getCanvas()).turns.length, 3);
-  const answered = await readEvents(await submit({ type: "answer", id: late.id, version: late.version, answer: "周六下午" }));
+  await restart();
+  const restoredLayout = await getCanvas();
+  assert.deepEqual(restoredLayout.experiences, initialCanvas);
+  assert.equal(restoredLayout.turns.length, 3);
+  const answered = await readEvents(await submit({ type: "answer", id: late.id, version: late.version, answer: ["周六下午"] }));
   assert.equal(answered.at(-1).type, "run.end");
   assert.match(answered[0].message, /我的回答：周六下午$/);
   const editedCanvas = collectionOf(answered);
-  assert.equal(editedCanvas.questions[1].answer, "周六下午");
+  assert.deepEqual(editedCanvas.questions[1].answer, ["周六下午"]);
+  assert.equal(editedCanvas.questions[1].question, timeQuestion);
+  assert.equal(editedCanvas.layout, undefined);
   const experiment = editedCanvas.experiments[0];
   assert.equal(experiment.version, 2);
   const share = { type: "share_experiment", id: experiment.id, version: experiment.version, values: { family: 6, travel: 0 } };
@@ -336,5 +376,5 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, po
   const detailAfterShare = await getCanvas();
   assert.deepEqual(detailAfterShare.experiences, editedCanvas);
   assert.equal(detailAfterShare.turns.length, 5);
-  console.log("PASS  只留问题也能正常收尾、可先在侧栏继续聊、两类回答开启新轮、问答锁定、实验校验与显式分享");
+  console.log("PASS  一次整理写入提问、路径、实验和编排，稳定 ID 随历史恢复，提交锁定问答，实验可校验并分享");
 }

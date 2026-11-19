@@ -17,7 +17,6 @@ import { registerSources } from "./sources";
 import { parseQuestions, researchTools, searchTools } from "./tools";
 import { callSimulationTool, mainPrompt, simulationTools, snapshot } from "./simulation";
 import { callExperienceTool, experiencesPrompt, experienceTools } from "./experiences";
-import { saveCanvasQuestion } from "./canvas-interactions";
 
 const systemPrompt = [
   "你是 PathLab 的研究搭档，帮助用户把一个点子想清楚，发现新方向，并找到能改变判断的证据。",
@@ -275,10 +274,7 @@ async function callTool(call: ToolCall, modelId: string, conversation: Conversat
     const simulation = conversation.simulation;
     const scope = simulation ? undefined : searchScope(name);
     let output: unknown;
-    if (conversation.experiences && name === "ask_canvas_question") {
-      const question = saveCanvasQuestion(conversation.experiences, fields);
-      output = { questionId: question.id, question: question.question };
-    } else if (conversation.experiences && name !== "search_zhihu") {
+    if (conversation.experiences && name !== "search_zhihu") {
       output = callExperienceTool(name, conversation, fields);
     } else if (simulation && name !== "ask_user_questions") {
       output = callSimulationTool(name, simulation, fields);

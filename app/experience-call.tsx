@@ -6,15 +6,33 @@ const actions = { add: "新建", update: "修改", remove: "删除" };
 const fieldNames: Record<string, string> = {
   title: "故事标题", nickname: "昵称", personLabel: "处境说明", gender: "性别标记", tags: "标签", identity: "人物背景",
   summary: "摘要", relevance: "关联说明", sections: "经历详情", groupId: "所属类别",
-  description: "玩法说明", inputs: "输入", outputs: "反馈",
+  description: "玩法说明", inputs: "输入", outputs: "反馈", question: "题干", type: "作答方式", options: "选项", rows: "排版",
 };
-const kindNames = { group: "类别", question: "问题", experiment: "实验" };
+const kindNames = { group: "类别", question: "问题", experiment: "实验", layout: "布局" };
 type ChangeRow = Omit<ExperienceChange, "status"> & {
   status: ExperienceChange["status"] | "pending" | "unknown" | "failed";
   count?: number;
 };
 function text(value: unknown) { return typeof value === "string" ? value : ""; }
 function list(value: unknown): unknown[] { return Array.isArray(value) ? value : []; }
+
+export function writtenCanvasQuestions(call: ToolCall) {
+  const output = record(call.output);
+  if (call.name === "ask_canvas_question" && typeof output?.question === "string") {
+    return [{ id: call.id, question: output.question }];
+  }
+  if (call.name !== "edit_experiences") return [];
+  const questions = new Map<string, string>();
+  for (const raw of list(output?.changes)) {
+    const row = record(raw);
+    if (row?.kind !== "question" || row.status !== "success" || typeof row.id !== "string") continue;
+    if (row.operation === "remove") questions.delete(row.id);
+    else if ((row.operation === "add" || (row.operation === "update" && list(row.fields).length)) && typeof row.label === "string") {
+      questions.set(row.id, row.label);
+    }
+  }
+  return Array.from(questions, ([id, question]) => ({ id: `${call.id}/${id}`, question }));
+}
 
 function changeRows(call: ToolCall, ended: boolean): ChangeRow[] {
   const output = record(call.output), input = record(call.input);
@@ -23,7 +41,7 @@ function changeRows(call: ToolCall, ended: boolean): ChangeRow[] {
     if (!row || !(row.operation === "add" || row.operation === "update" || row.operation === "remove") ||
       !(row.status === "success" || row.status === "skipped")) return [];
     return [{ operation: row.operation, status: row.status, label: text(row.label) || "人物卡片",
-      ...(row.kind === "group" || row.kind === "question" || row.kind === "experiment" ? { kind: row.kind } : {}),
+      ...(typeof row.kind === "string" && Object.hasOwn(kindNames, row.kind) ? { kind: row.kind as keyof typeof kindNames } : {}),
       fields: list(row.fields).filter((field): field is string => typeof field === "string"), message: text(row.message) }];
   });
   // Older archives have only successful ID lists. Show confirmed counts, without
@@ -43,11 +61,16 @@ function changeRows(call: ToolCall, ended: boolean): ChangeRow[] {
         return { operation: "add" as const, status, label: text(person?.nickname) || text(person?.personLabel) || "人物卡片" };
       })];
   });
+  const questions: ChangeRow[] = list(input?.questions).map((raw) => {
+    const value = record(raw);
+    return { kind: "question", operation: value?.id ? "update" : "add", status, label: text(value?.question) || "问题" };
+  });
   const experiments: ChangeRow[] = list(input?.experiments).map((raw) => {
     const value = record(raw);
     return { kind: "experiment", operation: value?.id ? "update" : "add", status, label: text(value?.title) || "实验" };
   });
-  return groups.concat(experiments, (["add", "update", "remove"] as const).flatMap((operation) => list(input?.[operation]).map((raw, index) => {
+  const layout: ChangeRow[] = input?.layout === undefined ? [] : [{ kind: "layout", operation: "update", status, label: "画布编排" }];
+  return groups.concat(questions, experiments, layout, (["add", "update", "remove"] as const).flatMap((operation) => list(input?.[operation]).map((raw, index) => {
     const value = record(raw);
     return { operation, status, label: text(value?.nickname) || text(value?.personLabel) || text(value?.title) ||
       (operation === "remove" ? "待删除的内容" : `第 ${index + 1} 张待${actions[operation]}卡片`) };
@@ -93,12 +116,13 @@ export function ExperienceToolPreview({ call, ended }: { call: ToolCall; ended: 
     return [
       ...(Object.keys(kindNames) as (keyof typeof kindNames)[]).flatMap((kind) => {
         const total = completed.filter((row) => row.kind === kind).length;
-        return total ? [`${actions[operation]} ${total} ${kindNames[kind]}`] : [];
+        return total ? [kind === "layout" ? "已调整排版" : `${actions[operation]} ${total} ${kindNames[kind]}`] : [];
       }),
       ...(count ? [`${actions[operation]} ${count} 张`] : []),
     ];
   }).join(" · ");
-  const legacyWarnings = Array.isArray(output?.changes) ? [] : list(output?.warnings).filter((warning): warning is string => typeof warning === "string");
+  const warnings = list(output?.warnings).filter((warning): warning is string => typeof warning === "string" &&
+    !rows.some((row) => row.message && warning === `${row.label}：${row.message}`));
   return <div className="experience-tool-preview">
     <p className="experience-change-summary">{summary || (waiting ? "正在整理画布…"
       : call.error ? "本次整理未完成" : rows.some((row) => row.status === "unknown") || !output ? "整理结果未确认" : "本次没有改动画布")}</p>
@@ -116,7 +140,7 @@ export function ExperienceToolPreview({ call, ended }: { call: ToolCall; ended: 
         {row.status === "unknown" && <p>未收到执行回执，尚不能确认是否生效。</p>}
       </li>;
     })}</ul>}
-    {legacyWarnings.map((warning, index) => <p className="experience-change-warning" key={index}>{warning.replace(/^(?:add|update)\[\d+\]：|^remove：/, "")}</p>)}
+    {warnings.map((warning, index) => <p className="experience-change-warning" key={index}>{warning.replace(/^(?:add|update)\[\d+\]：|^remove：/, "")}</p>)}
     {typeof output?.count === "number" && <p className="tool-result-note">本次整理后共 {output.count} 张人物卡片</p>}
   </div>;
 }

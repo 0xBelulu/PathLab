@@ -46,47 +46,50 @@ export function QuestionsForm({ pending, error, submitting, disabled = false, on
     onAnswer(Object.fromEntries(answers));
   }
 
+  const fields = pending.questions.map((item) => {
+    const value = values.get(item.id);
+    return (
+      <fieldset key={item.id} disabled={submitting || disabled} className="research-question">
+        <legend>{item.question}</legend>
+        {item.type === "text" ? <textarea
+          aria-label={item.question} value={typeof value === "string" ? value : ""}
+          placeholder="填写你的回答，也可暂时留空" maxLength={500} rows={2}
+          onChange={(event) => update(item.id, event.target.value)} />
+          : <>
+            {item.type === "multiple_choice" && <p className="question-hint">可多选</p>}
+            <div className="question-options">
+              {item.options.map((option) => <label key={option} className="question-option">
+                {item.type === "single_choice"
+                  ? <input type="radio" name={`${namePrefix}-${item.id}`} value={option}
+                    checked={value === option} onChange={() => {
+                      update(item.id, option);
+                      setCustom((previous) => new Map(previous).set(item.id, ""));
+                    }} />
+                  : <input type="checkbox" name={`question-${item.id}`} value={option}
+                    checked={Array.isArray(value) && value.includes(option)} onChange={(event) => {
+                      const current = Array.isArray(value) ? value : [];
+                      update(item.id, event.target.checked ? [...current, option] : current.filter((entry) => entry !== option));
+                    }} />}
+                <span>{option}</span>
+              </label>)}
+            </div>
+            <textarea aria-label={`自定义回答 · ${item.question}`} className="question-custom"
+              placeholder="补充自己的回答" maxLength={500} rows={canvas ? 1 : 2} value={custom.get(item.id) ?? ""}
+              onChange={(event) => {
+                const text = event.target.value;
+                if (item.type === "single_choice" && text.trim()) update(item.id, "");
+                setCustom((previous) => new Map(previous).set(item.id, text));
+              }} />
+          </>}
+      </fieldset>
+    );
+  });
+
   return (
     <form className="call-content questions-form" aria-label="确认问题" onSubmit={submit}>
-      {!canvas && <p className="question-hint">可以先回答已知的部分，也可以暂时跳过。</p>}
-      {pending.questions.map((item) => {
-        const value = values.get(item.id);
-        return (
-          <fieldset key={item.id} disabled={submitting || disabled} className="research-question">
-            <legend>{item.question}</legend>
-            {item.type === "text" ? <textarea
-              aria-label={item.question} value={typeof value === "string" ? value : ""}
-              placeholder="填写你的回答，也可暂时留空" maxLength={500} rows={2}
-              onChange={(event) => update(item.id, event.target.value)} />
-              : <>
-                {item.type === "multiple_choice" && <p className="question-hint">可多选</p>}
-                <div className="question-options">
-                  {item.options.map((option) => <label key={option} className="question-option">
-                    {item.type === "single_choice"
-                      ? <input type="radio" name={`${namePrefix}-${item.id}`} value={option}
-                        checked={value === option} onChange={() => {
-                          update(item.id, option);
-                          setCustom((previous) => new Map(previous).set(item.id, ""));
-                        }} />
-                      : <input type="checkbox" name={`question-${item.id}`} value={option}
-                        checked={Array.isArray(value) && value.includes(option)} onChange={(event) => {
-                          const current = Array.isArray(value) ? value : [];
-                          update(item.id, event.target.checked ? [...current, option] : current.filter((entry) => entry !== option));
-                        }} />}
-                    <span>{option}</span>
-                  </label>)}
-                </div>
-                <textarea aria-label={`自定义回答 · ${item.question}`} className="question-custom"
-                  placeholder="补充自己的回答" maxLength={500} rows={2} value={custom.get(item.id) ?? ""}
-                  onChange={(event) => {
-                    const text = event.target.value;
-                    if (item.type === "single_choice" && text.trim()) update(item.id, "");
-                    setCustom((previous) => new Map(previous).set(item.id, text));
-                  }} />
-              </>}
-          </fieldset>
-        );
-      })}
+      {canvas ? <div className="canvas-question-body">{fields}</div> : <>
+        <p className="question-hint">可以先回答已知的部分，也可以暂时跳过。</p>{fields}
+      </>}
       {error && <p className="call-error" role="alert">{error}</p>}
       <button type="submit" disabled={!answers.length || submitting || disabled}>
         {submitting ? <><span className="spinner" aria-hidden="true" />正在提交…</>

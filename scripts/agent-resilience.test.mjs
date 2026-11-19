@@ -37,6 +37,7 @@ const { HistoryPanel } = require("../app/research-workspace.tsx");
 const { api, readProbe } = require("../app/client-api.ts");
 const localHistory = require("../app/local-history.ts");
 const { Workbench, InlineCall } = require("../app/workbench.tsx");
+const { writtenCanvasQuestions } = require("../app/experience-call.tsx");
 const { ModelDraftRows, modelDraftActivity } = require("../app/model-call.tsx");
 const { ExperienceGallery, experienceAvatar } = require("../app/experience-gallery.tsx");
 const { AgentStatus } = require("../app/trace-inspector.tsx");
@@ -289,6 +290,50 @@ test("card edits show named actions and confirmed outcomes instead of raw JSON",
   assert.match(legacy, /删除 1 张/);
   assert.match(legacy, /找不到指定卡片/);
   assert.doesNotMatch(legacy, /saved-card|<pre>/);
+});
+
+test("canvas layouts prune missing references and keep questions in the default grid when unplaced", () => {
+  const conversation = createConversation("owner", "layout", "怎么调整一周的安排？", "experiences");
+  const saved = callExperienceTool("edit_experiences", conversation, {
+    questions: [
+      { ref: "one", question: "周六能留几个小时？", type: "text" },
+      { ref: "two", question: "周日需要往返吗？", type: "text" },
+      { question: "工作日也能调整吗？", type: "text" },
+    ],
+    layout: { rows: [{ columns: [["question:one"], ["question:two", "question:one", "question:missing"]] }] },
+  });
+  const [first, second, spare] = conversation.experiences.questions;
+  assert.deepEqual(saved.layout.rows, [{ columns: [[`question:${first.id}`], [`question:${second.id}`]] }]);
+  assert.equal(saved.warnings.length, 2);
+  const markup = renderToStaticMarkup(React.createElement(ExperienceGallery, { collection: conversation.experiences }));
+  for (const question of [first, second, spare]) {
+    assert.equal(markup.split(`id="canvas-question-${question.id}"`).length, 2, "every card renders exactly once");
+  }
+  assert.match(markup, /canvas-layout-row" data-columns="2"/);
+  assert.ok(markup.indexOf('class="postcard-grid canvas-card-grid"') < markup.indexOf(`id="canvas-question-${spare.id}"`));
+
+  const partial = callExperienceTool("edit_experiences", conversation, {
+    remove: [first.id], questions: [{ id: second.id, question: "周日几点出发？", type: "text" }],
+    layout: { rows: [{ full: "question:two" }] },
+  });
+  assert.equal(partial.changes.find(({ kind }) => kind === "layout").status, "skipped");
+  assert.deepEqual(conversation.experiences.layout.rows, [{ columns: [[`question:${second.id}`]] }]);
+  assert.equal(conversation.experiences.questions[0].question, "周日几点出发？");
+  assert.equal(conversation.experiences.questions[0].version, 2);
+});
+
+test("conversation shows successful question writes and reads archived question receipts", () => {
+  const question = { kind: "question", operation: "add", status: "success" };
+  const call = { id: "edit", name: "edit_experiences", output: { changes: [
+    { ...question, id: "saved", label: "准备哪天出发？" },
+    { ...question, id: "removed", label: "准备去哪里？" },
+    { ...question, id: "removed", operation: "remove" },
+    { ...question, id: "skipped", status: "skipped", label: "未保存的题" },
+    { ...question, id: "unchanged", operation: "update", fields: [], label: "重复的题" },
+  ] } };
+  assert.deepEqual(writtenCanvasQuestions(call), [{ id: "edit/saved", question: "准备哪天出发？" }]);
+  assert.deepEqual(writtenCanvasQuestions({ id: "older", name: "ask_canvas_question", output: { question: "原先存的题" } }),
+    [{ id: "older", question: "原先存的题" }]);
 });
 
 test("card reads and empty searches have readable previews while the inspector keeps full data", () => {

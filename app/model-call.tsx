@@ -14,9 +14,14 @@ const fieldLabels: Record<CardDraftField, string> = {
 const experimentFieldLabels = { title: "写实验标题", description: "写玩法说明", inputs: "配置实验输入", outputs: "配置计算与反馈" };
 const number = new Intl.NumberFormat("zh-CN");
 
-function draftActivity({ operation, groups, people, group, person, field, section, experiments, experiment, experimentField }: CardDraftProgress) {
+function draftActivity({ operation, groups, people, group, person, field, section, experiments, experiment, experimentField,
+  questions, question }: CardDraftProgress) {
   if (operation === "update") return "正在生成修改参数";
   if (operation === "remove") return "正在生成删除参数";
+  if (operation === "layout") return "正在编排画布";
+  if (operation === "questions" || (!operation && questions && !experiments && !groups && !people)) {
+    return question && question > 1 ? `第 ${question} 个问题 · 正在写提问` : "正在写问题";
+  }
   if (operation === "experiments" || (!operation && experiments)) {
     const activity = experimentField ? `正在${experimentFieldLabels[experimentField]}` : "正在配置实验";
     return experiment ? `第 ${experiment} 个实验 · ${activity}` : activity;
@@ -31,8 +36,9 @@ export function modelDraftActivity(drafts: NonNullable<ModelCall["drafts"]>) {
   const [draft, ...others] = Object.values(drafts);
   if (others.length || !draft) return "正在生成画布内容";
   if (draft.kind === "question") return "正在写问题";
-  const { operation, experiments, groups, people } = draft.progress;
-  if (operation === "update" || operation === "remove") return draftActivity(draft.progress);
+  const { operation, experiments, groups, people, questions } = draft.progress;
+  if (operation === "update" || operation === "remove" || operation === "layout" || operation === "questions") return draftActivity(draft.progress);
+  if (!operation && questions && !experiments && !groups && !people) return "正在写问题";
   if (operation === "experiments" || (!operation && experiments)) return "正在配置实验";
   if (operation === "groups" || groups || people) return "正在撰写卡片";
   return "正在生成画布改动";
@@ -57,12 +63,13 @@ export function ModelDraftRows({ drafts }: { drafts?: ModelCall["drafts"] }) {
     {Object.entries(drafts ?? lastDrafts).map(([index, draft]) => {
       const progress = draft.kind === "cards" ? draft.progress : undefined;
       return <div className="card-draft-row" key={index}>
-        <span className="tool-icon"><Icon name={progress ? "document" : "question"} size={14} /></span>
+        <span className="tool-icon"><Icon name={!progress || progress.operation === "questions" ? "question" : "document"} size={14} /></span>
         <div className="card-draft-copy">
           <p>{progress ? draftActivity(progress) : "正在写问题"}</p>
           {progress && <p className="card-draft-meta">
             {progress.groups > 0 && <span>已写完 {progress.groups} 个类别草稿</span>}
             {progress.people > 0 && <span>已写完 {progress.people} 份人物草稿</span>}
+            {!!progress.questions && <span>已写完 {progress.questions} 个问题草稿</span>}
             {!!progress.experiments && <span>已写完 {progress.experiments} 个实验草稿</span>}
             <span>参数已生成 {number.format(progress.argumentChars)} 字符</span>
           </p>}

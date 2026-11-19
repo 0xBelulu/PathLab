@@ -16,8 +16,10 @@ export function CanvasQuestionCard({ question, disabled, submitting, error, onSu
     data-answered={answer !== undefined} tabIndex={-1} aria-label={question.question}>
     {answer !== undefined ? <>
       <span className="canvas-exhibit-caption"><Icon name="check" size={14} />已提交</span>
-      <h2>{question.question}</h2>
-      <p className="canvas-saved-answer">{formatQuestionAnswer(answer)}</p>
+      <div className="canvas-question-body">
+        <h2>{question.question}</h2>
+        <p className="canvas-saved-answer">{formatQuestionAnswer(answer)}</p>
+      </div>
     </> : <>
       <span className="canvas-exhibit-caption"><Icon name="question" size={14} />{onSkip ? "等你回答后继续" : "留给你的问题"}</span>
       <QuestionsForm key={version} canvas pending={{ id, questions: [question] }} error={error}
@@ -39,6 +41,17 @@ export function CanvasExperimentCard({ experiment, disabled, submitting, error, 
       {experiment.description && <p>{experiment.description}</p>}
     </header>
     <div className="canvas-experiment-body">
+      <dl className="canvas-experiment-results">
+        {results.map(({ output, value, feedback }) => <div key={output.id}>
+          <dt>{output.label}</dt>
+          <dd>
+            <output>{value === null ? "无法计算" : formatExperimentValue(value, output.unit)}</output>
+            {output.meterMax !== undefined && value !== null && <meter aria-label={output.label} min={0} max={output.meterMax}
+              value={Math.max(0, Math.min(value, output.meterMax))} />}
+            {feedback && <p>{feedback}</p>}
+          </dd>
+        </div>)}
+      </dl>
       <div className="canvas-experiment-inputs">
         {experiment.inputs.map((input) => {
           const setValue = (value: number) => setValues((current) => ({ ...current, [input.id]: value }));
@@ -55,17 +68,6 @@ export function CanvasExperimentCard({ experiment, disabled, submitting, error, 
           </label>;
         })}
       </div>
-      <dl className="canvas-experiment-results">
-        {results.map(({ output, value, feedback }) => <div key={output.id}>
-          <dt>{output.label}</dt>
-          <dd>
-            <output>{value === null ? "无法计算" : formatExperimentValue(value, output.unit)}</output>
-            {output.meterMax !== undefined && value !== null && <meter aria-label={output.label} min={0} max={output.meterMax}
-              value={Math.max(0, Math.min(value, output.meterMax))} />}
-            {feedback && <p>{feedback}</p>}
-          </dd>
-        </div>)}
-      </dl>
     </div>
     <footer>
       {error && <p className="call-error" role="alert">{error}</p>}

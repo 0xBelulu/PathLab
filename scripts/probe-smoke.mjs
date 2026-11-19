@@ -533,7 +533,7 @@ function checkTrace(events, calls, experienceMode = false) {
     assert.ok(input.messages.some(({ role, content }) => role === "system" &&
       content.startsWith(experienceMode ? "你是 PathLab 的探索搭档" : "你是 PathLab 的研究搭档")));
     const toolNames = input.tools?.map((tool) => tool.function.name).sort();
-    assert.deepEqual(toolNames, experienceMode ? ["ask_canvas_question", "edit_experiences", "read_experiences", "search_zhihu"] : [...searchTools, ...workspaceTools].sort());
+    assert.deepEqual(toolNames, experienceMode ? ["edit_experiences", "read_experiences", "search_zhihu"] : [...searchTools, ...workspaceTools].sort());
     const finish = events.find(({ type, id: otherId }) => type === "model.finish" && id === otherId);
     assert.deepEqual(finish?.output, actual.output, "Inspector must retain the full model response, including assembled deltas");
     assert.ok(finish.durationMs >= 0);

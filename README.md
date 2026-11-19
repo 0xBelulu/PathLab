@@ -44,7 +44,7 @@ npm.cmd run dev -- --ip 127.0.0.1
 
 ## 类别卡与人物经历
 
-新研究由一个 Agent 完成，使用 `search_zhihu`、`read_experiences`、`edit_experiences` 和 `ask_canvas_question`。经历模式每轮最多发起 20 次模型调用，第 20 次只收尾。单次调用采用模型供应商的默认生成预算。供应商返回长度截断时，本轮结束并保留已写入画布的内容和已输出的正文，用户可以从侧栏继续。
+新研究由一个 Agent 完成，使用 `search_zhihu`、`read_experiences` 和 `edit_experiences`。经历模式每轮最多发起 20 次模型调用，第 20 次只收尾。单次调用采用模型供应商的默认生成预算。供应商返回长度截断时，本轮结束并保留已写入画布的内容和已输出的正文，用户可以从侧栏继续。
 
 一次模型调用可以发起多条并行搜索，每条最多取 8 条。DeepSeek 和星火的流式调用在连续 60 秒没有模型输出时中止，思考、正文或工具参数继续到达时重新计时。主 Agent 可以持续运行到本轮结束。Agent 先阅读一批候选亲历，再从实际材料中选出明显不同的类别。首屏以 3–5 类为目标，材料少时少展示。每类有 1–3 位当事人，优先保留有补充细节或不同后续的人；每段经历只出现在一个类别。
 
@@ -52,21 +52,23 @@ npm.cmd run dev -- --ip 127.0.0.1
 
 人物卡面显示线描头像、阅读昵称、处境说明和事实标签；鼠标悬停或键盘聚焦时可读短摘要。选择人物后阅读保存的完整经历和知乎出处。逐级返回时恢复各页的位置和焦点。阅读昵称是代称，原网名在详情页署名。头像是预先准备的虚拟线描素材，按来源和可选的性别标记匹配，未知时使用中性头像。浏览直接读取已保存的数据。
 
-`read_experiences({})` 返回类别列表、人物大纲、问答、实验标题和画布版本。人物的 `groupId` 指向所属类别，每项画布内容都有稳定 ID。传 `ids` 可读取指定人物详情和来源材料、问答或实验配置，未命中项通过 `missing` 返回。后续对话会附上画布大纲。
+`read_experiences({})` 返回类别列表、人物大纲、问答、实验标题、已保存的 `layout` 和画布版本。人物的 `groupId` 指向所属类别，每项画布内容都有稳定 ID。传 `ids` 可读取指定人物详情和来源材料、问答或实验配置，未命中项通过 `missing` 返回。后续对话会附上画布大纲。
 
 `edit_experiences` 支持一起提交多种改动。
 
 - `groups` 按类别提交人物。例如 `{"groups":[{"title":"去了外地，但每周见面","people":[人物对象]}]}`。新类别至少有一张成功写入的人物卡才会保存。对已有类别传 `id`，并按需传 `title` 改名、传 `people` 补人；同名提交复用已有类别。
 - 新人物对象包含 `sourceRef`、`title`、`nickname`、`personLabel`、`tags`、`summary`、`relevance` 和非空的 `sections:[{heading,text}]`。可选字段有 `gender` 和 `identity`。标签最多三个，未知性别归一为 `unknown`。向同一类别重复提交同一来源会保留原人物 ID。
 - `update` 按人物 `id` 局部修改。给出目标类别的 `groupId` 可以移动人物，每类最多三人。
+- `questions` 放置问题，每项填写 `question`、`type`，选择题另填 `options`。修改未答的问题时传原 `id` 和完整题目。
 - `experiments` 添加或修改实验。修改时传原 `id` 和变化的字段。传入新的 `inputs` 或 `outputs` 会替换对应列表。
+- `layout` 编排行与列。可以与新内容在同一次调用里提交。
 - `remove` 接受人物、类别、未答问题或实验的 ID。删除类别会一并删除其中的人物，移走或删除最后一人后也会自动移除空类别。
 
-来源必须来自实际知乎检索，作者、链接和摘录由服务端绑定。返回的 `changes` 记录实际操作、名称、成功或跳过状态、变更字段或失败原因。类别、问题与实验记录分别带 `kind:"group"`、`"question"` 与 `"experiment"`。无效项会逐项跳过，有效项继续保存。知乎返回的 `ContentText` 完整保留，可能是原文的一部分。画布内容、来源和调用轨迹随 D1 历史及本机缓存恢复。
+来源必须来自实际知乎检索，作者、链接和摘录由服务端绑定。返回的 `changes` 记录实际操作、名称、成功或跳过状态、变更字段或失败原因。类别、问题、实验与编排记录分别带 `kind:"group"`、`"question"`、`"experiment"` 与 `"layout"`。无效项会逐项跳过，有效项继续保存。知乎返回的 `ContentText` 完整保留，可能是原文的一部分。画布内容、来源和调用轨迹随 D1 历史及本机缓存恢复。
 
 ## 画布问题与实验
 
-Agent 通过 `ask_canvas_question({question,type,options?,id?})` 放置一个问题，题目也会显示在侧栏对话里。类型支持文本、单选和多选。缺少关键前提时，可以只放问题就结束本轮。Agent 也可以一边整理画布，一边留下值得问的问题。用户可以稍后填写问题，或直接在侧栏继续聊。明确提交答案后，问答在画布原处显示为只读，问题和答案作为侧栏里的用户消息开启新一轮。
+「整理画布」成功写入的提问也会显示在侧栏对话里。问题支持 `text`、`single_choice` 和 `multiple_choice`。缺少关键前提时，Agent 可以只放问题就结束本轮，也可以在一次调用里把问题和其他有用的内容一起写好。用户可以稍后填写问题，或直接在侧栏继续聊。明确提交答案后，问答在画布上显示为只读，问题和答案作为侧栏里的用户消息开启新一轮。
 
 实验配置由 Agent 按当前主题组合。例如用 `range` 调整每周陪伴时长，用带数值的 `choice` 切换往返方式，再用两个输出分别计算已用时间和剩余时间。新增实验要有 `title`、`inputs` 和 `outputs`，可提供 `description` 说明玩法和数字假设。
 
@@ -74,6 +76,17 @@ Agent 通过 `ask_canvas_question({question,type,options?,id?})` 放置一个问
 - 每个输出含 `id`、`label`、`operation`、`values`，可选 `unit`、`meterMax` 和按阈值显示的 `feedback:[{atLeast,text}]`。参数可以是数字常量、输入 ID 或排列在前的输出 ID。白名单计算支持 `sum`、`difference`、`product`、`ratio`、`min` 和 `max`。
 
 服务端校验配置。前端本地计算输出，试调不会发起请求。「分享这次结果」把当前设置和服务端复算的结果作为一条新消息提交给 Agent。实验的配置随画布恢复，未分享的试调是当前打开页面的临时状态。
+
+### 画布编排
+
+默认把问题和路径放在同一张卡片网格里，实验各自通栏。画布变窄时自动减列。问题内容太长时，卡片正文可以纵向滚动，提交按钮留在底部。
+
+`layout.rows` 按阅读顺序排列，每行传其中一种形式。
+
+- `columns` 含 1–3 列，每列的内容从上到下排列。例如 `{"columns":[["question:care"],["paths"]]}`。短实验也可放在一列里，单列时占一个普通卡位。
+- `full` 指定独占整行的实验。例如 `{"full":"experiment:rent"}`。
+
+用 `question:<id>`、`path:<id>` 和 `experiment:<id>` 指向单块，`paths` 展示尚未单独定位的路径。`groups`、`questions` 和 `experiments` 的每个对象可以给出本次调用内的 `ref`，例如 `{"ref":"care","question":"家里现在最需要什么支持？","type":"text"}` 对应 `question:care`。保存时引用换为正式 ID。重复或失效的引用会跳过，漏排内容接在显式行后按默认网格与通栏规则展示。省略 `layout` 会沿用已存布局，`{"layout":{"rows":[]}}` 恢复默认。
 
 ## 旧版预演与导图兼容
 
@@ -101,7 +114,7 @@ Agent 通过 `ask_canvas_question({question,type,options?,id?})` 放置一个问
 
 「Agent 状态」从每次实际请求计算上下文构成。色条按各条消息对象和工具定义数组的 UTF-8 JSON 字节计算，用户原文与本轮工作台状态按服务端拼接的位置拆分统计。供应商报告的输入 token 总数和缓存命中另行显示。当前人物卡流程的搜索、读取、增删改和模型请求均在同一调用轨迹中展示；旧预演的分支和对比仅保存简要记录，不接入主对话检查器。
 
-浏览器会记住上次选择的模型和各模型的具体思考档位。已有研究会恢复此前保存的档位或尚未发送的改动。旧记录若只有模型的缺省设置，会显示该模型在 PathLab 中配置的档位。提交提问答案时会延续原轮次。
+浏览器会记住上次选择的模型和各模型的具体思考档位。已有研究会恢复此前保存的档位或尚未发送的改动。旧记录若只有模型的缺省设置，会显示该模型在 PathLab 中配置的档位。旧预演和导图的待答问题提交后延续原轮次。
 
 研究运行时，发送键会变成「停止本轮」。停止请求会中止模型执行并释放运行锁。可见片段已在发送前持久化，停止后可从历史恢复。超时、输出截断和主动停止的轮次都会保留已保存的用户原话、澄清答案、工具结果、错误和半截回复，下一轮主 Agent 会读取这些进度与当前画布。界面和模型上下文都会标记回复未完成。已完成的工具写入继续生效。正常结束的历史继续保留原模型的工具调用与推理结构。
 
@@ -169,9 +182,9 @@ npm.cmd run smoke
 
 主流程的 `model.start` 事件包含实际发送给模型的请求正文 `input` 和可选的 `contextBytes`。后者记录 `system`、`history`、`user`、`workbench`、`exchange` 和 `tools` 各段的 JSON 字节数。两者随调用事件一同归档。
 
-流式模型支持在 `POST /api/probe` 请求中传 `streamDetails: true`。连接会收到 `model.stream`，其中 `id` 对应 `model.start`。`update.kind` 可为 `reasoning`（`text` 增量）、`phase`（`phase` 为 `answer`、`tool_arguments` 或 `finishing`）、`question_draft`（识别到提问工具时发送工具 `index`），或 `card_progress`（工具 `index` 和 `progress` 快照）。快照含 `argumentChars`、`groups`、`people` 及可选的 `operation`、`group`、`person`、`section`、`field`。写实验时 `operation` 为 `experiments`，可带 `experiment`、`experimentField` 和已写完的实验草稿数 `experiments`。类别、人物、段落和实验的序号从 1 开始。实时事件仅在当前连接发送，历史从 `model.finish` 读取完整思考。草稿进度统计模型输出，工具执行仍使用完整参数。
+流式模型支持在 `POST /api/probe` 请求中传 `streamDetails: true`。连接会收到 `model.stream`，其中 `id` 对应 `model.start`。`update.kind` 可为 `reasoning`（`text` 增量）、`phase`（`phase` 为 `answer`、`tool_arguments` 或 `finishing`），或 `card_progress`（工具 `index` 和 `progress` 快照）。快照含 `argumentChars`、`groups`、`people` 及可选的 `operation`、`group`、`person`、`section`、`field`。写问题时 `operation` 为 `questions`，可带当前 `question` 序号和问题草稿数 `questions`。写实验时 `operation` 为 `experiments`，可带 `experiment`、`experimentField` 和实验草稿数 `experiments`。写编排时 `operation` 为 `layout`。序号从 1 开始。实时事件仅在当前连接发送，历史从 `model.finish` 读取完整思考。草稿进度统计模型输出，工具执行仍使用完整参数。
 
-经历模式返回 `experiences.update`，其 `experiences` 为 `{query,revision,groups,items,questions?,experiments?}`。`groups` 的每项为 `{id,title}`，`items` 的每项含稳定 `id`、所属 `groupId`、`title`、`nickname`、`personLabel`、`gender`、`tags`、`identity`、`summary`、`relevance`、`sections` 和服务端绑定的 `source:{ref,title,author,url,excerpt}`。问题和实验都带 `id` 与配置 `version`。提交后的问题也带 `answer`。`GET /api/conversations?id=…` 恢复同一份 `experiences`。画布更新独立保存在状态中，调用事件归档模型和工具的实际输入输出。
+经历模式返回 `experiences.update`，其 `experiences` 为 `{query,revision,groups,items,questions?,experiments?,layout?}`。`groups` 的每项为 `{id,title}`，`items` 的每项含稳定 `id`、所属 `groupId`、`title`、`nickname`、`personLabel`、`gender`、`tags`、`identity`、`summary`、`relevance`、`sections` 和服务端绑定的 `source:{ref,title,author,url,excerpt}`。问题和实验都带 `id` 与配置 `version`。提交后的问题也带 `answer`。`GET /api/conversations?id=…` 恢复同一份 `experiences`。画布更新独立保存在状态中，调用事件归档模型和工具的实际输入输出。
 
 同一个 Pages 实例内，发往知乎的站内和全网搜索请求共用 400 毫秒的发送间隔。上一条请求还在等待响应时，下一条到点就可以发出。缓存命中直接返回，相同的进行中请求合并，已经取消的请求会退出等待。
 

@@ -5,6 +5,7 @@ import {
 } from "@/lib/canvas-interactions";
 import type { ExperienceCollection } from "@/lib/experiences";
 import { ApiError, asRecord, requiredText } from "../http";
+import { layoutRefSchema } from "./experience-layout";
 import { parseQuestions, validateQuestionAnswers } from "./tools";
 
 const string = { type: "string" };
@@ -12,21 +13,15 @@ const number = { type: "number" };
 const maxControls = 8;
 const controlId = /^[a-z][a-z0-9_]{0,31}$/;
 
-export const canvasQuestionTool = {
-  type: "function" as const,
-  function: {
-    name: "ask_canvas_question",
-    description: "把一个会影响探索方向的问题放到画布上。可按 id 修改未答的问题。工具立即返回写入结果。用户提交答案时，在同一画布开始新一轮。",
-    parameters: {
-      type: "object",
-      properties: {
-        id: { ...string, description: "更新未答的问题时传入画布上的问题 ID。" },
-        question: { ...string, maxLength: 300 },
-        type: { ...string, enum: ["text", "single_choice", "multiple_choice"] },
-        options: { type: "array", minItems: 2, maxItems: 6, items: { ...string, maxLength: 120 } },
-      },
-      required: ["question", "type"], additionalProperties: false,
-    },
+export const questionEditSchema = {
+  type: "object", required: ["question", "type"], additionalProperties: false,
+  description: "放置一个会影响探索方向的问题。用户提交答案时会在同一画布开启新一轮。",
+  properties: {
+    id: { ...string, description: "更新未答的问题时传入画布上的问题 ID。" },
+    ref: layoutRefSchema,
+    question: { ...string, maxLength: 300 },
+    type: { ...string, enum: ["text", "single_choice", "multiple_choice"] },
+    options: { type: "array", minItems: 2, maxItems: 6, items: { ...string, maxLength: 120 } },
   },
 };
 
@@ -35,6 +30,7 @@ export const experimentEditSchema = {
   description: "新增时提供标题、输入和输出；修改时传已有 id 以及变化的字段。完整替换传入的 inputs 或 outputs。界面和计算使用以下原语。",
   properties: {
     id: string,
+    ref: layoutRefSchema,
     title: { ...string, maxLength: 60 },
     description: { ...string, maxLength: 280, description: "简短交代玩法和假设，尤其是数字的来由。空字符串清除说明。" },
     inputs: { type: "array", minItems: 1, maxItems: maxControls, items: {
@@ -83,11 +79,16 @@ export function saveCanvasQuestion(collection: ExperienceCollection, fields: Rec
   }
   const [parsed] = parseQuestions({ questions: [{ id: existing?.id, question, type, options }] });
   const next: CanvasQuestion = { ...parsed, version: (existing?.version ?? 0) + 1 };
-  if (existing && JSON.stringify(existing) === JSON.stringify({ ...next, version: existing.version })) return existing;
+  const changed = existing && [
+    ...(existing.question !== next.question ? ["question"] : []),
+    ...(existing.type !== next.type ? ["type"] : []),
+    ...(JSON.stringify(existing.type === "text" ? undefined : existing.options) !==
+      JSON.stringify(next.type === "text" ? undefined : next.options) ? ["options"] : []),
+  ];
+  if (existing && !changed?.length) return { question: existing, changed };
   collection.questions = existing ? collection.questions?.map((item) => item.id === existing.id ? next : item)
     : [...collection.questions ?? [], next];
-  collection.revision += 1;
-  return next;
+  return { question: next, changed };
 }
 
 function invalidExperiment(message: string): never {
@@ -117,7 +118,7 @@ function optionalText(value: unknown, max: number, label: string) {
 }
 
 export function parseExperiment(value: Record<string, unknown>, existing?: CanvasExperiment): CanvasExperiment {
-  definition(value, ["id", "title", "description", "inputs", "outputs"], "实验");
+  definition(value, ["id", "ref", "title", "description", "inputs", "outputs"], "实验");
   const source = { ...existing, ...value };
   const title = requiredText(source.title, 60, "实验标题");
   const description = optionalText(source.description, 280, "实验说明");

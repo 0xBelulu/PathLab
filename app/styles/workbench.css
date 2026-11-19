@@ -415,7 +415,11 @@ details[open] > summary > .expand-icon,
   .conversation-call > .disclosure-panel[data-open="true"],
   .card-draft-reveal[data-open="true"] { grid-template-rows: 0fr; opacity: 0; }
 }
-.disclosure-clip { min-height: 0; overflow: hidden; }
+.disclosure-clip {
+  position: relative; /* Keep absolutely positioned labels inside the clipping boundary. */
+  min-height: 0;
+  overflow: hidden;
+}
 .thinking-preview {
   color: var(--ink-soft);
   font-size: .84rem;

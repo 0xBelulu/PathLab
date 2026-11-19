@@ -23,6 +23,7 @@ export class CardDraftTracker {
   private groups = 0;
   private people = 0;
   private experiments = 0;
+  private questions = 0;
   private argumentChars = 0;
   private highSurrogate = false;
 
@@ -37,7 +38,8 @@ export class CardDraftTracker {
     if (this.invalid) return { argumentChars: this.argumentChars, groups: 0, people: 0 };
 
     const progress: CardDraftProgress = { argumentChars: this.argumentChars, groups: this.groups, people: this.people,
-      ...(this.experiments > 0 && { experiments: this.experiments }) };
+      ...(this.experiments > 0 && { experiments: this.experiments }),
+      ...(this.questions > 0 && { questions: this.questions }) };
     const [operation, group, peopleKey, person, field, section] = this.path;
     if (operation === "experiments") {
       const experimentField = peopleKey === "title" || peopleKey === "description" || peopleKey === "inputs" || peopleKey === "outputs"
@@ -45,7 +47,8 @@ export class CardDraftTracker {
       return { ...progress, operation, ...(typeof group === "number" && { experiment: group + 1 }),
         ...(experimentField && { experimentField }) };
     }
-    if (operation === "update" || operation === "remove") return { ...progress, operation };
+    if (operation === "questions") return { ...progress, operation, ...(typeof group === "number" && { question: group + 1 }) };
+    if (operation === "update" || operation === "remove" || operation === "layout") return { ...progress, operation };
     if (operation !== "groups") return progress;
     const personIndex = peopleKey === "people" && typeof person === "number" ? person + 1 : undefined;
     return {
@@ -136,6 +139,9 @@ export class CardDraftTracker {
     const [operation, group, peopleKey, person] = frame.path;
     if (frame.kind === "object" && operation === "experiments" && frame.path.length === 2 && typeof group === "number") {
       this.experiments++;
+    }
+    if (frame.kind === "object" && operation === "questions" && frame.path.length === 2 && typeof group === "number") {
+      this.questions++;
     }
     if (frame.kind === "object" && operation === "groups" && typeof group === "number") {
       if (frame.path.length === 2) this.groups++;
