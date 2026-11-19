@@ -1030,7 +1030,10 @@ async function main() {
     await stopApp(app);
     mock.closeAllConnections();
     await new Promise((resolve) => mock.close(resolve));
-    await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+    // Failing to remove the scratch directory must not fail an otherwise
+    // passing smoke run; it is disposable output under .next/.
+    await rm(dir, { recursive: true, force: true, maxRetries: 3 })
+      .catch((error) => console.warn(`WARN  无法清理临时目录 ${dir}：${error.message}`));
   }
 }
 
