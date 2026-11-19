@@ -14,7 +14,7 @@
     "smoke:probe": "node scripts/probe-smoke.mjs",
     "test": "npm run test:canvas && npm run test:agent",
     "test:canvas": "node --test scripts/canvas-viewport.test.mjs",
-    "test:agent": "node --test scripts/agent-resilience.test.mjs scripts/session-connection.test.mjs",
+    "test:agent": "node --test scripts/agent-resilience.test.mjs scripts/session-connection.test.mjs scripts/server-utils.test.mjs",
     "coverage": "c8 npm test",
     "typecheck": "tsc --noEmit"
   },
