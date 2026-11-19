@@ -3,6 +3,7 @@ node_modules/
 out/
 coverage/
 .wrangler/
+.workbuddy/
 .dev.vars*
 *.tsbuildinfo
 next-env.d.ts
