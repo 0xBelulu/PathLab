@@ -3,6 +3,21 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 
 type SidebarSize = { min: number; max: number; width: number };
+const sidebarWidthKey = "pathlab:sidebar-width";
+
+function preferredSidebarWidth() {
+  try {
+    const width = Number(localStorage.getItem(sidebarWidthKey));
+    return Number.isSafeInteger(width) && width > 0 ? width : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function rememberSidebarWidth(width: number) {
+  try { localStorage.setItem(sidebarWidthKey, String(width)); }
+  catch { /* The active page still keeps the selected width. */ }
+}
 
 function measureSidebar(element: HTMLDivElement): SidebarSize | undefined {
   const style = getComputedStyle(element);
@@ -22,10 +37,12 @@ export function WorkspaceSidebar({ isSidebar, hidden, children }: {
   children: ReactNode;
 }) {
   const sidebar = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ pointerId: number; startX: number; size: SidebarSize } | null>(null);
+  const drag = useRef<{ pointerId: number; startX: number; size: SidebarSize; width?: number } | null>(null);
   const [width, setWidth] = useState<number>();
   const [size, setSize] = useState<SidebarSize>();
   const [dragging, setDragging] = useState(false);
+
+  useLayoutEffect(() => { setWidth(preferredSidebarWidth()); }, []);
 
   useLayoutEffect(() => {
     const element = sidebar.current;
@@ -65,13 +82,18 @@ export function WorkspaceSidebar({ isSidebar, hidden, children }: {
   function onPointerMove(event: PointerEvent<HTMLDivElement>) {
     const active = drag.current;
     if (active?.pointerId !== event.pointerId) return;
-    setWidth(clampWidth(active.size.width + active.startX - event.clientX, active.size));
+    const next = clampWidth(Math.round(active.size.width + active.startX - event.clientX), active.size);
+    if (next === (active.width ?? active.size.width)) return;
+    active.width = next;
+    setWidth(next);
   }
 
   function endDrag(event: PointerEvent<HTMLDivElement>) {
-    if (drag.current?.pointerId !== event.pointerId) return;
+    const active = drag.current;
+    if (active?.pointerId !== event.pointerId) return;
     drag.current = null;
     setDragging(false);
+    if (active.width !== undefined) rememberSidebarWidth(active.width);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -86,7 +108,10 @@ export function WorkspaceSidebar({ isSidebar, hidden, children }: {
     else if (event.key === "End") next = geometry.max;
     else return;
     event.preventDefault();
-    setWidth(clampWidth(next, geometry));
+    const adjusted = clampWidth(next, geometry);
+    if (adjusted === geometry.width) return;
+    setWidth(adjusted);
+    rememberSidebarWidth(adjusted);
   }
 
   return <div ref={sidebar} id={isSidebar ? "workspace-sidebar" : undefined}
