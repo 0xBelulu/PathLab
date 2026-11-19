@@ -1,15 +1,23 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import Module from "node:module";
+import { dirname } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
-// Compile the dependency-free math module without requiring Node's TypeScript loader.
-const source = readFileSync(new URL("../lib/canvas-viewport.ts", import.meta.url), "utf8");
+// Compile the dependency-free math module against its real file path so V8 coverage
+// attributes executed lines back to canvas-viewport.ts instead of a data URL.
+const file = fileURLToPath(new URL("../lib/canvas-viewport.ts", import.meta.url));
+const source = readFileSync(file, "utf8");
 const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 });
-const { fitCanvas, zoomCanvas, pinchCanvas, revealCanvasBounds, minCanvasScale, maxCanvasScale } =
-  await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
+const loaded = new Module(file);
+loaded.filename = file;
+loaded.paths = Module._nodeModulePaths(dirname(file));
+loaded._compile(outputText, file);
+const { fitCanvas, zoomCanvas, pinchCanvas, revealCanvasBounds, minCanvasScale, maxCanvasScale } = loaded.exports;
 
 function worldPoint(view, point) {
   return { x: (point.x - view.x) / view.scale, y: (point.y - view.y) / view.scale };
