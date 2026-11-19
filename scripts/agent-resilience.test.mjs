@@ -131,6 +131,40 @@ test("Zhihu ContentText survives the former 1600 character boundary", async () =
   });
 });
 
+test("Zhihu spaces upstream search starts while responses overlap", { timeout: 3_000 }, async () => {
+  const starts = [];
+  const firstStarted = Promise.withResolvers();
+  const firstResponse = Promise.withResolvers();
+  const canceled = new AbortController();
+  await withFetch(async (url) => {
+    const query = url.searchParams.get("Query");
+    starts.push({ query, at: Date.now() });
+    if (query === "stagger-first") {
+      firstStarted.resolve();
+      return firstResponse.promise;
+    }
+    return Response.json(searchOutput);
+  }, async () => {
+    const first = search("zhihu", "stagger-first", 1);
+    await firstStarted.promise;
+    const withdrawn = search("zhihu", "stagger-canceled", 1, { signal: canceled.signal });
+    const second = search("web", "stagger-second", 1);
+    const duplicate = search("web", "stagger-second", 1);
+    canceled.abort();
+    try {
+      await assert.rejects(withdrawn, { name: "AbortError" });
+      const result = await second;
+      assert.equal(await duplicate, result);
+      assert.equal(await search("web", "stagger-second", 1), result);
+      assert.deepEqual(starts.map(({ query }) => query), ["stagger-first", "stagger-second"]);
+      assert.ok(starts[1].at - starts[0].at >= 400);
+    } finally {
+      firstResponse.resolve(Response.json(searchOutput));
+      await Promise.allSettled([first, second, duplicate]);
+    }
+  });
+});
+
 test("person labels and fact tags survive partial edits without overwriting the story or source", () => {
   const conversation = createConversation("owner", crypto.randomUUID(), "工作与关系", "experiences");
   const { items: [{ ref }] } = registerSources(conversation.sources, { scope: "zhihu", hasMore: false, items: [{

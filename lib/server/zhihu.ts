@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import type { SearchResponse, SearchResult, SearchScope } from "@/lib/search-types";
 import { ApiError, asRecord } from "./http";
 import { invalidUpstream, upstreamJson, upstreamStatus } from "./upstream";
@@ -9,6 +10,8 @@ const cache = new Map<string, { expiresAt: number; result: SearchResponse }>();
 type SearchFlight = { controller: AbortController; result: Promise<SearchResponse>; waiters: number };
 const pending = new Map<string, SearchFlight>();
 const cacheTtl = 5 * 60 * 1_000;
+const searchStartIntervalMs = 400;
+let nextSearchAt = 0;
 
 export function zhihuConfigured() {
   return Boolean(setting(serverEnvironment(), "ZHIHU_ACCESS_SECRET"));
@@ -54,6 +57,12 @@ async function fetchResults(scope: SearchScope, query: string, count: number, se
   const url = new URL(paths[scope], setting(serverEnvironment(), "ZHIHU_BASE_URL") ?? apiRoot);
   url.searchParams.set("Query", query);
   url.searchParams.set("Count", String(count));
+  // Recheck after waking because another search may have started first.
+  while (nextSearchAt > Date.now()) {
+    await delay(nextSearchAt - Date.now(), undefined, { signal });
+  }
+  signal.throwIfAborted();
+  nextSearchAt = Date.now() + searchStartIntervalMs;
   const body = asRecord(await upstreamJson("知乎", url, {
     method: "GET",
     signal,

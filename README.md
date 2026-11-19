@@ -143,6 +143,8 @@ npm.cmd run smoke
 
 经历模式返回 `experiences.update`，其 `experiences` 为 `{query,revision,groups,items}`。`groups` 的每项为 `{id,title}`；`items` 的每项含稳定 `id`、所属 `groupId`、`title`、`nickname`、`personLabel`、`gender`、`tags`、`identity`、`summary`、`relevance`、`sections` 和服务端绑定的 `source:{ref,title,author,url,excerpt}`。`GET /api/conversations?id=…` 的详情也包含 `experiences`。集合更新独立保存在状态中，调用事件归档模型和工具的实际输入输出。继续同一研究只传 `conversationId` 与消息。
 
+同一个 Pages 实例内，发往知乎的站内和全网搜索请求共用 400 毫秒的发送间隔。上一条请求还在等待响应时，下一条到点就可以发出。缓存命中直接返回，相同的进行中请求合并，已经取消的请求会退出等待。
+
 ## 部署给评委
 
 1. 创建 Pages 项目和两份 D1 数据库。在 `wrangler.toml` 填写生产环境的数据库 ID，并用 `[[env.preview.d1_databases]]` 将预览数据库分别绑定为 `DB`。两套环境各自配置 `SESSION_SECRET` 和供应商凭证。
