@@ -383,6 +383,7 @@ details[open] > summary > .expand-icon,
 .experience-tool-preview { display: grid; gap: 12px; min-width: 0; }
 .experience-change-summary { color: var(--ink-faint); font-size: .75rem; }
 .experience-change-list, .experience-read-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.experience-change-list { padding-inline-end: 8px; }
 .experience-change-list li + li, .experience-read-list li + li { padding-top: 12px; border-top: 1px solid var(--line); }
 .experience-change-heading { display: flex; align-items: baseline; gap: 8px; }
 .experience-change-heading strong { min-width: 0; flex: 1; color: var(--ink-soft); font-size: .82rem; font-weight: 550; overflow-wrap: anywhere; }
