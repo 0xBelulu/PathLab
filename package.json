@@ -13,6 +13,7 @@
     "smoke": "node scripts/smoke.mjs",
     "smoke:probe": "node scripts/probe-smoke.mjs",
     "test": "npm run test:canvas && npm run test:agent",
+    "check": "npm run typecheck && npm test",
     "test:canvas": "node --test scripts/canvas-viewport.test.mjs",
     "test:agent": "node --test scripts/agent-resilience.test.mjs scripts/session-connection.test.mjs scripts/server-utils.test.mjs scripts/routes.test.mjs",
     "coverage": "c8 npm test",

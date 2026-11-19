@@ -1,0 +1,33 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # probe-smoke is self-contained: mock LLM/Zhihu, local D1 and Wrangler
+      # Pages on loopback. It never touches real API quota.
+      - run: npm run smoke:probe
+      - run: npm run smoke:probe -- --experiences --multi
+      - run: npm run smoke:probe -- --simulation --multi
