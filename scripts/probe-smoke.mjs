@@ -837,6 +837,8 @@ async function main() {
           `INSERT INTO conversations (id, owner, title, updated_at, active_run, lease_until) VALUES ('${id}', '${deletion.id}', 'Initializing', ${Date.now()}, '${randomUUID()}', ${Date.now() + 240000})`]),
       });
       await verifyRecovery({ origin, cookie: await signIn(origin, extra), calls, post, request, readEvents, readProbeStream, multi, restart,
+        shortenLease: (id) => cli(dir, ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--command",
+          `UPDATE conversations SET lease_until = (CAST(strftime('%s','now') AS INTEGER) + 5) * 1000 WHERE id = '${id}'`]),
         expire: (id) => cli(dir, ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--command",
           `UPDATE conversations SET lease_until = 1 WHERE id = '${id}'`]),
       });

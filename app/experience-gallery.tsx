@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { experienceName, type Experience, type ExperienceCollection, type ExperienceGender } from "@/lib/experiences";
+import { useLayoutEffect, useRef, useState } from "react";
+import { experienceName, type Experience, type ExperienceCollection, type ExperienceGender, type ExperienceGroup } from "@/lib/experiences";
 import { Icon } from "./icons";
 
 export function experienceAvatar(sourceRef: string, gender?: ExperienceGender) {
@@ -17,66 +17,76 @@ function Portrait({ item, className }: { item: Experience; className: string }) 
     loading="lazy" decoding="async" draggable={false} width={128} height={128} />;
 }
 
-function PersonCard({ item, index, preview, onPreview, onOpen }: {
-  item: Experience; index: number; preview: boolean; onPreview: (active: boolean) => void; onOpen: () => void;
-}) {
-  const pointer = useRef("mouse");
-  const touchArmed = useRef(false);
-  const label = experienceName(item);
-  const description = item.nickname ? item.personLabel : undefined;
-  const previewId = `person-preview-${item.id}`;
-  return <button className="person-postcard" type="button" data-preview={preview}
-    onPointerDown={(event) => { pointer.current = event.pointerType; }}
-    onPointerEnter={(event) => { if (event.pointerType !== "touch") onPreview(true); }}
-    onPointerLeave={(event) => {
-      if (event.pointerType !== "touch" && !event.currentTarget.matches(":focus-visible")) onPreview(false);
-    }}
-    onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) onPreview(true); }}
-    onBlur={() => { touchArmed.current = false; onPreview(false); }}
-    onKeyDown={(event) => {
-      if (event.key === "Escape" && preview) {
-        event.stopPropagation(); touchArmed.current = false; onPreview(false);
-      }
-    }}
-    onClick={(event) => {
-      if (event.detail > 0 && pointer.current === "touch" && (!touchArmed.current || !preview)) {
-        touchArmed.current = true; onPreview(true); return;
-      }
-      touchArmed.current = false;
-      onOpen();
-    }}
-    id={`person-card-${item.id}`} aria-label={`阅读经历：${label}${description ? `，${description}` : ""}`}
-    aria-expanded={preview} aria-controls={previewId} aria-describedby={preview ? previewId : undefined}
-    style={{ "--card-order": index } as CSSProperties}>
-    <span className="postcard-top"><span className="postcard-series">FIELD NOTES</span>
-      <span className="postcard-number">{String(index + 1).padStart(2, "0")}</span></span>
-    <span className="postcard-content">
-      <span className="postcard-front" aria-hidden={preview}>
-        <span className="postcard-portrait"><Portrait item={item} className="postcard-avatar" /></span>
-        <span className="postcard-title">{label}</span>
-        {description && <span className="postcard-description">{description}</span>}
-        {Boolean(item.tags?.length) && <span className="postcard-tags">{item.tags!.slice(0, 3).map((tag, tagIndex) => <span key={tagIndex}>{tag}</span>)}</span>}
+function GroupCard({ group, items, onOpen }: { group: ExperienceGroup; items: Experience[]; onOpen: () => void }) {
+  const phrases = group.title.split(/(?<=[，；。！？])(?=[^，；。！？])/u);
+  return <button className="postcard group-postcard" type="button" id={"category-" + group.id}
+    aria-label={group.title + "，" + items.length + " 位"} onClick={onOpen}>
+    <span className="group-card-body">
+      <span className="group-card-portraits" aria-hidden="true">
+        {items.map((item) => <Portrait key={item.id} item={item} className="group-card-portrait" />)}
       </span>
-      <span className="postcard-preview" aria-hidden={!preview}>
-        <span className="postcard-preview-person"><Portrait item={item} className="postcard-avatar-small" /><span>{label}
-          {description && <small>{description}</small>}</span></span>
-        <span className="postcard-preview-mark" aria-hidden="true">这一段经历</span>
-        <span className="postcard-summary" id={previewId}>{item.summary}</span>
+      <span className="group-card-title">{phrases.map((phrase, index) => <span key={index}>{phrase}</span>)}</span>
+    </span>
+    <span className="postcard-footer">
+      <span className="group-card-count">{items.length} 位</span>
+      <span className="group-card-link">看看谁走过 <Icon name="arrow" size={17} /></span>
+    </span>
+  </button>;
+}
+
+function PersonCard({ item, onOpen }: { item: Experience; onOpen: () => void }) {
+  const name = experienceName(item);
+  return <button className="postcard person-postcard" type="button" id={"person-" + item.id}
+    aria-label={"阅读" + name + "的经历" + (item.personLabel ? "，" + item.personLabel : "")} onClick={onOpen}>
+    <span className="person-postcard-content">
+      <span className="person-postcard-front">
+        <Portrait item={item} className="person-postcard-avatar" />
+        <strong className="person-postcard-name">{name}</strong>
+        {item.nickname && item.personLabel && <span className="person-postcard-label">{item.personLabel}</span>}
+        {!!item.tags?.length && <span className="person-postcard-tags">{item.tags.map((tag) => <span key={tag}>{tag}</span>)}</span>}
+      </span>
+      <span className="person-postcard-preview">
+        <span className="person-preview-byline">
+          <Portrait item={item} className="person-preview-avatar" />
+          <span>{name}{item.nickname && item.personLabel && <small>{item.personLabel}</small>}</span>
+        </span>
+        <span className="person-postcard-summary">{item.summary}</span>
       </span>
     </span>
-    <span className="postcard-bottom"><span>{preview ? "读完整经历" : "读这段经历"}</span><Icon name="arrow" size={18} /></span>
+    <span className="postcard-footer">读这段经历 <Icon name="arrow" size={17} /></span>
   </button>;
+}
+
+function BackButton({ onBack, children }: { onBack: () => void; children: React.ReactNode }) {
+  return <button className="text-button" type="button" onClick={onBack}>
+    <span className="back-arrow"><Icon name="arrow" size={16} /></span>{children}
+  </button>;
+}
+
+function GroupPage({ group, items, headingRef, onBack, onRead }: {
+  group: ExperienceGroup; items: Experience[]; headingRef: React.RefObject<HTMLHeadingElement | null>;
+  onBack: () => void; onRead: (id: string) => void;
+}) {
+  return <div className="people-desk group-page">
+    <nav className="group-page-nav"><BackButton onBack={onBack}>返回类别卡片</BackButton></nav>
+    <header className="people-heading"><h1 tabIndex={-1} ref={headingRef}>{group.title}</h1></header>
+    <div className="people-shelf-label">
+      <span>{items.length} 位当事人</span>
+      <span>昵称为代称，头像为插画</span>
+    </div>
+    <div className="postcard-grid">
+      {items.map((item) => <PersonCard key={item.id} item={item} onOpen={() => onRead(item.id)} />)}
+    </div>
+  </div>;
 }
 
 function ExperienceDetail({ item, onBack, headingRef }: {
   item: Experience; onBack: () => void; headingRef: React.RefObject<HTMLHeadingElement | null>;
 }) {
   return <article className="experience-letter">
-    <nav className="letter-nav"><button className="text-button" type="button" onClick={onBack}>
-      <span className="back-arrow"><Icon name="arrow" size={16} /></span>返回人物卡片
-    </button><a href={item.source.url} target="_blank" rel="noreferrer">知乎原文 <Icon name="external" size={13} /></a></nav>
+    <nav className="letter-nav"><BackButton onBack={onBack}>返回人物卡片</BackButton>
+      <a href={item.source.url} target="_blank" rel="noreferrer">知乎原文 <Icon name="external" size={13} /></a></nav>
     <header className="letter-heading">
-      <p className="letter-kicker">ONE PERSON, ONE EXPERIENCE</p>
       <div className="letter-person"><Portrait item={item} className="letter-avatar" />
         <div>{item.nickname && <p className="letter-nickname">{item.nickname}<span>阅读昵称</span></p>}
           {item.nickname && item.personLabel && <p className="letter-person-description">{item.personLabel}</p>}
@@ -101,52 +111,73 @@ function ExperienceDetail({ item, onBack, headingRef }: {
 export function ExperienceGallery({ collection, running, failed }: {
   collection: ExperienceCollection; running: boolean; failed: boolean;
 }) {
-  const [selectedId, setSelectedId] = useState<string>();
-  const [previewId, setPreviewId] = useState<string>();
+  const [groupId, setGroupId] = useState<string>();
+  const [personId, setPersonId] = useState<string>();
   const scrollRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const returnId = useRef<string | undefined>(undefined);
-  const shelfScroll = useRef(0);
-  const selected = collection.items.find(({ id }) => id === selectedId);
-  useEffect(() => {
-    scrollRef.current?.scrollTo({ top: selected ? 0 : shelfScroll.current });
-    if (selected) headingRef.current?.focus({ preventScroll: true });
-    else if (returnId.current) document.getElementById(`person-card-${returnId.current}`)?.focus({ preventScroll: true });
-  }, [selected?.id]);
+  const returnFocus = useRef<string | undefined>(undefined);
+  const positions = useRef(new Map<string, number>());
+  const groups = collection.groups ?? [];
+  const group = groups.find(({ id }) => id === groupId);
+  const person = collection.items.find((item) => item.id === personId && item.groupId === group?.id);
+  const page = person ? "person-" + person.id : group ? "category-" + group.id : "categories";
+  const lastPage = useRef(page);
+
+  useLayoutEffect(() => {
+    if (lastPage.current === page) return;
+    lastPage.current = page;
+    const container = scrollRef.current;
+    if (!container) return;
+    container.scrollTop = positions.current.get(page) ?? 0;
+    const trigger = returnFocus.current && document.getElementById(returnFocus.current);
+    (trigger || headingRef.current)?.focus({ preventScroll: true });
+    returnFocus.current = undefined;
+  }, [page]);
+
+  function rememberPosition() {
+    positions.current.set(page, scrollRef.current?.scrollTop ?? 0);
+  }
 
   return <section className="people-workspace" ref={scrollRef} aria-label="人物经历">
-    {selected ? <ExperienceDetail item={selected} headingRef={headingRef} onBack={() => {
-      returnId.current = selected.id;
-      setSelectedId(undefined);
-    }} /> : <div className="people-desk">
+    {person ? <ExperienceDetail item={person} headingRef={headingRef} onBack={() => {
+      returnFocus.current = "person-" + person.id;
+      setPersonId(undefined);
+    }} /> : group ? <GroupPage group={group} items={collection.items.filter((item) => item.groupId === group.id)}
+      headingRef={headingRef} onBack={() => {
+        returnFocus.current = "category-" + group.id;
+        setGroupId(undefined);
+      }} onRead={(id) => {
+        rememberPosition();
+        positions.current.delete("person-" + id);
+        setPersonId(id);
+      }} /> : <div className="people-desk">
       <header className="people-heading">
-        <p className="people-kicker">LIVES, BEFORE ADVICE</p>
-        <h1>你可能想了解<span className="people-heading-colon">：</span></h1>
-        <p className="people-subtitle">一些走过相似处境的人，和他们真实发生过的后来。</p>
-        <details className="people-query"><summary><Icon name="search" size={13} />从你的问题出发<span>展开</span></summary><p>{collection.query}</p></details>
+        <h1 tabIndex={-1} ref={headingRef}>他们走过的路</h1>
+        <p className="people-subtitle">选一条路，看看有人当时怎么走，后来发生了什么。</p>
+        <details className="people-query"><summary><Icon name="search" size={15} />从你的问题出发</summary><p>{collection.query}</p></details>
       </header>
-      <div className="people-shelf-label"><span>寄给此刻的你</span><span className="people-shelf-meta"><span className="people-avatar-note">昵称为代称，头像为插画</span><span role="status">
-        {running ? <><span className="people-search-dot" />正在寻找{collection.items.length ? ` · 已找到 ${collection.items.length} 段` : ""}</>
-          : collection.items.length ? `${collection.items.length} 段经历 · 整理自知乎` : failed ? "寻找暂未完成" : "暂未找到合适的亲历"}
-      </span></span></div>
-      <div className="postcard-grid">{collection.items.map((item, index) => <PersonCard key={item.id} item={item}
-        index={index} preview={previewId === item.id}
-        onPreview={(active) => setPreviewId((current) => active ? item.id : current === item.id ? undefined : current)}
-        onOpen={() => {
-          shelfScroll.current = scrollRef.current?.scrollTop ?? 0;
-          setPreviewId(undefined);
-          setSelectedId(item.id);
-        }} />)}
-        {running && !collection.items.length && [0, 1, 2].map((index) => <div className="postcard-placeholder" key={index} aria-hidden="true">
-          <span className="postcard-number">FIELD NOTES / …</span><span className="placeholder-line" /><span className="placeholder-line" /><span className="placeholder-line" />
-          <p>{["正在寻找有相似处境的人", "读一读他们真正经历了什么", "把值得看的经历带回来"][index]}</p>
+      <div className="people-shelf-label">
+        <span>寄给此刻的你</span>
+        <span role="status">{running ? <><span className="people-search-dot" />正在寻找</>
+          : groups.length ? "整理自知乎" : failed ? "寻找暂未完成" : "暂未找到合适的亲历"}</span>
+      </div>
+      <div className="postcard-grid">
+        {groups.map((category) => <GroupCard key={category.id} group={category}
+          items={collection.items.filter(({ groupId }) => groupId === category.id)}
+          onOpen={() => {
+            rememberPosition();
+            positions.current.delete("category-" + category.id);
+            setPersonId(undefined);
+            setGroupId(category.id);
+          }} />)}
+        {running && !groups.length && [0, 1, 2].map((index) => <div className="group-placeholder" key={index} aria-hidden="true">
+          <span /><span />
         </div>)}
       </div>
-      {!running && !collection.items.length && <div className="people-empty"><Icon name="search" size={30} />
+      {!running && !groups.length && <div className="people-empty"><Icon name="search" size={30} />
         <h2>{failed ? "这次寻找还没完成" : "还没有找到值得递给你的经历"}</h2>
         <p>{failed ? "已保存检索进度，可以在对话中继续尝试。" : "可以补充一个具体条件，或换个说法再找找。"}</p>
       </div>}
-      {collection.items.length > 0 && <p className="people-footnote"><span className="people-hover-hint">悬浮或聚焦名片，先读一小段；点开，慢慢看完整经历。</span><span className="people-touch-hint">轻触名片先读摘要，再点一次阅读完整经历。</span></p>}
     </div>}
   </section>;
 }

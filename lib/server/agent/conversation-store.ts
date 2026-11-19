@@ -238,10 +238,19 @@ export class ConversationStore {
     conversation.busy = !finished;
   }
 
-  async active(id: string) {
-    const row = await this.db.prepare("SELECT active_run FROM conversations WHERE owner = ? AND id = ? AND active_run = ? AND lease_until > ?")
-      .bind(this.owner, id, this.lease ?? null, Date.now()).first();
+  async active(id: string, renewLease = false) {
+    const now = Date.now();
+    const lease = this.lease ?? null;
+    const guard = "WHERE owner = ? AND id = ? AND active_run = ? AND lease_until > ?";
+    const row = await this.db.prepare(`SELECT lease_until FROM conversations ${guard}`)
+      .bind(this.owner, id, lease, now).first<{ lease_until: number }>();
     if (!row) throw new ApiError(409, "operation_interrupted", "操作已停止或超时。");
+    if (renewLease && row.lease_until - now <= leaseMs / 2) {
+      const renewedAt = Date.now();
+      const result = await this.db.prepare(`UPDATE conversations SET lease_until = MAX(lease_until, ?) ${guard}`)
+        .bind(renewedAt + leaseMs, this.owner, id, lease, renewedAt).run();
+      if (!result.meta.changes) throw new ApiError(409, "operation_interrupted", "操作已停止或超时。");
+    }
   }
 
   async rename(id: unknown, title: string) {

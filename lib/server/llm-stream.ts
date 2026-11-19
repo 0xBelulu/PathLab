@@ -58,7 +58,7 @@ function mergeToolCalls(calls: Map<number, ToolCall>, fragments: unknown) {
 }
 
 export async function readChatStream(response: Response, checkError: (payload: Record<string, unknown>) => void,
-  onText: (delta: string, content: string) => void | Promise<void>) {
+  onText: (delta: string, content: string) => void | Promise<void>, onProgress?: () => void) {
   const metadata: Record<string, unknown> = {};
   const calls = new Map<number, ToolCall>();
   let content: string | null = null;
@@ -87,12 +87,18 @@ export async function readChatStream(response: Response, checkError: (payload: R
     if (!choice) continue;
     const delta = asRecord(choice.delta);
     mergeToolCalls(calls, delta?.tool_calls);
-    if (typeof delta?.reasoning_content === "string") reasoning = (reasoning ?? "") + delta.reasoning_content;
-    if (typeof delta?.content === "string") {
-      content = (content ?? "") + delta.content;
-      if (delta.content) await onText(delta.content, content);
+    const reasoningDelta = typeof delta?.reasoning_content === "string" ? delta.reasoning_content : undefined;
+    const contentDelta = typeof delta?.content === "string" ? delta.content : undefined;
+    const stopReason = typeof choice.finish_reason === "string" ? choice.finish_reason : undefined;
+    if (reasoningDelta || contentDelta || (Array.isArray(delta?.tool_calls) && delta.tool_calls.length) || stopReason) {
+      onProgress?.();
     }
-    if (typeof choice.finish_reason === "string") finishReason = choice.finish_reason;
+    if (reasoningDelta !== undefined) reasoning = (reasoning ?? "") + reasoningDelta;
+    if (contentDelta !== undefined) {
+      content = (content ?? "") + contentDelta;
+      if (contentDelta) await onText(contentDelta, content);
+    }
+    if (stopReason !== undefined) finishReason = stopReason;
   }
   throw invalidUpstream("LLM");
 }

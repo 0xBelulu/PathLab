@@ -38,15 +38,43 @@ function card(item, index) {
 
 export function experiencesResponse(input, index, toolCall) {
   if (!input.messages[0]?.content?.startsWith("你是 PathLab 的经历寻找助手")) return;
+  if ("reasoning_effort" in input) {
+    assert.equal(input.max_tokens, input.reasoning_effort === "none" ? 8_192 : 32_768);
+  }
   assert.deepEqual(input.tools.map(({ function: fn }) => fn.name).sort(), ["edit_experiences", "read_experiences", "search_zhihu"]);
-  const addSchema = input.tools.find(({ function: fn }) => fn.name === "edit_experiences").function.parameters.properties.add.items;
+  const people = input.tools.find(({ function: fn }) => fn.name === "edit_experiences").function.parameters.properties.groups.items.properties.people;
+  assert.equal(people.maxItems, 3);
+  const addSchema = people.items;
   assert.ok(addSchema.required.includes("personLabel") && addSchema.required.includes("tags"));
   assert.ok(addSchema.required.includes("nickname"));
   assert.ok(addSchema.properties.gender && !addSchema.required.includes("gender"));
   assert.equal(addSchema.properties.tags.maxItems, 3);
   const last = input.messages.at(-1);
-  let content = null, tools = [];
-  if (last.role === "user") {
+  const truncation = input.messages[1]?.content?.startsWith("测试经历截断");
+  let content = null, tools = [], finishReason;
+  if (input.messages[1]?.content?.startsWith("测试经历轮数")) {
+    const step = input.messages.filter(({ role }) => role === "assistant").length + 1;
+    assert.equal(input.tool_choice, step < 20 ? "auto" : "none");
+    if (step === 1) tools = [toolCall("budget-search", "search_zhihu", { query: "卡片样例 异地工作" })];
+    else if (step === 19) {
+      const { items } = JSON.parse(input.messages.find((message) => message.tool_call_id === "budget-search").content);
+      tools = [toolCall("budget-write", "edit_experiences", { groups: [{ title: "去了外地，轮流见面", people: [card(items[0], 0)] }] })];
+    } else if (step === 20) {
+      assert.equal(JSON.parse(last.content).groupCount, 1);
+      content = "已经整理好一组经历。";
+    } else tools = [toolCall("budget-read-" + step, "read_experiences", {})];
+  } else if (truncation && last.tool_call_id === "people-search") {
+    const incomplete = toolCall("people-truncated", "edit_experiences", {});
+    incomplete.function.arguments = '{"groups":[';
+    tools = [incomplete];
+    content = "我准备把已有材料整理成第一组。";
+    finishReason = "length";
+  } else if (truncation && last.role === "user" && last !== input.messages[1]) {
+    assert.match(last.content, /生成被截断.*分批补充/);
+    assert.ok(!input.messages.some(({ tool_calls }) => tool_calls?.some(({ id }) => id === "people-truncated")));
+    const { items } = JSON.parse(input.messages.find(({ tool_call_id }) => tool_call_id === "people-search").content);
+    tools = [toolCall("people-recovered", "edit_experiences", { groups: [{ title: "去了外地，轮流见面", people: [card(items[0], 0)] }] })];
+  } else if (last.role === "user") {
     if (last.content.startsWith("测试经历修改")) {
       assert.match(last.content, /"nickname":"阿舟"/, "the saved nickname must be in the follow-up context");
       tools = [toolCall("people-read", "read_experiences", {})];
@@ -55,14 +83,22 @@ export function experiencesResponse(input, index, toolCall) {
   } else if (last.tool_call_id === "people-search") {
     const { items } = JSON.parse(last.content);
     if (!items.length) content = "这次还没有找到材料足够的亲历，可以换个具体条件再找找。";
-    else tools = [toolCall("people-first", "edit_experiences", { add: [card(items[0], 0), { ...card(items[0], 0), sourceRef: "unretrieved" }] })];
+    else tools = [toolCall("people-first", "edit_experiences", { groups: [
+      { title: "接了外地工作，两城生活", people: [card(items[0], 0), { ...card(items[0], 0), sourceRef: "unretrieved" }] },
+    ] })];
   } else if (last.tool_call_id === "people-first") {
     assert.equal(JSON.parse(last.content).warnings.length, 1);
     const search = input.messages.findLast((message) => message.tool_call_id === "people-search");
     const { items } = JSON.parse(search.content);
-    tools = [toolCall("people-rest", "edit_experiences", { add: items.slice(1).map((item, i) => card(item, i + 1)) })];
+    const { changes: [group] } = JSON.parse(last.content);
+    tools = [toolCall("people-rest", "edit_experiences", { groups: [
+      { id: group.id, people: [card(items[2], 2)] },
+      { title: "留下来，在同城重新找", people: [card(items[1], 1)] },
+    ] })];
   } else if (last.tool_call_id === "people-read") {
-    const { items } = JSON.parse(last.content);
+    const { groups, items } = JSON.parse(last.content);
+    assert.equal(groups.length, 2);
+    assert.ok(items.every(({ groupId }) => groups.some(({ id }) => id === groupId)));
     assert.ok(items.every((item) => !item.sections && !item.source));
     const target = items.find((item) => item.nickname === "阿舟");
     assert.ok(target, "the provider can resolve the user's nickname to its stable ID");
@@ -75,7 +111,7 @@ export function experiencesResponse(input, index, toolCall) {
   } else content = "找到了几位处境值得对照的分享者。点开卡片，读读他们真实经历过的选择与转折。";
   const message = { role: "assistant", content, reasoning_content: "核对实际来源，再整理人物经历。", ...(tools.length && { tool_calls: tools }) };
   return { output: { id: `experience-fixture-${index}`, object: "chat.completion", model: input.model,
-    choices: [{ index: 0, finish_reason: tools.length ? "tool_calls" : "stop", message }], usage: { prompt_tokens: 180, completion_tokens: 150, total_tokens: 330 } } };
+    choices: [{ index: 0, finish_reason: finishReason ?? (tools.length ? "tool_calls" : "stop"), message }], usage: { prompt_tokens: 180, completion_tokens: 150, total_tokens: 330 } } };
 }
 
 export async function verifyExperiences({ origin, cookie, otherCookie, calls, post, request, readEvents, multi, restart, checkTrace }) {
@@ -85,17 +121,23 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, po
   checkTrace(events, calls.splice(0), true);
   const updates = events.filter(({ type }) => type === "experiences.update");
   assert.deepEqual(updates.map(({ experiences }) => experiences.items.length), [0, 1, 3]);
+  assert.deepEqual(updates.map(({ experiences }) => experiences.groups.length), [0, 1, 2]);
   assert.ok(!events.some(({ type }) => type === "simulation.update" || type === "canvas.update" || type === "run.waiting"));
   const collection = updates.at(-1).experiences;
+  assert.deepEqual(collection.groups.map(({ id, title }) => [title, collection.items.filter(({ groupId }) => groupId === id).length]),
+    [["接了外地工作，两城生活", 2], ["留下来，在同城重新找", 1]]);
   assert.equal(collection.items[0].source.excerpt, experienceSearchItems[0].ContentText);
   assert.equal(collection.items[0].source.author, experienceSearchItems[0].AuthorName);
   assert.ok(collection.items.every((item) => item.sections.length > 0));
   assert.equal(collection.items[0].personLabel, "每月往返两座城");
-  assert.deepEqual(collection.items.map(({ nickname, gender }) => [nickname, gender]), [["阿舟", "male"], ["小禾", "female"], ["阿岚", "unknown"]]);
+  assert.deepEqual(collection.items.map(({ nickname, gender }) => [nickname, gender]), [["阿舟", "male"], ["阿岚", "unknown"], ["小禾", "female"]]);
   assert.deepEqual(collection.items[0].tags, ["伴侣留在原城", "计划每月见面"]);
   const changes = events.filter(({ type, output }) => type === "tool.finish" && output?.changes).flatMap(({ output }) => output.changes);
-  assert.deepEqual(changes.map(({ operation, status }) => [operation, status]), [["add", "success"], ["add", "skipped"], ["add", "success"], ["add", "success"]]);
-  assert.equal(changes[0].label, collection.items[0].nickname);
+  assert.deepEqual(changes.map(({ kind, operation, status }) => [kind, operation, status]), [
+    ["group", "add", "success"], [undefined, "add", "success"], [undefined, "add", "skipped"],
+    [undefined, "add", "success"], ["group", "add", "success"], [undefined, "add", "success"],
+  ]);
+  assert.equal(changes[1].label, collection.items[0].nickname);
   const id = events.find(({ type }) => type === "run.start").conversationId;
   assert.equal((await request(origin, `/api/conversations?id=${id}`, otherCookie)).status, 404);
   let detail = (await (await request(origin, `/api/conversations?id=${id}`, cookie)).json()).conversation;
@@ -112,6 +154,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, po
   checkTrace(changed, calls.splice(0), true);
   const next = changed.findLast(({ type }) => type === "experiences.update").experiences;
   assert.equal(next.items.length, 2);
+  assert.deepEqual(next.groups, [collection.groups[0]]);
   assert.equal(next.items[0].id, collection.items[0].id);
   assert.equal(next.items[0].title, "更新后的周末安排");
   assert.equal(next.items[0].personLabel, "重新安排见面");
@@ -121,12 +164,25 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, po
   assert.deepEqual(next.items[0].sections, collection.items[0].sections);
   const changedReceipt = changed.find(({ type, output }) => type === "tool.finish" && output?.changes).output.changes;
   assert.deepEqual(changedReceipt.map(({ operation, status, label }) => [operation, status, label]), [
-    ["update", "success", "阿舟"], ["remove", "success", "小禾"],
+    ["update", "success", "阿舟"], ["remove", "success", "小禾"], ["remove", "success", "留下来，在同城重新找"],
   ]);
   assert.deepEqual(changedReceipt[0].fields, ["title", "personLabel", "tags"]);
   const empty = await readEvents(await post(origin, "/api/probe", { mode: "experiences", message: "测试经历空结果" }, cookie));
   assert.equal(empty.at(-1).type, "run.end");
   assert.equal(empty.findLast(({ type }) => type === "experiences.update").experiences.items.length, 0);
   checkTrace(empty, calls.splice(0), true);
-  console.log("PASS  人物卡分批提交、真实来源绑定、长内容不截断、详情保存、读取与增删改、进程重启恢复、账号隔离及空结果");
+  const budget = await readEvents(await post(origin, "/api/probe", { mode: "experiences", message: "测试经历轮数" }, cookie));
+  assert.equal(budget.at(-1).type, "run.end");
+  assert.equal(budget.filter(({ type }) => type === "model.start").length, 20);
+  assert.equal(budget.findLast(({ type }) => type === "experiences.update").experiences.groups.length, 1);
+  checkTrace(budget, calls.splice(0), true);
+  console.log("PASS  类别分批提交、人物归属与来源、空类别移除、历史恢复、账号隔离及 20 次模型调用");
+  const recovered = await readEvents(await post(origin, "/api/probe", { mode: "experiences", message: "测试经历截断",
+    ...(multi && { modelId: "deepseek", reasoningLevel: "off" }) }, cookie));
+  assert.equal(recovered.at(-1).type, "run.end");
+  assert.equal(recovered.filter(({ type, error }) => type === "model.finish" && error?.code === "llm_length").length, 1);
+  assert.deepEqual(recovered.filter(({ type }) => type === "tool.start").map(({ callId }) => callId), ["people-search", "people-recovered"]);
+  assert.equal(recovered.findLast(({ type }) => type === "experiences.update").experiences.items.length, 1);
+  checkTrace(recovered, calls.splice(0), true);
+  console.log("PASS  生成截断后沿用搜索材料写卡，截断的工具调用不执行");
 }

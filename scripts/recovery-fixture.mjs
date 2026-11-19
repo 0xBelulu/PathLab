@@ -100,7 +100,7 @@ async function firstText(response) {
   }
 }
 
-export async function verifyRecovery({ origin, cookie, calls, post, request, readProbeStream, multi, restart, expire }) {
+export async function verifyRecovery({ origin, cookie, calls, post, request, readProbeStream, multi, restart, shortenLease, expire }) {
   const detail = async (id) => (await (await request(origin, "/api/conversations?id=" + id, cookie)).json()).conversation;
   const waiting = await readProbeStream(origin, cookie, { mode: "simulation", message: interrupted });
   const id = waiting[0].conversationId;
@@ -127,6 +127,10 @@ export async function verifyRecovery({ origin, cookie, calls, post, request, rea
     assert.ok(current.turns[0].events.some(({ type, text }) => type === "assistant.delta" && text.includes(fragment.text)),
       "Every visible fragment must already be durable");
     if (message === disconnected) {
+      await shortenLease(fragment.conversationId);
+      await delay(5100);
+      assert.equal((await detail(fragment.conversationId)).activeRunId, fragment.runId,
+        "The running worker must renew an expiring lease even without visible output or a connected browser");
       held.releaseStream();
       for (let retry = 0; retry < 80 && current.status === "running"; retry++) {
         await delay(100);
@@ -145,5 +149,5 @@ export async function verifyRecovery({ origin, cookie, calls, post, request, rea
     const resumed = await readProbeStream(origin, cookie, { conversationId: fragment.conversationId, message: followup });
     assert.equal(resumed.at(-1).type, "run.end");
   }
-  console.log("PASS  断线后同一运行继续完成、可见片段先持久化、执行进程退出后的上下文恢复");
+  console.log("PASS  断线运行续期、继续完成、可见片段先持久化、执行进程退出后的上下文恢复");
 }

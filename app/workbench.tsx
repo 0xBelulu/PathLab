@@ -12,7 +12,7 @@ import type { SimulationChoice, SimulationView } from "@/lib/simulation";
 import { ExperiencePanel, SimulationCanvas } from "./simulation-workspace";
 import { clearPendingModel, pendingModel, preferredForModel, preferredModel, rememberModel } from "./model-preferences";
 import { SignOut } from "./auth";
-import { api, ApiRequestError, isRunTerminal, probeTimeouts, ProbeRequestError, readProbe } from "./client-api";
+import { api, ApiRequestError, isRunTerminal, ProbeRequestError, readProbe } from "./client-api";
 import { confirmConversationDeletion, deleteLocalConversation, localConversation, localManifest, saveLocalConversation, saveManifest, type HistoryManifest } from "./local-history";
 import {
   callState, elapsedLabel, record, responseMessage, resultItems, statusText, thinkingText, toolLabel, toolQuery,
@@ -23,6 +23,8 @@ import { AgentStatus, DataBlock } from "./trace-inspector";
 import { ExperienceGallery } from "./experience-gallery";
 import { ExperienceToolPreview } from "./experience-call";
 import type { ExperienceCollection } from "@/lib/experiences";
+
+const simulationRequestTimeoutMs = 210_000;
 
 type Turn = {
   id: number;
@@ -412,7 +414,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     if (!agentStatusOpen) setConversationOpen(true);
   }, [waiting?.id]);
 
-  const hasPeople = Boolean(experiences?.items.length);
+  const hasPeople = Boolean(experiences?.groups?.length);
   useEffect(() => {
     if (hasPeople) setConversationOpen(false);
   }, [hasPeople, chat.conversationId]);
@@ -471,15 +473,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     let ignore = false;
     let timer: ReturnType<typeof setTimeout>;
     let failures = 0;
-    const deadline = Date.now() + probeTimeouts.total;
 
     async function update() {
-      if (Date.now() >= deadline) {
-        setRemoteRunning(false);
-        setStopping(false);
-        setLoadError("等待进度超时，运行状态暂未确认。可重新同步或删除对话。");
-        return;
-      }
       try {
         const conversation = await downloadConversation(id);
         if (ignore || viewId.current !== id) return;
@@ -866,7 +861,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       modelId: model?.id, reasoningLevel: reasoningLevel ?? undefined, ...fields };
     try {
       if (action === "compare") {
-        const result = await accountApi<{ simulation: SimulationView }>("/api/probe/compare", payload, "POST", { signal: controller.signal, timeoutMs: probeTimeouts.total });
+        const result = await accountApi<{ simulation: SimulationView }>("/api/probe/compare", payload, "POST", { signal: controller.signal, timeoutMs: simulationRequestTimeoutMs });
         if (simulationRequests.current.get(requestKey) !== controller) return;
         dispatch({ type: "simulation", conversationId: id, simulation: result.simulation });
       } else {
@@ -876,7 +871,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             dispatch({ type: "simulation", conversationId: id, simulation: event.simulation });
           }
           if (event.type === "run.error") throw new ProbeRequestError(event.error.code, event.error.message);
-        }, "/api/probe/expand", accountId);
+        }, "/api/probe/expand", accountId, { connect: 20_000, idle: 75_000, total: simulationRequestTimeoutMs });
       }
     } catch (error) {
       if (simulationRequests.current.get(requestKey) !== controller) return;
@@ -1007,7 +1002,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
         {historyOpen && <button type="button" className="drawer-scrim" aria-label="关闭研究历史" onClick={closeHistory} />}
         <main className="workbench-main">
           {cardResearch && <ExperienceGallery key={chat.conversationId ?? "new"}
-            collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, items: [] }}
+            collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [] }}
             running={pending} failed={latest?.status === "error" || latest?.status === "stopped"} />}
           {simulation && <SimulationCanvas key={chat.conversationId} simulation={simulation} waiting={Boolean(waiting)}
             enabled={canSend && !busy} pending={simulationPending} errors={simulationErrors}

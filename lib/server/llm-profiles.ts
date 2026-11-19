@@ -11,8 +11,9 @@ type Profile = {
   previousMessages: (messages: ModelMessage[]) => ModelMessage[];
   requestMessages?: (messages: ModelMessage[]) => ModelMessage[];
   maxProbeTokens: (level: string | undefined) => number;
+  maxExperienceTokens?: (level: string | undefined) => number;
   modelTimeoutMs: number;
-  runTimeoutMs: number;
+  simulationJobTimeoutMs: number;
   streamProbe?: boolean;
   recoverCanvasCalls?: boolean;
   responseError?: (payload: Record<string, unknown>) => ApiError | undefined;
@@ -31,7 +32,7 @@ const profiles = {
     }),
     maxProbeTokens: () => 2048,
     modelTimeoutMs: 30_000,
-    runTimeoutMs: 90_000,
+    simulationJobTimeoutMs: 90_000,
   },
   deepseek: {
     baseUrl: "https://api.deepseek.com",
@@ -49,8 +50,9 @@ const profiles = {
     // DeepSeek's tool-enabled requests require reasoning returned in earlier assistant messages.
     previousMessages: (messages) => messages,
     maxProbeTokens: (level) => level === "off" ? 2048 : 8192,
+    maxExperienceTokens: (level) => level === "off" ? 8_192 : 32_768,
     modelTimeoutMs: 60_000,
-    runTimeoutMs: 180_000,
+    simulationJobTimeoutMs: 180_000,
   },
   spark: {
     baseUrl: "https://maas-api.cn-huabei-1.xf-yun.com/v2",
@@ -67,7 +69,7 @@ const profiles = {
       : message),
     maxProbeTokens: (level) => level === "off" ? 2048 : 8192,
     modelTimeoutMs: 60_000,
-    runTimeoutMs: 180_000,
+    simulationJobTimeoutMs: 180_000,
     responseError: ({ code }) => typeof code === "number" && code !== 0
       ? new ApiError(502, "spark_upstream", `讯飞返回业务错误（${code}），请在 MaaS 控制台检查凭证、模型权限和额度。`)
       : undefined,

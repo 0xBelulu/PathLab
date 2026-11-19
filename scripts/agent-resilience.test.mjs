@@ -28,7 +28,7 @@ const { createConversation } = require("../lib/server/agent/conversations.ts");
 const { callExperienceTool, experienceContext } = require("../lib/server/agent/experiences.ts");
 const { registerSources } = require("../lib/server/agent/sources.ts");
 const { expandChoice, compareExperience } = require("../lib/server/agent/simulation-jobs.ts");
-const { runProbe } = require("../lib/server/agent/run.ts");
+const { callModel, runProbe } = require("../lib/server/agent/run.ts");
 const { QuestionsForm } = require("../app/research-workspace.tsx");
 const { ExperiencePanel } = require("../app/simulation-workspace.tsx");
 const { HistoryPanel } = require("../app/research-workspace.tsx");
@@ -83,10 +83,11 @@ test("experience cards bind actual sources, keep IDs and support partial CRUD an
   }] });
   const card = { sourceRef: ref, title: "一段异地经历", summary: "来源摘要", relevance: "相似的异地条件",
     sections: [{ heading: "当时", text: "作者接受了外地工作。" }] };
-  const result = callExperienceTool("edit_experiences", conversation, { add: [card, { ...card, sourceRef: "invented" }] });
+  const groupTitle = "去了外地工作";
+  const result = callExperienceTool("edit_experiences", conversation, { groups: [{ title: groupTitle, people: [card, { ...card, sourceRef: "invented" }] }] });
   assert.equal(result.added.length, 1);
   assert.equal(result.warnings.length, 1);
-  assert.deepEqual(result.changes.map(({ operation, status, label }) => ({ operation, status, label })), [
+  assert.deepEqual(result.changes.filter(({ kind }) => !kind).map(({ operation, status, label }) => ({ operation, status, label })), [
     { operation: "add", status: "success", label: card.title }, { operation: "add", status: "skipped", label: card.title },
   ]);
   const id = result.added[0];
@@ -97,7 +98,7 @@ test("experience cards bind actual sources, keep IDs and support partial CRUD an
   assert.equal(full.items[0].source.excerpt, excerpt);
   assert.equal(full.items[0].source.author, "来源作者");
   assert.deepEqual(full.missing, ["missing"]);
-  const upsert = callExperienceTool("edit_experiences", conversation, { add: [{ ...card, title: "再次提交同一来源" }] });
+  const upsert = callExperienceTool("edit_experiences", conversation, { groups: [{ title: groupTitle, people: [{ ...card, title: "再次提交同一来源" }] }] });
   assert.equal(upsert.changes[0].operation, "update", "upserts report the actual action");
   assert.deepEqual(upsert.changes[0].fields, ["title"]);
   assert.equal(conversation.experiences.items.length, 1);
@@ -109,12 +110,14 @@ test("experience cards bind actual sources, keep IDs and support partial CRUD an
   assert.equal(rebound.warnings.length, 1);
   assert.equal(conversation.experiences.items[0].source.ref, ref, "edits cannot rebind an old story to a different source");
   const revision = conversation.experiences.revision;
-  assert.throws(() => callExperienceTool("edit_experiences", conversation, { add: [card], remove: "bad" }), /remove/);
+  assert.throws(() => callExperienceTool("edit_experiences", conversation, { groups: [{ title: groupTitle, people: [card] }], remove: "bad" }), /remove/);
   assert.equal(conversation.experiences.revision, revision, "malformed batches cannot partly mutate before validation");
   const removal = callExperienceTool("edit_experiences", conversation, { remove: [id] });
-  assert.deepEqual(removal.changes, [{ operation: "remove", status: "success", id, label: "再次提交同一来源" }]);
-  assert.equal(result.changes[0].label, card.title, "old receipts keep the name at the time of the action");
+  assert.deepEqual(removal.changes, [{ operation: "remove", status: "success", id, label: "再次提交同一来源" },
+    { kind: "group", operation: "remove", status: "success", id: overview.groups[0].id, label: groupTitle }]);
+  assert.equal(result.changes[1].label, card.title, "old receipts keep the name at the time of the action");
   assert.equal(conversation.experiences.items.length, 0);
+  assert.equal(conversation.experiences.groups.length, 0);
   assert.ok(conversation.sources.has(ref), "removing a card keeps the retrieved source available");
 });
 
@@ -133,10 +136,10 @@ test("person labels and fact tags survive partial edits without overwriting the 
   const { items: [{ ref }] } = registerSources(conversation.sources, { scope: "zhihu", hasMore: false, items: [{
     id: "person", title: "亲历来源", summary: "我去外地工作，每月回去见伴侣。", url: "https://example.com/card-tags", author: "原始作者昵称",
   }] });
-  callExperienceTool("edit_experiences", conversation, { add: [{ sourceRef: ref, title: "每个月往返的后来",
+  callExperienceTool("edit_experiences", conversation, { groups: [{ title: "去了外地，每月见面", people: [{ sourceRef: ref, title: "每个月往返的后来",
     personLabel: "为工作去外地的人", tags: ["每月见面", " 每月见面 ", "", "外地工作"],
     summary: "一段关于往返的经历。", relevance: "相同的工作安排。", sections: [{ heading: "当时", text: "当事人去了外地工作。" }],
-  }] });
+  }] }] });
   const original = structuredClone(conversation.experiences.items[0]);
   assert.deepEqual(original.tags, ["每月见面", "外地工作"]);
   const outline = callExperienceTool("read_experiences", conversation);
@@ -162,9 +165,9 @@ test("reading nicknames and optional gender persist across edits, reads and sour
   }] });
   const card = { sourceRef: ref, title: "每月往返的经历", nickname: " 阿舟 ", personLabel: "每月往返两座城", gender: " male ",
     tags: [], summary: "当事人往返两地。", relevance: "相似处境。", sections: [{ heading: "当时", text: "当事人去了外地工作。" }] };
-  const saved = callExperienceTool("edit_experiences", conversation, { add: [card] });
+  const saved = callExperienceTool("edit_experiences", conversation, { groups: [{ title: "每月往返两座城", people: [card] }] });
   const id = saved.added[0];
-  assert.equal(saved.changes[0].label, "阿舟");
+  assert.equal(saved.changes[1].label, "阿舟");
   assert.equal(conversation.experiences.items[0].nickname, "阿舟");
   assert.equal(conversation.experiences.items[0].gender, "male");
   assert.equal(conversation.experiences.items[0].source.author, "作者的原网名");
@@ -174,7 +177,7 @@ test("reading nicknames and optional gender persist across edits, reads and sour
   assert.equal(outline.gender, "male");
   callExperienceTool("edit_experiences", conversation, { update: [{ id, summary: "更新摘要。" }] });
   const { nickname: _nickname, gender: _gender, ...olderAdd } = card;
-  callExperienceTool("edit_experiences", conversation, { add: [olderAdd] });
+  callExperienceTool("edit_experiences", conversation, { groups: [{ id: outline.groupId, people: [olderAdd] }] });
   assert.equal(conversation.experiences.items[0].nickname, "阿舟", "upserts without presentation fields preserve the saved name");
   assert.equal(conversation.experiences.items[0].gender, "male");
   for (const gender of [null, "", "unknown", "不清楚", "不知道", "unexpected", {}, 0]) {
@@ -190,7 +193,7 @@ test("reading nicknames and optional gender persist across edits, reads and sour
   assert.equal(read.source.author, "作者的原网名");
   const removed = callExperienceTool("edit_experiences", conversation, { remove: [id] });
   assert.equal(removed.changes[0].label, "小禾");
-  assert.equal(saved.changes[0].label, "阿舟", "renaming does not rewrite earlier receipts");
+  assert.equal(saved.changes[1].label, "阿舟", "renaming does not rewrite earlier receipts");
 });
 
 test("avatars respect gender hints and unknown or older records use a neutral illustration", () => {
@@ -203,20 +206,17 @@ test("avatars respect gender hints and unknown or older records use a neutral il
   }
 });
 
-test("name cards separate generated nicknames from source handles and render older saved cards", () => {
-  const base = { id: "legacy", title: "旧版保存的经历标题", identity: "已知背景", summary: "保存的摘要。", relevance: "相关性。",
+test("category cards show a title, count and portraits before entering the people page", () => {
+  const base = { id: "person", groupId: "group", title: "详情里的经历标题", identity: "已知背景", summary: "保存的摘要。", relevance: "相关性。",
     sections: [{ heading: "当时", text: "来源材料。" }], source: { ref: "saved-source", author: "突兀的原始昵称", title: "来源", url: "https://example.com/saved", excerpt: "摘录" } };
-  const legacy = renderToStaticMarkup(React.createElement(ExperienceGallery, { collection: { query: "问题", revision: 1, items: [base] }, running: false, failed: false }));
-  assert.match(legacy, /旧版保存的经历标题/);
-  assert.doesNotMatch(legacy, /突兀的原始昵称/);
   const current = renderToStaticMarkup(React.createElement(ExperienceGallery, { collection: { query: "问题", revision: 2,
+    groups: [{ id: "group", title: "去了外地，但每周见面" }],
     items: [{ ...base, nickname: "小禾", personLabel: "靠请假凑见面", gender: "female", tags: ["280 公里", "休息日错开"] }] }, running: false, failed: false }));
-  assert.match(current, /class="postcard-title">小禾/);
-  assert.match(current, /class="postcard-description">靠请假凑见面/);
-  assert.match(current, /line-bob\.png/);
-  assert.match(current, /280 公里/);
-  assert.doesNotMatch(current, /突兀的原始昵称|旧版保存的经历标题/);
-  assert.match(current, /aria-expanded="false"/);
+  assert.match(current, /aria-label="去了外地，但每周见面，1 位"/);
+  assert.match(current, /class="group-card-count">1 位/);
+  assert.match(current, /class="group-card-portrait" src="\/avatars\/line-bob\.png" alt="" aria-hidden="true"/);
+  assert.match(current, /看看谁走过/);
+  assert.doesNotMatch(current, /person-postcard|小禾|280 公里|突兀的原始昵称|详情里的经历标题/);
 });
 
 test("card edits show named actions and confirmed outcomes instead of raw JSON", () => {
@@ -471,6 +471,52 @@ test("question forms expose skipping and incomplete comparison panels retain gen
   assert.ok(panel.includes("补全对比"));
 });
 
+test("model streams reset the idle timer on reasoning and tool arguments, but not keepalives", { timeout: 2000 }, async ({ mock }) => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const encoder = new TextEncoder();
+  let push;
+  await withFetch(async (_, { signal }) => new Response(new ReadableStream({
+    start(controller) {
+      push = (text) => controller.enqueue(encoder.encode(text));
+      signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+    },
+  }), { headers: { "content-type": "text/event-stream" } }), async () => {
+    const settings = llmSettings();
+    settings.profile = { ...settings.profile, streamProbe: true, modelTimeoutMs: 60 };
+    const start = () => callModel(settings, [{ role: "user", content: "找亲历" }], { modelCalls: 1 },
+      () => {}, new AbortController().signal, "experiences");
+    const advance = async (ms) => {
+      mock.timers.tick(ms);
+      await new Promise(setImmediate);
+    };
+    const send = (delta, finish_reason = null) =>
+      push("data: " + JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] }) + "\n\n");
+
+    const result = start();
+    await advance(0);
+    await advance(45);
+    send({ reasoning_content: "整理来源。" });
+    await advance(0);
+    await advance(45);
+    send({ tool_calls: [{ index: 0, id: "read", type: "function", function: { name: "read_experiences", arguments: "{" } }] });
+    await advance(0);
+    await advance(45);
+    send({ tool_calls: [{ index: 0, function: { arguments: "}" } }] }, "tool_calls");
+    push("data: [DONE]\n\n");
+    assert.equal((await result).message.tool_calls[0].function.arguments, "{}");
+
+    const stalled = assert.rejects(start(), { code: "upstream_timeout" });
+    await advance(0);
+    send({ reasoning_content: "整理来源。" });
+    await advance(0);
+    await advance(45);
+    push(": keep-alive\n\n");
+    await advance(0);
+    await advance(15);
+    await stalled;
+  });
+});
+
 test("a terminal probe event finishes immediately even if the connection stays open", { timeout: 2000 }, async () => {
   for (const type of ["run.waiting", "run.end", "run.stopped", "run.error"]) {
     let canceled = false;
@@ -512,20 +558,47 @@ test("regular API requests time out during both connection and JSON reading", { 
   });
 });
 
-test("active streams still have a total deadline and cancellation does not depend on the transport", { timeout: 2000 }, async () => {
+test("main probe keepalives sustain the connection beyond the former 210-second limit", { timeout: 2000 }, async ({ mock }) => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const encoder = new TextEncoder();
+  let send;
+  await withFetch(async () => new Response(new ReadableStream({
+    start(controller) {
+      send = (line) => controller.enqueue(encoder.encode(line));
+      send('{"type":"run.start","conversationId":"test"}\n');
+    },
+  })), async () => {
+    const events = [];
+    const finished = readProbe({}, new AbortController().signal, ({ type }) => events.push(type))
+      .then(() => undefined, (error) => error);
+    await new Promise(setImmediate);
+    for (let elapsed = 15_000; elapsed <= 255_000; elapsed += 15_000) {
+      mock.timers.tick(15_000);
+      send("\n");
+      await new Promise(setImmediate);
+    }
+    send('{"type":"run.end"}\n');
+    assert.equal(await finished, undefined);
+    assert.deepEqual(events, ["run.start", "run.end"]);
+  });
+});
+
+test("probe cancellation works and explicit legacy total deadlines still apply", { timeout: 2000 }, async () => {
   let heartbeat;
   let canceled = false;
   await withFetch(async () => new Response(new ReadableStream({
     start(controller) {
-      const emit = () => controller.enqueue(new TextEncoder().encode('{"type":"assistant.delta","id":"reply","text":"."}\n'));
-      emit();
-      heartbeat = setInterval(emit, 5);
+      const encoder = new TextEncoder();
+      controller.enqueue(encoder.encode('{"type":"run.start","conversationId":"test"}\n'));
+      heartbeat = setInterval(() => controller.enqueue(encoder.encode("\n")), 5);
     },
     cancel() { canceled = true; clearInterval(heartbeat); },
   })), async () => {
+    const events = [];
     try {
-      await assert.rejects(readProbe({}, new AbortController().signal, () => {}, "/api/probe", undefined,
-        { connect: 100, idle: 100, total: 30 }), { code: "stream_timeout" });
+      await assert.rejects(readProbe({}, new AbortController().signal, ({ type }) => events.push(type), "/api/probe", undefined,
+        { connect: 100, idle: 70, total: 140 }), { code: "stream_timeout" });
+      assert.deepEqual(events, ["run.start"]);
       assert.equal(canceled, true);
     } finally { clearInterval(heartbeat); }
   });

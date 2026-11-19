@@ -7,7 +7,7 @@ export class ApiRequestError extends Error {
 }
 
 type RequestOptions = { signal?: AbortSignal; timeoutMs?: number };
-export const probeTimeouts = { connect: 20_000, idle: 75_000, total: 210_000 };
+const probeIdleTimeoutMs = 60_000;
 
 function forwardAbort(source: AbortSignal | undefined, target: AbortController) {
   const abort = () => target.abort(source?.reason);
@@ -77,13 +77,14 @@ export async function readProbe(
   const deadline = new AbortController();
   const detach = forwardAbort(signal, deadline);
   const requestSignal = deadline.signal;
-  const totalTimer = setTimeout(() => deadline.abort(new ProbeRequestError("stream_timeout", "本次连接等待超时，正在核对已保存的进度。")), timeouts.total ?? probeTimeouts.total);
-  const connectTimer = setTimeout(() => deadline.abort(new ProbeRequestError("stream_connect_timeout", "提交尚未收到确认，正在核对是否已送达。")), timeouts.connect ?? probeTimeouts.connect);
+  const totalTimer = timeouts.total === undefined ? undefined
+    : setTimeout(() => deadline.abort(new ProbeRequestError("stream_timeout", "本次连接等待超时，正在核对已保存的进度。")), timeouts.total);
+  const connectTimer = setTimeout(() => deadline.abort(new ProbeRequestError("stream_connect_timeout", "提交尚未收到确认，正在核对是否已送达。")), timeouts.connect ?? probeIdleTimeoutMs);
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   const resetIdle = () => {
     clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => deadline.abort(new ProbeRequestError("stream_idle_timeout", "连接长时间没有更新，正在核对已保存的进度。")), timeouts.idle ?? probeTimeouts.idle);
+    idleTimer = setTimeout(() => deadline.abort(new ProbeRequestError("stream_idle_timeout", "连接长时间没有更新，正在核对已保存的进度。")), timeouts.idle ?? probeIdleTimeoutMs);
   };
   try {
     const response = await abortable(fetch(path, {

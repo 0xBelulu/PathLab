@@ -46,7 +46,7 @@ function parseStructured<T>(content: string | null, parse: (value: unknown, allo
 async function generate<T>(simulation: Simulation, role: "branch" | "compare", nodeId: string, label: string,
   settings: Settings, reasoning: ReasoningOption | undefined, system: string, context: () => string,
   parse: (value: unknown, allowPartial: boolean) => T, commit: (result: T) => void, checkActive?: () => Promise<void>) {
-  const signal = AbortSignal.timeout(settings.profile.runTimeoutMs);
+  const signal = AbortSignal.timeout(settings.profile.simulationJobTimeoutMs);
   let previous: ModelMessage | undefined;
   let correction = "";
   for (let attempt = 0; attempt < 2; attempt++) {

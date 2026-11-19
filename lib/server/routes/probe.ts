@@ -77,8 +77,9 @@ export async function POST(request: Request, waitUntil?: (task: Promise<void>) =
     conversation.run = run;
     const stop = new AbortController();
     live.set(runId, stop);
-    const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(settings.profile.runTimeoutMs)]);
+    const signal = stop.signal;
     const encoder = new TextEncoder();
+    const keepalive = encoder.encode("\n");
     const started: ProbeEvent = { type: "run.start", conversationId: conversation.id, runId };
     archive.events.push(started);
     try {
@@ -93,11 +94,12 @@ export async function POST(request: Request, waitUntil?: (task: Promise<void>) =
         const work = async () => {
           const startedAt = performance.now();
           const elapsed = () => (run.elapsedMs ?? 0) + Math.round(performance.now() - startedAt);
-          const send = (event: ProbeEvent) => {
+          const write = (chunk: Uint8Array) => {
             if (closed || request.signal.aborted) return;
-            try { controller.enqueue(encoder.encode(JSON.stringify(event) + "\n")); }
+            try { controller.enqueue(chunk); }
             catch { closed = true; }
           };
+          const send = (event: ProbeEvent) => write(encoder.encode(JSON.stringify(event) + "\n"));
           let saves = Promise.resolve();
           let pending: ProbeEvent[] = [];
           let lastFlush = 0;
@@ -132,8 +134,10 @@ export async function POST(request: Request, waitUntil?: (task: Promise<void>) =
           const heartbeat = setInterval(() => {
             if (checking) return;
             checking = true;
-            void store.active(conversation.id).catch(() => stop.abort()).finally(() => { checking = false; });
+            void store.active(conversation.id, true).catch(() => stop.abort()).finally(() => { checking = false; });
           }, 1000);
+          // Keep the browser connection alive while the model streams private reasoning or tool arguments.
+          const connectionHeartbeat = setInterval(() => write(keepalive), 15_000);
           try {
             send(started);
             if (conversation.simulation) await emit({ type: "simulation.update", simulation: snapshot(conversation.simulation) });
@@ -151,12 +155,11 @@ export async function POST(request: Request, waitUntil?: (task: Promise<void>) =
               terminal = { type: "run.end", elapsedMs };
             }
           } catch (error) {
-            if (stop.signal.aborted ||
+            if (signal.aborted ||
               (error instanceof ApiError && error.code === "operation_interrupted")) {
               terminal = { type: "run.stopped", elapsedMs: elapsed() };
             } else {
               const detail = error instanceof ApiError ? { code: error.code, message: error.message }
-                : signal.aborted ? { code: "probe_timeout", message: "本轮运行已超时。" }
                 : { code: "probe_failed", message: "本次运行中断，请在 Agent 状态中查看调用轨迹。" };
               terminal = { type: "run.error", error: detail, elapsedMs: elapsed() };
             }
@@ -173,6 +176,7 @@ export async function POST(request: Request, waitUntil?: (task: Promise<void>) =
               : { type: "run.error", error: { code: "save_failed", message: "保存未完成，请刷新研究历史后重试。" } });
           } finally {
             clearInterval(heartbeat);
+            clearInterval(connectionHeartbeat);
             live.delete(runId);
             if (!closed && !request.signal.aborted) controller.close();
           }

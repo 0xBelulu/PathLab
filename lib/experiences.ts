@@ -11,6 +11,7 @@ export type ExperienceSource = {
 
 export type Experience = {
   id: string;
+  groupId: string;
   title: string;
   nickname?: string;
   personLabel?: string;
@@ -23,13 +24,16 @@ export type Experience = {
   source: ExperienceSource;
 };
 
-export type ExperienceCollection = { query: string; revision: number; items: Experience[] };
+export type ExperienceGroup = { id: string; title: string };
+
+export type ExperienceCollection = { query: string; revision: number; groups: ExperienceGroup[]; items: Experience[] };
 
 export function experienceName(item: Pick<Experience, "nickname" | "personLabel" | "title">) {
   return item.nickname || item.personLabel || item.title;
 }
 
 export type ExperienceChange = {
+  kind?: "group";
   operation: "add" | "update" | "remove";
   status: "success" | "skipped";
   id?: string;
