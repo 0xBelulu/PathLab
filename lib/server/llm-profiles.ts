@@ -11,7 +11,6 @@ type Profile = {
   previousMessages: (messages: ModelMessage[]) => ModelMessage[];
   requestMessages?: (messages: ModelMessage[]) => ModelMessage[];
   maxProbeTokens: (level: string | undefined) => number;
-  maxExperienceTokens?: (level: string | undefined) => number;
   modelTimeoutMs: number;
   simulationJobTimeoutMs: number;
   streamProbe?: boolean;
@@ -50,7 +49,6 @@ const profiles = {
     // DeepSeek's tool-enabled requests require reasoning returned in earlier assistant messages.
     previousMessages: (messages) => messages,
     maxProbeTokens: (level) => level === "off" ? 2048 : 8192,
-    maxExperienceTokens: (level) => level === "off" ? 8_192 : 32_768,
     modelTimeoutMs: 60_000,
     simulationJobTimeoutMs: 180_000,
   },

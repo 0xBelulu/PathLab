@@ -110,13 +110,11 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
   const canAsk = run.modelCalls < modelBudget - 1;
   const hideToolMarkup = mode !== "structured" && profile.recoverCanvasCalls;
   const recoverCanvas = mode === "research" && hideToolMarkup;
-  const tokenLimit = (mode === "experiences" ? profile.maxExperienceTokens?.(reasoning?.id) : undefined)
-    ?? profile.maxProbeTokens(reasoning?.id);
   const input = {
     model,
     messages: profile.requestMessages?.(messages) ?? messages,
     stream: profile.streamProbe ?? false,
-    [tokenField]: tokenLimit,
+    ...(mode !== "experiences" && { [tokenField]: profile.maxProbeTokens(reasoning?.id) }),
     ...profile.requestOptions(reasoning?.id),
     ...(mode !== "structured" && {
       tools: mode === "experiences" ? findingTools : mode === "simulation" ? mainTools : canAsk ? availableTools
@@ -195,12 +193,13 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
     const markup = hideToolMarkup && typeof content === "string" ? recoverDeepSeekCanvasCalls(content) : undefined;
     const hasToolCalls = Array.isArray(rawMessage?.tool_calls) && rawMessage.tool_calls.length > 0;
     const recovered = recoverCanvas && !hasToolCalls && toolsAvailable && markup?.toolCalls.length ? markup.toolCalls : undefined;
-    if (markup && !hasToolCalls && !recovered) {
+    const truncated = finishReason === "length" && !recovered;
+    if (markup && !hasToolCalls && !recovered && !(mode === "experiences" && truncated)) {
       throw new ApiError(502, "llm_tool_format", mode === "simulation" || mode === "experiences"
         ? "模型把工具调用写成了正文，工具未执行。"
         : "模型把导图调用写成了正文，未能提交导图改动。");
     }
-    if (finishReason === "length" && !recovered) {
+    if (truncated) {
       const partial = markup?.prefix ?? content;
       if (typeof partial === "string" && partial.trim()) await publishText(partial);
       throw new ApiError(502, "llm_length", "模型达到生成或上下文长度上限，回答可能不完整。");
@@ -388,7 +387,6 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
   }));
   let retryToolFormat = false;
   let retryOpening = false;
-  let retriedExperienceLength = false;
   for (;;) {
     signal.throwIfAborted();
     await active();
@@ -415,12 +413,6 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
         conversation.experiences ? "experiences" : simulation ? "simulation" : "research", historyLength, startModel, publishStream);
     } catch (error) {
       if (!(error instanceof ApiError) || run.modelCalls >= budget) throw error;
-      if (error.code === "llm_length" && conversation.experiences && !retriedExperienceLength) {
-        retriedExperienceLength = true;
-        retryToolFormat = false;
-        run.messages.push({ role: "user", content: "上次生成被截断，未完成的工具调用没有执行。沿用已经找到的来源。有工具可用时先提交一组有依据的类别和人物，再分批补充；已进入收尾时，简要说明已保存的结果。" });
-        continue;
-      }
       if (error.code !== "llm_tool_format" || retryToolFormat) throw error;
       retryToolFormat = true;
       continue;

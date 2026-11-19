@@ -52,9 +52,7 @@ const testExperiment = {
 
 export function experiencesResponse(input, index, toolCall) {
   if (!input.messages[0]?.content?.startsWith("你是 PathLab 的探索搭档")) return;
-  if ("reasoning_effort" in input) {
-    assert.equal(input.max_tokens, input.reasoning_effort === "none" ? 8_192 : 32_768);
-  }
+  assert.ok(!Object.hasOwn(input, "max_tokens") && !Object.hasOwn(input, "max_completion_tokens"));
   assert.deepEqual(input.tools.map(({ function: fn }) => fn.name).sort(), ["ask_canvas_question", "edit_experiences", "read_experiences", "search_zhihu"]);
   const questionTool = input.tools.find(({ function: fn }) => fn.name === "ask_canvas_question").function;
   assert.ok(!Object.hasOwn(questionTool.parameters.properties, "wait"));
@@ -116,17 +114,12 @@ export function experiencesResponse(input, index, toolCall) {
       assert.equal(JSON.parse(last.content).groupCount, 1);
       content = "已经整理好一组经历。";
     } else tools = [toolCall("budget-read-" + step, "read_experiences", {})];
-  } else if (truncation && last.tool_call_id === "people-search") {
+  } else if (truncation && last.tool_call_id === "people-first") {
     const incomplete = toolCall("people-truncated", "edit_experiences", {});
     incomplete.function.arguments = '{"groups":[';
     tools = [incomplete];
-    content = "我准备把已有材料整理成第一组。";
+    content = "第一组已经保存，我正在补第二组。";
     finishReason = "length";
-  } else if (truncation && last.role === "user" && last !== input.messages[1]) {
-    assert.match(last.content, /生成被截断.*分批补充/);
-    assert.ok(!input.messages.some(({ tool_calls }) => tool_calls?.some(({ id }) => id === "people-truncated")));
-    const { items } = JSON.parse(input.messages.find(({ tool_call_id }) => tool_call_id === "people-search").content);
-    tools = [toolCall("people-recovered", "edit_experiences", { groups: [{ title: "去了外地，轮流见面", people: [card(items[0], 0)] }] })];
   } else if (last.role === "user") {
     if (last.content.startsWith("测试经历修改")) {
       assert.match(last.content, /"nickname":"阿舟"/, "the saved nickname must be in the follow-up context");
@@ -264,14 +257,18 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, po
   assert.equal(budget.findLast(({ type }) => type === "experiences.update").experiences.groups.length, 1);
   checkTrace(budget, calls.splice(0), true);
   console.log("PASS  类别分批提交、人物归属与来源、空类别移除、历史恢复、账号隔离及 20 次模型调用");
-  const recovered = await readEvents(await post(origin, "/api/probe", { mode: "experiences", message: "测试经历截断", streamDetails: true,
+  const truncated = await readEvents(await post(origin, "/api/probe", { mode: "experiences", message: "测试经历截断", streamDetails: true,
     ...(multi && { modelId: "deepseek", reasoningLevel: "off" }) }, cookie));
-  assert.equal(recovered.at(-1).type, "run.end");
-  assert.equal(recovered.filter(({ type, error }) => type === "model.finish" && error?.code === "llm_length").length, 1);
-  assert.deepEqual(recovered.filter(({ type }) => type === "tool.start").map(({ callId }) => callId), ["people-search", "people-recovered"]);
-  assert.equal(recovered.findLast(({ type }) => type === "experiences.update").experiences.items.length, 1);
-  checkTrace(recovered, calls.splice(0), true);
-  console.log("PASS  生成截断后沿用搜索材料写卡，截断的工具调用不执行");
+  assert.equal(truncated.at(-1).type, "run.error");
+  assert.equal(truncated.at(-1).error.code, "llm_length");
+  assert.equal(truncated.filter(({ type }) => type === "model.start").length, 3, "a length stop must not start another model call");
+  assert.equal(truncated.filter(({ type, error }) => type === "model.finish" && error?.code === "llm_length").length, 1);
+  assert.deepEqual(truncated.filter(({ type }) => type === "tool.start").map(({ callId }) => callId), ["people-search", "people-first"]);
+  const savedAfterTruncation = (await (await request(origin, `/api/conversations?id=${truncated[0].conversationId}`, cookie)).json()).conversation;
+  assert.equal(savedAfterTruncation.experiences.items.length, 1);
+  assert.ok(savedAfterTruncation.turns[0].events.some(({ type, text }) => type === "assistant.delta" && text.includes("第一组已经保存")));
+  checkTrace(truncated, calls.splice(0), true);
+  console.log("PASS  供应商截断时保留已写入画布的卡片与可见正文，不重试且不执行截断的工具调用");
 
   const canvasStart = await readEvents(await post(origin, "/api/probe", {
     mode: "experiences", message: "测试画布实验：试排两座城市之间的一周。", streamDetails: true,
