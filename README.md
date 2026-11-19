@@ -108,9 +108,18 @@ npm.cmd run dev -- --ip 127.0.0.1
 
 运行 `npm.cmd run smoke:probe -- --simulation --multi`，用本地 Pages、临时 D1 和模拟供应商验收预演、分支串行、待答续跑、截断后换模型续聊、断线继续生成、进程退出后的上下文恢复、主动停止、提交确认前和运行期间删除、迟到结果防恢复、账号隔离及 key 轮换。
 
-运行 `npm.cmd run test:agent` 检查局部字段恢复、长画像、部分作答、模型配置隔离、坏搜索条目、结构化输出纠正、条件变更重生成和对比补全，以及请求超时、终止事件结束读取、取消请求、离线删除队列、登录重连和发送不可用提示。`npm.cmd run test` 一次执行 `test:canvas` 与 `test:agent` 两套单元测试。
+单元测试按四层组织，全部使用 Node 内置的 `node:test`，通过真实文件路径编译加载 TypeScript，覆盖率行号可回溯到源码：
 
-运行 `npm.cmd run coverage` 用 c8 收集上述单元测试的覆盖率：终端输出摘要，并在 `coverage/` 下生成 HTML 与 lcov 报告（该目录已被 Git 忽略）。c8 的包含范围与报告格式在 `package.json` 的 `c8` 字段配置；测试以真实文件路径编译加载，覆盖率行号可回溯到 `.ts`/`.tsx` 源码。预演冒烟同时覆盖对应的完整接口流程。构建会清理 `.next`，请在构建完成后运行冒烟测试。
+- `npm.cmd run test:canvas`：画布视口计算（缩放锚点、双指缩放、适应画布）。
+- `npm.cmd run test:agent`：Agent 业务逻辑与 UI 行为（局部字段恢复、长画像、部分作答、坏搜索条目、结构化输出纠正、条件变更重生成、对比补全），连接韧性（超时、取消、离线删除队列、登录重连），以及人物卡、知乎检索、模拟推演的完整流程。
+- `npm.cmd run test:server`（包含在 `test:agent` 中）：服务端纯函数——HTTP 请求校验与 CSRF、上游状态映射与超时、会话签名与 Cookie、限流窗口、模型档位与请求参数。
+- `npm.cmd run test:routes`（包含在 `test:agent` 中）：路由层的鉴权、参数校验、成功/失败响应与 NDJSON 流式输出，外部服务通过依赖注入替换为测试替身。
+
+`npm.cmd run test` 聚合以上全部单元测试。`npm.cmd run check` 依次执行 `typecheck` 与 `test`，是提交前的完整本地门禁；GitHub Actions（`.github/workflows/test.yml`）在推送和 PR 上运行同一套检查，并额外依次执行三种 `smoke:probe` 组合。
+
+`npm.cmd run test:smoke` 一次执行三种本地冒烟组合（旧版研究流程、人物卡 `--experiences --multi`、模拟推演 `--simulation --multi`），全部使用本地 Pages、临时 D1 和模拟供应商，不消耗真实额度。单个组合可直接用上面的 `smoke:probe` 命令运行。
+
+运行 `npm.cmd run coverage` 用 c8 收集上述单元测试的覆盖率：终端输出摘要，并在 `coverage/` 下生成 HTML 与 lcov 报告（该目录已被 Git 忽略）。c8 的包含范围与报告格式在 `package.json` 的 `c8` 字段配置；测试以真实文件路径编译加载，覆盖率行号可回溯到 `.ts`/`.tsx` 源码。当前基线约 57.6% 行覆盖：`lib/` 97.4%、`lib/server/` 92.5%、`lib/server/routes/` 99.3%，`app/` 组件约 38.8%（尚未铺开 UI 组件测试）。预演冒烟同时覆盖对应的完整接口流程。构建会清理 `.next`，请在构建完成后运行冒烟测试。
 
 保持应用运行，在项目目录的另一个终端执行：
 
