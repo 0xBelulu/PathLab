@@ -9,7 +9,7 @@ import "./styles/experiences.css";
 
 export const metadata: Metadata = {
   title: "PathLab｜路径实验室",
-  description: "找到走过相似处境的人，读读他们真实的选择和经历。",
+  description: "带着生活里的问题，读真实经历，试试不同的可能。",
   applicationName: "PathLab",
   robots: { index: false, follow: false },
 };

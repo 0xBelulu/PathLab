@@ -1,0 +1,78 @@
+import { useId, useState } from "react";
+import {
+  evaluateExperiment, formatExperimentValue, formatQuestionAnswer, initialExperimentValues,
+  type CanvasAction, type CanvasExperiment, type CanvasQuestion,
+} from "@/lib/canvas-interactions";
+import { Icon } from "./icons";
+import { QuestionsForm } from "./research-workspace";
+
+export type CanvasInteractionProps = { disabled: boolean; submitting: boolean; error: string; onSubmit: (action: CanvasAction) => void };
+
+export function CanvasQuestionCard({ question, disabled, submitting, error, onSubmit, onSkip }: CanvasInteractionProps & {
+  question: CanvasQuestion; onSkip?: () => void;
+}) {
+  const { id, version, answer } = question;
+  return <section className="canvas-exhibit canvas-question" id={"canvas-question-" + id}
+    data-answered={answer !== undefined} tabIndex={-1} aria-label={question.question}>
+    {answer !== undefined ? <>
+      <span className="canvas-exhibit-caption"><Icon name="check" size={14} />已提交</span>
+      <h2>{question.question}</h2>
+      <p className="canvas-saved-answer">{formatQuestionAnswer(answer)}</p>
+    </> : <>
+      <span className="canvas-exhibit-caption"><Icon name="question" size={14} />{onSkip ? "等你回答后继续" : "留给你的问题"}</span>
+      <QuestionsForm key={version} canvas pending={{ id, questions: [question] }} error={error}
+        submitting={submitting} disabled={disabled} onSkip={onSkip}
+        onAnswer={(answers) => onSubmit({ type: "answer", id, version, answer: answers[id] })} />
+    </>}
+  </section>;
+}
+
+export function CanvasExperimentCard({ experiment, disabled, submitting, error, onSubmit }: CanvasInteractionProps & { experiment: CanvasExperiment }) {
+  const heading = useId();
+  const [values, setValues] = useState(() => initialExperimentValues(experiment));
+  const results = evaluateExperiment(experiment, values);
+
+  return <section className="canvas-exhibit canvas-experiment" aria-labelledby={heading}>
+    <header>
+      <span className="canvas-exhibit-caption">小实验</span>
+      <h2 id={heading}>{experiment.title}</h2>
+      {experiment.description && <p>{experiment.description}</p>}
+    </header>
+    <div className="canvas-experiment-body">
+      <div className="canvas-experiment-inputs">
+        {experiment.inputs.map((input) => {
+          const setValue = (value: number) => setValues((current) => ({ ...current, [input.id]: value }));
+          return <label key={input.id}>
+            <span>{input.label}</span>
+            {input.kind === "range" ? <>
+              <span className="canvas-range-value" aria-hidden="true">{formatExperimentValue(values[input.id], input.unit)}</span>
+              <input type="range" min={input.min} max={input.max} step={input.step} value={values[input.id]}
+                aria-label={input.label} aria-valuetext={formatExperimentValue(values[input.id], input.unit)}
+                onChange={(event) => setValue(event.currentTarget.valueAsNumber)} />
+            </> : <select value={values[input.id]} onChange={(event) => setValue(Number(event.currentTarget.value))}>
+              {input.options.map(({ label, value }) => <option key={value} value={value}>{label}</option>)}
+            </select>}
+          </label>;
+        })}
+      </div>
+      <dl className="canvas-experiment-results">
+        {results.map(({ output, value, feedback }) => <div key={output.id}>
+          <dt>{output.label}</dt>
+          <dd>
+            <output>{value === null ? "无法计算" : formatExperimentValue(value, output.unit)}</output>
+            {output.meterMax !== undefined && value !== null && <meter aria-label={output.label} min={0} max={output.meterMax}
+              value={Math.max(0, Math.min(value, output.meterMax))} />}
+            {feedback && <p>{feedback}</p>}
+          </dd>
+        </div>)}
+      </dl>
+    </div>
+    <footer>
+      {error && <p className="call-error" role="alert">{error}</p>}
+      <button type="button" className="secondary" disabled={disabled || submitting}
+        onClick={() => onSubmit({ type: "share_experiment", id: experiment.id, version: experiment.version, values })}>
+        {submitting ? "正在分享…" : "分享这次结果"} <Icon name="arrow" size={14} />
+      </button>
+    </footer>
+  </section>;
+}

@@ -22,10 +22,11 @@ import { Icon } from "./icons";
 import { AgentStatus, DataBlock } from "./trace-inspector";
 import { ExperienceGallery } from "./experience-gallery";
 import { ExperienceToolPreview } from "./experience-call";
-import { ModelInlineCall } from "./model-call";
+import { ModelDraftRows, ModelInlineCall, modelDraftActivity } from "./model-call";
 import { CallDisclosure, Disclosure } from "./disclosure";
 import { WorkspaceSidebar } from "./workspace-sidebar";
 import type { ExperienceCollection } from "@/lib/experiences";
+import type { CanvasAction } from "@/lib/canvas-interactions";
 
 const simulationRequestTimeoutMs = 210_000;
 
@@ -62,7 +63,7 @@ function reduceTurn(turn: Turn, event: ProbeEvent): Turn {
         ...turn,
         status: "waiting",
         elapsedMs: event.elapsedMs,
-        waiting: { id: event.id, questions: event.questions, nodeId: event.nodeId },
+        waiting: { id: event.id, questions: event.questions, nodeId: event.nodeId, canvasQuestionId: event.canvasQuestionId },
         entries: turn.entries.map((entry) => entry.kind === "tool" && entry.id === event.id
           ? { ...entry, questions: event.questions } : entry),
       };
@@ -81,7 +82,7 @@ function reduceTurn(turn: Turn, event: ProbeEvent): Turn {
         entries: turn.entries.map((entry) => entry.kind === kind && entry.id === event.id
           ? { ...entry, durationMs: event.durationMs, output: event.output, error: event.error,
               ...(event.type === "model.finish" && { httpStatus: event.httpStatus, finishReason: event.finishReason, cache: event.cache,
-                streamPhase: undefined, cardDrafts: undefined,
+                streamPhase: undefined, drafts: undefined,
                 streamedThought: entry.kind === "model" && !thinkingText(responseMessage(event.output)) ? entry.streamedThought : undefined }) }
           : entry),
       };
@@ -94,7 +95,9 @@ function reduceTurn(turn: Turn, event: ProbeEvent): Turn {
           if (entry.kind !== "model" || entry.id !== event.id || entry.durationMs !== undefined) return entry;
           if (update.kind === "reasoning") return { ...entry, streamedThought: (entry.streamedThought ?? "") + update.text };
           if (update.kind === "phase") return { ...entry, streamPhase: update.phase };
-          return { ...entry, cardDrafts: { ...entry.cardDrafts, [update.index]: update.progress } };
+          const draft = update.kind === "question_draft" ? { kind: "question" as const }
+            : { kind: "cards" as const, progress: update.progress };
+          return { ...entry, drafts: { ...entry.drafts, [update.index]: draft } };
         }),
       };
     }
@@ -189,7 +192,7 @@ export function InlineCall({ call, ended, live = false, children, ref }: {
   if (call.kind === "model") return <ModelInlineCall call={call} ended={ended} live={live} />;
   const canvasTool = call.name === "read_canvas" || call.name === "edit_canvas" || call.name === "rewrite_canvas";
   const experienceTool = call.name === "read_experiences" || call.name === "edit_experiences";
-  const confirmation = call.name === "ask_user_questions";
+  const confirmation = call.name === "ask_user_questions" || call.name === "ask_canvas_question";
   const search = call.name.startsWith("search_");
   const query = toolQuery(call);
   const items = search ? resultItems(call.output) : undefined;
@@ -206,6 +209,8 @@ export function InlineCall({ call, ended, live = false, children, ref }: {
     <CallDisclosure ref={ref} title={toolLabel(call)} icon={icon} query={query} status={statusText(call, ended)}
       state={children ? "waiting" : callState(call, ended)} after={children ?? (confirmation && <AnsweredQuestions call={call} />)}>
       {query && <p className="preview-query">{query}</p>}
+      {call.name === "ask_canvas_question" && typeof record(call.input)?.question === "string" &&
+        <p className="preview-query">{String(record(call.input)?.question)}</p>}
       {call.error && <p className="call-error">{!experienceTool && <code>{call.error.code} </code>}{call.error.message}</p>}
       {!!items?.length && <ul className="search-preview">
         {items.map((item, index) => {
@@ -473,6 +478,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const [opening, setOpening] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [answerError, setAnswerError] = useState("");
+  const [activeInteraction, setActiveInteraction] = useState<string>();
   const [streaming, setStreaming] = useState(false);
   const [answerSubmitting, setAnswerSubmitting] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -508,8 +514,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const activeModel = streaming && latest?.status === "running"
     ? latest.entries.findLast((entry): entry is ModelCall => entry.kind === "model" && entry.durationMs === undefined)
     : undefined;
-  const modelActivity = activeModel?.cardDrafts ? "正在撰写卡片"
-    : activeModel?.streamedThought && !activeModel.streamPhase ? "正在思考" : undefined;
+  const preparingTool = activeModel?.streamPhase === "tool_arguments";
+  const liveDrafts = preparingTool || activeModel?.streamPhase === "finishing" ? activeModel?.drafts : undefined;
+  const isThinking = Boolean(activeModel?.streamedThought && !activeModel.streamPhase);
+  const modelActivity = liveDrafts ? modelDraftActivity(liveDrafts)
+    : preparingTool ? "正在准备工具调用" : isThinking ? "正在思考" : undefined;
   const pending = streaming || remoteRunning;
   const simulation = chat.simulation;
   const experiences = chat.experiences;
@@ -565,7 +574,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     if (!waiting?.id) return;
     setExperienceFocus(undefined);
     follow.current = true;
-    if (!agentStatusOpen) setConversationOpen(true);
+    if (!agentStatusOpen) setConversationOpen(!waiting.canvasQuestionId || !window.matchMedia("(max-width: 850px)").matches);
   }, [waiting?.id]);
 
   useEffect(() => {
@@ -734,6 +743,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     setConversationOpen(true);
     setDraft("");
     setAnswerError("");
+    setActiveInteraction(undefined);
     setAgentStatusOpen(false);
     follow.current = true;
     replaceActiveConversation(conversation.id);
@@ -877,6 +887,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     setStreaming(true);
     setAnswerSubmitting(answering);
     let started = false;
+    let turnId = id;
     let recovering = false;
     const operationId = crypto.randomUUID();
     const target = payload.conversationId ?? operationId;
@@ -886,22 +897,26 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       await readProbe({ ...payload, operationId, streamDetails: true }, request.controller.signal, (update) => {
         if (localRun.current !== request || deletedConversations.current.has(target)) return;
         if (update.type === "run.start") {
+          if (update.message) {
+            turnId = ++nextTurn.current;
+            dispatch({ type: "submit", id: turnId, message: update.message });
+          }
           setAnswerSubmitting(false);
           started = true;
           request.conversationId = update.conversationId;
           request.runId = update.runId;
           viewId.current = update.conversationId;
-          if (!answering && selection) clearPendingModel(update.conversationId, selection);
+          if ((!answering || update.message) && selection) clearPendingModel(update.conversationId, selection);
           replaceActiveConversation(update.conversationId);
         }
         if (update.type === "run.error" && openOnError) setConversationOpen(true);
-        dispatch({ type: "event", id, event: update });
+        dispatch({ type: "event", id: turnId, event: update });
       }, "/api/probe", accountId);
     } catch (error) {
       if (localRun.current !== request) return;
       const message = error instanceof ProbeRequestError ? error.message : "读取调用结果失败，请检查连接。";
       recovering = !request.stopRequested && (started || !(error instanceof ProbeRequestError) || error.code.startsWith("stream_") || error.code === "operation_duplicate");
-      if (request.stopRequested) dispatch({ type: "event", id, event: { type: "run.stopped" } });
+      if (request.stopRequested && (started || !answering)) dispatch({ type: "event", id: turnId, event: { type: "run.stopped" } });
       if (recovering) {
         viewId.current = target;
         replaceActiveConversation(target);
@@ -922,7 +937,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       setStreaming(false);
       setAnswerSubmitting(false);
       setStopping(false);
-      if (!recovering && (started || !payload.conversationId)) {
+      if (!recovering && (started || !payload.conversationId || request.stopRequested)) {
         if (!started && !payload.conversationId) {
           void downloadConversation(target).then((detail) => {
             if (viewAttempt === detailRequest.current && viewId.current === undefined && nextTurn.current === id && !sending.current) restore(detail);
@@ -1050,9 +1065,13 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
 
   function showQuestion() {
     if (!waiting) return;
-    focusQuestion.current = true;
-    setConversationOpen(true);
     setAgentStatusOpen(false);
+    if (!waiting.canvasQuestionId) {
+      focusQuestion.current = true;
+      setConversationOpen(true);
+    } else if (window.matchMedia("(max-width: 850px)").matches) {
+      setConversationOpen(false);
+    }
     setQuestionJump((count) => count + 1);
   }
 
@@ -1064,8 +1083,22 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   function answerQuestions(answers: QuestionAnswers, message?: string) {
     if (!connected || !chat.conversationId || !latest || !waiting || sending.current || opening || simulationOpening) return;
     setAnswerError("");
+    setActiveInteraction(waiting.canvasQuestionId);
     follow.current = true;
     void streamTurn(latest.id, { conversationId: chat.conversationId, questionId: waiting.id, answers, ...(message && { message }) }, true);
+  }
+
+  function submitCanvasAction(action: CanvasAction) {
+    const resuming = action.type === "answer" && waiting?.canvasQuestionId === action.id;
+    if (!chat.conversationId || !latest || !connected || busy || sending.current ||
+      (waiting ? !resuming : !canSend)) return;
+    setActiveInteraction(action.id);
+    setAnswerError("");
+    follow.current = true;
+    setAgentStatusOpen(false);
+    setConversationOpen(true);
+    void streamTurn(latest.id, { conversationId: chat.conversationId, canvasAction: action,
+      modelId: model?.id, reasoningLevel: reasoningLevel ?? undefined }, true);
   }
 
   function closeAgentStatus() {
@@ -1090,6 +1123,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     setConversationOpen(false);
     setLoadError("");
     setAnswerError("");
+    setActiveInteraction(undefined);
     setAgentStatusOpen(false);
     setDraft("");
     nextTurn.current = 0;
@@ -1133,7 +1167,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           {runState && <span className="run-indicator" role="status" aria-live="polite" data-state={runState}>
             <span className="run-dot" aria-hidden="true" />
             <span className="run-text">{waiting ? "等待你的回答" : modelActivity ?? (
-              cardResearch ? "正在寻找经历" : simulationOpening && !pending ? "正在展开一条路" : "正在研究"
+              cardResearch ? "正在探索" : simulationOpening && !pending ? "正在展开一条路" : "正在研究"
             )}</span>
           </span>}
           {(inResearch || loadError) && <button className="toolbar-button new-chat" type="button" onClick={() => startOver()}
@@ -1155,7 +1189,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
         <main className="workbench-main">
           {cardResearch && <ExperienceGallery key={chat.conversationId ?? "new"}
             collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [] }}
-            running={pending} failed={latest?.status === "error" || latest?.status === "stopped"} />}
+            running={pending} failed={latest?.status === "error" || latest?.status === "stopped"}
+            waitingQuestion={waiting?.canvasQuestionId} questionJump={questionJump}
+            canInteract={!busy && (waiting?.canvasQuestionId ? connected : canSend)}
+            activeInteraction={activeInteraction} interactionError={answerError} submitting={answerSubmitting}
+            onSubmit={submitCanvasAction} onSkip={() => answerQuestions({})} />}
           {simulation && <SimulationCanvas key={chat.conversationId} simulation={simulation} waiting={Boolean(waiting)}
             enabled={canSend && !busy} pending={simulationPending} errors={simulationErrors}
             onExpand={expandScene} onSearch={(nodeId) => { void simulationRequest(nodeId, "search", { nodeId }); }}
@@ -1169,22 +1207,22 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           {inResearch && !conversationOpen && !agentStatusOpen && <aside className="conversation-rail" aria-label="已收起的研究对话">
             <button type="button" ref={conversationToggle} aria-controls="research-conversation" aria-expanded={false}
               aria-label={waiting ? "展开研究对话，有待回答的问题" : "展开研究对话"} onClick={() => {
-                if (waiting) showQuestion();
+                if (waiting && !waiting.canvasQuestionId) showQuestion();
                 else {
                   setConversationOpen(true);
                   window.requestAnimationFrame(() => conversationCollapse.current?.focus());
                 }
               }}>
               <span className="conversation-rail-chevron"><Icon name="chevron" size={15} /></span>
-              <span>{cardResearch ? "寻找记录" : simulation ? "主对话" : "研究对话"}</span>
+              <span>{cardResearch ? "探索对话" : simulation ? "主对话" : "研究对话"}</span>
               {waiting && <span className="conversation-rail-waiting">待回答</span>}
             </button>
           </aside>}
           <WorkspaceSidebar isSidebar={inResearch || agentStatusOpen} hidden={inResearch && !conversationOpen && !agentStatusOpen}>
           {(inResearch || agentStatusOpen) && <header className="panel-heading workspace-sidebar-heading">
             <div>
-              <h2 id="workspace-sidebar-heading">{agentStatusOpen ? "Agent 状态" : cardResearch ? "寻找记录" : experience ? "相似经历" : legacyResearch ? "研究对话" : "主对话"}</h2>
-              {agentStatusOpen && <p className="panel-meta">{cardResearch ? "经历寻找 Agent" : legacyResearch ? "研究 Agent" : "主对话 Agent"}</p>}
+              <h2 id="workspace-sidebar-heading">{agentStatusOpen ? "Agent 状态" : cardResearch ? "探索对话" : experience ? "相似经历" : legacyResearch ? "研究对话" : "主对话"}</h2>
+              {agentStatusOpen && <p className="panel-meta">{cardResearch ? "探索 Agent" : legacyResearch ? "研究 Agent" : "主对话 Agent"}</p>}
             </div>
             <div className="workspace-sidebar-actions">
               {!agentStatusOpen && experience && <button type="button" className="text-button" onClick={() => setExperienceFocus(undefined)}>返回主对话</button>}
@@ -1208,16 +1246,22 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                 const last = turn.entries.at(-1);
                 const reply = turn.status === "done" && last?.kind === "assistant" ? last : undefined;
                 const process = reply ? turn.entries.slice(0, -1) : turn.entries;
+                const canvasQuestions = process.flatMap((entry) => {
+                  if (entry.kind !== "tool" || entry.name !== "ask_canvas_question") return [];
+                  const question = record(entry.output)?.question;
+                  return typeof question === "string" ? [{ id: entry.id, question }] : [];
+                });
                 const ended = turn.status !== "running" && turn.status !== "waiting";
                 const showSummary = ended && process.some((entry) => entry.kind !== "model" || entry.error || modelThought(entry));
                 const entries = process.map((entry, index) => {
                   if (entry.kind === "assistant") return <AssistantMessage key={`${entry.id}-${index}`} text={entry.text}
-                    streaming={turn.status === "running" && index === process.length - 1} />;
+                    streaming={turn === latest && entry.id === activeModel?.id && (!activeModel.streamPhase || activeModel.streamPhase === "answer")} />;
                   const question = entry.kind === "tool" && turn.waiting?.id === entry.id ? turn.waiting : undefined;
                   return (
                     <InlineCall key={entry.id} call={entry} ended={ended}
                       live={streaming && turn === latest && turn.status === "running"} ref={question ? questionRow : undefined}>
-                      {question && <QuestionsForm pending={question} error={answerError}
+                      {question?.canvasQuestionId && <button type="button" className="secondary canvas-question-link" onClick={showQuestion}>前往画布回答</button>}
+                      {question && !question.canvasQuestionId && <QuestionsForm pending={question} error={answerError}
                         submitting={answerSubmitting} disabled={!connected || busy} onAnswer={answerQuestions} />}
                     </InlineCall>
                   );
@@ -1230,9 +1274,13 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                       {entries.length > 0 && <ConversationProcess showSummary={showSummary} elapsedMs={turn.elapsedMs}>
                         {entries}
                       </ConversationProcess>}
+                      {canvasQuestions.map(({ id, question }) =>
+                        <p key={id} className="assistant-message canvas-question-message">{question}</p>)}
                       {reply && <AssistantMessage text={reply.text} />}
-                      {turn.status === "running" && !(turn === latest && modelActivity) && (
-                        pending || simulationOpening ? <p className="working" role="status"><span />正在处理</p>
+                      {cardResearch && <ModelDraftRows drafts={turn === latest ? liveDrafts : undefined} />}
+                      {turn.status === "running" && !(turn === latest && (liveDrafts || isThinking)) && (
+                        pending || simulationOpening ? <p className="working" role="status"><span />
+                          {turn === latest && preparingTool ? "正在准备工具调用" : "正在处理"}</p>
                           : <p className="muted" role="status">进度暂未确认，已保存的内容仍可查看。</p>
                       )}
                       {turn.status === "stopped" && <p className="muted" role="status">本轮已停止，以上回复未完成。已保存的消息和答案会带入下一轮。</p>}
@@ -1250,9 +1298,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             {loadError && chat.conversationId && !busy && <button className="secondary" type="button" disabled={!connected}
               onClick={() => { void reconcile(chat.conversationId!); }}>重新同步进度</button>}
             {!inResearch && !opening && <div className="empty-intro">
-              <p className="kicker">Someone has been here before</p>
-              <h1>这个选择，别人也经历过。</h1>
-              <p className="empty-sub">说说你正在犹豫的事。找几个处境值得对照的人，读读他们后来经历了什么。</p>
+              <h1>最近，有什么事想弄明白？</h1>
+              <p className="empty-sub">带上一个生活里的问题，看看别人怎么走过，也试试自己的走法。</p>
             </div>}
             {!(!inResearch && opening) && <form className={modelCatalog.models.length ? "composer with-model" : "composer"} onSubmit={submit}>
               <label className="visually-hidden" htmlFor="idea-message">你的消息</label>
@@ -1264,7 +1311,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                     event.currentTarget.form?.requestSubmit();
                   }
                 }}
-                placeholder={inResearch ? cardResearch ? "补充一个条件，或说说想找什么样的经历…" : "继续聊，或者补充你刚想起的情况…" : "写下你的处境，看看谁也走过这段路…"} />
+                placeholder={inResearch ? cardResearch ? "补充一个条件，或说说想往哪儿探索…" : "继续聊，或者补充你刚想起的情况…" : "写下你正在想的事…"} />
               {modelCatalog.models.length > 0 && <div className="composer-options" data-preferences-ready={preferencesReady}>
                 <ModelPicker models={modelCatalog.models} value={selection?.modelId} disabled={selectionLocked}
                   onChange={(id) => {
@@ -1310,7 +1357,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                     setExampleIndex(next);
                   }}>换一换</button>
               </div>
-              <p className="empty-note">找到相似的人 · 读真实经历 · 看原文</p>
             </>}
             {preferencesReady && (!model || invalidReasoning || !zhihuReady) && <p className="muted setup-hint">
               {!model ? modelCatalog.error ?? (modelCatalog.models.length ? "原来的模型已不可用，请手动选择。" : "模型尚未配置。请在服务端填写模型配置。")

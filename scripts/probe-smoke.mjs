@@ -222,6 +222,7 @@ async function sendModelStream(response, call) {
     response.write(deltaFrame({ reasoning_content: message.reasoning_content.slice(0, 7) }));
     response.write(deltaFrame({ reasoning_content: message.reasoning_content.slice(7) }));
   }
+  if (call.draftCheckpoint && message.content) response.write(deltaFrame({ content: message.content }));
   if (message.tool_calls) {
     const splitAt = ({ function: { arguments: args } }) => {
       if (!call.draftCheckpoint) return Math.ceil(args.length / 2);
@@ -246,7 +247,7 @@ async function sendModelStream(response, call) {
     if (prompt === prompts.brokenStream) return response.end();
     response.write(deltaFrame({ tool_calls: argumentsTail.reverse() }));
   }
-  if (message.content) {
+  if (message.content && !call.draftCheckpoint) {
     const chars = Array.from(message.content);
     const first = chars.splice(0, 1).join("");
     const bytes = Buffer.from(deltaFrame({ content: first }));
@@ -530,9 +531,9 @@ function checkTrace(events, calls, experienceMode = false) {
     assert.equal(Object.values(contextBytes).reduce((sum, bytes) => sum + bytes, 0),
       input.messages.reduce((sum, message) => sum + jsonBytes(message), jsonBytes(input.tools)));
     assert.ok(input.messages.some(({ role, content }) => role === "system" &&
-      content.startsWith(experienceMode ? "你是 PathLab 的经历寻找助手" : "你是 PathLab 的研究搭档")));
+      content.startsWith(experienceMode ? "你是 PathLab 的探索搭档" : "你是 PathLab 的研究搭档")));
     const toolNames = input.tools?.map((tool) => tool.function.name).sort();
-    assert.deepEqual(toolNames, experienceMode ? ["edit_experiences", "read_experiences", "search_zhihu"] : [...searchTools, ...workspaceTools].sort());
+    assert.deepEqual(toolNames, experienceMode ? ["ask_canvas_question", "edit_experiences", "read_experiences", "search_zhihu"] : [...searchTools, ...workspaceTools].sort());
     const finish = events.find(({ type, id: otherId }) => type === "model.finish" && id === otherId);
     assert.deepEqual(finish?.output, actual.output, "Inspector must retain the full model response, including assembled deltas");
     assert.ok(finish.durationMs >= 0);

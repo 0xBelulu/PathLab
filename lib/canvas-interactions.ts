@@ -1,0 +1,78 @@
+import type { QuestionAnswer, UserQuestion } from "./research-document";
+
+export type CanvasQuestion = UserQuestion & { version: number; answer?: NonNullable<QuestionAnswer> };
+
+export type ExperimentInput = { id: string; label: string; initial: number } & (
+  | { kind: "range"; min: number; max: number; step: number; unit?: string }
+  | { kind: "choice"; options: { label: string; value: number }[] }
+);
+
+export const experimentOperations = ["sum", "difference", "product", "ratio", "min", "max"] as const;
+export type ExperimentOutput = {
+  id: string;
+  label: string;
+  unit?: string;
+  operation: typeof experimentOperations[number];
+  values: (string | number)[];
+  meterMax?: number;
+  feedback?: { atLeast: number; text: string }[];
+};
+
+export type CanvasExperiment = {
+  id: string;
+  version: number;
+  title: string;
+  description?: string;
+  inputs: ExperimentInput[];
+  outputs: ExperimentOutput[];
+};
+
+export type CanvasAction = { id: string; version: number } & (
+  | { type: "answer"; answer: QuestionAnswer }
+  | { type: "share_experiment"; values: Record<string, number> }
+);
+
+export function formatQuestionAnswer(answer: NonNullable<QuestionAnswer>) {
+  if (typeof answer === "string") return answer;
+  return (Array.isArray(answer) ? answer : [...answer.choices, answer.custom]).join("、");
+}
+
+export function initialExperimentValues(experiment: CanvasExperiment) {
+  return Object.fromEntries(experiment.inputs.map(({ id, initial }) => [id, initial]));
+}
+
+export function validExperimentValue(input: ExperimentInput, value: unknown): value is number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return false;
+  if (input.kind === "choice") return input.options.some((option) => option.value === value);
+  const steps = (value - input.min) / input.step;
+  return value >= input.min && value <= input.max && Math.abs(steps - Math.round(steps)) < 1e-6;
+}
+
+function calculate(operation: ExperimentOutput["operation"], values: number[]) {
+  switch (operation) {
+    case "sum": return values.reduce((total, value) => total + value, 0);
+    case "difference": return values[0] - values[1];
+    case "product": return values.reduce((total, value) => total * value, 1);
+    case "ratio": return values[0] / values[1];
+    case "min": return Math.min(...values);
+    case "max": return Math.max(...values);
+  }
+}
+
+export function evaluateExperiment(experiment: CanvasExperiment, inputs: Record<string, number>) {
+  const computed = new Map<string, number | null>(Object.entries(inputs));
+  return experiment.outputs.map((output) => {
+    const operands = output.values.map((value) => typeof value === "number" ? value : computed.get(value));
+    const result = operands.every((value): value is number => typeof value === "number")
+      ? calculate(output.operation, operands) : NaN;
+    const value = Number.isFinite(result) ? result : null;
+    computed.set(output.id, value);
+    const feedback = value === null ? undefined : output.feedback?.findLast(({ atLeast }) => value >= atLeast)?.text;
+    return { output, value, feedback };
+  });
+}
+
+const experimentNumber = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 4 });
+export function formatExperimentValue(value: number, unit?: string) {
+  return [experimentNumber.format(value), unit].filter(Boolean).join(" ");
+}

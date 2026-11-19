@@ -2,6 +2,7 @@
 
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { experienceName, type Experience, type ExperienceCollection, type ExperienceGender, type ExperienceGroup } from "@/lib/experiences";
+import { CanvasExperimentCard, CanvasQuestionCard, type CanvasInteractionProps } from "./canvas-interactions";
 import { Icon } from "./icons";
 
 export function experienceAvatar(sourceRef: string, gender?: ExperienceGender) {
@@ -125,8 +126,12 @@ function ExperienceDetail({ item, onBack, headingRef }: {
   </article>;
 }
 
-export function ExperienceGallery({ collection, running, failed }: {
-  collection: ExperienceCollection; running: boolean; failed: boolean;
+export function ExperienceGallery({
+  collection, running, failed, canInteract, waitingQuestion, questionJump, activeInteraction, interactionError, submitting, onSubmit, onSkip,
+}: {
+  collection: ExperienceCollection; running: boolean; failed: boolean; canInteract: boolean;
+  waitingQuestion?: string; questionJump: number; activeInteraction?: string; interactionError: string; submitting: boolean;
+  onSubmit: CanvasInteractionProps["onSubmit"]; onSkip: () => void;
 }) {
   const [groupId, setGroupId] = useState<string>();
   const [personId, setPersonId] = useState<string>();
@@ -135,10 +140,14 @@ export function ExperienceGallery({ collection, running, failed }: {
   const returnFocus = useRef<string | undefined>(undefined);
   const positions = useRef(new Map<string, number>());
   const groups = collection.groups ?? [];
+  const questions = collection.questions ?? [];
+  const experiments = collection.experiments ?? [];
+  const hasInteractions = questions.length > 0 || experiments.length > 0;
   const group = groups.find(({ id }) => id === groupId);
   const person = collection.items.find((item) => item.id === personId && item.groupId === group?.id);
   const page = person ? "person-" + person.id : group ? "category-" + group.id : "categories";
   const lastPage = useRef(page);
+  const lastQuestionJump = useRef(questionJump);
 
   useLayoutEffect(() => {
     if (lastPage.current === page) return;
@@ -151,11 +160,29 @@ export function ExperienceGallery({ collection, running, failed }: {
     returnFocus.current = undefined;
   }, [page]);
 
+  useLayoutEffect(() => {
+    if (!waitingQuestion || questionJump === lastQuestionJump.current) return;
+    if (page !== "categories") {
+      setPersonId(undefined);
+      setGroupId(undefined);
+      return;
+    }
+    lastQuestionJump.current = questionJump;
+    document.getElementById("canvas-question-" + waitingQuestion)?.focus();
+  }, [page, questionJump, waitingQuestion]);
+
+  function interactionProps(id: string): CanvasInteractionProps {
+    return {
+      disabled: !canInteract || Boolean(waitingQuestion && waitingQuestion !== id),
+      submitting: submitting && activeInteraction === id, error: activeInteraction === id ? interactionError : "", onSubmit,
+    };
+  }
+
   function rememberPosition() {
     positions.current.set(page, scrollRef.current?.scrollTop ?? 0);
   }
 
-  return <section className="people-workspace" ref={scrollRef} aria-label="人物经历">
+  return <section className="people-workspace" ref={scrollRef} aria-label="探索画布">
     {person ? <ExperienceDetail item={person} headingRef={headingRef} onBack={() => {
       returnFocus.current = "person-" + person.id;
       setPersonId(undefined);
@@ -167,14 +194,18 @@ export function ExperienceGallery({ collection, running, failed }: {
         rememberPosition();
         positions.current.delete("person-" + id);
         setPersonId(id);
-      }} /> : <div className="people-desk">
+      }} /> : null}
+    <div className="people-desk" hidden={page !== "categories"}>
       <header className="people-heading">
-        <h1 tabIndex={-1} ref={headingRef}>他们走过的路</h1>
-        <p className="people-subtitle">选一条路，看看有人当时怎么走，后来发生了什么。</p>
+        <h1 tabIndex={-1} ref={page === "categories" ? headingRef : undefined}>探索画布</h1>
         <details className="people-query"><summary><Icon name="search" size={15} />从你的问题出发</summary><p>{collection.query}</p></details>
       </header>
-      <div className="people-shelf-label">
-        <span>寄给此刻的你</span>
+      {questions.length > 0 && <div className="canvas-exhibits">
+        {questions.map((question) => <CanvasQuestionCard key={question.id} question={question} {...interactionProps(question.id)}
+          onSkip={waitingQuestion === question.id ? onSkip : undefined} />)}
+      </div>}
+      {(groups.length > 0 || !hasInteractions) && <><div className="people-shelf-label">
+        <span>他们走过的路</span>
         <span role="status">{running ? <><span className="people-search-dot" />正在寻找</>
           : groups.length ? "整理自知乎" : failed ? "寻找暂未完成" : "暂未找到合适的亲历"}</span>
       </div>
@@ -194,7 +225,11 @@ export function ExperienceGallery({ collection, running, failed }: {
       {!running && !groups.length && <div className="people-empty"><Icon name="search" size={30} />
         <h2>{failed ? "这次寻找还没完成" : "还没有找到值得递给你的经历"}</h2>
         <p>{failed ? "已保存检索进度，可以在对话中继续尝试。" : "可以补充一个具体条件，或换个说法再找找。"}</p>
+      </div>}</>}
+      {experiments.length > 0 && <div className="canvas-exhibits">
+        {experiments.map((experiment) => <CanvasExperimentCard key={experiment.id + "/" + experiment.version}
+          experiment={experiment} {...interactionProps(experiment.id)} />)}
       </div>}
-    </div>}
+    </div>
   </section>;
 }

@@ -8,6 +8,7 @@ import { serverEnvironment } from "../environment";
 import { validateQuestionAnswers } from "@/lib/server/agent/tools";
 import { mainContext, snapshot } from "@/lib/server/agent/simulation";
 import { experienceContext } from "@/lib/server/agent/experiences";
+import { resolveCanvasAction } from "@/lib/server/agent/canvas-interactions";
 import { hasCanvasNode } from "@/lib/server/agent/canvas";
 import { ApiError, errorResponse, json, ndjson, readJson, requiredText } from "@/lib/server/http";
 import { limit } from "@/lib/server/rate-limit";
@@ -19,8 +20,19 @@ import type { ProbeEvent } from "@/lib/probe-events";
 const live = new Map<string, AbortController>();
 
 async function prepareRun(session: string, store: ConversationStore, payload: Record<string, unknown>, operationId: string) {
-  const { message, conversationId, modelId, reasoningLevel, questionId, answers, nodeId, mode } = payload;
+  const { message, conversationId, modelId, reasoningLevel, questionId, answers, nodeId, mode, canvasAction } = payload;
   const existing = conversationId === undefined ? undefined : await store.load(conversationId);
+  if (canvasAction !== undefined && [message, questionId, answers, nodeId].some((value) => value !== undefined)) {
+    throw new ApiError(400, "invalid_canvas_action", "请单独提交画布上的回答或实验结果。");
+  }
+  if (existing && canvasAction !== undefined) assertIdle(existing);
+  const submission = canvasAction === undefined ? undefined : resolveCanvasAction(existing?.experiences, canvasAction);
+  function recordAnswer() {
+    if (existing?.experiences && submission?.question && submission.answer !== undefined) {
+      submission.question.answer = submission.answer;
+      existing.experiences.revision += 1;
+    }
+  }
   if (questionId !== undefined || answers !== undefined || existing?.run?.waiting) {
     const conversation = existing ?? await store.load(conversationId);
     assertIdle(conversation);
@@ -29,18 +41,28 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
     if (!run?.waiting || !archive || questionId !== undefined && questionId !== run.waiting.pending.id) {
       throw new ApiError(409, "question_stale", "这组问题已处理或失效，请重新打开研究记录。");
     }
-    const validated = validateQuestionAnswers(answers ?? {}, run.waiting.pending.questions);
+    const pending = run.waiting.pending;
+    // Resume canvas runs already saved by the earlier preview. New canvas questions finish as ordinary tool calls.
+    if (submission && (!pending.canvasQuestionId || submission.question?.id !== pending.canvasQuestionId)) {
+      throw new ApiError(409, "question_waiting", "请先回答或跳过当前等待的问题。");
+    }
+    const validated = submission?.question ? { [submission.question.id]: submission.answer }
+      : validateQuestionAnswers(answers ?? {}, pending.questions);
+    if (pending.canvasQuestionId && !submission && Object.values(validated).some((answer) => answer !== null)) {
+      throw new ApiError(400, "invalid_canvas_action", "请从画布提交这个问题的答案。");
+    }
     const followup = message === undefined ? undefined : requiredText(message, 2_000, "补充消息");
     const settings = llmSettings(run.modelId);
     run.reasoning ??= selectedReasoning(settings.profile, undefined);
     conversation.modelSelection = { modelId: settings.id, reasoningLevel: run.reasoning?.id ?? null };
+    recordAnswer();
     run.waiting.answers = validated;
     run.waiting.message = followup;
     run.focusNodeId = run.waiting.pending.nodeId ?? run.focusNodeId;
     return { conversation, run, settings, archive };
   }
 
-  const input = requiredText(message, 2_000, "想法或追问");
+  const input = submission?.message ?? requiredText(message, 2_000, "想法或追问");
   const settings = llmSettings(modelId);
   const reasoning = selectedReasoning(settings.profile, reasoningLevel);
   if (existing) assertIdle(existing);
@@ -52,6 +74,7 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
   const conversation = existing ?? createConversation(session, operationId, input,
     mode === "simulation" || mode === "experiences" ? mode : undefined);
   const focusId = typeof nodeId === "string" ? nodeId : undefined;
+  recordAnswer();
   const context = conversation.experiences ? experienceContext(conversation.experiences)
     : conversation.simulation ? mainContext(conversation.simulation, focusId) : "";
   const modelText = context ? input + "\n\n本轮工作台状态\n" + context : input;
@@ -62,7 +85,7 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
   const archive = { message: input, events: [] as ProbeEvent[] };
   conversation.history.push(archive);
   conversation.modelSelection = { modelId: settings.id, reasoningLevel: reasoning?.id ?? null };
-  return { conversation, run, settings, archive };
+  return { conversation, run, settings, archive, submittedMessage: submission?.message };
 }
 
 export async function POST(request: Request, waitUntil?: (task: Promise<void>) => void) {
@@ -72,7 +95,7 @@ export async function POST(request: Request, waitUntil?: (task: Promise<void>) =
     request.signal.throwIfAborted();
     const operationId = payload.operationId === undefined ? randomUUID() : requiredText(payload.operationId, 64, "操作 ID");
     const store = new ConversationStore(serverEnvironment().DB, session);
-    const { conversation, run, settings, archive } = await prepareRun(session, store, payload, operationId);
+    const { conversation, run, settings, archive, submittedMessage } = await prepareRun(session, store, payload, operationId);
     const runId = await store.claim(conversation, operationId);
     conversation.run = run;
     const stop = new AbortController();
@@ -80,7 +103,8 @@ export async function POST(request: Request, waitUntil?: (task: Promise<void>) =
     const signal = stop.signal;
     const encoder = new TextEncoder();
     const keepalive = encoder.encode("\n");
-    const started: ProbeEvent = { type: "run.start", conversationId: conversation.id, runId };
+    const started: ProbeEvent = { type: "run.start", conversationId: conversation.id, runId,
+      ...(submittedMessage && { message: submittedMessage }) };
     archive.events.push(started);
     try {
       await store.save(conversation, run, false);

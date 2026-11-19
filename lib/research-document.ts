@@ -52,6 +52,6 @@ export type UserQuestion = { id: string; question: string } & (
   | { type: "single_choice" | "multiple_choice"; options: string[] }
 );
 
-export type PendingQuestions = { id: string; nodeId?: string; questions: UserQuestion[] };
+export type PendingQuestions = { id: string; nodeId?: string; canvasQuestionId?: string; questions: UserQuestion[] };
 export type QuestionAnswer = string | string[] | { choices: string[]; custom: string } | null;
 export type QuestionAnswers = Record<string, QuestionAnswer>;

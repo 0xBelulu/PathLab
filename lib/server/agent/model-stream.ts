@@ -6,6 +6,7 @@ export type PublishModelStream = (event: ModelStreamEvent) => void;
 
 export function modelStream(id: string, publish: PublishModelStream, experienceMode: boolean) {
   const tools = new Map<number, { tracker: CardDraftTracker; offset: number }>();
+  const questions = new Set<number>();
   const pendingTools = new Map<number, CardDraftProgress>();
   let pendingReasoning = "";
   let seenReasoning = false;
@@ -49,7 +50,12 @@ export function modelStream(id: string, publish: PublishModelStream, experienceM
       phase = nextPhase;
       send({ kind: "phase", phase });
     }
-    if (delta.kind !== "tool" || !experienceMode || delta.name !== "edit_experiences") return;
+    if (delta.kind !== "tool" || !experienceMode) return;
+    if (delta.name === "ask_canvas_question" && !questions.has(delta.index)) {
+      questions.add(delta.index);
+      send({ kind: "question_draft", index: delta.index });
+    }
+    if (delta.name !== "edit_experiences") return;
     let tool = tools.get(delta.index);
     if (!tool) {
       tool = { tracker: new CardDraftTracker(), offset: 0 };

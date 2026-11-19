@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { ConversationSummary } from "@/lib/probe-events";
 import type { PendingQuestions, QuestionAnswer, QuestionAnswers } from "@/lib/research-document";
 import { Icon } from "./icons";
@@ -15,9 +15,11 @@ export function safeLink(value: unknown): string | undefined {
   }
 }
 
-export function QuestionsForm({ pending, error, submitting, disabled = false, onAnswer }: {
+export function QuestionsForm({ pending, error, submitting, disabled = false, onAnswer, canvas = false, onSkip }: {
   pending: PendingQuestions; error: string; submitting: boolean; disabled?: boolean; onAnswer: (answers: QuestionAnswers) => void;
+  canvas?: boolean; onSkip?: () => void;
 }) {
+  const namePrefix = useId();
   const [values, setValues] = useState(() => new Map<string, string | string[]>());
   const [custom, setCustom] = useState(() => new Map<string, string>());
 
@@ -46,7 +48,7 @@ export function QuestionsForm({ pending, error, submitting, disabled = false, on
 
   return (
     <form className="call-content questions-form" aria-label="确认问题" onSubmit={submit}>
-      <p className="question-hint">可以先回答已知的部分，也可以暂时跳过。</p>
+      {!canvas && <p className="question-hint">可以先回答已知的部分，也可以暂时跳过。</p>}
       {pending.questions.map((item) => {
         const value = values.get(item.id);
         return (
@@ -61,7 +63,7 @@ export function QuestionsForm({ pending, error, submitting, disabled = false, on
                 <div className="question-options">
                   {item.options.map((option) => <label key={option} className="question-option">
                     {item.type === "single_choice"
-                      ? <input type="radio" name={`question-${item.id}`} value={option}
+                      ? <input type="radio" name={`${namePrefix}-${item.id}`} value={option}
                         checked={value === option} onChange={() => {
                           update(item.id, option);
                           setCustom((previous) => new Map(previous).set(item.id, ""));
@@ -87,9 +89,11 @@ export function QuestionsForm({ pending, error, submitting, disabled = false, on
       })}
       {error && <p className="call-error" role="alert">{error}</p>}
       <button type="submit" disabled={!answers.length || submitting || disabled}>
-        {submitting ? <><span className="spinner" aria-hidden="true" />正在提交…</> : <>提交已填内容并继续 <Icon name="arrow" size={14} /></>}
+        {submitting ? <><span className="spinner" aria-hidden="true" />正在提交…</>
+          : <>{canvas ? "提交回答" : "提交已填内容并继续"} <Icon name="arrow" size={14} /></>}
       </button>
-      <button type="button" className="secondary" disabled={submitting || disabled} onClick={() => onAnswer({})}>暂时跳过，继续</button>
+      {(!canvas || onSkip) && <button type="button" className="secondary" disabled={submitting || disabled}
+        onClick={onSkip ?? (() => onAnswer({}))}>暂时跳过，继续</button>}
     </form>
   );
 }

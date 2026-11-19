@@ -21,11 +21,14 @@ export type CardDraftProgress = {
   argumentChars: number;
   groups: number;
   people: number;
-  operation?: "groups" | "update" | "remove";
+  operation?: "groups" | "update" | "remove" | "experiments";
   group?: number;
   person?: number;
   section?: number;
   field?: CardDraftField;
+  experiments?: number;
+  experiment?: number;
+  experimentField?: "title" | "description" | "inputs" | "outputs";
 };
 
 export type ModelStreamEvent = {
@@ -34,11 +37,12 @@ export type ModelStreamEvent = {
   update:
     | { kind: "reasoning"; text: string }
     | { kind: "phase"; phase: "answer" | "tool_arguments" | "finishing" }
-    | { kind: "card_progress"; index: number; progress: CardDraftProgress };
+    | { kind: "card_progress"; index: number; progress: CardDraftProgress }
+    | { kind: "question_draft"; index: number };
 };
 
 export type ProbeEvent =
-  | { type: "run.start"; conversationId: string; runId?: string }
+  | { type: "run.start"; conversationId: string; runId?: string; message?: string }
   | { type: "model.start"; id: string; model: string; input: unknown; reasoning?: ReasoningOption; role?: "main"; contextBytes?: ContextBytes }
   | { type: "model.finish"; id: string; output?: unknown; error?: ProbeError; durationMs: number; httpStatus?: number; finishReason?: string; cache?: { hit?: number; miss?: number } }
   | { type: "assistant.delta"; id: string; text: string }

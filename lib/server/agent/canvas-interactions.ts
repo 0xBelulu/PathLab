@@ -1,0 +1,219 @@
+import { randomUUID } from "node:crypto";
+import {
+  evaluateExperiment, experimentOperations, formatExperimentValue, formatQuestionAnswer, initialExperimentValues,
+  validExperimentValue, type CanvasExperiment, type CanvasQuestion, type ExperimentInput, type ExperimentOutput,
+} from "@/lib/canvas-interactions";
+import type { ExperienceCollection } from "@/lib/experiences";
+import { ApiError, asRecord, requiredText } from "../http";
+import { parseQuestions, validateQuestionAnswers } from "./tools";
+
+const string = { type: "string" };
+const number = { type: "number" };
+const maxControls = 8;
+const controlId = /^[a-z][a-z0-9_]{0,31}$/;
+
+export const canvasQuestionTool = {
+  type: "function" as const,
+  function: {
+    name: "ask_canvas_question",
+    description: "把一个会影响探索方向的问题放到画布上。可按 id 修改未答的问题。工具立即返回写入结果。用户提交答案时，在同一画布开始新一轮。",
+    parameters: {
+      type: "object",
+      properties: {
+        id: { ...string, description: "更新未答的问题时传入画布上的问题 ID。" },
+        question: { ...string, maxLength: 300 },
+        type: { ...string, enum: ["text", "single_choice", "multiple_choice"] },
+        options: { type: "array", minItems: 2, maxItems: 6, items: { ...string, maxLength: 120 } },
+      },
+      required: ["question", "type"], additionalProperties: false,
+    },
+  },
+};
+
+export const experimentEditSchema = {
+  type: "object", additionalProperties: false,
+  description: "新增时提供标题、输入和输出；修改时传已有 id 以及变化的字段。完整替换传入的 inputs 或 outputs。界面和计算使用以下原语。",
+  properties: {
+    id: string,
+    title: { ...string, maxLength: 60 },
+    description: { ...string, maxLength: 280, description: "简短交代玩法和假设，尤其是数字的来由。空字符串清除说明。" },
+    inputs: { type: "array", minItems: 1, maxItems: maxControls, items: {
+      type: "object", additionalProperties: false, required: ["id", "label", "kind", "initial"],
+      properties: {
+        id: { ...string, description: "供计算引用的小写英文 ID，允许数字和下划线。" },
+        label: string, kind: { ...string, enum: ["range", "choice"] }, initial: number,
+        min: number, max: number, step: number, unit: string,
+        options: { type: "array", minItems: 2, maxItems: 6, items: {
+          type: "object", additionalProperties: false, required: ["label", "value"], properties: { label: string, value: number },
+        } },
+      },
+      description: "range 必须填 min、max、step，initial 从 min 按步长取值；choice 必须填 options，initial 为某个选项的数值。",
+    } },
+    outputs: { type: "array", minItems: 1, maxItems: maxControls, items: {
+      type: "object", additionalProperties: false, required: ["id", "label", "operation", "values"],
+      properties: {
+        id: string, label: string, unit: string,
+        operation: { ...string, enum: experimentOperations },
+        values: { type: "array", minItems: 1, maxItems: maxControls, items: { anyOf: [number, string] },
+          description: "按顺序传数字常量、输入 ID 或前面输出的 ID。difference 和 ratio 恰好两个值，分别是相减和相除。" },
+        meterMax: { ...number, description: "可选，正数，输出同时显示此量程的进度条。" },
+        feedback: { type: "array", maxItems: 4, items: {
+          type: "object", additionalProperties: false, required: ["atLeast", "text"],
+          properties: { atLeast: number, text: string },
+        }, description: "可选，显示不超过当前输出的最大阈值对应的说明。" },
+      },
+    } },
+  },
+};
+
+export function saveCanvasQuestion(collection: ExperienceCollection, fields: Record<string, unknown>) {
+  const existing = collection.questions?.find(({ id }) => id === fields.id);
+  if (fields.id !== undefined && !existing) throw new ApiError(404, "question_missing", "找不到问题，请先读取画布。");
+  if (existing?.answer !== undefined) throw new ApiError(409, "question_answered", "已提交的问答不能更改。");
+  const question = requiredText(fields.question, 300, "问题");
+  const type = fields.type;
+  if (type !== "text" && type !== "single_choice" && type !== "multiple_choice") {
+    throw new ApiError(400, "invalid_questions", "请指定 text、single_choice 或 multiple_choice。");
+  }
+  const options = fields.options;
+  if (type !== "text" && (!Array.isArray(options) || options.length < 2 || options.length > 6 ||
+    options.some((option) => typeof option !== "string" || !option.trim() || option.trim().length > 120) ||
+    new Set(options.map((option: string) => option.trim())).size !== options.length)) {
+    throw new ApiError(400, "invalid_questions", "选择题需要 2–6 个不同的简短选项。");
+  }
+  const [parsed] = parseQuestions({ questions: [{ id: existing?.id, question, type, options }] });
+  const next: CanvasQuestion = { ...parsed, version: (existing?.version ?? 0) + 1 };
+  if (existing && JSON.stringify(existing) === JSON.stringify({ ...next, version: existing.version })) return existing;
+  collection.questions = existing ? collection.questions?.map((item) => item.id === existing.id ? next : item)
+    : [...collection.questions ?? [], next];
+  collection.revision += 1;
+  return next;
+}
+
+function invalidExperiment(message: string): never {
+  throw new ApiError(400, "invalid_experiment", message);
+}
+
+function definition(value: unknown, keys: string[], label: string) {
+  const object = asRecord(value);
+  if (!object || Object.keys(object).some((key) => !keys.includes(key))) invalidExperiment(label + "格式无效，请使用工具定义中的字段。");
+  return object;
+}
+
+function boundedNumber(value: unknown, label: string) {
+  if (typeof value !== "number" || !Number.isFinite(value) || Math.abs(value) > 1e9) {
+    invalidExperiment(label + "需要是绝对值不超过 10 亿的有限数字。");
+  }
+  return value;
+}
+
+function boundedList(value: unknown, min: number, max: number, label: string) {
+  if (!Array.isArray(value) || value.length < min || value.length > max) invalidExperiment(label + `需要有 ${min}–${max} 项。`);
+  return value as unknown[];
+}
+
+function optionalText(value: unknown, max: number, label: string) {
+  return value === undefined || value === "" ? undefined : requiredText(value, max, label);
+}
+
+export function parseExperiment(value: Record<string, unknown>, existing?: CanvasExperiment): CanvasExperiment {
+  definition(value, ["id", "title", "description", "inputs", "outputs"], "实验");
+  const source = { ...existing, ...value };
+  const title = requiredText(source.title, 60, "实验标题");
+  const description = optionalText(source.description, 280, "实验说明");
+  const ids = new Set<string>();
+  const useId = (id: unknown) => {
+    if (typeof id !== "string" || !controlId.test(id) || ids.has(id)) {
+      invalidExperiment("输入和输出必须使用不同的小写英文 ID，可包含数字和下划线。");
+    }
+    ids.add(id);
+    return id;
+  };
+  const inputs = boundedList(source.inputs, 1, maxControls, "输入").map((raw): ExperimentInput => {
+    const kind = asRecord(raw)?.kind;
+    const fields = definition(raw, ["id", "label", "kind", "initial",
+      ...(kind === "choice" ? ["options"] : ["min", "max", "step", "unit"])], "实验输入");
+    const spec = { id: useId(fields.id), label: requiredText(fields.label, 48, "输入名称"),
+      initial: boundedNumber(fields.initial, "初始值") };
+    let input: ExperimentInput;
+    if (kind === "range") {
+      const min = boundedNumber(fields.min, "最小值"), max = boundedNumber(fields.max, "最大值");
+      const step = boundedNumber(fields.step, "步长"), unit = optionalText(fields.unit, 16, "单位");
+      input = { ...spec, kind, min, max, step, ...(unit && { unit }) };
+      if (max <= min || step < 0.0001 || step > max - min || !validExperimentValue(input, max)) {
+        invalidExperiment("滑块的最大值必须大于最小值，并且可以按正数步长到达。");
+      }
+    } else if (kind === "choice") {
+      const options = boundedList(fields.options, 2, 6, "选项").map((option) => {
+        const { label, value } = definition(option, ["label", "value"], "选项");
+        return { label: requiredText(label, 60, "选项名称"), value: boundedNumber(value, "选项值") };
+      });
+      if (new Set(options.map(({ value }) => value)).size !== options.length) invalidExperiment("同一输入中选项的值必须不同。");
+      input = { ...spec, kind, options };
+    } else invalidExperiment("输入 kind 需要是 range 或 choice。");
+    if (!validExperimentValue(input, spec.initial)) invalidExperiment(spec.label + "的初始值不在输入范围内。");
+    return input;
+  });
+  const outputs = boundedList(source.outputs, 1, maxControls, "输出").map((raw): ExperimentOutput => {
+    const fields = definition(raw, ["id", "label", "unit", "operation", "values", "meterMax", "feedback"], "实验输出");
+    const operation = experimentOperations.find((operator) => operator === fields.operation);
+    if (!operation) invalidExperiment("请使用已支持的计算方式。");
+    const binary = operation === "difference" || operation === "ratio";
+    const values = boundedList(fields.values, binary ? 2 : 1, binary ? 2 : maxControls, "计算参数").map((operand) => {
+      if (typeof operand !== "string") return boundedNumber(operand, "计算常量");
+      if (!ids.has(operand)) invalidExperiment("找不到计算引用 " + operand.slice(0, 32) + "，请引用已有输入或前面的输出。");
+      return operand;
+    });
+    const meterMax = fields.meterMax === undefined ? undefined : boundedNumber(fields.meterMax, "进度条量程");
+    if (meterMax !== undefined && meterMax <= 0) invalidExperiment("进度条量程需要大于零。");
+    const feedback = fields.feedback === undefined ? undefined : boundedList(fields.feedback, 0, 4, "反馈").map((entry) => {
+      const { atLeast, text } = definition(entry, ["atLeast", "text"], "反馈");
+      return { atLeast: boundedNumber(atLeast, "反馈阈值"), text: requiredText(text, 160, "反馈文字") };
+    }).sort((a, b) => a.atLeast - b.atLeast);
+    const unit = optionalText(fields.unit, 16, "单位");
+    return { id: useId(fields.id), label: requiredText(fields.label, 48, "输出名称"), operation, values,
+      ...(unit && { unit }), ...(meterMax && { meterMax }), ...(feedback?.length && { feedback }) };
+  });
+  const experiment = { id: existing?.id ?? randomUUID(), version: (existing?.version ?? 0) + 1,
+    title, ...(description && { description }), inputs, outputs };
+  if (evaluateExperiment(experiment, initialExperimentValues(experiment)).some(({ value }) => value === null)) {
+    invalidExperiment("默认设置下有无法计算的输出，请检查除数。");
+  }
+  return experiment;
+}
+
+export function resolveCanvasAction(collection: ExperienceCollection | undefined, raw: unknown) {
+  const action = asRecord(raw);
+  if (!collection || !action || typeof action.id !== "string" || !Number.isInteger(action.version)) {
+    throw new ApiError(400, "invalid_canvas_action", "请在当前画布上提交答案或实验结果。");
+  }
+  if (action.type === "answer") {
+    const question = collection.questions?.find(({ id }) => id === action.id);
+    if (!question || question.version !== action.version || question.answer !== undefined) {
+      throw new ApiError(409, "question_stale", "问题已变化或已提交，请重新打开研究记录。");
+    }
+    const answer = validateQuestionAnswers({ [question.id]: action.answer }, [question])[question.id];
+    if (answer == null) throw new ApiError(400, "invalid_answers", "请先填写答案再提交。");
+    return { question, answer, message: `画布问答｜${question.question}\n我的回答：${formatQuestionAnswer(answer)}` };
+  }
+  if (action.type !== "share_experiment") throw new ApiError(400, "invalid_canvas_action", "无法识别画布操作。");
+  const experiment = collection.experiments?.find(({ id }) => id === action.id);
+  if (!experiment || experiment.version !== action.version) {
+    throw new ApiError(409, "experiment_stale", "实验已变化，请重新打开研究记录后再试。");
+  }
+  const values = asRecord(action.values);
+  if (!values || Object.keys(values).length !== experiment.inputs.length) {
+    throw new ApiError(400, "invalid_experiment_values", "请完整提交实验里的输入。");
+  }
+  const validated = experiment.inputs.map((input) => {
+    const value = Object.hasOwn(values, input.id) ? values[input.id] : undefined;
+    if (!validExperimentValue(input, value)) throw new ApiError(400, "invalid_experiment_values", input.label + "的值不在可选范围内。");
+    return [input, value] as const;
+  });
+  const settings = validated.map(([input, value]) => input.label + "：" + (input.kind === "choice"
+    ? input.options.find((option) => option.value === value)?.label : formatExperimentValue(value, input.unit)));
+  const results = evaluateExperiment(experiment, Object.fromEntries(validated.map(([input, value]) => [input.id, value])))
+    .map(({ output, value, feedback }) => output.label + "：" + (value === null ? "无法计算" : formatExperimentValue(value, output.unit)) +
+      (feedback ? "（" + feedback + "）" : ""));
+  return { message: [`分享实验｜${experiment.title}`, "我的设置：" + settings.join("；"), "实验结果：" + results.join("；")].join("\n") };
+}

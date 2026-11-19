@@ -17,15 +17,6 @@
 }
 .entry-brand { display: flex; align-items: baseline; gap: 14px; min-width: 0; }
 .entry-brand .wordmark { font-size: 1.72rem; }
-.topbar-note {
-  color: var(--ink-faint);
-  font-family: var(--font-mono);
-  font-size: .64rem;
-  letter-spacing: .14em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-.topbar-note .dot { display: inline-block; width: 5px; height: 5px; margin: 0 8px 2px; border-radius: 50%; background: var(--accent); }
 
 .wordmark {
   display: inline-flex;
@@ -151,18 +142,8 @@
   border-top: 1px solid var(--line);
 }
 .entry-points li {
-  display: grid;
-  grid-template-columns: 34px minmax(0, 1fr);
-  gap: 12px;
   padding: 15px 0;
   border-bottom: 1px solid var(--line);
-}
-.entry-points li > span {
-  padding-top: 2px;
-  color: var(--accent);
-  font-family: var(--font-mono);
-  font-size: .64rem;
-  letter-spacing: .08em;
 }
 .entry-points strong { display: block; font-size: .9rem; font-weight: 650; letter-spacing: -.01em; }
 .entry-points p { margin-top: 3px; color: var(--ink-faint); font-size: .82rem; line-height: 1.65; }
@@ -293,7 +274,6 @@
   color: var(--ink-faint);
   font-size: .72rem;
 }
-.entry-footer span:last-child { font-family: var(--font-mono); font-size: .62rem; letter-spacing: .1em; text-transform: uppercase; }
 
 @media (max-width: 920px) {
   .entry-main { grid-template-columns: minmax(0, 1fr); max-width: 680px; margin: 0 auto; }
@@ -302,7 +282,6 @@
 }
 @media (max-width: 560px) {
   .entry-topbar { min-height: 66px; }
-  .topbar-note { display: none; }
   .entry-title { font-size: clamp(1.9rem, 8vw, 2.4rem); }
   .entry-intro { font-size: .94rem; }
   .access-form { padding: 18px; }

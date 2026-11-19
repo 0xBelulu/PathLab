@@ -156,43 +156,31 @@ function Landing({ booting, login }: { booting: boolean; login: (key: FormDataEn
       <header className="entry-topbar">
         <div className="entry-brand">
           <a className="wordmark" href="/" aria-label="PathLab 首页">PathLab<span>.</span></a>
-          <span className="topbar-note">Experience discovery</span>
         </div>
-        <span className="topbar-note">Someone has been here before</span>
       </header>
       <main className="entry-main">
         <section className="entry-copy">
           <p className="kicker entry-kicker">PATHLAB · 路径实验室</p>
           <h1 className="entry-title">
-            你正在犹豫的事，<br />
-            <span className="entry-mark">有人也曾经历过</span>。
+            带一个生活里的问题，<br />
+            <span className="entry-mark">来画布上看看</span>。
           </h1>
           <p className="entry-intro">
-            说说你现在的处境。PathLab 会去知乎寻找值得对照的人，
-            把他们真实发生过的选择和转折，整理成一张张<strong>可以打开阅读的经历卡片</strong>。
+            说说你最近在想的事。你可以在画布上读真实经历、试一种生活安排，再从你在意的地方继续聊。
           </p>
           {booting ? <p className="entry-notice" role="status">正在打开工作台…</p> : <AccessForm login={login} />}
           <ul className="entry-points">
             <li>
-              <span>01</span>
-              <div>
-                <strong>说说你的处境</strong>
-                <p>一份外地工作、一段关系，或一个迟迟下不了的决定。</p>
-              </div>
+              <strong>读真实经历</strong>
+              <p>从不同的走法里选一条，看当事人怎样走过，也可以打开知乎原文。</p>
             </li>
             <li>
-              <span>02</span>
-              <div>
-                <strong>遇见有过相似经历的人</strong>
-                <p>看看他们当时面对什么，又经历了哪些没想到的变化。</p>
-              </div>
+              <strong>留下关键回答</strong>
+              <p>你提交的答案会留在画布上，回来时还能看到自己当时在意什么。</p>
             </li>
             <li>
-              <span>03</span>
-              <div>
-                <strong>打开卡片，读读后来</strong>
-                <p>每段经历都有出处，可以沿着链接去看原文。</p>
-              </div>
+              <strong>动手试一种可能</strong>
+              <p>调一调实验里的条件，看看结果怎么变。想继续聊时再分享给 Agent。</p>
             </li>
           </ul>
         </section>
@@ -217,7 +205,6 @@ function Landing({ booting, login }: { booting: boolean; login: (key: FormDataEn
       </main>
       <footer className="entry-footer">
         <span>PathLab · 路径实验室</span>
-        <span>Someone has been here before</span>
       </footer>
     </div>
   );

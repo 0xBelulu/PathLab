@@ -12,11 +12,13 @@ type CallTrace = {
   durationMs?: number;
 };
 
+export type ModelDraft = { kind: "cards"; progress: CardDraftProgress } | { kind: "question" };
+
 export type ModelCall = CallTrace & {
   kind: "model";
   streamedThought?: string;
   streamPhase?: Extract<ModelStreamEvent["update"], { kind: "phase" }>["phase"];
-  cardDrafts?: Record<number, CardDraftProgress>;
+  drafts?: Record<number, ModelDraft>;
   httpStatus?: number;
   finishReason?: string;
   reasoning?: ReasoningOption;
@@ -57,11 +59,12 @@ export function modelThought(call: ModelCall) {
 
 export function toolLabel(call: ToolCall) {
   if (call.name === "ask_user_questions") return "确认问题";
+  if (call.name === "ask_canvas_question") return "在画布提问";
   if (call.name === "start_simulation") return "开始预演";
   if (call.name === "update_context") return "更新预演笔记";
   if (call.name === "read_path") return "读取一条路径";
-  if (call.name === "read_experiences") return "读取人物经历";
-  if (call.name === "edit_experiences") return "整理人物卡片";
+  if (call.name === "read_experiences") return "读取画布";
+  if (call.name === "edit_experiences") return "整理画布";
   if (call.name === "read_canvas") return "读取导图";
   if (call.name === "edit_canvas") return "编辑导图";
   if (call.name === "rewrite_canvas") return "重写导图";

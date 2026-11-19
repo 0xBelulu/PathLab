@@ -16,10 +16,74 @@
   font: 500 clamp(32px, 3.7vw, 52px)/1.28 var(--font-serif-cn);
   letter-spacing: -.045em;
 }
-.people-subtitle { margin-top: 12px; color: var(--ink-faint); font-size: 14px; }
 .people-query { max-width: 640px; margin-top: 20px; color: var(--ink-faint); font-size: 12px; }
 .people-query summary { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .people-query p { margin-top: 10px; padding-left: 23px; white-space: pre-wrap; }
+.canvas-exhibits { display: grid; gap: 16px; margin: 30px 0 12px; }
+.canvas-exhibit {
+  min-width: 0;
+  padding: clamp(18px, 3cqw, 34px);
+  border: 1px solid #d4cdbb;
+  border-radius: 4px;
+  background: #fcf8ee;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.canvas-exhibit-caption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 9px;
+  color: #506454;
+  font-size: .76rem;
+}
+.canvas-question { max-width: 680px; scroll-margin: 16px; border-left: 3px solid #71836c; }
+.canvas-question[data-answered="true"] { padding-block: 14px; }
+.canvas-question[data-answered="true"] .canvas-exhibit-caption { margin-bottom: 4px; }
+.canvas-question .questions-form { padding: 0; gap: 10px; background: none; }
+.canvas-question h2, .canvas-question .research-question legend, .canvas-experiment h2 {
+  color: #313c33;
+  font: 600 clamp(1.05rem, 2.8cqw, 1.55rem)/1.45 var(--font-serif-cn);
+}
+.canvas-saved-answer { margin-top: 4px; line-height: 1.7; white-space: pre-wrap; }
+.canvas-question-link { margin: 0 12px 10px; }
+.canvas-question-message { padding-inline-start: 12px; border-inline-start: 2px solid #71836c; white-space: pre-wrap; }
+.canvas-experiment { background: #f6f8ee; }
+.canvas-experiment header > p { margin-top: 6px; color: var(--ink-soft); font-size: .88rem; line-height: 1.65; }
+.canvas-experiment-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; margin: 22px 0; }
+.canvas-experiment-inputs, .canvas-experiment-results { display: grid; align-content: start; gap: 14px; }
+.canvas-experiment-inputs label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 6px 12px;
+  color: var(--ink);
+  font-size: .87rem;
+}
+.canvas-experiment-inputs input, .canvas-experiment-inputs select {
+  grid-column: 1 / -1;
+  width: 100%;
+  accent-color: #506454;
+}
+.canvas-experiment-inputs select {
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--paper-raised);
+  color: var(--ink);
+  font: inherit;
+}
+.canvas-range-value { color: #506454; font-variant-numeric: tabular-nums; }
+.canvas-experiment-results { padding: 14px 16px; border-radius: 3px; background: #e7edde; }
+.canvas-experiment-results dt { color: var(--ink-soft); font-size: .8rem; }
+.canvas-experiment-results dd { display: grid; gap: 4px; }
+.canvas-experiment-results output { color: #344838; font-size: 1.24rem; font-weight: 620; font-variant-numeric: tabular-nums; }
+.canvas-experiment-results meter { width: 100%; }
+.canvas-experiment-results dd p { color: var(--ink-soft); font-size: .82rem; line-height: 1.6; }
+.canvas-experiment footer { display: grid; justify-items: start; gap: 8px; }
+@container (max-width: 530px) {
+  .canvas-experiment-body { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+}
 .people-shelf-label {
   display: flex;
   justify-content: space-between;
@@ -309,7 +373,6 @@
 @media (max-width: 520px) {
   .people-desk { padding: 26px 16px 35px; }
   .people-heading h1 { font-size: 32px; }
-  .people-subtitle { max-width: 24em; font-size: 12px; }
   .people-shelf-label { margin-top: 26px; }
   .experience-letter { width: calc(100% - 24px); margin: 12px auto 30px; padding: 18px 23px 32px; }
   .letter-nav { margin-bottom: 29px; }

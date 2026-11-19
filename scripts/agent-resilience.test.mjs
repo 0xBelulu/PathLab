@@ -37,6 +37,7 @@ const { HistoryPanel } = require("../app/research-workspace.tsx");
 const { api, readProbe } = require("../app/client-api.ts");
 const localHistory = require("../app/local-history.ts");
 const { Workbench, InlineCall } = require("../app/workbench.tsx");
+const { ModelDraftRows, modelDraftActivity } = require("../app/model-call.tsx");
 const { ExperienceGallery, experienceAvatar } = require("../app/experience-gallery.tsx");
 const { AgentStatus } = require("../app/trace-inspector.tsx");
 const React = require("react");
@@ -313,7 +314,7 @@ test("card reads and empty searches have readable previews while the inspector k
   assert.match(inspector, /已存详情/);
 });
 
-test("the conversation hides empty model rows and keeps inline thoughts, drafting, and errors", () => {
+test("model rows keep thoughts and errors while the separate draft area describes live canvas work", () => {
   const call = { kind: "model", id: "model", name: "fixture", input: {} };
   const render = (updates = {}, live = false) => renderToStaticMarkup(React.createElement(InlineCall, {
     call: { ...call, ...updates }, ended: !live, live,
@@ -323,8 +324,20 @@ test("the conversation hides empty model rows and keeps inline thoughts, draftin
   const thinking = render({ streamedThought: "比对材料" }, true);
   assert.match(thinking, /class="disclosure-toggle inline-call-row" aria-expanded="true"/);
   assert.match(thinking, /比对材料/);
-  const drafting = render({ cardDrafts: { 0: { argumentChars: 120, groups: 0, people: 1 } } }, true);
+  const drafts = {
+    0: { kind: "cards", progress: { argumentChars: 120, groups: 0, people: 1 } },
+    1: { kind: "question" },
+    2: { kind: "cards", progress: { argumentChars: 120, groups: 0, people: 0, operation: "experiments",
+      experiment: 2, experiments: 1, experimentField: "outputs" } },
+  };
+  assert.equal(render({ drafts, streamPhase: "tool_arguments" }, true), "");
+  const drafting = renderToStaticMarkup(React.createElement(ModelDraftRows, { drafts }));
   assert.match(drafting, /已写完 1 份人物草稿/);
+  assert.match(drafting, /正在写问题/);
+  assert.match(drafting, /第 2 个实验 · 正在配置计算与反馈/);
+  assert.match(drafting, /已写完 1 个实验草稿/);
+  assert.equal(modelDraftActivity({ 1: drafts[1] }), "正在写问题");
+  assert.equal(modelDraftActivity({ 2: drafts[2] }), "正在配置实验");
   assert.doesNotMatch(drafting, /inline-call-row|模型响应/);
   const failure = render({ durationMs: 2, error: { code: "upstream_timeout", message: "模型请求超时" } });
   assert.match(failure, /模型调用异常/);
@@ -400,6 +413,16 @@ test("card draft prefixes count closed objects and locate a split, escaped detai
   assert.deepEqual(new CardDraftTracker().append(malformed), { argumentChars: malformed.length, groups: 0, people: 0 });
   assert.equal(new CardDraftTracker().append('{"update":[{"summary":"写到一半').operation, "update");
   assert.equal(new CardDraftTracker().append('{"remove":["人').operation, "remove");
+  const mixed = new CardDraftTracker();
+  const labPrefix = '{"groups":[{"people":[{}]}],"experiments":[{},{"inputs":[{"label":"陪';
+  assert.deepEqual(mixed.append(labPrefix), {
+    argumentChars: labPrefix.length, operation: "experiments", groups: 1, people: 1, experiments: 1,
+    experiment: 2, experimentField: "inputs",
+  });
+  const labSuffix = '伴"}]}]}';
+  assert.deepEqual(mixed.append(labSuffix), {
+    argumentChars: (labPrefix + labSuffix).length, groups: 1, people: 1, experiments: 2,
+  });
 });
 
 test("live model events publish the first thought and phases immediately and batch interleaved draft progress", ({ mock }) => {
@@ -429,6 +452,10 @@ test("live model events publish the first thought and phases immediately and bat
   assert.equal(drafts[0].progress.operation, "update");
   assert.equal(drafts[1].progress.people, 1);
   assert.equal(drafts[1].progress.field, "summary");
+  const beforeQuestion = events.length;
+  tool(2, "", "ask_canvas_question");
+  tool(2, '{"question":"这个条件', "ask_canvas_question");
+  assert.deepEqual(events.slice(beforeQuestion).map(({ update }) => update), [{ kind: "question_draft", index: 2 }]);
   tool(1, firstArgs + '"}]}]}');
   stream.receive({ kind: "finishing" });
   stream.flush();

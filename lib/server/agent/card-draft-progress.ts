@@ -22,6 +22,7 @@ export class CardDraftTracker {
   private invalid = false;
   private groups = 0;
   private people = 0;
+  private experiments = 0;
   private argumentChars = 0;
   private highSurrogate = false;
 
@@ -35,8 +36,15 @@ export class CardDraftTracker {
     }
     if (this.invalid) return { argumentChars: this.argumentChars, groups: 0, people: 0 };
 
-    const progress: CardDraftProgress = { argumentChars: this.argumentChars, groups: this.groups, people: this.people };
+    const progress: CardDraftProgress = { argumentChars: this.argumentChars, groups: this.groups, people: this.people,
+      ...(this.experiments > 0 && { experiments: this.experiments }) };
     const [operation, group, peopleKey, person, field, section] = this.path;
+    if (operation === "experiments") {
+      const experimentField = peopleKey === "title" || peopleKey === "description" || peopleKey === "inputs" || peopleKey === "outputs"
+        ? peopleKey : undefined;
+      return { ...progress, operation, ...(typeof group === "number" && { experiment: group + 1 }),
+        ...(experimentField && { experimentField }) };
+    }
     if (operation === "update" || operation === "remove") return { ...progress, operation };
     if (operation !== "groups") return progress;
     const personIndex = peopleKey === "people" && typeof person === "number" ? person + 1 : undefined;
@@ -126,6 +134,9 @@ export class CardDraftTracker {
   private close(frame: Frame) {
     this.stack.pop();
     const [operation, group, peopleKey, person] = frame.path;
+    if (frame.kind === "object" && operation === "experiments" && frame.path.length === 2 && typeof group === "number") {
+      this.experiments++;
+    }
     if (frame.kind === "object" && operation === "groups" && typeof group === "number") {
       if (frame.path.length === 2) this.groups++;
       else if (frame.path.length === 4 && peopleKey === "people" && typeof person === "number") this.people++;

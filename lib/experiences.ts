@@ -1,3 +1,5 @@
+import type { CanvasExperiment, CanvasQuestion } from "./canvas-interactions";
+
 export type ExperienceSection = { heading: string; text: string };
 export type ExperienceGender = "male" | "female" | "unknown";
 
@@ -26,14 +28,21 @@ export type Experience = {
 
 export type ExperienceGroup = { id: string; title: string };
 
-export type ExperienceCollection = { query: string; revision: number; groups: ExperienceGroup[]; items: Experience[] };
+export type ExperienceCollection = {
+  query: string;
+  revision: number;
+  groups: ExperienceGroup[];
+  items: Experience[];
+  questions?: CanvasQuestion[];
+  experiments?: CanvasExperiment[];
+};
 
 export function experienceName(item: Pick<Experience, "nickname" | "personLabel" | "title">) {
   return item.nickname || item.personLabel || item.title;
 }
 
 export type ExperienceChange = {
-  kind?: "group";
+  kind?: "group" | "question" | "experiment";
   operation: "add" | "update" | "remove";
   status: "success" | "skipped";
   id?: string;
