@@ -149,27 +149,27 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, readOn
     <aside className="history-panel" id="research-history" aria-labelledby="history-title">
       <div className="panel-heading">
         <div>
-          <h2 id="history-title">研究历史</h2>
+          <h2 id="history-title">探索记录</h2>
         </div>
-        <button className="icon-button panel-close" type="button" aria-label="关闭研究历史" title="关闭研究历史"
+        <button className="icon-button panel-close" type="button" aria-label="关闭探索记录" title="关闭探索记录"
           ref={closeButton} onClick={onClose}><Icon name="close" size={18} /></button>
       </div>
       <div className="history-list">
         {notice && <p className="history-notice" role="status">{notice}</p>}
-        {loading && <span className="visually-hidden" role="status">正在读取研究历史…</span>}
+        {loading && <span className="visually-hidden" role="status">正在读取探索记录…</span>}
         {loading && items.length === 0 && <ul className="history-skeleton" aria-hidden="true">
           {[0, 1, 2, 3].map((item) => <li key={item} />)}
         </ul>}
         {error && <p className="history-notice call-error" role="alert">{error}</p>}
         {!loading && !error && items.length === 0 && <div className="history-empty">
           <span className="empty-mark" aria-hidden="true"><Icon name="history" size={19} /></span>
-          <p><strong>还没有研究记录</strong>从一个正在犹豫的决定开始。</p>
+          <p><strong>还没有探索记录</strong>从一个你最近在想的问题开始。</p>
         </div>}
         <ul>
           {items.map((item) => <li key={item.id} className={item.id === activeId ? "history-item is-current" : "history-item"}>
             {editing?.id === item.id ? (
               <form className="history-edit" onSubmit={submit}>
-                {editing.mode === "rename" ? <label>研究名称
+                {editing.mode === "rename" ? <label>探索名称
                   <input type="text" value={title} maxLength={100} required disabled={working} autoFocus
                     onChange={(event) => setTitle(event.target.value)} />
                 </label> : <p>删除「{item.title}」及其导图？</p>}
@@ -189,7 +189,7 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, readOn
                 <div className="history-meta">
                   <time dateTime={new Date(item.updatedAt).toISOString()}>{timestamp.format(item.updatedAt)}</time>
                   {item.status === "waiting" && <span className="history-state">等待回答</span>}
-                  {item.status === "running" && <span className="history-state" data-status="running">研究中</span>}
+                  {item.status === "running" && <span className="history-state" data-status="running">探索中</span>}
                 </div>
                 <div className="history-actions">
                   <button className="history-action" type="button" disabled={readOnly || disabled || working || item.status === "running"}

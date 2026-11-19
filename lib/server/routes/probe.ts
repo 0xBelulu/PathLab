@@ -197,7 +197,7 @@ export async function POST(request: Request, waitUntil?: (task: Promise<void>) =
           } catch (error) {
             send(error instanceof ApiError && error.code === "operation_interrupted"
               ? { type: "run.stopped", elapsedMs: elapsed() }
-              : { type: "run.error", error: { code: "save_failed", message: "保存未完成，请刷新研究历史后重试。" } });
+              : { type: "run.error", error: { code: "save_failed", message: "保存未完成，请刷新探索记录后重试。" } });
           } finally {
             clearInterval(heartbeat);
             clearInterval(connectionHeartbeat);

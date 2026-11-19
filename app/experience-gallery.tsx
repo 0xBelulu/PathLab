@@ -218,11 +218,23 @@ export function ExperienceGallery({
   } else defaultCards.push(...defaultPaths);
 
   const showSkeleton = running && !groups.length && !hasInteractions;
+  const firstPathRow = rows.findIndex((row) => "columns" in row && row.columns.flat().some(
+    (ref) => (ref === "paths" || ref.startsWith("path:")) && blocks.has(ref),
+  ));
+  const showDefaultPathLabel = firstPathRow < 0 && (groups.length > 0 || !hasInteractions);
+  const pathLabel = <header className="people-shelf-label canvas-shelf-label">
+    <h2>他们走过的路</h2>
+    <span role="status">{running ? <><span className="people-search-dot" />正在寻找</>
+      : groups.length ? "整理自知乎" : failed ? "寻找暂未完成" : "暂未找到合适的亲历"}</span>
+  </header>;
   const arranged = rows.map((row, index) => {
     if ("full" in row) return blocks.get(row.full);
     const columns = row.columns.map((column) => column.map((ref) => blocks.get(ref)).filter(Boolean)).filter((column) => column.length);
-    return columns.length > 0 && <div className="canvas-layout-row" key={index} data-columns={columns.length}>
-      {columns.map((column, index) => <div className="canvas-layout-column" key={index}>{column}</div>)}
+    return columns.length > 0 && <div key={index}>
+      {index === firstPathRow && pathLabel}
+      <div className="canvas-layout-row" data-columns={columns.length}>
+        {columns.map((column, index) => <div className="canvas-layout-column" key={index}>{column}</div>)}
+      </div>
     </div>;
   });
 
@@ -244,16 +256,14 @@ export function ExperienceGallery({
         <h1 tabIndex={-1} ref={page === "categories" ? headingRef : undefined}>探索画布</h1>
         <details className="people-query"><summary><Icon name="search" size={15} />从你的问题出发</summary><p>{collection.query}</p></details>
       </header>
-      {(groups.length > 0 || !hasInteractions) && <div className="people-shelf-label canvas-shelf-label" data-mixed={hasInteractions}>
-        <span className={hasInteractions ? "visually-hidden" : undefined}>他们走过的路</span>
-        <span role="status">{running ? <><span className="people-search-dot" />正在寻找</>
-          : groups.length ? hasInteractions ? "路径整理自知乎" : "整理自知乎" : failed ? "寻找暂未完成" : "暂未找到合适的亲历"}</span>
-      </div>}
       <div className="canvas-board">
         {arranged}
-        {(defaultCards.length > 0 || showSkeleton) && <div className="postcard-grid canvas-card-grid">
-          {defaultCards}
-          {showSkeleton && [0, 1, 2].map((index) => <div className="group-placeholder" key={index} aria-hidden="true"><span /><span /></div>)}
+        {(showDefaultPathLabel || defaultCards.length > 0 || showSkeleton) && <div>
+          {showDefaultPathLabel && pathLabel}
+          {(defaultCards.length > 0 || showSkeleton) && <div className="postcard-grid canvas-card-grid">
+            {defaultCards}
+            {showSkeleton && [0, 1, 2].map((index) => <div className="group-placeholder" key={index} aria-hidden="true"><span /><span /></div>)}
+          </div>}
         </div>}
         {defaultExperiments}
       </div>

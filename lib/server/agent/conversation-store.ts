@@ -180,7 +180,7 @@ export class ConversationStore {
     if (!results.at(-1)?.meta.changes) {
       const duplicate = await this.db.prepare("SELECT id FROM operations WHERE owner = ? AND id = ?")
         .bind(this.owner, operationId).first();
-      throw duplicate ? new ApiError(409, "operation_duplicate", "这个请求已经提交，请查看研究历史。")
+      throw duplicate ? new ApiError(409, "operation_duplicate", "这个请求已经提交，请查看探索记录。")
         : new ApiError(409, "conversation_busy", "这条研究刚有更新，请刷新后重试。");
     }
     if (seed) this.parts.set("state:0", seed);

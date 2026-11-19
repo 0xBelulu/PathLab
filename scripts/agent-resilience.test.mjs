@@ -247,13 +247,15 @@ test("avatars respect gender hints and unknown or older records use a neutral il
 test("category cards include title, count, portraits and at most two person clues", () => {
   const base = { id: "person", groupId: "group", title: "详情里的经历标题", identity: "已知背景", summary: "保存的摘要。", relevance: "相关性。",
     sections: [{ heading: "当时", text: "来源材料。" }], source: { ref: "saved-source", author: "突兀的原始昵称", title: "来源", url: "https://example.com/saved", excerpt: "摘录" } };
-  const current = renderToStaticMarkup(React.createElement(ExperienceGallery, { collection: { query: "问题", revision: 2,
+  const collection = { query: "问题", revision: 2,
     groups: [{ id: "group", title: "去了外地，但每周见面" }],
     items: [
       { ...base, nickname: "小禾", personLabel: "靠请假凑见面", gender: "female", tags: ["280 公里", "休息日错开"] },
       { ...base, id: "older", title: "只能周末往返" },
       { ...base, id: "third", nickname: "阿远", personLabel: "搬家后改坐高铁" },
-    ] }, running: false, failed: false }));
+    ] };
+  const render = (collection) => renderToStaticMarkup(React.createElement(ExperienceGallery, { collection, running: false, failed: false }));
+  const current = render(collection);
   assert.match(current, /aria-label="去了外地，但每周见面，3 位"/);
   assert.match(current, /class="group-card-count">3 位/);
   assert.match(current, /class="group-card-portrait" src="\/avatars\/line-bob\.png" alt="" aria-hidden="true"/);
@@ -264,6 +266,15 @@ test("category cards include title, count, portraits and at most two person clue
   assert.match(current, /aria-describedby="([^"]+)".*id="\1" hidden="">小禾，靠请假凑见面。只能周末往返<\/span>/);
   assert.match(current, /看看谁走过/);
   assert.doesNotMatch(current, /person-postcard|阿远|280 公里|突兀的原始昵称|详情里的经历标题/);
+
+  const mixed = { ...collection, questions: [{ id: "care", question: "多久回一次家？", type: "text", version: 1 }] };
+  const heading = "<h2>他们走过的路</h2>";
+  const arranged = render({ ...mixed, layout: { rows: [{ columns: [["question:care"]] }, { columns: [["paths"]] }] } });
+  for (const markup of [current, render(mixed), arranged]) {
+    assert.equal(markup.split(heading).length, 2);
+    assert.ok(markup.indexOf(heading) < markup.indexOf('id="category-group"'));
+  }
+  assert.ok(arranged.indexOf('id="canvas-question-care"') < arranged.indexOf(heading));
 });
 
 test("card edits show named actions and confirmed outcomes instead of raw JSON", () => {

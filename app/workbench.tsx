@@ -713,7 +713,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       if (attempt !== detailRequest.current || viewId.current !== id || sending.current || simulationRequests.current.size) return;
       if (error instanceof ApiRequestError && error.status === 404) {
         startOver(false);
-        setLoadError("这条研究已删除。");
+        setLoadError("这条探索记录已删除。");
       } else {
         setRemoteRunning(false);
         setStopping(false);
@@ -798,7 +798,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
         if (fromHistory) closeHistory();
       }
       if (!connected) {
-        if (!local) throw new Error("这条研究尚未保存到本机，联网后可打开。");
+        if (!local) throw new Error("这条探索记录尚未保存到本机，联网后可打开。");
         return;
       }
       const conversation = await downloadConversation(id);
@@ -812,7 +812,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       if (hasLocal && error instanceof ApiRequestError && error.status === 404) startOver(false);
       const message = hasLocal && !(error instanceof ApiRequestError && error.status === 404)
         ? "同步失败，正在显示本机已保存的历史。"
-        : error instanceof Error ? error.message : "无法打开这段研究。";
+        : error instanceof Error ? error.message : "无法打开这条探索记录。";
       if (fromHistory && !hasLocal) setHistoryError(message);
       else setLoadError(message);
     } finally {
@@ -1152,7 +1152,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           <span className="wordmark-cn">路径实验室</span>
           <span className="header-divider" aria-hidden="true" />
           <button className="toolbar-button history-toggle" type="button" ref={historyToggle}
-            aria-expanded={historyOpen} aria-controls="research-history" aria-label="研究历史" title="研究历史" onClick={() => {
+            aria-expanded={historyOpen} aria-controls="research-history" aria-label="探索记录" title="探索记录" onClick={() => {
               if (historyOpen) closeHistory();
               else {
                 setAgentStatusOpen(false);
@@ -1160,7 +1160,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                 void refreshHistory();
               }
             }}>
-            <Icon name="history" /> <span>研究历史</span>
+            <Icon name="history" /> <span>探索记录</span>
           </button>
         </div>
         <div className="top-actions">
@@ -1171,8 +1171,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             )}</span>
           </span>}
           {(inResearch || loadError) && <button className="toolbar-button new-chat" type="button" onClick={() => startOver()}
-            aria-label="新建研究" title="新建研究">
-            <Icon name="new" /> <span>新建研究</span>
+            aria-label="新建探索" title="新建探索">
+            <Icon name="new" /> <span>新建探索</span>
           </button>}
           <button className="toolbar-button agent-status-toggle" type="button" ref={agentStatusToggle} aria-expanded={agentStatusOpen}
             aria-controls="agent-status-panel" aria-label="Agent 状态" title="Agent 状态"
@@ -1185,7 +1185,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
         <span className="workbench-progress" data-active={busy} aria-hidden="true" />
       </header>
       <div className="workbench-layout" aria-busy={busy}>
-        {historyOpen && <button type="button" className="drawer-scrim" aria-label="关闭研究历史" onClick={closeHistory} />}
+        {historyOpen && <button type="button" className="drawer-scrim" aria-label="关闭探索记录" onClick={closeHistory} />}
         <main className="workbench-main">
           {cardResearch && <ExperienceGallery key={chat.conversationId ?? "new"}
             collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [] }}
@@ -1289,7 +1289,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             </div>
           </div>
           <section className="compose-area" aria-label="发送消息">
-            {opening && !inResearch && <p className="load-notice muted" role="status">正在打开研究…</p>}
+            {opening && !inResearch && <p className="load-notice muted" role="status">正在打开探索记录…</p>}
             {loadError && <p className="load-notice call-error" role="alert">{loadError}</p>}
             {loadError && chat.conversationId && !busy && <button className="secondary" type="button" disabled={!connected}
               onClick={() => { void reconcile(chat.conversationId!); }}>重新同步进度</button>}
