@@ -1,0 +1,250 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import Module, { createRequire } from "node:module";
+import { dirname, resolve } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
+
+const require = createRequire(import.meta.url);
+const originalLoad = Module._load;
+const extensions = [".ts", ".tsx"];
+const originalExtensions = extensions.map((extension) => require.extensions[extension]);
+Module._load = function (id, ...args) {
+  return originalLoad.call(this, id.startsWith("@/") ? resolve(id.slice(2)) : id, ...args);
+};
+for (const extension of extensions) {
+  require.extensions[extension] = (module, file) => module._compile(ts.transpileModule(readFileSync(file, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText, file);
+}
+const http = require("../lib/server/http.ts");
+const { ApiError } = http;
+const { searchLimits } = require("../lib/search-types.ts");
+Module._load = originalLoad;
+extensions.forEach((extension, index) => {
+  if (originalExtensions[index]) require.extensions[extension] = originalExtensions[index];
+  else delete require.extensions[extension];
+});
+
+// Load a route module with its direct imports replaced by test doubles. The
+// route itself is transpiled from the real source so c8 maps coverage back to it.
+function loadRoute(relativeFile, mocks) {
+  const file = fileURLToPath(new URL(relativeFile, import.meta.url));
+  const source = ts.transpileModule(readFileSync(file, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText;
+  Module._load = function (id, parent, ...args) {
+    if (parent?.filename === file && Object.hasOwn(mocks, id)) return mocks[id];
+    return originalLoad.call(this, id, ...args);
+  };
+  try {
+    const loaded = new Module(file);
+    loaded.filename = file;
+    loaded.paths = Module._nodeModulePaths(dirname(file));
+    loaded._compile(source, file);
+    return loaded.exports;
+  } finally {
+    Module._load = originalLoad;
+  }
+}
+
+function jsonRequest(body, headers = {}) {
+  return new Request("http://localhost/api", {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+}
+
+async function readNdjson(response) {
+  const text = await response.text();
+  return text.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+}
+
+// --- session route ---------------------------------------------------------
+
+function sessionRoute({ currentSession = async () => undefined, createSession, header = () => "cleared" } = {}) {
+  return loadRoute("../lib/server/routes/session.ts", {
+    "../session": {
+      currentSession,
+      createSession: createSession ?? (async () => ({ account: { id: "acct", name: "测试" }, value: "v", maxAge: 60 })),
+      sessionHeader: header,
+    },
+    "../http": http,
+    "../rate-limit": { limit: () => {} },
+    "../llm": { llmOptions: () => ({ models: [{ id: "m", name: "模型", reasoningLevels: [] }], defaultId: "m" }) },
+    "../zhihu": { zhihuConfigured: () => true },
+  });
+}
+
+test("session GET bootstraps a signed-in account and rejects anonymous requests", async () => {
+  const route = sessionRoute({ currentSession: async () => ({ id: "acct", name: "测试" }) });
+  const ok = await route.GET(new Request("http://localhost/api/session"));
+  assert.equal(ok.status, 200);
+  const body = await ok.json();
+  assert.deepEqual(body.account, { id: "acct", name: "测试" });
+  assert.equal(body.zhihuReady, true);
+  assert.equal(body.modelCatalog.models[0].id, "m");
+
+  const anon = await sessionRoute().GET(new Request("http://localhost/api/session"));
+  assert.equal(anon.status, 401);
+  assert.equal((await anon.json()).error.code, "session_required");
+});
+
+test("session POST logs in with a cookie and DELETE clears it", async () => {
+  const route = sessionRoute({
+    createSession: async (key) => {
+      if (key !== "good") throw new ApiError(401, "invalid_access_key", "key 有误");
+      return { account: { id: "acct", name: "测试" }, value: "signed", maxAge: 60 };
+    },
+    header: (request, value = "", maxAge = 0) => `session=${value}; Max-Age=${maxAge}`,
+  });
+  const ok = await route.POST(jsonRequest({ key: "good" }));
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("Set-Cookie"), "session=signed; Max-Age=60");
+
+  const bad = await route.POST(jsonRequest({ key: "wrong" }));
+  assert.equal(bad.status, 401);
+  assert.equal((await bad.json()).error.code, "invalid_access_key");
+
+  const del = await route.DELETE(jsonRequest({}));
+  assert.equal(del.status, 200);
+  assert.equal(del.headers.get("Set-Cookie"), "session=; Max-Age=0", "DELETE clears the cookie with empty value and zero age");
+});
+
+// --- search route ----------------------------------------------------------
+
+function searchRoute({ requireSession = async () => "acct", search } = {}) {
+  let lastCall;
+  const route = loadRoute("../lib/server/routes/search.ts", {
+    "@/lib/search-types": { searchLimits },
+    "@/lib/server/http": http,
+    "@/lib/server/session": { requireSession },
+    "@/lib/server/zhihu": { search: async (...args) => { lastCall = args; return search ? search(...args) : { scope: args[0], items: [], hasMore: false }; } },
+  });
+  return { route, calls: () => lastCall };
+}
+
+test("search route validates scope, keyword and count before querying", async () => {
+  const { route } = searchRoute();
+  assert.equal((await route.POST(jsonRequest({ scope: "google", query: "x" }))).status, 400);
+  assert.equal((await route.POST(jsonRequest({ scope: "zhihu" }))).status, 400, "missing keyword");
+  assert.equal((await route.POST(jsonRequest({ scope: "zhihu", query: "x", count: 0 }))).status, 400);
+  assert.equal((await route.POST(jsonRequest({ scope: "zhihu", query: "x", count: 1.5 }))).status, 400);
+  assert.equal((await route.POST(jsonRequest({ scope: "zhihu", query: "x", count: searchLimits.zhihu + 1 }))).status, 400);
+  assert.equal((await route.POST(jsonRequest({ scope: "web", query: "x", count: searchLimits.web + 1 }))).status, 400);
+  const badCode = await route.POST(jsonRequest({ scope: "google", query: "x" }));
+  assert.equal((await badCode.json()).error.code, "invalid_scope");
+});
+
+test("search route passes freshness hint and surfaces auth failures", async () => {
+  const { route, calls } = searchRoute();
+  const ok = await route.POST(jsonRequest({ scope: "zhihu", query: "  关键词  ", count: 3 }, { "cache-control": "no-cache" }));
+  assert.equal(ok.status, 200);
+  assert.deepEqual(calls().slice(0, 3), ["zhihu", "关键词", 3]);
+  assert.deepEqual(calls()[3], { fresh: true });
+
+  const stale = await route.POST(jsonRequest({ scope: "web", query: "x" }, { "cache-control": "max-age=10" }));
+  assert.equal(stale.status, 200);
+  assert.deepEqual(calls()[3], { fresh: false });
+
+  const denied = searchRoute({ requireSession: async () => { throw new ApiError(401, "session_required", "请登录"); } });
+  const response = await denied.route.POST(jsonRequest({ scope: "zhihu", query: "x" }));
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error.code, "session_required");
+});
+
+// --- llm route -------------------------------------------------------------
+
+function llmRoute({ complete, settings = {}, requireSession = async () => "acct" } = {}) {
+  return loadRoute("../lib/server/routes/llm.ts", {
+    "@/lib/server/http": http,
+    "@/lib/server/llm": {
+      llmSettings: (id) => ({ id: id ?? "m", ...settings }),
+      complete: complete ?? (async () => ({ text: "回答" })),
+    },
+    "@/lib/server/rate-limit": { limit: () => {} },
+    "@/lib/server/session": { requireSession },
+  });
+}
+
+test("llm route validates prompt and returns a plain completion for non-stream requests", async () => {
+  let seen;
+  const route = llmRoute({ complete: async (messages) => { seen = messages; return { text: "回答", model: "m" }; } });
+  assert.equal((await route.POST(jsonRequest({ prompt: "  " }))).status, 400);
+  assert.equal((await route.POST(jsonRequest({ prompt: "x".repeat(1501) }))).status, 400);
+
+  const response = await route.POST(jsonRequest({ prompt: "  问题  ", modelId: "m" }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { text: "回答", model: "m" });
+  assert.deepEqual(seen, [{ role: "user", content: "问题" }]);
+});
+
+test("llm route streams deltas, a completion event and provider errors as ndjson", async () => {
+  const streamed = llmRoute({ complete: async (_m, _s, streaming) => {
+    streaming.onText("第一段");
+    streaming.onText("第二段");
+    return { model: "m" };
+  } });
+  const ok = await streamed.POST(jsonRequest({ prompt: "问题", stream: true }));
+  assert.equal(ok.headers.get("Content-Type"), "application/x-ndjson; charset=utf-8");
+  assert.deepEqual(await readNdjson(ok), [
+    { type: "assistant.delta", text: "第一段" },
+    { type: "assistant.delta", text: "第二段" },
+    { type: "llm.end", model: "m" },
+  ]);
+
+  const failing = llmRoute({ complete: async () => { throw new ApiError(429, "upstream_quota", "额度受限"); } });
+  const failed = await failing.POST(jsonRequest({ prompt: "问题", stream: true }));
+  assert.deepEqual(await readNdjson(failed), [
+    { type: "llm.error", error: { code: "upstream_quota", message: "额度受限" } },
+  ]);
+});
+
+// --- conversations route ---------------------------------------------------
+
+function conversationsRoute({ requireSession = async () => "acct" } = {}) {
+  const calls = [];
+  class Store {
+    constructor(db, session) { calls.push(["construct", session]); }
+    async list() { return [{ id: "c1", title: "研究一" }]; }
+    async detail(id) { return { id, title: "详情" }; }
+    async rename(id, title) { calls.push(["rename", id, title]); return { id, title }; }
+    async delete(id) { calls.push(["delete", id]); }
+  }
+  const route = loadRoute("../lib/server/routes/conversations.ts", {
+    "../agent/conversation-store": { ConversationStore: Store },
+    "../environment": { serverEnvironment: () => ({ DB: {} }) },
+    "../http": http,
+    "../session": { requireSession },
+  });
+  return { route, calls };
+}
+
+test("conversations route lists, details, renames and deletes through the store", async () => {
+  const { route, calls } = conversationsRoute();
+  const list = await route.GET(new Request("http://localhost/api/conversations"));
+  assert.deepEqual(await list.json(), [{ id: "c1", title: "研究一" }]);
+
+  const detail = await route.GET(new Request("http://localhost/api/conversations?id=c2"));
+  assert.deepEqual(await detail.json(), { conversation: { id: "c2", title: "详情" } });
+
+  const renamed = await route.PATCH(jsonRequest({ id: "c1", title: "  新标题  " }));
+  assert.deepEqual(await renamed.json(), { conversation: { id: "c1", title: "新标题" } });
+  assert.deepEqual(calls.at(-1), ["rename", "c1", "新标题"]);
+
+  const badTitle = await route.PATCH(jsonRequest({ id: "c1", title: "  " }));
+  assert.equal(badTitle.status, 400);
+
+  const removed = await route.DELETE(jsonRequest({ id: "c1" }));
+  assert.deepEqual(await removed.json(), { ok: true });
+  assert.deepEqual(calls.at(-1), ["delete", "c1"]);
+});
+
+test("conversations route denies unauthenticated access", async () => {
+  const { route } = conversationsRoute({ requireSession: async () => { throw new ApiError(401, "session_required", "请登录"); } });
+  const response = await route.GET(new Request("http://localhost/api/conversations"));
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error.code, "session_required");
+});
