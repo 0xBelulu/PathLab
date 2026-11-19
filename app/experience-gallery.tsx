@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { experienceName, type Experience, type ExperienceCollection, type ExperienceGender, type ExperienceGroup } from "@/lib/experiences";
 import { Icon } from "./icons";
 
@@ -18,12 +18,29 @@ function Portrait({ item, className }: { item: Experience; className: string }) 
 }
 
 function GroupCard({ group, items, onOpen }: { group: ExperienceGroup; items: Experience[]; onOpen: () => void }) {
+  const previewId = useId();
   const phrases = group.title.split(/(?<=[，；。！？])(?=[^，；。！？])/u);
+  const previews = items.slice(0, 2).map(({ id, nickname, personLabel, tags, title, summary }) => ({
+    id, nickname,
+    clue: [personLabel, ...(tags ?? []), title, summary]
+      .find((text) => text && text !== group.title && text !== nickname) ?? title,
+  }));
   return <button className="postcard group-postcard" type="button" id={"category-" + group.id}
-    aria-label={group.title + "，" + items.length + " 位"} onClick={onOpen}>
+    aria-label={group.title + "，" + items.length + " 位"} aria-describedby={previews.length ? previewId : undefined} onClick={onOpen}>
     <span className="group-card-body">
-      <span className="group-card-portraits" aria-hidden="true">
-        {items.map((item) => <Portrait key={item.id} item={item} className="group-card-portrait" />)}
+      <span className="group-card-preview-slot">
+        <span className="group-card-portraits" aria-hidden="true">
+          {items.map((item) => <Portrait key={item.id} item={item} className="group-card-portrait" />)}
+        </span>
+        {!!previews.length && <>
+          <span className="group-card-preview" aria-hidden="true">
+            {previews.map(({ id, nickname, clue }) => <span className="group-card-preview-row" key={id}>
+              {nickname && <strong>{nickname}</strong>}
+              <span>{clue}</span>
+            </span>)}
+          </span>
+          <span id={previewId} hidden>{previews.map(({ nickname, clue }) => nickname ? `${nickname}，${clue}` : clue).join("。")}</span>
+        </>}
       </span>
       <span className="group-card-title">{phrases.map((phrase, index) => <span key={index}>{phrase}</span>)}</span>
     </span>

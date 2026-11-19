@@ -242,17 +242,26 @@ test("avatars respect gender hints and unknown or older records use a neutral il
   }
 });
 
-test("category cards show a title, count and portraits before entering the people page", () => {
+test("category cards include title, count, portraits and at most two person clues", () => {
   const base = { id: "person", groupId: "group", title: "详情里的经历标题", identity: "已知背景", summary: "保存的摘要。", relevance: "相关性。",
     sections: [{ heading: "当时", text: "来源材料。" }], source: { ref: "saved-source", author: "突兀的原始昵称", title: "来源", url: "https://example.com/saved", excerpt: "摘录" } };
   const current = renderToStaticMarkup(React.createElement(ExperienceGallery, { collection: { query: "问题", revision: 2,
     groups: [{ id: "group", title: "去了外地，但每周见面" }],
-    items: [{ ...base, nickname: "小禾", personLabel: "靠请假凑见面", gender: "female", tags: ["280 公里", "休息日错开"] }] }, running: false, failed: false }));
-  assert.match(current, /aria-label="去了外地，但每周见面，1 位"/);
-  assert.match(current, /class="group-card-count">1 位/);
+    items: [
+      { ...base, nickname: "小禾", personLabel: "靠请假凑见面", gender: "female", tags: ["280 公里", "休息日错开"] },
+      { ...base, id: "older", title: "只能周末往返" },
+      { ...base, id: "third", nickname: "阿远", personLabel: "搬家后改坐高铁" },
+    ] }, running: false, failed: false }));
+  assert.match(current, /aria-label="去了外地，但每周见面，3 位"/);
+  assert.match(current, /class="group-card-count">3 位/);
   assert.match(current, /class="group-card-portrait" src="\/avatars\/line-bob\.png" alt="" aria-hidden="true"/);
+  assert.equal([...current.matchAll(/class="group-card-portrait"/g)].length, 3);
+  assert.equal([...current.matchAll(/class="group-card-preview-row"/g)].length, 2);
+  assert.match(current, /class="group-card-preview-row"><strong>小禾<\/strong><span>靠请假凑见面<\/span>/);
+  assert.match(current, /class="group-card-preview-row"><span>只能周末往返<\/span>/);
+  assert.match(current, /aria-describedby="([^"]+)".*id="\1" hidden="">小禾，靠请假凑见面。只能周末往返<\/span>/);
   assert.match(current, /看看谁走过/);
-  assert.doesNotMatch(current, /person-postcard|小禾|280 公里|突兀的原始昵称|详情里的经历标题/);
+  assert.doesNotMatch(current, /person-postcard|阿远|280 公里|突兀的原始昵称|详情里的经历标题/);
 });
 
 test("card edits show named actions and confirmed outcomes instead of raw JSON", () => {

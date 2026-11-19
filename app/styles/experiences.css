@@ -86,10 +86,10 @@
 }
 .postcard:hover:not(:disabled), .postcard:focus-visible {
   background: linear-gradient(145deg, color-mix(in srgb, var(--card-paper), #fff 18%), color-mix(in srgb, var(--card-paper), #fff 45%));
-  transform: translateY(-3px) rotate(0);
   box-shadow: 1px 3px 0 -1px #c8bead80, 0 13px 23px -12px #4e433b75;
 }
-.postcard:active:not(:disabled) { transform: translateY(0) rotate(0); }
+.person-postcard:hover:not(:disabled), .person-postcard:focus-visible { transform: translateY(-3px) rotate(0); }
+.person-postcard:active:not(:disabled) { transform: translateY(0) rotate(0); }
 .postcard:focus-visible { outline-offset: 4px; }
 .group-postcard { min-height: clamp(192px, 23cqw, 236px); }
 .group-card-body {
@@ -101,6 +101,12 @@
   gap: 14px;
   min-width: 0;
   padding: clamp(20px, 2.8cqw, 28px) clamp(20px, 2.8cqw, 30px);
+}
+.group-card-preview-slot { display: grid; align-items: center; width: 100%; }
+.group-card-portraits, .group-card-preview {
+  grid-area: 1 / 1;
+  min-width: 0;
+  transition: opacity .18s ease, visibility .18s ease;
 }
 .group-card-portraits { display: flex; flex-wrap: wrap; padding-left: 1px; }
 .group-card-portrait {
@@ -115,6 +121,24 @@
   object-fit: contain;
 }
 .group-card-portrait + .group-card-portrait { margin-left: -8px; }
+.group-card-preview {
+  display: grid;
+  gap: 4px;
+  visibility: hidden;
+  opacity: 0;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 16px;
+}
+.group-card-preview-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.group-card-preview-row > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-card-preview-row > strong { flex: none; max-width: 40%; color: var(--card-ink); font-weight: 600; }
+.group-postcard:focus-visible .group-card-portraits { visibility: hidden; opacity: 0; }
+.group-postcard:focus-visible .group-card-preview { visibility: visible; opacity: 1; }
+@media (hover: hover) {
+  .group-postcard:hover .group-card-portraits { visibility: hidden; opacity: 0; }
+  .group-postcard:hover .group-card-preview { visibility: visible; opacity: 1; }
+}
 .group-card-title {
   max-width: 100%;
   color: #343e35;
@@ -136,8 +160,8 @@
   font-size: 11px;
   font-weight: 500;
 }
-.postcard-footer svg { transition: transform .2s var(--ease-out); }
-.postcard:is(:hover, :focus-visible) .postcard-footer svg { transform: translateX(3px); }
+.person-postcard .postcard-footer svg { transition: transform .2s var(--ease-out); }
+.person-postcard:is(:hover, :focus-visible) .postcard-footer svg { transform: translateX(3px); }
 .group-card-count, .group-card-link { white-space: nowrap; }
 .group-card-link { display: inline-flex; align-items: center; gap: 7px; }
 .group-page { animation: fade-up .26s var(--ease-out); }
@@ -291,6 +315,7 @@
   .letter-nav { margin-bottom: 29px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .postcard, .postcard-footer svg, .person-postcard-front, .person-postcard-preview,
+  .postcard, .person-postcard .postcard-footer svg, .group-card-portraits, .group-card-preview,
+  .person-postcard-front, .person-postcard-preview,
   .group-page, .group-placeholder span, .people-search-dot, .experience-letter { animation: none; transition: none; }
 }
