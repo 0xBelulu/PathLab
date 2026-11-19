@@ -22,6 +22,8 @@ const { ApiError } = require("../lib/server/http.ts");
 const { llmOptions, llmSettings } = require("../lib/server/llm.ts");
 const { search } = require("../lib/server/zhihu.ts");
 const { parseModelJson } = require("../lib/server/agent/model-json.ts");
+const { CardDraftTracker } = require("../lib/server/agent/card-draft-progress.ts");
+const { modelStream } = require("../lib/server/agent/model-stream.ts");
 const { callSimulationTool, newSimulation, parseScene, snapshot } = require("../lib/server/agent/simulation.ts");
 const { parseQuestions, validateQuestionAnswers } = require("../lib/server/agent/tools.ts");
 const { createConversation } = require("../lib/server/agent/conversations.ts");
@@ -263,13 +265,13 @@ test("card edits show named actions and confirmed outcomes instead of raw JSON",
     { operation: "remove", status: "success", label: "为伴侣留下的人", id: "saved-card" },
     { operation: "add", status: "skipped", label: "没有来源的人", message: "缺少实际检索来源" },
   ] } });
-  assert.match(completed, /<details><summary class="inline-call-row"/);
+  assert.match(completed, /class="disclosure-toggle inline-call-row" aria-expanded="false"/);
   for (const value of ["新建 1 张", "修改 1 张", "删除 1 张", "新婚后去外地的人", "重新安排见面的人", "为伴侣留下的人", "成功", "未成功", "已更新：处境说明、标签", "缺少实际检索来源"]) assert.ok(completed.includes(value), value);
   assert.doesNotMatch(completed, /<pre>|调用参数|工具返回|saved-card|edited-card|new-card/);
   assert.match(render({}, false), /处理中/);
   assert.match(render({}), /未确认/);
   const failed = render({ durationMs: 2, error: { code: "invalid_input", message: "参数需要是数组" } });
-  assert.match(failed, /<details>/);
+  assert.match(failed, /class="disclosure-panel" data-open="false"/);
   assert.match(failed, /参数需要是数组/);
   assert.match(failed, /未成功/);
   assert.doesNotMatch(failed, /invalid_input|<pre>/);
@@ -283,7 +285,7 @@ test("card reads and empty searches have readable previews while the inspector k
   const base = { kind: "tool", id: "read", modelId: "model", callId: "tool-call", durationMs: 1 };
   const read = renderToStaticMarkup(React.createElement(InlineCall, { ended: true, call: { ...base,
     name: "read_experiences", input: { ids: ["saved-card"] }, output: { items: [{ title: "已存经历", sections: [{ heading: "后来", text: "已存详情" }] }], missing: ["missing-card"] } } }));
-  assert.match(read, /<details><summary class="inline-call-row"/);
+  assert.match(read, /class="disclosure-toggle inline-call-row" aria-expanded="false"/);
   assert.match(read, /已读取 1 张人物卡片/);
   assert.match(read, /已存经历/);
   assert.match(read, /1 张指定卡片未找到/);
@@ -291,6 +293,7 @@ test("card reads and empty searches have readable previews while the inspector k
   assert.doesNotMatch(read, /class="search-preview"/);
   const search = renderToStaticMarkup(React.createElement(InlineCall, { ended: true, call: { ...base,
     name: "search_zhihu", input: { query: "异地" }, output: { items: [] } } }));
+  assert.match(search, /class="disclosure-toggle inline-call-row" aria-expanded="false"/);
   assert.match(search, /本次搜索没有找到结果/);
   assert.doesNotMatch(search, /<pre>|调用参数|工具返回|调用数据/);
   const inspector = renderToStaticMarkup(React.createElement(AgentStatus, { turns: [{ id: 1, message: "读取", status: "done", entries: [{ ...base,
@@ -299,6 +302,24 @@ test("card reads and empty searches have readable previews while the inspector k
   assert.match(inspector, /工具返回/);
   assert.match(inspector, /saved-card/);
   assert.match(inspector, /已存详情/);
+});
+
+test("the conversation hides empty model rows and keeps inline thoughts, drafting, and errors", () => {
+  const call = { kind: "model", id: "model", name: "fixture", input: {} };
+  const render = (updates = {}, live = false) => renderToStaticMarkup(React.createElement(InlineCall, {
+    call: { ...call, ...updates }, ended: !live, live,
+  }));
+  assert.equal(render({}, true), "");
+  assert.equal(render({ durationMs: 1, output: { choices: [{ message: { content: "正文" } }] } }), "");
+  const thinking = render({ streamedThought: "比对材料" }, true);
+  assert.match(thinking, /class="disclosure-toggle inline-call-row" aria-expanded="true"/);
+  assert.match(thinking, /比对材料/);
+  const drafting = render({ cardDrafts: { 0: { argumentChars: 120, groups: 0, people: 1 } } }, true);
+  assert.match(drafting, /已写完 1 份人物草稿/);
+  assert.doesNotMatch(drafting, /inline-call-row|模型响应/);
+  const failure = render({ durationMs: 2, error: { code: "upstream_timeout", message: "模型请求超时" } });
+  assert.match(failure, /模型调用异常/);
+  assert.match(failure, /模型请求超时/);
 });
 
 test("a usable scene survives missing fields, duplicate actions and long confirmed facts", () => {
@@ -348,6 +369,62 @@ test("model JSON accepts wrappers and encoded objects while rejecting truncated 
     assert.equal(typeof parseModelJson(input), "object");
   }
   assert.throws(() => parseModelJson('{"a":{"b":1}'));
+});
+
+test("card draft prefixes count closed objects and locate a split, escaped detail without parsing the whole JSON", () => {
+  const tracker = new CardDraftTracker();
+  const first = { nickname: '括号 } 和引号 "' };
+  const prefix = '{"groups":[{"people":[' + JSON.stringify(first)
+    + ',{"sec\\u0074ions":[{"text":' + JSON.stringify('第一段含有 } 、\\ 和 🧭').slice(0, -1);
+  let progress;
+  // A provider event can even end between the two halves of an emoji.
+  for (const char of prefix.split("")) progress = tracker.append(char);
+  assert.deepEqual(progress, {
+    argumentChars: Array.from(prefix).length, groups: 0, people: 1,
+    operation: "groups", group: 1, person: 2, field: "sections", section: 1,
+  });
+  const suffix = '"}]}],"title":"类别"}]}';
+  assert.deepEqual(tracker.append(suffix), {
+    argumentChars: Array.from(prefix + suffix).length, groups: 1, people: 2,
+  });
+  const malformed = '{"groups":[{"people":[{},]}]}';
+  assert.deepEqual(new CardDraftTracker().append(malformed), { argumentChars: malformed.length, groups: 0, people: 0 });
+  assert.equal(new CardDraftTracker().append('{"update":[{"summary":"写到一半').operation, "update");
+  assert.equal(new CardDraftTracker().append('{"remove":["人').operation, "remove");
+});
+
+test("live model events publish the first thought and phases immediately and batch interleaved draft progress", ({ mock }) => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const events = [];
+  const stream = modelStream("model", (event) => events.push(event), true);
+  const tool = (index, args, name = "edit_experiences") => stream.receive({ kind: "tool", index, name, arguments: args });
+
+  stream.receive({ kind: "reasoning", text: "甲" });
+  assert.equal(events[0].update.text, "甲");
+  stream.receive({ kind: "reasoning", text: "乙" });
+  stream.receive({ kind: "reasoning", text: "丙" });
+  assert.equal(events.length, 1);
+  const firstArgs = '{"groups":[{"people":[{},{"summary":"内容';
+  tool(1, firstArgs, "");
+  tool(0, '{"update":[');
+  tool(1, firstArgs);
+  tool(0, '{"update":[{"id":"记录"');
+  assert.deepEqual(events.map(({ update }) => update), [
+    { kind: "reasoning", text: "甲" },
+    { kind: "reasoning", text: "乙丙" },
+    { kind: "phase", phase: "tool_arguments" },
+  ]);
+  mock.timers.tick(100);
+  const drafts = events.slice(3).map(({ update }) => update);
+  assert.deepEqual(drafts.map(({ index }) => index), [0, 1]);
+  assert.equal(drafts[0].progress.operation, "update");
+  assert.equal(drafts[1].progress.people, 1);
+  assert.equal(drafts[1].progress.field, "summary");
+  tool(1, firstArgs + '"}]}]}');
+  stream.receive({ kind: "finishing" });
+  stream.flush();
+  assert.equal(events.at(-2).update.progress.people, 2);
+  assert.deepEqual(events.at(-1).update, { kind: "phase", phase: "finishing" });
 });
 
 test("one broken model and an unavailable default leave healthy models callable", () => environment.run({

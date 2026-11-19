@@ -136,14 +136,14 @@ export async function POST(request: Request, waitUntil?: (task: Promise<void>) =
             checking = true;
             void store.active(conversation.id, true).catch(() => stop.abort()).finally(() => { checking = false; });
           }, 1000);
-          // Keep the browser connection alive while the model streams private reasoning or tool arguments.
+          // Keep the browser connection alive even when the upstream has no output.
           const connectionHeartbeat = setInterval(() => write(keepalive), 15_000);
           try {
             send(started);
             if (conversation.simulation) await emit({ type: "simulation.update", simulation: snapshot(conversation.simulation) });
             if (conversation.experiences) await emit({ type: "experiences.update", experiences: conversation.experiences });
             const status = await runProbe(conversation, run, settings, emit, signal,
-              flush, () => store.active(conversation.id), emit);
+              flush, () => store.active(conversation.id), emit, payload.streamDetails === true ? send : undefined);
             signal.throwIfAborted();
             const elapsedMs = elapsed();
             if (status === "waiting" && run.waiting) {

@@ -40,7 +40,7 @@ npm.cmd run build
 npm.cmd run dev -- --ip 127.0.0.1
 ```
 
-打开 [本地工作台](http://127.0.0.1:8788)，输入个人 key。「寻找记录」实时显示模型、搜索摘要和卡片改动回执；首批类别出现后自动收起。完整输入输出及复制功能在「Agent 状态」中，可以切换历史轮次和请求。改动配置后重启 Wrangler，改动前端后重新构建。
+打开本地工作台并输入个人 key。「寻找记录」实时显示模型思考、卡片写作进度、搜索摘要和卡片改动回执。首批类别出现后侧栏保持打开，可手动收起。拖动右侧栏的左边缘可调整宽度，聚焦分隔线后也可用左右方向键调整。完整输入输出及复制功能在「Agent 状态」中，可以切换历史轮次和请求。改动配置后重启 Wrangler，改动前端后重新构建。[本地工作台](http://127.0.0.1:8788)
 
 ## 类别卡与人物经历
 
@@ -100,7 +100,7 @@ npm.cmd run dev -- --ip 127.0.0.1
 
 供应商密钥填在被 Git 忽略的 `.dev.vars` 或 Pages Functions 的秘密变量中。
 
-工作台使用 DeepSeek 和讯飞星火时会自动接收流式正文。调用检查器在模型结束后显示拼合后的响应，包括推理内容和工具参数。
+工作台使用 DeepSeek 和讯飞星火时实时接收正文和思考。收到首段思考时自动展开，退出思考时自动收起，之后可以手动展开。思考、搜索和卡片工具回执使用同一套折叠布局，内容过长时在各自的面板内滚动。轮次过程使用相同的开合过渡。写人物卡片时显示正在生成的字段、已闭合的草稿数和参数字符数。实际卡片改动以工具回执为准。完整模型响应和工具参数可在 Agent 状态中查看。
 
 ## API 冒烟测试
 
@@ -140,6 +140,8 @@ npm.cmd run smoke
 发送请求体时使用 JSON。研究历史、对话、LLM 和搜索都要求登录 Cookie。主对话、展开和对比的 POST 可传 `operationId` 以防同一操作重复执行。启动新对话时，该 ID 也是会话 ID。浏览器的带账号请求还会发送 `X-PathLab-Account`，账号须与 Cookie 一致。
 
 主流程的 `model.start` 事件包含实际发送给模型的请求正文 `input` 和可选的 `contextBytes`。后者记录 `system`、`history`、`user`、`workbench`、`exchange` 和 `tools` 各段的 JSON 字节数。两者随调用事件一同归档。
+
+流式模型支持在 `POST /api/probe` 请求中传 `streamDetails: true`。连接会收到 `model.stream`，其中 `id` 对应 `model.start`，`update.kind` 可为 `reasoning`（`text` 增量）、`phase`（`phase` 为 `answer`、`tool_arguments` 或 `finishing`）或 `card_progress`（工具 `index` 和 `progress` 快照）。快照含 `argumentChars`、`groups`、`people` 及可选的 `operation`、`group`、`person`、`section`、`field`，序号从 1 开始。实时事件仅在当前连接发送，历史从 `model.finish` 读取完整思考。草稿进度统计模型输出，工具执行仍使用完整参数。
 
 经历模式返回 `experiences.update`，其 `experiences` 为 `{query,revision,groups,items}`。`groups` 的每项为 `{id,title}`；`items` 的每项含稳定 `id`、所属 `groupId`、`title`、`nickname`、`personLabel`、`gender`、`tags`、`identity`、`summary`、`relevance`、`sections` 和服务端绑定的 `source:{ref,title,author,url,excerpt}`。`GET /api/conversations?id=…` 的详情也包含 `experiences`。集合更新独立保存在状态中，调用事件归档模型和工具的实际输入输出。继续同一研究只传 `conversationId` 与消息。
 

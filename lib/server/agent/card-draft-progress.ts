@@ -1,0 +1,136 @@
+import type { CardDraftField, CardDraftProgress } from "@/lib/probe-events";
+
+type Path = (string | number)[];
+type Frame =
+  | { kind: "object"; path: Path; state: "first" | "key" | "colon" | "value" | "next"; key?: string }
+  | { kind: "array"; path: Path; state: "first" | "value" | "next"; index: number };
+type Token =
+  | { kind: "string"; key?: string; escaped: boolean; unicode: number }
+  | { kind: "scalar"; text: string };
+
+const fields = new Set<string>([
+  "sourceRef", "title", "nickname", "personLabel", "gender", "tags", "identity", "summary", "relevance", "sections",
+] satisfies CardDraftField[]);
+const whitespace = /^[ \t\r\n]$/;
+
+/** Reads a JSON prefix for display. Execution still parses and validates the complete arguments. */
+export class CardDraftTracker {
+  private stack: Frame[] = [];
+  private token?: Token;
+  private path: Path = [];
+  private ended = false;
+  private invalid = false;
+  private groups = 0;
+  private people = 0;
+  private argumentChars = 0;
+  private highSurrogate = false;
+
+  append(chunk: string): CardDraftProgress {
+    for (const char of chunk) {
+      const code = char.length === 1 ? char.charCodeAt(0) : 0;
+      if (!this.highSurrogate || code < 0xDC00 || code > 0xDFFF) this.argumentChars++;
+      this.highSurrogate = code >= 0xD800 && code <= 0xDBFF;
+      if (this.invalid || (this.token && this.readToken(this.token, char))) continue;
+      if (!this.invalid) this.readStructure(char);
+    }
+    if (this.invalid) return { argumentChars: this.argumentChars, groups: 0, people: 0 };
+
+    const progress: CardDraftProgress = { argumentChars: this.argumentChars, groups: this.groups, people: this.people };
+    const [operation, group, peopleKey, person, field, section] = this.path;
+    if (operation === "update" || operation === "remove") return { ...progress, operation };
+    if (operation !== "groups") return progress;
+    const personIndex = peopleKey === "people" && typeof person === "number" ? person + 1 : undefined;
+    return {
+      ...progress, operation,
+      group: typeof group === "number" ? group + 1 : undefined,
+      person: personIndex,
+      field: personIndex && typeof field === "string" && fields.has(field) ? field as CardDraftField
+        : peopleKey === "title" ? "title" : undefined,
+      section: personIndex && field === "sections" && typeof section === "number" ? section + 1 : undefined,
+    };
+  }
+
+  private readToken(token: Token, char: string) {
+    if (token.kind === "scalar") {
+      if (!whitespace.test(char) && !",]}".includes(char)) {
+        token.text += char;
+        return true;
+      }
+      try { JSON.parse(token.text); }
+      catch { this.invalid = true; }
+      this.token = undefined;
+      return false;
+    }
+
+    if (char === '"' && !token.escaped && !token.unicode) {
+      this.token = undefined;
+      if (token.key !== undefined) {
+        const frame = this.stack.at(-1);
+        if (frame?.kind === "object") {
+          frame.key = JSON.parse(token.key + '"') as string;
+          frame.state = "colon";
+          this.path = [...frame.path, frame.key];
+        }
+      }
+      return true;
+    }
+    if (token.key !== undefined) token.key += char;
+    if (token.unicode) {
+      if (!/^[0-9a-f]$/i.test(char)) this.invalid = true;
+      token.unicode--;
+    } else if (token.escaped) {
+      if (char === "u") token.unicode = 4;
+      else if (!['"', "\\", "/", "b", "f", "n", "r", "t"].includes(char)) this.invalid = true;
+      token.escaped = false;
+    } else if (char === "\\") token.escaped = true;
+    else if (char.charCodeAt(0) < 0x20) this.invalid = true;
+    return true;
+  }
+
+  private readStructure(char: string) {
+    if (whitespace.test(char)) return;
+    const frame = this.stack.at(-1);
+    if (!frame) {
+      if (!this.ended && char === "{") this.beginValue(char, []);
+      else this.invalid = true;
+      return;
+    }
+    if (frame.kind === "object") {
+      if (char === "}" && (frame.state === "first" || frame.state === "next")) this.close(frame);
+      else if (char === '"' && (frame.state === "first" || frame.state === "key")) {
+        this.token = { kind: "string", key: '"', escaped: false, unicode: 0 };
+      } else if (frame.state === "colon" && char === ":") frame.state = "value";
+      else if (frame.state === "value") {
+        frame.state = "next";
+        this.beginValue(char, [...frame.path, frame.key!]);
+      } else if (frame.state === "next" && char === ",") frame.state = "key";
+      else this.invalid = true;
+    } else if (char === "]" && (frame.state === "first" || frame.state === "next")) this.close(frame);
+    else if (frame.state === "next" && char === ",") frame.state = "value";
+    else if (frame.state === "first" || frame.state === "value") {
+      frame.state = "next";
+      this.beginValue(char, [...frame.path, frame.index++]);
+    } else this.invalid = true;
+  }
+
+  private beginValue(char: string, path: Path) {
+    this.path = path;
+    if (this.stack.length >= 64) this.invalid = true;
+    else if (char === "{") this.stack.push({ kind: "object", path, state: "first" });
+    else if (char === "[") this.stack.push({ kind: "array", path, state: "first", index: 0 });
+    else if (char === '"') this.token = { kind: "string", escaped: false, unicode: 0 };
+    else if (/^[-0-9tfn]$/.test(char)) this.token = { kind: "scalar", text: char };
+    else this.invalid = true;
+  }
+
+  private close(frame: Frame) {
+    this.stack.pop();
+    const [operation, group, peopleKey, person] = frame.path;
+    if (frame.kind === "object" && operation === "groups" && typeof group === "number") {
+      if (frame.path.length === 2) this.groups++;
+      else if (frame.path.length === 4 && peopleKey === "people" && typeof person === "number") this.people++;
+    }
+    this.path = this.stack.at(-1)?.path ?? [];
+    this.ended = this.stack.length === 0;
+  }
+}

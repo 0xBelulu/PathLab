@@ -15,13 +15,16 @@ import { SignOut } from "./auth";
 import { api, ApiRequestError, isRunTerminal, ProbeRequestError, readProbe } from "./client-api";
 import { confirmConversationDeletion, deleteLocalConversation, localConversation, localManifest, saveLocalConversation, saveManifest, type HistoryManifest } from "./local-history";
 import {
-  callState, elapsedLabel, record, responseMessage, resultItems, statusText, thinkingText, toolLabel, toolQuery,
-  type AssistantText, type Call, type ToolCall,
+  callState, elapsedLabel, modelThought, record, responseMessage, resultItems, statusText, thinkingText, toolLabel, toolQuery,
+  type AssistantText, type Call, type ModelCall, type ToolCall,
 } from "./call-utils";
 import { Icon } from "./icons";
 import { AgentStatus, DataBlock } from "./trace-inspector";
 import { ExperienceGallery } from "./experience-gallery";
 import { ExperienceToolPreview } from "./experience-call";
+import { ModelInlineCall } from "./model-call";
+import { CallDisclosure, Disclosure } from "./disclosure";
+import { WorkspaceSidebar } from "./workspace-sidebar";
 import type { ExperienceCollection } from "@/lib/experiences";
 
 const simulationRequestTimeoutMs = 210_000;
@@ -77,8 +80,22 @@ function reduceTurn(turn: Turn, event: ProbeEvent): Turn {
         ...turn,
         entries: turn.entries.map((entry) => entry.kind === kind && entry.id === event.id
           ? { ...entry, durationMs: event.durationMs, output: event.output, error: event.error,
-              ...(event.type === "model.finish" && { httpStatus: event.httpStatus, finishReason: event.finishReason, cache: event.cache }) }
+              ...(event.type === "model.finish" && { httpStatus: event.httpStatus, finishReason: event.finishReason, cache: event.cache,
+                streamPhase: undefined, cardDrafts: undefined,
+                streamedThought: entry.kind === "model" && !thinkingText(responseMessage(event.output)) ? entry.streamedThought : undefined }) }
           : entry),
+      };
+    }
+    case "model.stream": {
+      const { update } = event;
+      return {
+        ...turn,
+        entries: turn.entries.map((entry) => {
+          if (entry.kind !== "model" || entry.id !== event.id || entry.durationMs !== undefined) return entry;
+          if (update.kind === "reasoning") return { ...entry, streamedThought: (entry.streamedThought ?? "") + update.text };
+          if (update.kind === "phase") return { ...entry, streamPhase: update.phase };
+          return { ...entry, cardDrafts: { ...entry.cardDrafts, [update.index]: update.progress } };
+        }),
       };
     }
     case "assistant.delta": {
@@ -88,11 +105,22 @@ function reduceTurn(turn: Turn, event: ProbeEvent): Turn {
       }
       return { ...turn, entries: [...turn.entries, { kind: "assistant", id: event.id, text: event.text }] };
     }
-    case "canvas.update":
-    case "simulation.update":
-    case "experiences.update":
+    default:
       return turn;
   }
+}
+
+function retainStreamedThought(turn: Turn, previous?: Turn) {
+  const thoughts = new Map<string, string>();
+  for (const entry of previous?.entries ?? []) {
+    if (entry.kind === "model" && entry.streamedThought) thoughts.set(entry.id, entry.streamedThought);
+  }
+  if (!thoughts.size) return turn;
+  return {
+    ...turn,
+    entries: turn.entries.map((entry) => entry.kind === "model" && thoughts.has(entry.id) && !thinkingText(responseMessage(entry.output))
+      ? { ...entry, streamedThought: thoughts.get(entry.id) } : entry),
+  };
 }
 
 function reduceChat(chat: Chat, action: Action): Chat {
@@ -111,9 +139,10 @@ function reduceChat(chat: Chat, action: Action): Chat {
         ? chat.simulation : action.detail.simulation,
       experiences: chat.conversationId === action.detail.id && (chat.experiences?.revision ?? -1) > (action.detail.experiences?.revision ?? -1)
         ? chat.experiences : action.detail.experiences,
-      turns: action.detail.turns.map(({ message, events }, index) => events.reduce<Turn>(reduceTurn, {
-        id: index + 1, message, status: "running", entries: [],
-      })),
+      turns: action.detail.turns.map(({ message, events }, index) => {
+        const turn = events.reduce<Turn>(reduceTurn, { id: index + 1, message, status: "running", entries: [] });
+        return chat.conversationId === action.detail.id ? retainStreamedThought(turn, chat.turns[index]) : turn;
+      }),
     };
   }
   if (action.type === "submit") {
@@ -154,61 +183,55 @@ function AnsweredQuestions({ call }: { call: ToolCall }) {
   </dl>;
 }
 
-export function InlineCall({ call, ended, children, ref }: { call: Call; ended: boolean; children?: ReactNode; ref?: Ref<HTMLDivElement> }) {
-  const thought = call.kind === "model" ? thinkingText(responseMessage(call.output)) : undefined;
+export function InlineCall({ call, ended, live = false, children, ref }: {
+  call: Call; ended: boolean; live?: boolean; children?: ReactNode; ref?: Ref<HTMLDivElement>;
+}) {
+  if (call.kind === "model") return <ModelInlineCall call={call} ended={ended} live={live} />;
   const canvasTool = call.name === "read_canvas" || call.name === "edit_canvas" || call.name === "rewrite_canvas";
   const experienceTool = call.name === "read_experiences" || call.name === "edit_experiences";
-  const confirmation = call.kind === "tool" && call.name === "ask_user_questions";
-  const search = call.kind === "tool" && call.name.startsWith("search_");
-  const query = call.kind === "tool" ? toolQuery(call) : "";
+  const confirmation = call.name === "ask_user_questions";
+  const search = call.name.startsWith("search_");
+  const query = toolQuery(call);
   const items = search ? resultItems(call.output) : undefined;
-  const status = thought && call.durationMs !== undefined && !call.error
-    ? `耗时 ${elapsedLabel(call.durationMs)}`
-    : statusText(call, ended);
-  const icon = call.kind === "model" ? "thinking" : canvasTool || experienceTool || call.name.endsWith("_document_block") ? "document"
+  const icon = canvasTool || experienceTool || call.name.endsWith("_document_block") ? "document"
     : confirmation ? "question" : "search";
-  const toolData = call.kind === "tool" && <>
+  const toolData = <>
     <DataBlock label="调用参数" value={call.input} />
     {call.output !== undefined && <DataBlock label="工具返回" value={call.output} />}
     {call.output === undefined && !call.error && <p className="tool-result-note">
       {call.durationMs === undefined ? ended ? "调用已中断，未收到工具结果。" : "正在等待工具结果…" : "工具未返回内容。"}
     </p>}
   </>;
-  const row = <>
-    <span className="tool-icon"><Icon name={icon} size={14} /></span>
-    <span className="inline-call-name">{call.kind === "tool" ? toolLabel(call) : thought ? "思考" : "模型响应"}</span>
-    {query && <span className="tool-query" title={query}>{query}</span>}
-    <span className="inline-call-status">{status}</span>
-  </>;
   return (
-    <div ref={ref} className="conversation-call" data-state={children ? "waiting" : callState(call, ended)}>
-      {call.kind === "tool" || thought || call.error ? <details>
-        <summary className="inline-call-row">
-          {row}<span className="expand-icon"><Icon name="chevron" size={12} /></span>
-        </summary>
-        <div className="call-content call-preview">
-          {query && <p className="preview-query">{query}</p>}
-          {thought && <p className="thinking-preview">{thought}</p>}
-          {call.error && <p className="call-error">{!experienceTool && <code>{call.error.code} </code>}{call.error.message}</p>}
-          {!!items?.length && <ul className="search-preview">
-            {items.map((item, index) => {
-              const result = record(item);
-              const title = typeof result?.title === "string" ? result.title : "搜索结果";
-              const href = safeLink(result?.url);
-              return <li key={index}>
-                {href ? <a href={href} target="_blank" rel="noreferrer">{title}</a> : <span>{title}</span>}
-                {typeof result?.summary === "string" && result.summary && <p>{result.summary}</p>}
-              </li>;
-            })}
-          </ul>}
-          {items && !items.length && <p className="tool-result-note">本次搜索没有找到结果。</p>}
-          {call.kind === "tool" && experienceTool ? <ExperienceToolPreview call={call} ended={ended} />
-            : search ? call.output === undefined && !call.error && <p className="tool-result-note">{call.durationMs === undefined && !ended ? "正在搜索…" : "未收到搜索结果。"}</p> : toolData}
-        </div>
-      </details> : <div className="inline-call-row">{row}</div>}
-      {children ?? (confirmation && <AnsweredQuestions call={call} />)}
-    </div>
+    <CallDisclosure ref={ref} title={toolLabel(call)} icon={icon} query={query} status={statusText(call, ended)}
+      state={children ? "waiting" : callState(call, ended)} after={children ?? (confirmation && <AnsweredQuestions call={call} />)}>
+      {query && <p className="preview-query">{query}</p>}
+      {call.error && <p className="call-error">{!experienceTool && <code>{call.error.code} </code>}{call.error.message}</p>}
+      {!!items?.length && <ul className="search-preview">
+        {items.map((item, index) => {
+          const result = record(item);
+          const title = typeof result?.title === "string" ? result.title : "搜索结果";
+          const href = safeLink(result?.url);
+          return <li key={index}>
+            {href ? <a href={href} target="_blank" rel="noreferrer">{title}</a> : <span>{title}</span>}
+            {typeof result?.summary === "string" && result.summary && <p>{result.summary}</p>}
+          </li>;
+        })}
+      </ul>}
+      {items && !items.length && <p className="tool-result-note">本次搜索没有找到结果。</p>}
+      {experienceTool ? <ExperienceToolPreview call={call} ended={ended} />
+        : search ? call.output === undefined && !call.error && <p className="tool-result-note">{call.durationMs === undefined && !ended ? "正在搜索…" : "未收到搜索结果。"}</p> : toolData}
+    </CallDisclosure>
   );
+}
+
+function ConversationProcess({ showSummary, elapsedMs, children }: { showSummary: boolean; elapsedMs?: number; children: ReactNode }) {
+  const label = showSummary ? (elapsedMs === undefined ? "研究过程" : `已工作 ${elapsedLabel(elapsedMs)}`) : undefined;
+  return <div className="conversation-process">
+    <Disclosure label={label} toggleClassName="conversation-process-toggle" defaultOpen>
+      <div className="response-flow conversation-process-entries">{children}</div>
+    </Disclosure>
+  </div>;
 }
 
 function AssistantMessage({ text, streaming }: { text: string; streaming?: boolean }) {
@@ -356,6 +379,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const localRun = useRef<{ controller: AbortController; conversationId?: string; runId?: string; stopRequested?: boolean } | null>(null);
   const follow = useRef(true);
   const latest = chat.turns.at(-1);
+  const activeModel = streaming && latest?.status === "running"
+    ? latest.entries.findLast((entry): entry is ModelCall => entry.kind === "model" && entry.durationMs === undefined)
+    : undefined;
+  const modelActivity = activeModel?.cardDrafts ? "正在撰写卡片"
+    : activeModel?.streamedThought && !activeModel.streamPhase ? "正在思考" : undefined;
   const pending = streaming || remoteRunning;
   const simulation = chat.simulation;
   const experiences = chat.experiences;
@@ -413,11 +441,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     follow.current = true;
     if (!agentStatusOpen) setConversationOpen(true);
   }, [waiting?.id]);
-
-  const hasPeople = Boolean(experiences?.groups?.length);
-  useEffect(() => {
-    if (hasPeople) setConversationOpen(false);
-  }, [hasPeople, chat.conversationId]);
 
   useEffect(() => {
     const container = scrollRef.current;
@@ -731,9 +754,10 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     let recovering = false;
     const operationId = crypto.randomUUID();
     const target = payload.conversationId ?? operationId;
+    const openOnError = payload.mode !== "experiences" && !chat.experiences;
     request.conversationId = target;
     try {
-      await readProbe({ ...payload, operationId }, request.controller.signal, (update) => {
+      await readProbe({ ...payload, operationId, streamDetails: true }, request.controller.signal, (update) => {
         if (localRun.current !== request || deletedConversations.current.has(target)) return;
         if (update.type === "run.start") {
           setAnswerSubmitting(false);
@@ -744,7 +768,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           if (!answering && selection) clearPendingModel(update.conversationId, selection);
           replaceActiveConversation(update.conversationId);
         }
-        if (update.type === "run.error") setConversationOpen(true);
+        if (update.type === "run.error" && openOnError) setConversationOpen(true);
         dispatch({ type: "event", id, event: update });
       }, "/api/probe", accountId);
     } catch (error) {
@@ -760,7 +784,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
         setLoadError("连接中断，正在找回已保存的进度…");
       } else if (!request.stopRequested && answering) setAnswerError(message);
       else if (!request.stopRequested) {
-        setConversationOpen(true);
+        if (openOnError) setConversationOpen(true);
         dispatch({ type: "event", id, event: { type: "run.error", error: {
           code: "request_unconfirmed", message,
         } } });
@@ -982,7 +1006,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
         <div className="top-actions">
           {runState && <span className="run-indicator" role="status" aria-live="polite" data-state={runState}>
             <span className="run-dot" aria-hidden="true" />
-            <span className="run-text">{waiting ? "等待你的回答" : cardResearch ? "正在寻找经历" : simulationOpening && !pending ? "正在展开一条路" : "正在研究"}</span>
+            <span className="run-text">{waiting ? "等待你的回答" : modelActivity ?? (
+              cardResearch ? "正在寻找经历" : simulationOpening && !pending ? "正在展开一条路" : "正在研究"
+            )}</span>
           </span>}
           {(inResearch || loadError) && <button className="toolbar-button new-chat" type="button" onClick={() => startOver()}
             aria-label="新建研究" title="新建研究">
@@ -1028,8 +1054,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
               {waiting && <span className="conversation-rail-waiting">待回答</span>}
             </button>
           </aside>}
-          <div className={inResearch || agentStatusOpen ? "workspace-sidebar" : "workspace-conversation-home"}
-            hidden={inResearch && !conversationOpen && !agentStatusOpen}>
+          <WorkspaceSidebar isSidebar={inResearch || agentStatusOpen} hidden={inResearch && !conversationOpen && !agentStatusOpen}>
           {(inResearch || agentStatusOpen) && <header className="panel-heading workspace-sidebar-heading">
             <div>
               <h2 id="workspace-sidebar-heading">{agentStatusOpen ? "Agent 状态" : cardResearch ? "寻找记录" : experience ? "相似经历" : legacyResearch ? "研究对话" : "主对话"}</h2>
@@ -1058,12 +1083,14 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                 const reply = turn.status === "done" && last?.kind === "assistant" ? last : undefined;
                 const process = reply ? turn.entries.slice(0, -1) : turn.entries;
                 const ended = turn.status !== "running" && turn.status !== "waiting";
+                const showSummary = ended && process.some((entry) => entry.kind !== "model" || entry.error || modelThought(entry));
                 const entries = process.map((entry, index) => {
                   if (entry.kind === "assistant") return <AssistantMessage key={`${entry.id}-${index}`} text={entry.text}
                     streaming={turn.status === "running" && index === process.length - 1} />;
                   const question = entry.kind === "tool" && turn.waiting?.id === entry.id ? turn.waiting : undefined;
                   return (
-                    <InlineCall key={entry.id} call={entry} ended={ended} ref={question ? questionRow : undefined}>
+                    <InlineCall key={entry.id} call={entry} ended={ended}
+                      live={streaming && turn === latest && turn.status === "running"} ref={question ? questionRow : undefined}>
                       {question && <QuestionsForm pending={question} error={answerError}
                         submitting={answerSubmitting} disabled={!connected || busy} onAnswer={answerQuestions} />}
                     </InlineCall>
@@ -1074,16 +1101,14 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                     <span className="turn-index" aria-hidden="true">{String(turnIndex + 1).padStart(2, "0")}</span>
                     <p className="user-message">{turn.message}</p>
                     <div className="response-flow">
-                      {ended && entries.length > 0 ? <details className="conversation-process" open>
-                        <summary>
-                          {turn.elapsedMs === undefined ? "研究过程" : `已工作 ${elapsedLabel(turn.elapsedMs)}`}
-                          <span className="expand-icon"><Icon name="chevron" size={13} /></span>
-                        </summary>
-                        <div className="response-flow">{entries}</div>
-                      </details> : entries}
+                      {entries.length > 0 && <ConversationProcess showSummary={showSummary} elapsedMs={turn.elapsedMs}>
+                        {entries}
+                      </ConversationProcess>}
                       {reply && <AssistantMessage text={reply.text} />}
-                      {turn.status === "running" && (pending || simulationOpening ? <p className="working" role="status"><span />正在处理</p>
-                        : <p className="muted" role="status">进度暂未确认，已保存的内容仍可查看。</p>)}
+                      {turn.status === "running" && !(turn === latest && modelActivity) && (
+                        pending || simulationOpening ? <p className="working" role="status"><span />正在处理</p>
+                          : <p className="muted" role="status">进度暂未确认，已保存的内容仍可查看。</p>
+                      )}
                       {turn.status === "stopped" && <p className="muted" role="status">本轮已停止，以上回复未完成。已保存的消息和答案会带入下一轮。</p>}
                       {turn.error && <p className="call-error" role="alert">{turn.error.message}</p>}
                       {turn.status === "error" && turn.error?.code !== "request_unconfirmed" && <p className="muted">本轮回复未完成。已保存的消息和答案会带入下一轮。</p>}
@@ -1174,7 +1199,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           <section className="agent-status-panel" id="agent-status-panel" aria-labelledby="workspace-sidebar-heading" hidden={!agentStatusOpen}>
             <AgentStatus key={chat.conversationId} turns={chat.turns} onShowQuestion={waiting ? showQuestion : undefined} />
           </section>
-          </div>
+          </WorkspaceSidebar>
         </main>
         {historyOpen && <HistoryPanel items={historyView} activeId={historyConversationId} loading={historyLoading} error={historyError}
           disabled={false} readOnly={!connected} notice={[deletionNotice || (!connected ? "当前显示本机历史。可删除本机记录，联网后同步删除。" : ""), localError || cacheError].filter(Boolean).join(" ")}

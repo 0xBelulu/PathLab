@@ -2,6 +2,12 @@ import { asRecord } from "./http";
 import { invalidUpstream } from "./upstream";
 import type { ToolCall } from "./agent/conversations";
 
+export type ChatStreamDelta =
+  | { kind: "reasoning"; text: string }
+  | { kind: "tool"; index: number; name: string; arguments: string }
+  | { kind: "answer" | "finishing" };
+type ReceiveDelta = (delta: ChatStreamDelta) => void;
+
 export function isEventStream(response: Response) {
   return response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "text/event-stream";
 }
@@ -39,7 +45,7 @@ async function* eventData(body: ReadableStream<Uint8Array> | null) {
   }
 }
 
-function mergeToolCalls(calls: Map<number, ToolCall>, fragments: unknown) {
+function mergeToolCalls(calls: Map<number, ToolCall>, fragments: unknown, onDelta?: ReceiveDelta) {
   if (fragments == null) return;
   if (!Array.isArray(fragments)) throw invalidUpstream("LLM");
   for (const fragment of fragments) {
@@ -54,11 +60,12 @@ function mergeToolCalls(calls: Map<number, ToolCall>, fragments: unknown) {
     if (typeof fn?.name === "string" && fn.name) call.function.name = fn.name;
     if (typeof fn?.arguments === "string") call.function.arguments += fn.arguments;
     calls.set(index, call);
+    onDelta?.({ kind: "tool", index, name: call.function.name, arguments: call.function.arguments });
   }
 }
 
 export async function readChatStream(response: Response, checkError: (payload: Record<string, unknown>) => void,
-  onText: (delta: string, content: string) => void | Promise<void>, onProgress?: () => void) {
+  onText: (delta: string, content: string) => void | Promise<void>, onProgress?: () => void, onDelta?: ReceiveDelta) {
   const metadata: Record<string, unknown> = {};
   const calls = new Map<number, ToolCall>();
   let content: string | null = null;
@@ -86,7 +93,6 @@ export async function readChatStream(response: Response, checkError: (payload: R
     const choice = payload.choices.map(asRecord).find((item) => item && (item.index === 0 || item.index === undefined));
     if (!choice) continue;
     const delta = asRecord(choice.delta);
-    mergeToolCalls(calls, delta?.tool_calls);
     const reasoningDelta = typeof delta?.reasoning_content === "string" ? delta.reasoning_content : undefined;
     const contentDelta = typeof delta?.content === "string" ? delta.content : undefined;
     const stopReason = typeof choice.finish_reason === "string" ? choice.finish_reason : undefined;
@@ -94,11 +100,19 @@ export async function readChatStream(response: Response, checkError: (payload: R
       onProgress?.();
     }
     if (reasoningDelta !== undefined) reasoning = (reasoning ?? "") + reasoningDelta;
+    if (reasoningDelta) onDelta?.({ kind: "reasoning", text: reasoningDelta });
+    mergeToolCalls(calls, delta?.tool_calls, onDelta);
     if (contentDelta !== undefined) {
       content = (content ?? "") + contentDelta;
-      if (contentDelta) await onText(contentDelta, content);
+      if (contentDelta) {
+        onDelta?.({ kind: "answer" });
+        await onText(contentDelta, content);
+      }
     }
-    if (stopReason !== undefined) finishReason = stopReason;
+    if (stopReason !== undefined) {
+      finishReason = stopReason;
+      if (stopReason) onDelta?.({ kind: "finishing" });
+    }
   }
   throw invalidUpstream("LLM");
 }

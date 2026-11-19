@@ -1,4 +1,4 @@
-import type { ContextBytes, ProbeError } from "@/lib/probe-events";
+import type { CardDraftProgress, ContextBytes, ModelStreamEvent, ProbeError } from "@/lib/probe-events";
 import type { ReasoningOption } from "@/lib/model-options";
 import type { SimulationTrace } from "@/lib/simulation";
 import type { UserQuestion } from "@/lib/research-document";
@@ -14,6 +14,9 @@ type CallTrace = {
 
 export type ModelCall = CallTrace & {
   kind: "model";
+  streamedThought?: string;
+  streamPhase?: Extract<ModelStreamEvent["update"], { kind: "phase" }>["phase"];
+  cardDrafts?: Record<number, CardDraftProgress>;
   httpStatus?: number;
   finishReason?: string;
   reasoning?: ReasoningOption;
@@ -46,6 +49,10 @@ export function responseMessage(output: unknown) {
 export function thinkingText(message: ReturnType<typeof responseMessage>) {
   const text = message?.reasoning_content;
   return typeof text === "string" && text.trim() ? text : undefined;
+}
+
+export function modelThought(call: ModelCall) {
+  return thinkingText(responseMessage(call.output)) ?? call.streamedThought;
 }
 
 export function toolLabel(call: ToolCall) {

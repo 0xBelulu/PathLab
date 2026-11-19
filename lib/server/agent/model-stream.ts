@@ -1,0 +1,64 @@
+import type { CardDraftProgress, ModelStreamEvent } from "@/lib/probe-events";
+import type { ChatStreamDelta } from "../llm-stream";
+import { CardDraftTracker } from "./card-draft-progress";
+
+export type PublishModelStream = (event: ModelStreamEvent) => void;
+
+export function modelStream(id: string, publish: PublishModelStream, experienceMode: boolean) {
+  const tools = new Map<number, { tracker: CardDraftTracker; offset: number }>();
+  const pendingTools = new Map<number, CardDraftProgress>();
+  let pendingReasoning = "";
+  let seenReasoning = false;
+  let phase: "answer" | "tool_arguments" | "finishing" | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  function send(update: ModelStreamEvent["update"]) {
+    publish({ type: "model.stream", id, update });
+  }
+
+  function flush() {
+    clearTimeout(timer);
+    timer = undefined;
+    if (pendingReasoning) {
+      send({ kind: "reasoning", text: pendingReasoning });
+      pendingReasoning = "";
+    }
+    for (const [index, progress] of pendingTools) send({ kind: "card_progress", index, progress });
+    pendingTools.clear();
+  }
+
+  function scheduleFlush() {
+    timer ??= setTimeout(flush, 100);
+  }
+
+  function receive(delta: ChatStreamDelta) {
+    if (delta.kind === "reasoning") {
+      if (!seenReasoning) {
+        seenReasoning = true;
+        send({ kind: "reasoning", text: delta.text });
+      } else {
+        pendingReasoning += delta.text;
+        scheduleFlush();
+      }
+      return;
+    }
+
+    const nextPhase = delta.kind === "tool" ? "tool_arguments" : delta.kind;
+    if (phase !== nextPhase) {
+      flush();
+      phase = nextPhase;
+      send({ kind: "phase", phase });
+    }
+    if (delta.kind !== "tool" || !experienceMode || delta.name !== "edit_experiences") return;
+    let tool = tools.get(delta.index);
+    if (!tool) {
+      tool = { tracker: new CardDraftTracker(), offset: 0 };
+      tools.set(delta.index, tool);
+    } else if (tool.offset === delta.arguments.length) return;
+    pendingTools.set(delta.index, tool.tracker.append(delta.arguments.slice(tool.offset)));
+    tool.offset = delta.arguments.length;
+    scheduleFlush();
+  }
+
+  return { receive, flush };
+}

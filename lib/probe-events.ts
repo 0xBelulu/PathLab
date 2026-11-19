@@ -14,11 +14,35 @@ export type ContextBytes = {
   tools: number;
 };
 
+export type CardDraftField = "sourceRef" | "title" | "nickname" | "personLabel" | "gender" | "tags"
+  | "identity" | "summary" | "relevance" | "sections";
+
+export type CardDraftProgress = {
+  argumentChars: number;
+  groups: number;
+  people: number;
+  operation?: "groups" | "update" | "remove";
+  group?: number;
+  person?: number;
+  section?: number;
+  field?: CardDraftField;
+};
+
+export type ModelStreamEvent = {
+  type: "model.stream";
+  id: string;
+  update:
+    | { kind: "reasoning"; text: string }
+    | { kind: "phase"; phase: "answer" | "tool_arguments" | "finishing" }
+    | { kind: "card_progress"; index: number; progress: CardDraftProgress };
+};
+
 export type ProbeEvent =
   | { type: "run.start"; conversationId: string; runId?: string }
   | { type: "model.start"; id: string; model: string; input: unknown; reasoning?: ReasoningOption; role?: "main"; contextBytes?: ContextBytes }
   | { type: "model.finish"; id: string; output?: unknown; error?: ProbeError; durationMs: number; httpStatus?: number; finishReason?: string; cache?: { hit?: number; miss?: number } }
   | { type: "assistant.delta"; id: string; text: string }
+  | ModelStreamEvent
   | { type: "tool.start"; id: string; modelId: string; callId: string; name: string; input: unknown }
   | { type: "tool.finish"; id: string; output?: unknown; error?: ProbeError; durationMs: number }
   | { type: "canvas.update"; canvas: ResearchCanvas }

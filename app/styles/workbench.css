@@ -136,10 +136,26 @@
 .workspace-conversation-home, .agent-status-panel { flex: 1; }
 .workspace-sidebar {
   --sidebar-width: clamp(300px, 30vw, 440px);
-  flex: 0 0 var(--sidebar-width);
+  position: relative;
+  flex: 0 0 var(--sidebar-preferred-width, var(--sidebar-width));
+  min-width: 300px;
+  max-width: min(760px, 72vw);
   border-inline-start: 1px solid var(--line);
   background: var(--paper);
 }
+.workspace-sidebar-resizer {
+  position: absolute;
+  z-index: 4;
+  inset-block: 0;
+  inset-inline-start: -1px;
+  inline-size: 9px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.workspace-sidebar-resizer:focus-visible { outline-color: var(--ink-faint); outline-offset: -2px; }
+.workspace-sidebar-resizer:is(:active, [data-dragging="true"]) { outline: none; }
+.workbench-main:has(.workspace-sidebar-resizer[data-dragging="true"]),
+.workbench-main:has(.workspace-sidebar-resizer[data-dragging="true"]) :where(*) { cursor: ew-resize; user-select: none; }
 .workspace-sidebar:only-child { margin-inline-start: auto; }
 .workspace-sidebar .workspace-sidebar-heading { flex: none; align-items: center; }
 .workspace-sidebar-actions { display: flex; align-items: center; gap: 6px; }
@@ -260,17 +276,21 @@
 .message-table tr:last-child td { border-bottom: 0; }
 
 .conversation-process { min-width: 0; }
-.conversation-process > summary {
+.conversation-process:has(.conversation-process-entries:empty) { display: none; }
+.conversation-process-toggle {
   display: flex;
   align-items: center;
   gap: 8px;
   width: fit-content;
   padding: 3px 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--ink-faint);
   font-size: .79rem;
 }
-.conversation-process > summary:hover { color: var(--ink); }
-.conversation-process > .response-flow { margin-top: 9px; }
+.conversation-process-toggle:hover:not(:disabled) { background: transparent; color: var(--ink); }
+.conversation-process-toggle + .disclosure-panel .conversation-process-entries { padding-block-start: 9px; }
 .conversation-call { min-width: 0; }
 .conversation-call + .conversation-call { margin-top: -7px; }
 .inline-call-row {
@@ -284,8 +304,16 @@
   font-size: .84rem;
   transition: background var(--dur-1) var(--ease-out);
 }
-summary.inline-call-row:hover { background: var(--paper-sunken); }
-div.inline-call-row { padding-inline-end: 29px; }
+.inline-call-row.disclosure-toggle:hover:not(:disabled) { background: var(--paper-sunken); }
+.inline-call-row.disclosure-toggle {
+  width: 100%;
+  justify-content: flex-start;
+  border: 0;
+  background: transparent;
+  font-weight: inherit;
+  text-align: start;
+}
+.inline-call-row .inline-call-name + .expand-icon { margin-inline-start: auto; }
 .tool-icon {
   display: grid;
   place-items: center;
@@ -325,7 +353,13 @@ div.inline-call-row { padding-inline-end: 29px; }
 .conversation-call[data-state="muted"] .inline-call-status::before { background: var(--ink-ghost); }
 .duration, .trace-index { color: var(--ink-ghost); font: .68rem var(--font-mono); }
 .expand-icon { display: inline-flex; flex: none; align-items: center; color: var(--ink-ghost); transition: transform var(--dur-2) var(--ease-out); }
-details[open] > summary > .expand-icon { transform: rotate(90deg); }
+.disclosure-toggle, .disclosure-panel {
+  --disclosure-duration: 300ms;
+  --disclosure-ease: cubic-bezier(.25, .65, .35, 1);
+}
+.disclosure-toggle > .expand-icon { transition: transform var(--disclosure-duration) var(--disclosure-ease); }
+details[open] > summary > .expand-icon,
+.disclosure-toggle[aria-expanded="true"] > .expand-icon { transform: rotate(90deg); }
 
 .call-content {
   margin: 4px 0 4px 19px;
@@ -336,11 +370,15 @@ details[open] > summary > .expand-icon { transform: rotate(90deg); }
 .call-preview {
   display: grid;
   min-width: 0;
+  max-block-size: min(14rem, 35dvh);
+  overflow: auto;
+  scrollbar-gutter: stable;
   gap: 8px;
   font-size: .82rem;
   line-height: 1.65;
 }
 .call-preview .data-block { min-width: 0; padding-inline: 0; border-top: 0; }
+.call-preview .data-block pre { max-height: none; overflow: visible; }
 .tool-result-note { color: var(--ink-faint); font-size: .76rem; }
 .experience-tool-preview { display: grid; gap: 12px; min-width: 0; }
 .experience-change-summary { color: var(--ink-faint); font-size: .75rem; }
@@ -364,14 +402,45 @@ details[open] > summary > .expand-icon { transform: rotate(90deg); }
   font-family: var(--font-mono);
   font-size: .76rem;
 }
+.disclosure-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--disclosure-duration) var(--disclosure-ease),
+    opacity var(--disclosure-duration) var(--disclosure-ease);
+}
+.disclosure-panel[data-open="true"] { grid-template-rows: 1fr; opacity: 1; }
+@starting-style {
+  .conversation-call > .disclosure-panel[data-open="true"],
+  .card-draft-reveal[data-open="true"] { grid-template-rows: 0fr; opacity: 0; }
+}
+.disclosure-clip { min-height: 0; overflow: hidden; }
 .thinking-preview {
-  max-height: 42dvh;
-  overflow: auto;
   color: var(--ink-soft);
   font-size: .84rem;
   line-height: 1.8;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.card-draft-row {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  padding: 6px 8px 8px;
+  color: var(--ink-soft);
+  font-size: .8rem;
+  overflow-wrap: anywhere;
+}
+.card-draft-copy { min-width: 0; }
+.card-draft-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 9px;
+  margin-block-start: 3px;
+  color: var(--ink-faint);
+  font-size: .72rem;
+  font-variant-numeric: tabular-nums;
 }
 .search-preview { list-style: none; display: grid; gap: 11px; margin: 0; padding: 0; }
 .search-preview li + li { padding-top: 11px; border-top: 1px solid var(--line); }
@@ -846,9 +915,12 @@ details[open] > summary > .expand-icon { transform: rotate(90deg); }
   .workbench-main { flex-direction: column; }
   .workspace-sidebar {
     flex: 0 0 min(56%, 430px);
+    min-width: 0;
+    max-width: none;
     border-inline-start: 0;
     border-block-start: 1px solid var(--line);
   }
+  .workspace-sidebar-resizer { display: none; }
   .workspace-sidebar:only-child { margin-inline-start: 0; margin-block-start: auto; }
   .sidebar-collapse > svg { transform: rotate(90deg); }
 }

@@ -110,13 +110,38 @@ export function experiencesResponse(input, index, toolCall) {
     tools = [toolCall("people-change", "edit_experiences", { update: [{ id: item.id, title: "更新后的周末安排", personLabel: "重新安排见面", tags: ["轮流安排见面"] }], remove: [outline.items.find((entry) => entry.nickname === "小禾").id] })];
   } else content = "找到了几位处境值得对照的分享者。点开卡片，读读他们真实经历过的选择与转折。";
   const message = { role: "assistant", content, reasoning_content: "核对实际来源，再整理人物经历。", ...(tools.length && { tool_calls: tools }) };
-  return { output: { id: `experience-fixture-${index}`, object: "chat.completion", model: input.model,
+  const draftCheckpoint = tools[0]?.id === "people-first" && input.messages[1]?.content?.startsWith("测试经历卡片：");
+  return { draftCheckpoint, output: { id: `experience-fixture-${index}`, object: "chat.completion", model: input.model,
     choices: [{ index: 0, finish_reason: finishReason ?? (tools.length ? "tool_calls" : "stop"), message }], usage: { prompt_tokens: 180, completion_tokens: 150, total_tokens: 330 } } };
 }
 
-export async function verifyExperiences({ origin, cookie, otherCookie, calls, post, request, readEvents, multi, restart, checkTrace }) {
+export async function verifyExperiences({ origin, cookie, otherCookie, calls, post, request, readEvents, multi, streaming, restart, checkTrace }) {
   calls.length = 0;
-  const events = await readEvents(await post(origin, "/api/probe", { mode: "experiences", message: "测试经历卡片：外地工作与伴侣留在原城。" }, cookie));
+  const initial = { mode: "experiences", message: "测试经历卡片：外地工作与伴侣留在原城。", streamDetails: true };
+  let conversationId, observedDraft = false;
+  const events = await readEvents(await post(origin, "/api/probe", initial, cookie), async (event) => {
+    if (event.type === "run.start") conversationId = event.conversationId;
+    const { update } = event;
+    if (event.type !== "model.stream" || update.kind !== "card_progress" || update.progress.person !== 2 || observedDraft) return;
+    observedDraft = true;
+    const { progress } = update;
+    assert.deepEqual([progress.group, progress.people, progress.field, progress.section], [1, 1, "sections", 1]);
+    try {
+      const { conversation } = await (await request(origin, `/api/conversations?id=${conversationId}`, cookie)).json();
+      assert.equal(conversation.experiences.items.length, 0);
+      assert.ok(!conversation.turns[0].events.some(({ type, name }) => type === "tool.start" && name === "edit_experiences"));
+    } finally {
+      calls.at(-1).releaseDraft();
+    }
+  });
+  assert.equal(observedDraft, streaming);
+  const thoughts = events.filter(({ type, update }) => type === "model.stream" && update.kind === "reasoning");
+  assert.equal(thoughts.length > 0, streaming);
+  if (streaming) {
+    const first = thoughts[0];
+    assert.ok(events.indexOf(first) < events.findIndex(({ type, id }) => type === "model.finish" && id === first.id));
+    assert.equal(thoughts.filter(({ id }) => id === first.id).map(({ update }) => update.text).join(""), "核对实际来源，再整理人物经历。");
+  }
   assert.equal(events.at(-1).type, "run.end");
   checkTrace(events, calls.splice(0), true);
   const updates = events.filter(({ type }) => type === "experiences.update");
@@ -143,14 +168,16 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, po
   let detail = (await (await request(origin, `/api/conversations?id=${id}`, cookie)).json()).conversation;
   assert.deepEqual(detail.experiences, collection);
   assert.ok(detail.turns[0].events.some(({ type }) => type === "tool.start"));
-  assert.ok(!detail.turns[0].events.some(({ type }) => type === "experiences.update"));
+  assert.ok(!detail.turns[0].events.some(({ type }) => type === "experiences.update" || type === "model.stream"));
   await restart();
   detail = (await (await request(origin, `/api/conversations?id=${id}`, cookie)).json()).conversation;
   assert.deepEqual(detail.experiences, collection, "cards and long source material survive a worker restart");
   assert.deepEqual(detail.turns[0].events.filter(({ type, output }) => type === "tool.finish" && output?.changes).flatMap(({ output }) => output.changes), changes,
     "readable receipts survive restart with their original names and outcomes");
-  const changed = await readEvents(await post(origin, "/api/probe", { conversationId: id, message: "测试经历修改：读一下阿舟的详情，修改他的标签并删除小禾。", ...(multi && { modelId: "spark", reasoningLevel: "auto" }) }, cookie));
+  const changed = await readEvents(await post(origin, "/api/probe", { conversationId: id, streamDetails: true,
+    message: "测试经历修改：读一下阿舟的详情，修改他的标签并删除小禾。", ...(multi && { modelId: "spark", reasoningLevel: "auto" }) }, cookie));
   assert.equal(changed.at(-1).type, "run.end");
+  if (multi) assert.ok(changed.some(({ type, update }) => type === "model.stream" && update.kind === "reasoning"));
   checkTrace(changed, calls.splice(0), true);
   const next = changed.findLast(({ type }) => type === "experiences.update").experiences;
   assert.equal(next.items.length, 2);
@@ -168,6 +195,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, po
   ]);
   assert.deepEqual(changedReceipt[0].fields, ["title", "personLabel", "tags"]);
   const empty = await readEvents(await post(origin, "/api/probe", { mode: "experiences", message: "测试经历空结果" }, cookie));
+  assert.ok(!empty.some(({ type }) => type === "model.stream"));
   assert.equal(empty.at(-1).type, "run.end");
   assert.equal(empty.findLast(({ type }) => type === "experiences.update").experiences.items.length, 0);
   checkTrace(empty, calls.splice(0), true);
@@ -177,7 +205,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, po
   assert.equal(budget.findLast(({ type }) => type === "experiences.update").experiences.groups.length, 1);
   checkTrace(budget, calls.splice(0), true);
   console.log("PASS  类别分批提交、人物归属与来源、空类别移除、历史恢复、账号隔离及 20 次模型调用");
-  const recovered = await readEvents(await post(origin, "/api/probe", { mode: "experiences", message: "测试经历截断",
+  const recovered = await readEvents(await post(origin, "/api/probe", { mode: "experiences", message: "测试经历截断", streamDetails: true,
     ...(multi && { modelId: "deepseek", reasoningLevel: "off" }) }, cookie));
   assert.equal(recovered.at(-1).type, "run.end");
   assert.equal(recovered.filter(({ type, error }) => type === "model.finish" && error?.code === "llm_length").length, 1);

@@ -1,0 +1,83 @@
+"use client";
+
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { CardDraftField, CardDraftProgress } from "@/lib/probe-events";
+import { callState, elapsedLabel, modelThought, statusText, type ModelCall } from "./call-utils";
+import { CallDisclosure, Reveal } from "./disclosure";
+import { Icon } from "./icons";
+
+const fieldLabels: Record<CardDraftField, string> = {
+  sourceRef: "填写来源引用", title: "写标题", nickname: "写昵称", personLabel: "写处境说明",
+  gender: "填写性别提示", tags: "写事实标签", identity: "写背景", summary: "写摘要",
+  relevance: "写参考理由", sections: "写经历详情",
+};
+const number = new Intl.NumberFormat("zh-CN");
+
+function draftActivity({ operation, group, person, field, section }: CardDraftProgress) {
+  if (operation === "update") return "正在生成修改参数";
+  if (operation === "remove") return "正在生成删除参数";
+  const position = [group && `第 ${group} 类`, person && `第 ${person} 位人物`].filter(Boolean);
+  const activity = section ? `正在写第 ${section} 段经历详情` : field ? `正在${fieldLabels[field]}` : "正在撰写卡片";
+  return [...position, activity].join(" · ");
+}
+
+function DraftRows({ drafts }: { drafts?: ModelCall["cardDrafts"] }) {
+  const panel = useRef<HTMLDivElement>(null);
+  const [lastDrafts, setLastDrafts] = useState(drafts);
+  if (drafts && drafts !== lastDrafts) setLastDrafts(drafts);
+
+  useEffect(() => {
+    if (drafts || !lastDrafts || !panel.current) return;
+    let cancelled = false;
+    void Promise.allSettled(panel.current.getAnimations().map((animation) => animation.finished)).then(() => {
+      if (!cancelled) setLastDrafts(undefined);
+    });
+    return () => { cancelled = true; };
+  }, [drafts, lastDrafts]);
+
+  if (!lastDrafts) return null;
+  return <Reveal ref={panel} className="card-draft-reveal" open={Boolean(drafts)}>
+    {Object.entries(drafts ?? lastDrafts).map(([index, progress]) => <div className="card-draft-row" key={index}>
+      <span className="tool-icon"><Icon name="document" size={14} /></span>
+      <div className="card-draft-copy">
+        <p>{draftActivity(progress)}</p>
+        <p className="card-draft-meta">
+          {progress.groups > 0 && <span>已写完 {progress.groups} 个类别草稿</span>}
+          {progress.people > 0 && <span>已写完 {progress.people} 份人物草稿</span>}
+          <span>参数已生成 {number.format(progress.argumentChars)} 字符</span>
+        </p>
+      </div>
+    </div>)}
+  </Reveal>;
+}
+
+export function ModelInlineCall({ call, ended, live }: { call: ModelCall; ended: boolean; live: boolean }) {
+  const thought = modelThought(call);
+  const running = live && !ended && call.durationMs === undefined;
+  const thinking = running && Boolean(thought) && !call.streamPhase;
+  const [disclosure, setDisclosure] = useState({ thinking, open: thinking });
+  const open = thinking === disclosure.thinking ? disclosure.open : thinking;
+  if (thinking !== disclosure.thinking) setDisclosure({ thinking, open });
+  const scroll = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+
+  useLayoutEffect(() => {
+    if (open && follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+  }, [open, thought]);
+
+  const status = thought && call.durationMs !== undefined && !call.error
+    ? `耗时 ${elapsedLabel(call.durationMs)}` : statusText(call, ended);
+  return <>
+    {(thought || call.error) && <CallDisclosure title={thought ? thinking ? "正在思考" : "思考" : "模型调用异常"}
+      icon="thinking" state={callState(call, ended)} status={running && call.cardDrafts ? undefined : status}
+      open={open} onOpenChange={(expanded) => setDisclosure({ thinking, open: expanded })}
+      scrollRef={scroll} onScroll={(event) => {
+        const element = event.currentTarget;
+        follow.current = element.scrollHeight - element.scrollTop - element.clientHeight <= 8;
+      }}>
+      {thought && <p className="thinking-preview">{thought}</p>}
+      {call.error && <p className="call-error"><code>{call.error.code} </code>{call.error.message}</p>}
+    </CallDisclosure>}
+    <DraftRows drafts={running ? call.cardDrafts : undefined} />
+  </>;
+}

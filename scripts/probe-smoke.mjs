@@ -223,13 +223,26 @@ async function sendModelStream(response, call) {
     response.write(deltaFrame({ reasoning_content: message.reasoning_content.slice(7) }));
   }
   if (message.tool_calls) {
+    const splitAt = ({ function: { arguments: args } }) => {
+      if (!call.draftCheckpoint) return Math.ceil(args.length / 2);
+      const secondPerson = args.indexOf('"sourceRef":"unretrieved"');
+      const detail = secondPerson < 0 ? -1 : args.indexOf('"text":"', secondPerson);
+      assert.ok(detail >= 0, "the draft checkpoint must be inside the second person's details");
+      return detail + '"text":"'.length + 2;
+    };
+    const splits = message.tool_calls.map(splitAt);
+    const draftGate = call.draftCheckpoint ? Promise.withResolvers() : undefined;
+    if (draftGate) call.releaseDraft = draftGate.resolve;
     const argumentsTail = message.tool_calls.map(({ function: fn }, index) => {
-      const midpoint = Math.ceil(fn.arguments.length / 2);
-      return { index, function: { arguments: fn.arguments.slice(midpoint) } };
+      return { index, function: { arguments: fn.arguments.slice(splits[index]) } };
     });
-    response.write(deltaFrame({ tool_calls: message.tool_calls.map(({ function: fn, ...tool }, index) => ({
-      ...tool, index, function: { name: fn.name, arguments: fn.arguments.slice(0, Math.ceil(fn.arguments.length / 2)) },
+    response.write(deltaFrame({ tool_calls: message.tool_calls.map((tool, index) => ({
+      ...tool, index, function: { name: tool.function.name, arguments: tool.function.arguments.slice(0, splits[index]) },
     })) }));
+    if (draftGate) {
+      await Promise.race([draftGate.promise, once(response, "close"), delay(5000, undefined, { ref: false })]);
+      if (response.destroyed) return;
+    }
     if (prompt === prompts.brokenStream) return response.end();
     response.write(deltaFrame({ tool_calls: argumentsTail.reverse() }));
   }
@@ -309,7 +322,7 @@ function createModelMock(calls) {
         return;
       }
       const output = simulated?.output ?? modelResponse(input, calls.length);
-      const call = { input, output, holdStream: simulated?.holdStream };
+      const call = { input, output, holdStream: simulated?.holdStream, draftCheckpoint: simulated?.draftCheckpoint };
       calls.push(call);
       if (input.stream) {
         await sendModelStream(response, call);
@@ -820,7 +833,8 @@ async function main() {
     assert.equal(unauthorized.status, 401);
     const cookie = await signIn(origin, account);
     if (experiences) {
-      await verifyExperiences({ origin, cookie, otherCookie: await signIn(origin, other), calls, post, request, readEvents, multi, restart, checkTrace });
+      await verifyExperiences({ origin, cookie, otherCookie: await signIn(origin, other), calls, post, request, readEvents,
+        multi, streaming: deepseek, restart, checkTrace });
       if (process.argv.includes("--serve")) {
         console.log(`模拟演示地址 ${origin}，临时登录 key ${account.key}`);
         await once(process, "SIGINT");

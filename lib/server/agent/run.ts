@@ -10,6 +10,7 @@ import { search } from "../zhihu";
 import type { ActiveRun, Conversation, ModelMessage, ToolCall } from "./conversations";
 import { conversationHistory } from "./conversation-history";
 import { parseModelJson } from "./model-json";
+import { modelStream, type PublishModelStream } from "./model-stream";
 import { hasCanvasNode, readCanvas, updateCanvas } from "./canvas";
 import { deepSeekVisibleLength, recoverDeepSeekCanvasCalls } from "./deepseek-calls";
 import { registerSources } from "./sources";
@@ -99,7 +100,7 @@ function measureContext(input: { messages: ModelMessage[]; tools?: unknown },
 export async function callModel(settings: ReturnType<typeof llmSettings>, messages: ModelMessage[],
   run: Pick<ActiveRun, "modelCalls" | "reasoning" | "userTextLength">, emit: Emit, signal: AbortSignal,
   mode: "research" | "simulation" | "experiences" | "structured" = "research", historyLength?: number,
-  onStart?: (event: ModelStart) => Promise<void>) {
+  onStart?: (event: ModelStart) => Promise<void>, publishStream?: PublishModelStream) {
   limit("llm:all", 120, 3600);
   const { model, tokenField, endpoint, key, profile } = settings;
   const { reasoning } = run;
@@ -162,17 +163,22 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
       throw upstreamStatus("LLM", response.status);
     }
     if (input.stream && isEventStream(response)) {
-      output = await readChatStream(response, (chunk) => {
-        try {
-          checkCompletionError(profile, chunk);
-        } catch (error) {
-          output = chunk;
-          throw error;
-        }
-      }, async (_, text) => {
-        deadline.throwIfAborted();
-        await publishText(text, hideToolMarkup ? deepSeekVisibleLength(text) : text.length);
-      }, resetTimeout);
+      const live = publishStream && modelStream(id, publishStream, mode === "experiences");
+      try {
+        output = await readChatStream(response, (chunk) => {
+          try {
+            checkCompletionError(profile, chunk);
+          } catch (error) {
+            output = chunk;
+            throw error;
+          }
+        }, async (_, text) => {
+          deadline.throwIfAborted();
+          await publishText(text, hideToolMarkup ? deepSeekVisibleLength(text) : text.length);
+        }, resetTimeout, live?.receive);
+      } finally {
+        live?.flush();
+      }
     } else {
       output = await response.json();
     }
@@ -361,7 +367,7 @@ async function runToolBatch(calls: ToolCall[], batch: NonNullable<ActiveRun["too
 
 export async function runProbe(conversation: Conversation, run: ActiveRun, settings: ReturnType<typeof llmSettings>,
   emit: Emit, signal: AbortSignal, checkpoint: () => Promise<void>, active: () => Promise<void>,
-  startModel: (event: ModelStart) => Promise<void>): Promise<"done" | "waiting"> {
+  startModel: (event: ModelStart) => Promise<void>, publishStream?: PublishModelStream): Promise<"done" | "waiting"> {
   const budget = conversation.experiences ? experienceModelBudget : modelBudget;
   const previous = settings.profile.previousMessages(conversationHistory(conversation).flatMap((turn) => {
     // Tool exchanges and reasoning stay with the model that produced them.
@@ -402,7 +408,7 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
     try {
       const historyLength = simulation && run.userTextLength === undefined ? undefined : previous.length;
       result = await callModel(settings, messages, run, emit, signal,
-        conversation.experiences ? "experiences" : simulation ? "simulation" : "research", historyLength, startModel);
+        conversation.experiences ? "experiences" : simulation ? "simulation" : "research", historyLength, startModel, publishStream);
     } catch (error) {
       if (!(error instanceof ApiError) || run.modelCalls >= budget) throw error;
       if (error.code === "llm_length" && conversation.experiences && !retriedExperienceLength) {
