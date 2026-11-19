@@ -337,10 +337,15 @@ function ReasoningPicker({ options, value, disabled, onChange }: {
 }) {
   const [open, setOpen] = useState(false);
   const [dragRatio, setDragRatio] = useState<number>();
+  const [dragging, setDragging] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const slider = useRef<HTMLDivElement>(null);
+  const pointerOrigin = useRef<{ x: number; y: number } | undefined>(undefined);
   useEffect(() => {
-    if (!open) setDragRatio(undefined);
+    if (!open) {
+      setDragRatio(undefined);
+      setDragging(false);
+    }
   }, [open]);
   const levels = options.reasoningLevels;
   const selected = levels.findIndex(({ id }) => id === value);
@@ -367,6 +372,8 @@ function ReasoningPicker({ options, value, disabled, onChange }: {
   function release(event: ReactPointerEvent<HTMLDivElement>) {
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
     event.currentTarget.releasePointerCapture(event.pointerId);
+    pointerOrigin.current = undefined;
+    setDragging(false);
     setDragRatio(undefined);
   }
 
@@ -390,14 +397,24 @@ function ReasoningPicker({ options, value, disabled, onChange }: {
         {levels.length > 1 && <div id="reasoning-slider" ref={slider} className="reasoning-slider" role="slider"
           tabIndex={disabled ? -1 : 0} aria-label="思考强度档位" aria-orientation="horizontal"
           aria-valuemin={0} aria-valuemax={levels.length - 1} aria-valuenow={previewIndex}
-          aria-valuetext={previewLevel?.label ?? label} data-dragging={dragRatio !== undefined}
+          aria-valuetext={previewLevel?.label ?? label} data-dragging={dragging}
           onPointerDown={(event) => {
             if (disabled) return;
             event.currentTarget.setPointerCapture(event.pointerId);
+            pointerOrigin.current = { x: event.clientX, y: event.clientY };
+            setDragging(false);
             preview(ratioAt(event.clientX));
           }}
           onPointerMove={(event) => {
-            if (event.currentTarget.hasPointerCapture(event.pointerId)) preview(ratioAt(event.clientX));
+            if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+            const origin = pointerOrigin.current;
+            const distance = origin ? Math.hypot(event.clientX - origin.x, event.clientY - origin.y) : 0;
+            if (!dragging && distance > 4) {
+              setDragging(true);
+              preview(ratioAt(event.clientX));
+            } else if (dragging) {
+              preview(ratioAt(event.clientX));
+            }
           }}
           onPointerUp={release} onPointerCancel={release}
           onKeyDown={(event) => {
