@@ -105,6 +105,20 @@
 .agent-status-toggle { border-color: var(--line); background: var(--paper-raised); }
 .agent-status-toggle[aria-expanded="true"] { border-color: rgb(179 34 42 / .25); background: var(--accent-wash); color: var(--accent); }
 .history-toggle[aria-expanded="true"] { background: var(--paper-sunken); color: var(--ink); }
+.replay-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper-raised);
+}
+.replay-bar p { margin: 0; font-size: .82rem; }
+.replay-controls { display: flex; align-items: center; gap: 2px; }
+.replay-error { margin: 8px 12px; }
 .secondary {
   height: 34px;
   padding: 0 12px;
@@ -1052,7 +1066,7 @@ details[open] > summary > .expand-icon,
   .call-status .duration { display: none; }
 }
 @media (max-width: 620px) {
-  .agent-status-toggle span, .new-chat span { display: none; }
+  .agent-status-toggle span, .new-chat span, .replay-toggle span { display: none; }
   .history-toggle span { display: none; }
   .history-toggle { padding-inline: 8px; }
   .workspace-nav .wordmark { font-size: 1.34rem; }

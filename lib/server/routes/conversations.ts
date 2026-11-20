@@ -10,7 +10,9 @@ async function store(request: Request) {
 export async function GET(request: Request) {
   try {
     const history = await store(request);
-    const id = new URL(request.url).searchParams.get("id");
+    const params = new URL(request.url).searchParams;
+    const id = params.get("id");
+    if (id !== null && params.get("replay") === "1") return json(await history.replay(id));
     return id === null ? json(await history.list()) : json({ conversation: await history.detail(id) });
   } catch (error) {
     return errorResponse(error);

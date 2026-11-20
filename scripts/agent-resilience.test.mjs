@@ -24,6 +24,8 @@ const { search } = require("../lib/server/zhihu.ts");
 const { parseModelJson } = require("../lib/server/agent/model-json.ts");
 const { CardDraftTracker } = require("../lib/server/agent/card-draft-progress.ts");
 const { modelStream } = require("../lib/server/agent/model-stream.ts");
+const { recordProbe } = require("../lib/server/agent/probe-recording.ts");
+const { replayPlayer, replayTimeline } = require("../app/replay-player.ts");
 const { callSimulationTool, newSimulation, parseScene, snapshot } = require("../lib/server/agent/simulation.ts");
 const { parseQuestions, validateQuestionAnswers } = require("../lib/server/agent/tools.ts");
 const { createConversation } = require("../lib/server/agent/conversations.ts");
@@ -59,6 +61,56 @@ const opening = { title: "开场", scene: "你打开一封邮件，准备作出�
 ] };
 const source = { id: "source", title: "相似经历", author: "作者", excerpt: "两个人轮流奔波。", url: "https://example.com/source" };
 const searchOutput = { Code: 0, Data: { Items: [{ Title: source.title, ContentText: source.excerpt, Url: source.url }] } };
+
+test("replay retains wire snapshots, chronological frame times and a bounded UTF-8 size", () => {
+  const run = { runId: "run", startedAt: 100, turnIndex: 0, message: "开始" };
+  const recording = recordProbe(run, { message: "开始", ignored: "drop" }, "op");
+  const canvas = { type: "experiences.update", experiences: { items: [] } };
+  recording.event(JSON.stringify(canvas), 150);
+  canvas.experiences.items.push({ title: "下一帧才显示" });
+  recording.event(JSON.stringify(canvas), 145);
+  const { frames } = JSON.parse(recording.finish());
+  assert.deepEqual(frames[0], { type: "request", at: 0, body: { operationId: "op", message: "开始" } });
+  assert.deepEqual(frames.map(({ at }) => at), [0, 50, 50]);
+  assert.deepEqual(frames[1].event.experiences.items, []);
+  assert.deepEqual(frames[2].event.experiences.items, canvas.experiences.items);
+  recording.event(JSON.stringify({ type: "assistant.delta", text: "字".repeat(1_400_000) }));
+  assert.equal(recording.finish(), undefined);
+});
+
+test("replay preserves within-run timing, caps between-run delays and freezes its clock on pause", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const run = (turnIndex, startedAt, duration) => ({
+    turnIndex, startedAt, message: "测试",
+    frames: [{ type: "request", at: 0 }, { type: "event", at: duration, event: { type: "run.end" } }],
+  });
+  const steps = replayTimeline({ runs: [run(1, 10, 100), run(2, 20_000, 200)] });
+  assert.deepEqual(steps.map(({ at, turnId }) => [at, turnId]), [[0, 2], [100, 2], [700, 3], [900, 3]]);
+  const seen = [];
+  const statuses = [];
+  const player = replayPlayer(steps, ({ at }) => seen.push(at), (status) => statuses.push(status),
+    { now: Date.now, set: setTimeout, clear: clearTimeout });
+  player.play();
+  t.mock.timers.tick(50);
+  player.pause();
+  t.mock.timers.tick(2000);
+  assert.deepEqual(seen, [0]);
+  player.play();
+  t.mock.timers.tick(49);
+  assert.deepEqual(seen, [0]);
+  t.mock.timers.tick(1);
+  assert.deepEqual(seen, [0, 100]);
+  t.mock.timers.tick(600);
+  t.mock.timers.tick(200);
+  assert.deepEqual(seen, [0, 100, 700, 900]);
+  assert.deepEqual(statuses, ["playing", "paused", "playing", "finished"]);
+  player.restart();
+  t.mock.timers.tick(0);
+  assert.equal(seen.at(-1), 0);
+  player.pause();
+  t.mock.timers.tick(1000);
+  assert.equal(seen.length, 5);
+});
 
 function completion(content, toolCalls) {
   return Response.json({ choices: [{ finish_reason: toolCalls ? "tool_calls" : "stop", message: {
@@ -879,8 +931,12 @@ test("offline deletion survives stale history, late details and confirmation", a
   globalThis.indexedDB = memoryIndexedDB();
   try {
     const conversation = { id: "deleted", title: "测试", updatedAt: 1, revision: 2, status: "running", turns: [], canvas: { nodes: [] } };
+    const replay = { version: 1, runs: [{ runId: "recorded" }] };
     await localHistory.saveManifest("account", { version: 1, conversations: [conversation] });
     await localHistory.saveLocalConversation("account", conversation);
+    await localHistory.saveLocalReplay("account", conversation.id, conversation.revision, replay);
+    assert.deepEqual(await localHistory.localReplay("account", conversation.id), replay);
+    assert.equal(await localHistory.localReplay("different-account", conversation.id), undefined);
     await localHistory.deleteLocalConversation("account", conversation.id);
     const deleted = await localHistory.localManifest("account");
     assert.deepEqual(deleted.conversations, []);
@@ -889,7 +945,9 @@ test("offline deletion survives stale history, late details and confirmation", a
     const stale = await localHistory.saveManifest("account", { version: 2, conversations: [conversation] });
     assert.deepEqual(stale.conversations, []);
     await localHistory.saveLocalConversation("account", { ...conversation, revision: 3 });
+    await localHistory.saveLocalReplay("account", conversation.id, 3, replay);
     assert.equal(await localHistory.localConversation("account", conversation.id), undefined);
+    assert.equal(await localHistory.localReplay("account", conversation.id), undefined);
     await localHistory.confirmConversationDeletion("account", conversation.id);
     assert.deepEqual((await localHistory.localManifest("account")).pendingDeletes, []);
     await localHistory.saveLocalConversation("different-account", conversation);

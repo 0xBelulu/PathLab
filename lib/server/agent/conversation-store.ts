@@ -1,4 +1,5 @@
 import type { ConversationSummary, ProbeEvent } from "@/lib/probe-events";
+import type { ProbeReplay, RecordedProbe } from "@/lib/probe-replay";
 import type { Database, Statement } from "../environment";
 import { ApiError, asRecord } from "../http";
 import { assertIdle, conversationDetail, type ActiveRun, type Conversation } from "./conversations";
@@ -7,6 +8,7 @@ import { newSimulation } from "./simulation";
 type Row = {
   id: string; title: string; updated_at: number; revision: number;
   active_run: string | null; lease_until: number | null; waiting: number;
+  has_replay?: number;
 };
 type Part = { section: string; ordinal: number; body: string };
 type StoredSimulation = NonNullable<Conversation["simulation"]>;
@@ -23,6 +25,16 @@ type State = Pick<Conversation, "canvas" | "modelSelection" | "run" | "experienc
 const leaseMs = 240_000;
 const partSize = 64 * 1024;
 const columns = "id, title, updated_at, revision, active_run, lease_until, waiting";
+
+function* bodyChunks(body: string) {
+  for (let offset = 0; offset < body.length;) {
+    let end = Math.min(body.length, offset + partSize);
+    // Do not split a UTF-16 surrogate pair across database values.
+    if (end < body.length && /[\ud800-\udbff]/.test(body[end - 1])) end--;
+    yield { offset, text: body.slice(offset, end) };
+    offset = end;
+  }
+}
 
 function serializeState(conversation: Conversation, waiting?: ActiveRun) {
   const { canvas, modelSelection, sources, simulation, experiences } = conversation;
@@ -102,12 +114,16 @@ export class ConversationStore {
     };
   }
 
-  async load(id: unknown): Promise<Conversation> {
+  async load(id: unknown, includeReplayFlag = false): Promise<Conversation> {
     if (typeof id !== "string") throw new ApiError(404, "conversation_missing", "找不到这条研究记录。");
     const [metadata, data] = await this.db.batch([
-      this.db.prepare(`SELECT ${columns} FROM conversations WHERE owner = ? AND id = ?`).bind(this.owner, id),
+      this.db.prepare(`SELECT ${columns}${includeReplayFlag ? `,
+        EXISTS (SELECT 1 FROM conversation_parts WHERE conversation_id = conversations.id
+          AND section GLOB 'replay-run-*') AS has_replay` : ""}
+        FROM conversations WHERE owner = ? AND id = ?`).bind(this.owner, id),
       this.db.prepare(`SELECT section, ordinal, body FROM conversation_parts
         WHERE conversation_id = (SELECT id FROM conversations WHERE owner = ? AND id = ?)
+          AND section NOT GLOB 'replay-*'
         ORDER BY section, ordinal, chunk`).bind(this.owner, id),
     ]);
     const row = metadata.results[0] as Row | undefined;
@@ -150,8 +166,47 @@ export class ConversationStore {
   }
 
   async detail(id: unknown) {
-    const conversation = await this.load(id);
-    return conversationDetail(conversation, conversation.busy ? this.row?.active_run ?? undefined : undefined);
+    const conversation = await this.load(id, true);
+    return {
+      ...conversationDetail(conversation, conversation.busy ? this.row?.active_run ?? undefined : undefined),
+      ...(this.row?.has_replay && { hasReplay: true }),
+    };
+  }
+
+  async replay(id: string): Promise<ProbeReplay> {
+    const [metadata, data] = await this.db.batch([
+      this.db.prepare("SELECT id FROM conversations WHERE owner = ? AND id = ?").bind(this.owner, id),
+      this.db.prepare(`SELECT ordinal, section, body FROM conversation_parts
+        WHERE conversation_id = (SELECT id FROM conversations WHERE owner = ? AND id = ?)
+          AND section GLOB 'replay-*'
+        ORDER BY ordinal, section, chunk`).bind(this.owner, id),
+    ]);
+    if (!metadata.results.length) throw new ApiError(404, "conversation_missing", "找不到这条研究记录。");
+    const recordings = new Map<string, string>();
+    const stops = new Map<string, number>();
+    for (const { section, body } of data.results as Part[]) {
+      if (section.startsWith("replay-run-")) recordings.set(section, (recordings.get(section) ?? "") + body);
+      else stops.set(section.slice("replay-stop-".length), Number(body));
+    }
+    const runs = [...recordings.values()].map((body) => {
+      const run = JSON.parse(body) as RecordedProbe;
+      const stoppedAt = stops.get(run.runId);
+      if (stoppedAt !== undefined) {
+        const terminal = run.frames.length - 1;
+        const at = Math.min(run.frames[terminal].at, Math.max(0, stoppedAt - run.startedAt));
+        const next = run.frames.findIndex((frame) => frame.at > at);
+        run.frames.splice(next < 0 ? terminal : next, 0, { type: "stop", at, runId: run.runId });
+      }
+      return run;
+    });
+    return { version: 1, runs };
+  }
+
+  async saveReplay(id: string, runId: string, order: number, body: string) {
+    await this.db.batch([...bodyChunks(body)].map(({ offset, text }) => this.db.prepare(`
+      INSERT INTO conversation_parts (conversation_id, section, ordinal, chunk, body)
+      SELECT id, ?, ?, ?, ? FROM conversations WHERE owner = ? AND id = ?`)
+      .bind("replay-run-" + runId, order, offset, text, this.owner, id)));
   }
 
   async claim(conversation: Conversation, operationId: string) {
@@ -218,14 +273,10 @@ export class ConversationStore {
       changes.push(this.db.prepare(`DELETE FROM conversation_parts WHERE conversation_id = ?
         AND section = ? AND ordinal = ? AND ${guard}`).bind(id, section, Number(ordinal), id, this.owner, token));
       if (body === undefined) continue;
-      for (let offset = 0; offset < body.length;) {
-        let end = Math.min(body.length, offset + partSize);
-        // Do not split a UTF-16 surrogate pair across database values.
-        if (end < body.length && /[\ud800-\udbff]/.test(body[end - 1])) end--;
+      for (const { offset, text } of bodyChunks(body)) {
         changes.push(this.db.prepare(`INSERT INTO conversation_parts (conversation_id, section, ordinal, chunk, body)
           SELECT ?, ?, ?, ?, ? WHERE ${guard}`)
-          .bind(id, section, Number(ordinal), offset, body.slice(offset, end), id, this.owner, token));
-        offset = end;
+          .bind(id, section, Number(ordinal), offset, text, id, this.owner, token));
       }
     }
     changes.push(this.db.prepare(`UPDATE accounts SET history_version = history_version + 1 WHERE id = ? AND ${guard}`)
@@ -285,13 +336,16 @@ export class ConversationStore {
     if (!result.meta.changes) throw new ApiError(409, "conversation_busy", "这条研究刚有更新，请刷新后重试。");
   }
 
-  async stop(id: unknown, runId: string) {
+  async stop(id: unknown, runId: string, recordStop = false) {
     if (typeof id !== "string") throw new ApiError(404, "conversation_missing", "找不到这条研究记录。");
+    const now = Date.now();
     const [result] = await this.db.batch([
       this.db.prepare(`UPDATE conversations SET lease_until = 0, revision = revision + 1, updated_at = ?
         WHERE owner = ? AND id = ? AND active_run = ? AND lease_until > ?`)
-        .bind(Date.now(), this.owner, id, runId, Date.now()),
+        .bind(now, this.owner, id, runId, now),
       this.db.prepare("UPDATE accounts SET history_version = history_version + 1 WHERE id = ? AND changes() > 0").bind(this.owner),
+      ...(recordStop ? [this.db.prepare(`INSERT INTO conversation_parts (conversation_id, section, ordinal, chunk, body)
+        SELECT ?, ?, 0, 0, ? WHERE changes() > 0`).bind(id, "replay-stop-" + runId, String(now))] : []),
     ]);
     return Boolean(result.meta.changes);
   }

@@ -4,6 +4,7 @@ import { useEffect, useReducer, useRef, useState, type FormEvent, type PointerEv
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ConversationDetail, ConversationSummary, ProbeError, ProbeEvent } from "@/lib/probe-events";
+import type { ProbeReplay } from "@/lib/probe-replay";
 import { concreteSelection, configuredSelection, type ModelCatalog, type ModelOptions, type ModelSelection } from "@/lib/model-options";
 import { canvasRootId, defaultResearchTitle, emptyCanvas, type PendingQuestions, type QuestionAnswers, type ResearchCanvas } from "@/lib/research-document";
 import { HistoryPanel, QuestionsForm, safeLink } from "./research-workspace";
@@ -13,7 +14,8 @@ import { ExperiencePanel, SimulationCanvas } from "./simulation-workspace";
 import { clearPendingModel, pendingModel, preferredForModel, preferredModel, rememberModel } from "./model-preferences";
 import { SignOut } from "./auth";
 import { api, ApiRequestError, isRunTerminal, ProbeRequestError, readProbe } from "./client-api";
-import { confirmConversationDeletion, deleteLocalConversation, localConversation, localManifest, saveLocalConversation, saveManifest, type HistoryManifest } from "./local-history";
+import { confirmConversationDeletion, deleteLocalConversation, localConversation, localManifest, localReplay, saveLocalConversation, saveLocalReplay, saveManifest, type HistoryManifest } from "./local-history";
+import { replayPlayer, replayTimeline, type PlaybackStatus, type ReplayStep } from "./replay-player";
 import {
   callState, elapsedLabel, modelThought, record, responseMessage, resultItems, statusText, thinkingText, toolLabel, toolQuery,
   type AssistantText, type Call, type ModelCall, type ToolCall,
@@ -39,7 +41,7 @@ type Turn = {
   waiting?: PendingQuestions;
   entries: (Call | AssistantText)[];
 };
-type Chat = { turns: Turn[]; conversationId?: string; activeRunId?: string; canvas?: ResearchCanvas; simulation?: SimulationView; experiences?: ExperienceCollection };
+type Chat = { turns: Turn[]; conversationId?: string; activeRunId?: string; canvas?: ResearchCanvas; simulation?: SimulationView; experiences?: ExperienceCollection; hasReplay?: boolean };
 type Action =
   | { type: "submit"; id: number; message: string }
   | { type: "event"; id: number; event: ProbeEvent }
@@ -137,6 +139,7 @@ function reduceChat(chat: Chat, action: Action): Chat {
     return {
       conversationId: action.detail.id,
       activeRunId: action.detail.activeRunId,
+      hasReplay: action.detail.hasReplay,
       canvas: action.detail.canvas,
       simulation: chat.conversationId === action.detail.id && (chat.simulation?.revision ?? -1) > (action.detail.simulation?.revision ?? -1)
         ? chat.simulation : action.detail.simulation,
@@ -167,6 +170,38 @@ function reduceChat(chat: Chat, action: Action): Chat {
     ...(event.type === "run.start" && { conversationId: event.conversationId, activeRunId: event.runId }),
     ...(isRunTerminal(event) && { activeRunId: undefined }),
     turns: chat.turns.map((turn) => turn.id === id ? reduceTurn(turn, event) : turn),
+  };
+}
+
+type ReplayView = {
+  chat: Chat;
+  pass: number;
+  status: PlaybackStatus;
+  streaming?: boolean;
+  stopping?: boolean;
+  answer?: { interactionId?: string };
+};
+
+function applyReplayStep(view: ReplayView, { frame, turnId, message }: ReplayStep): ReplayView {
+  let { chat } = view;
+  if (frame.type === "stop") return { ...view, stopping: true };
+  const last = chat.turns.at(-1);
+  const hasTurn = last?.id === turnId;
+  if (frame.type === "request") {
+    const canvasAction = record(frame.body.canvasAction);
+    const answering = Boolean(canvasAction || last?.waiting || frame.body.questionId || frame.body.answers);
+    if (!hasTurn && !answering) chat = reduceChat(chat, { type: "submit", id: turnId, message });
+    return { ...view, chat, streaming: true, answer: answering ? {
+      interactionId: typeof canvasAction?.id === "string" ? canvasAction.id : last?.waiting?.canvasQuestionId,
+    } : undefined };
+  }
+  const { event } = frame;
+  if (event.type === "run.start" && !hasTurn) chat = reduceChat(chat, { type: "submit", id: turnId, message: event.message ?? message });
+  const terminal = isRunTerminal(event);
+  return {
+    ...view, chat: reduceChat(chat, { type: "event", id: turnId, event }),
+    ...(event.type === "run.start" && { answer: undefined }),
+    ...(terminal && { streaming: false, stopping: false, answer: undefined }),
   };
 }
 
@@ -463,7 +498,18 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   cacheError: string; onLogout: () => void;
 }) {
   const configuredModel = modelCatalog.models.find(({ id }) => id === modelCatalog.defaultId) ?? modelCatalog.models[0];
-  const [chat, dispatch] = useReducer(reduceChat, { turns: [] });
+  const [liveChat, dispatch] = useReducer(reduceChat, { turns: [] });
+  const [replayView, setReplayView] = useState<ReplayView>();
+  const [replayLoading, setReplayLoading] = useState(false);
+  const [replayError, setReplayError] = useState("");
+  const replaySession = useRef<{
+    controller: AbortController; player?: ReturnType<typeof replayPlayer>;
+    conversationOpen: boolean; agentStatusOpen: boolean;
+  } | null>(null);
+  const replayToggle = useRef<HTMLButtonElement>(null);
+  const replayControl = useRef<HTMLButtonElement>(null);
+  const chat = replayView?.chat ?? liveChat;
+  const readOnly = Boolean(replayView || replayLoading);
   const [draft, setDraft] = useState("");
   const [exampleIndex, setExampleIndex] = useState(0);
   const [selection, setSelection] = useState(() => configuredModel ? configuredSelection(configuredModel) : undefined);
@@ -508,10 +554,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const viewRevision = useRef(-1);
   const nextTurn = useRef(0);
   const sending = useRef(false);
-  const localRun = useRef<{ controller: AbortController; conversationId?: string; runId?: string; stopRequested?: boolean } | null>(null);
+  const localRun = useRef<{ controller: AbortController; conversationId?: string; runId?: string; stopRequested?: boolean; experiences: boolean } | null>(null);
   const follow = useRef(true);
   const latest = chat.turns.at(-1);
-  const activeModel = streaming && latest?.status === "running"
+  const visibleStreaming = replayView ? Boolean(replayView.streaming) : streaming;
+  const activeModel = visibleStreaming && latest?.status === "running"
     ? latest.entries.findLast((entry): entry is ModelCall => entry.kind === "model" && entry.durationMs === undefined)
     : undefined;
   const preparingTool = activeModel?.streamPhase === "tool_arguments";
@@ -519,15 +566,16 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const isThinking = Boolean(activeModel?.streamedThought && !activeModel.streamPhase);
   const modelActivity = liveDrafts ? modelDraftActivity(liveDrafts)
     : preparingTool ? "正在准备工具调用" : isThinking ? "正在思考" : undefined;
-  const pending = streaming || remoteRunning;
+  const pending = visibleStreaming || (!replayView && remoteRunning);
   const simulation = chat.simulation;
   const experiences = chat.experiences;
-  const cardResearch = Boolean(experiences || (latest && !chat.canvas && !simulation));
+  const cardResearch = Boolean(replayView || experiences || (latest && !chat.canvas && !simulation));
   const experience = simulation?.nodes.find(({ id }) => id === experienceFocus?.nodeId)?.experiences
     .find(({ id }) => id === experienceFocus?.experienceId);
-  const canStop = connected && (streaming || remoteRunning || Boolean(chat.activeRunId));
+  const canStop = replayView ? visibleStreaming : connected && (streaming || remoteRunning || Boolean(liveChat.activeRunId));
+  const visibleStopping = replayView ? replayView.stopping : stopping;
   const waiting = latest?.status === "waiting" ? latest.waiting : undefined;
-  const inResearch = Boolean(latest || chat.canvas);
+  const inResearch = Boolean(replayView || latest || chat.canvas);
   const legacyResearch = Boolean(chat.canvas && !simulation && !experiences);
   const canvas = chat.canvas ?? emptyCanvas(defaultResearchTitle(chat.turns[0]?.message ?? ""));
   const questionNode = waiting ? waiting.nodeId ?? canvasRootId : undefined;
@@ -536,11 +584,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const reasoningOptions = model?.reasoningLevels.length ? model : undefined;
   const reasoningLevel = selection?.reasoningLevel ?? null;
   const invalidReasoning = reasoningLevel !== null && !model?.reasoningLevels.some(({ id }) => id === reasoningLevel);
-  const canSend = connected && preferencesReady && Boolean(model) && !invalidReasoning;
-  const selectionLocked = !preferencesReady || opening || pending;
+  const canSend = !readOnly && connected && preferencesReady && Boolean(model) && !invalidReasoning;
+  const selectionLocked = readOnly || !preferencesReady || opening || pending;
   const simulationOpening = simulationPending.size > 0;
   const busy = pending || opening || simulationOpening;
-  const sendBlockedReason = !connected
+  const sendBlockedReason = readOnly ? "" : !connected
     ? checkingConnection ? "正在确认连接和登录状态，确认后即可发送。" : connectionError || "连接尚未确认，请重新连接后发送。"
     : !preferencesReady ? "正在读取模型偏好…"
       : !model ? modelCatalog.error ?? (modelCatalog.models.length ? "请选择一个可用模型后发送。" : "模型尚未配置。")
@@ -548,13 +596,14 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           : opening ? "正在打开对话，请稍候。"
             : pending ? "本轮正在处理，完成或停止后可发送下一条消息。"
               : simulationOpening ? "正在处理场景或对比，完成后可发送消息。" : "";
-  const composerNotice = sendBlockedReason || connectionError;
+  const composerNotice = readOnly ? "" : sendBlockedReason || connectionError;
   const runState = waiting ? "waiting" : pending || simulationOpening ? "running" : undefined;
-  const historyConversationId = chat.conversationId ?? localRun.current?.conversationId;
-  const historyView = historyConversationId && latest && !deletedConversations.current.has(historyConversationId) &&
+  const historyConversationId = liveChat.conversationId ?? localRun.current?.conversationId;
+  const historyView = historyConversationId && liveChat.turns.length > 0 && !deletedConversations.current.has(historyConversationId) &&
     !historyItems.some(({ id }) => id === historyConversationId)
-    ? [{ id: historyConversationId, title: defaultResearchTitle(chat.turns[0]?.message ?? "新的寻找"),
-      updatedAt: Date.now(), revision: 0, status: pending ? "running" as const : waiting ? "waiting" as const : "ready" as const }, ...historyItems]
+    ? [{ id: historyConversationId, title: defaultResearchTitle(liveChat.turns[0]?.message ?? "新的寻找"),
+      updatedAt: Date.now(), revision: 0, status: streaming || remoteRunning ? "running" as const
+        : liveChat.turns.at(-1)?.waiting ? "waiting" as const : "ready" as const }, ...historyItems]
     : historyItems;
 
   useEffect(() => {
@@ -605,6 +654,10 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   }, [connected]);
 
   useEffect(() => () => {
+    const playback = replaySession.current;
+    replaySession.current = null;
+    playback?.controller.abort();
+    playback?.player?.pause();
     const request = localRun.current;
     localRun.current = null;
     request?.controller.abort();
@@ -626,8 +679,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   }, [connected]);
 
   useEffect(() => {
-    if (!connected || !remoteRunning || !chat.conversationId) return;
-    const id = chat.conversationId;
+    if (!connected || !remoteRunning || !liveChat.conversationId) return;
+    const id = liveChat.conversationId;
     let ignore = false;
     let timer: ReturnType<typeof setTimeout>;
     let failures = 0;
@@ -676,7 +729,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
 
     timer = setTimeout(update, 1300);
     return () => { ignore = true; clearTimeout(timer); };
-  }, [connected, remoteRunning, chat.conversationId]);
+  }, [connected, remoteRunning, liveChat.conversationId]);
 
   useEffect(() => {
     function refreshOnFocus() {
@@ -690,6 +743,79 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
 
   function accountApi<T>(path: string, body?: object, method?: string, options?: { signal?: AbortSignal; timeoutMs?: number }) {
     return api<T>(path, body, method, accountId, options);
+  }
+
+  async function openReplay() {
+    const id = liveChat.conversationId;
+    if (!id || !liveChat.hasReplay || busy || sending.current || replaySession.current) return;
+    const attempt = { controller: new AbortController(), conversationOpen, agentStatusOpen,
+      player: undefined as ReturnType<typeof replayPlayer> | undefined };
+    const revision = viewRevision.current;
+    replaySession.current = attempt;
+    setReplayLoading(true);
+    setReplayError("");
+    const current = () => replaySession.current === attempt && viewId.current === id && !deletedConversations.current.has(id);
+    try {
+      let replay: ProbeReplay | undefined;
+      let downloaded = false;
+      if (connected) {
+        try {
+          replay = await accountApi<ProbeReplay>(conversationPath(id) + "&replay=1", undefined, "GET",
+            { signal: attempt.controller.signal });
+          downloaded = true;
+        } catch (error) {
+          if (!current()) return;
+          if (error instanceof ApiRequestError && [401, 403, 404].includes(error.status)) throw error;
+          replay = await localReplay(accountId, id).catch(() => undefined);
+          if (!replay) throw error;
+        }
+      } else {
+        replay = await localReplay(accountId, id).catch(() => undefined);
+        if (!replay) throw new Error("这段回放尚未保存到本机，联网后可查看。");
+      }
+      if (!current()) return;
+      if (replay.version !== 1 || !replay.runs.length) throw new Error("这条探索暂无可播放的录制。");
+      if (downloaded) void saveLocalReplay(accountId, id, revision, replay).catch(() => {});
+      attempt.player = replayPlayer(replayTimeline(replay), (step) => {
+        if (current()) setReplayView((view) => view && applyReplayStep(view, step));
+      }, (status) => {
+        if (current()) setReplayView((view) => view && { ...view, status });
+      });
+      setHistoryOpen(false);
+      setAgentStatusOpen(false);
+      setConversationOpen(true);
+      follow.current = true;
+      focusQuestion.current = false;
+      setReplayView({ chat: { turns: [] }, pass: 1, status: "playing" });
+      attempt.player.play();
+      window.requestAnimationFrame(() => { if (current()) replayControl.current?.focus(); });
+    } catch (error) {
+      if (!current()) return;
+      exitReplay(false);
+      setReplayError(error instanceof Error ? error.message : "无法打开任务回放，请重试。");
+    } finally {
+      if (replaySession.current === attempt || !replaySession.current) setReplayLoading(false);
+    }
+  }
+
+  function exitReplay(focus = true) {
+    const attempt = replaySession.current;
+    replaySession.current = null;
+    attempt?.controller.abort();
+    attempt?.player?.pause();
+    setReplayView(undefined);
+    setReplayLoading(false);
+    setReplayError("");
+    if (!attempt) return;
+    setConversationOpen(attempt.conversationOpen);
+    setAgentStatusOpen(attempt.agentStatusOpen);
+    if (focus) window.requestAnimationFrame(() => replayToggle.current?.focus());
+  }
+
+  function restartReplay() {
+    setReplayView((view) => view && { chat: { turns: [] }, pass: view.pass + 1, status: "playing" });
+    follow.current = true;
+    replaySession.current?.player?.restart();
   }
 
   async function downloadConversation(id: string) {
@@ -881,7 +1007,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
 
   async function streamTurn(id: number, payload: { conversationId?: string } & Record<string, unknown>, answering: boolean) {
     const viewAttempt = detailRequest.current;
-    const request: NonNullable<typeof localRun.current> = { controller: new AbortController() };
+    const request: NonNullable<typeof localRun.current> = {
+      controller: new AbortController(), experiences: payload.mode === "experiences" || Boolean(chat.experiences),
+    };
     localRun.current = request;
     sending.current = true;
     setStreaming(true);
@@ -891,7 +1019,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     let recovering = false;
     const operationId = crypto.randomUUID();
     const target = payload.conversationId ?? operationId;
-    const openOnError = payload.mode !== "experiences" && !chat.experiences;
+    const openOnError = !request.experiences;
     request.conversationId = target;
     try {
       await readProbe({ ...payload, operationId, streamDetails: true }, request.controller.signal, (update) => {
@@ -951,7 +1079,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   }
 
   async function stopRun() {
-    if (stopping) return;
+    if (stopping || replaySession.current) return;
     const attempt = detailRequest.current;
     const request = localRun.current;
     const conversationId = request?.conversationId ?? chat.conversationId;
@@ -968,7 +1096,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       if (attempt !== detailRequest.current) return;
       if (request && localRun.current === request) {
         request.stopRequested = true;
-        request.controller.abort();
+        // Keep the experiences stream open through its terminal frame and recording commit.
+        if (!request.experiences) request.controller.abort();
       } else if (viewId.current === conversationId) {
         setStopping(false);
         void reconcile(conversationId);
@@ -981,7 +1110,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   }
 
   async function startTurn(message: string, nodeId?: string) {
-    if (!message || !model || !canSend || sending.current || simulationRequests.current.size || remoteRunning || opening) return;
+    if (!message || !model || !canSend || replaySession.current || sending.current || simulationRequests.current.size || remoteRunning || opening) return;
     if (waiting) {
       answerQuestions({}, message);
       return;
@@ -1081,7 +1210,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   }
 
   function answerQuestions(answers: QuestionAnswers, message?: string) {
-    if (!connected || !chat.conversationId || !latest || !waiting || sending.current || opening || simulationOpening) return;
+    if (replaySession.current || !connected || !chat.conversationId || !latest || !waiting || sending.current || opening || simulationOpening) return;
     setAnswerError("");
     setActiveInteraction(waiting.canvasQuestionId);
     follow.current = true;
@@ -1090,7 +1219,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
 
   function submitCanvasAction(action: CanvasAction) {
     const resuming = action.type === "answer" && waiting?.canvasQuestionId === action.id;
-    if (!chat.conversationId || !latest || !connected || busy || sending.current ||
+    if (replaySession.current || !chat.conversationId || !latest || !connected || busy || sending.current ||
       (waiting ? !resuming : !canSend)) return;
     setActiveInteraction(action.id);
     setAnswerError("");
@@ -1107,6 +1236,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   }
 
   function startOver(focus = true) {
+    exitReplay(false);
     cancelCurrentRequests();
     ++detailRequest.current;
     viewId.current = undefined;
@@ -1143,6 +1273,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       if (event.key !== "Escape") return;
       if (historyOpen) closeHistory();
       else if (agentStatusOpen) closeAgentStatus();
+      else if (readOnly) exitReplay();
       else if (conversationOpen) closeConversation();
       else setSelectedNode(undefined);
     }}>
@@ -1170,6 +1301,10 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
               cardResearch ? "正在探索" : simulationOpening && !pending ? "正在展开一条路" : "正在研究"
             )}</span>
           </span>}
+          {liveChat.hasReplay && !replayView && <button className="toolbar-button replay-toggle" type="button" ref={replayToggle}
+            disabled={busy} aria-busy={replayLoading} aria-label="任务回放" title="任务回放" onClick={() => { void openReplay(); }}>
+            <Icon name="play" /> <span>{replayLoading ? "加载回放…" : "任务回放"}</span>
+          </button>}
           {(inResearch || loadError) && <button className="toolbar-button new-chat" type="button" onClick={() => startOver()}
             aria-label="新建探索" title="新建探索">
             <Icon name="new" /> <span>新建探索</span>
@@ -1180,19 +1315,32 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             <Icon name="trace" /> <span>Agent 状态</span>
           </button>
           {!connected && <span className="offline-label" role="status">{checkingConnection ? "正在连接" : sessionExpired ? "登录已失效" : "连接未确认"}</span>}
-          <SignOut onLogout={onLogout} />
+          <SignOut onLogout={() => { exitReplay(false); onLogout(); }} />
         </div>
         <span className="workbench-progress" data-active={busy} aria-hidden="true" />
       </header>
+      {replayView && <section className="replay-bar" aria-label="任务回放">
+        <p role="status">{replayView.status === "paused" ? "回放已暂停" : replayView.status === "finished" ? "回放已结束" : "任务回放中"}</p>
+        <div className="replay-controls">
+          <button className="toolbar-button" type="button" ref={replayControl} disabled={replayView.status === "finished"}
+            onClick={() => replayView.status === "playing" ? replaySession.current?.player?.pause() : replaySession.current?.player?.play()}>
+            <Icon name={replayView.status === "paused" ? "play" : "pause"} />{replayView.status === "paused" ? "继续" : "暂停"}
+          </button>
+          <button className="toolbar-button" type="button" onClick={restartReplay}><Icon name="history" />从头播放</button>
+          <button className="toolbar-button" type="button" onClick={() => exitReplay()}><Icon name="close" />退出回放</button>
+        </div>
+      </section>}
+      {replayError && <p className="replay-error call-error" role="alert">{replayError}</p>}
       <div className="workbench-layout" aria-busy={busy}>
         {historyOpen && <button type="button" className="drawer-scrim" aria-label="关闭探索记录" onClick={closeHistory} />}
         <main className="workbench-main">
-          {cardResearch && <ExperienceGallery key={chat.conversationId ?? "new"}
+          {cardResearch && <ExperienceGallery key={replayView ? "replay-" + replayView.pass : chat.conversationId ?? "new"}
             collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [] }}
             running={pending} failed={latest?.status === "error" || latest?.status === "stopped"}
             waitingQuestion={waiting?.canvasQuestionId} questionJump={questionJump}
-            canInteract={!busy && (waiting?.canvasQuestionId ? connected : canSend)}
-            activeInteraction={activeInteraction} interactionError={answerError} submitting={answerSubmitting}
+            canInteract={!readOnly && !busy && (waiting?.canvasQuestionId ? connected : canSend)}
+            activeInteraction={replayView ? replayView.answer?.interactionId : activeInteraction}
+            interactionError={replayView ? "" : answerError} submitting={replayView ? Boolean(replayView.answer) : answerSubmitting}
             onSubmit={submitCanvasAction} onSkip={() => answerQuestions({})} />}
           {simulation && <SimulationCanvas key={chat.conversationId} simulation={simulation} waiting={Boolean(waiting)}
             enabled={canSend && !busy} pending={simulationPending} errors={simulationErrors}
@@ -1243,6 +1391,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           }}>
             <div className="conversation-content">
               {chat.turns.map((turn, turnIndex) => {
+                const turnNumber = replayView ? turn.id : turnIndex + 1;
                 const last = turn.entries.at(-1);
                 const reply = turn.status === "done" && last?.kind === "assistant" ? last : undefined;
                 const process = reply ? turn.entries.slice(0, -1) : turn.entries;
@@ -1255,16 +1404,16 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                   const question = entry.kind === "tool" && turn.waiting?.id === entry.id ? turn.waiting : undefined;
                   return (
                     <InlineCall key={entry.id} call={entry} ended={ended}
-                      live={streaming && turn === latest && turn.status === "running"} ref={question ? questionRow : undefined}>
+                      live={visibleStreaming && turn === latest && turn.status === "running"} ref={question ? questionRow : undefined}>
                       {question?.canvasQuestionId && <button type="button" className="secondary canvas-question-link" onClick={showQuestion}>前往画布回答</button>}
                       {question && !question.canvasQuestionId && <QuestionsForm pending={question} error={answerError}
-                        submitting={answerSubmitting} disabled={!connected || busy} onAnswer={answerQuestions} />}
+                        submitting={replayView ? Boolean(replayView.answer) : answerSubmitting} disabled={readOnly || !connected || busy} onAnswer={answerQuestions} />}
                     </InlineCall>
                   );
                 });
                 return (
-                  <section className="turn" key={turn.id} aria-label={`第 ${turnIndex + 1} 轮对话`} aria-busy={turn.status === "running"}>
-                    <span className="turn-index" aria-hidden="true">{String(turnIndex + 1).padStart(2, "0")}</span>
+                  <section className="turn" key={turn.id} aria-label={`第 ${turnNumber} 轮对话`} aria-busy={turn.status === "running"}>
+                    <span className="turn-index" aria-hidden="true">{String(turnNumber).padStart(2, "0")}</span>
                     <p className="user-message">{turn.message}</p>
                     <div className="response-flow">
                       {entries.length > 0 && <ConversationProcess showSummary={showSummary} elapsedMs={turn.elapsedMs}>
@@ -1290,8 +1439,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           </div>
           <section className="compose-area" aria-label="发送消息">
             {opening && !inResearch && <p className="load-notice muted" role="status">正在打开探索记录…</p>}
-            {loadError && <p className="load-notice call-error" role="alert">{loadError}</p>}
-            {loadError && chat.conversationId && !busy && <button className="secondary" type="button" disabled={!connected}
+            {!readOnly && loadError && <p className="load-notice call-error" role="alert">{loadError}</p>}
+            {!readOnly && loadError && chat.conversationId && !busy && <button className="secondary" type="button" disabled={!connected}
               onClick={() => { void reconcile(chat.conversationId!); }}>重新同步进度</button>}
             {!inResearch && !opening && <div className="empty-intro">
               <h1>最近，有什么事想弄明白？</h1>
@@ -1299,7 +1448,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             </div>}
             {!(!inResearch && opening) && <form className={modelCatalog.models.length ? "composer with-model" : "composer"} onSubmit={submit}>
               <label className="visually-hidden" htmlFor="idea-message">你的消息</label>
-              <textarea id="idea-message" ref={inputRef} value={draft} maxLength={2000} rows={2} required disabled={opening}
+              <textarea id="idea-message" ref={inputRef} value={replayView ? "" : draft} maxLength={2000} rows={2} required disabled={opening || readOnly}
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
@@ -1321,16 +1470,16 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                   onClick={() => changeSelection(configuredSelection(model))}>使用当前配置</button>}
               </div>}
               {canStop ? <button className="send-button stop-button" type="button" onClick={() => { void stopRun(); }}
-                disabled={stopping} aria-label={stopping ? "正在停止" : "停止本轮"} title={stopping ? "正在停止" : "停止本轮"}>
+                disabled={visibleStopping || readOnly} aria-label={visibleStopping ? "正在停止" : "停止本轮"} title={visibleStopping ? "正在停止" : "停止本轮"}>
                 <Icon name="stop" size={18} />
               </button> : <button className="send-button" type="submit" disabled={busy || !canSend || !draft.trim()} aria-label="发送消息"
                 aria-describedby={sendBlockedReason ? "message-send-status" : undefined} title={sendBlockedReason || (!draft.trim() ? "请输入消息" : "发送消息")}>
                 <Icon name="send" size={19} />
               </button>}
             </form>}
-            {!(!inResearch && opening) && <div className="composer-hint">
+            {!readOnly && !(!inResearch && opening) && <div className="composer-hint">
               <span className="keyboard-hint">Enter 发送 · Shift + Enter 换行</span>
-              {draft.length > 1600 && <span className="count">{draft.length} / 2000</span>}
+              {!readOnly && draft.length > 1600 && <span className="count">{draft.length} / 2000</span>}
             </div>}
             {composerNotice && <div className="composer-status">
               <p id="message-send-status" role="status">{composerNotice}</p>
@@ -1354,16 +1503,16 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                   }}>换一换</button>
               </div>
             </>}
-            {preferencesReady && (!model || invalidReasoning || !zhihuReady) && <p className="muted setup-hint">
+            {!readOnly && preferencesReady && (!model || invalidReasoning || !zhihuReady) && <p className="muted setup-hint">
               {!model ? modelCatalog.error ?? (modelCatalog.models.length ? "原来的模型已不可用，请手动选择。" : "模型尚未配置。请在服务端填写模型配置。")
                 : invalidReasoning ? "原来的思考档位已不可用，请确认新的配置。" : "搜索尚未配置。请在服务端填写知乎凭证。"}
             </p>}
-            {model && Boolean(modelCatalog.warnings?.length) && <p className="muted setup-hint">{modelCatalog.warnings?.join(" ")}</p>}
+            {!readOnly && model && Boolean(modelCatalog.warnings?.length) && <p className="muted setup-hint">{modelCatalog.warnings?.join(" ")}</p>}
           </section>
           </>}
           </section>
           <section className="agent-status-panel" id="agent-status-panel" aria-labelledby="workspace-sidebar-heading" hidden={!agentStatusOpen}>
-            <AgentStatus key={chat.conversationId} turns={chat.turns} onShowQuestion={waiting ? showQuestion : undefined} />
+            <AgentStatus key={replayView ? "replay-" + replayView.pass : chat.conversationId} turns={chat.turns} onShowQuestion={waiting ? showQuestion : undefined} />
           </section>
           </WorkspaceSidebar>
         </main>

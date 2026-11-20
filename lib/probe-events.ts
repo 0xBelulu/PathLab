@@ -73,5 +73,6 @@ export type ConversationDetail = ConversationSummary & {
   experiences?: ExperienceCollection;
   modelSelection?: ModelSelection;
   activeRunId?: string;
+  hasReplay?: boolean;
   turns: { message: string; events: ProbeEvent[] }[];
 };

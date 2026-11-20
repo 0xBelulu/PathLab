@@ -272,12 +272,13 @@ async function sendModelStream(response, call) {
   response.end("data: [DONE]\r\n\r\n");
 }
 
-function createModelMock(calls) {
+function createModelMock(calls, searches) {
   let simulationTimeout = true;
   return createServer(async (request, response) => {
     try {
       const url = new URL(request.url, "http://localhost");
       if (url.pathname.startsWith("/zhihu/")) {
+        searches.push(url.pathname);
         assert.equal(request.headers.authorization, "Bearer pathlab-test-zhihu");
         const query = url.searchParams.get("Query");
         if (query === "测试中止搜索" || (query === "自习室预约超时" && url.pathname.endsWith("/global_search"))) return;
@@ -311,7 +312,7 @@ function createModelMock(calls) {
         ?? simulationResponse(input, calls.length, toolCall);
       const expectedStream = simulated || input.tools ? spark || deepseek : prompt === prompts.liveChunks;
       assert.equal(input.stream, expectedStream);
-      if (prompt === prompts.stopModel && !input.stream) {
+      if ((prompt === prompts.stopModel || simulated?.holdStream) && !input.stream) {
         // Keep the response open until the app aborts the upstream request.
         return;
       }
@@ -799,7 +800,8 @@ async function main() {
   const dir = await mkdtemp(join(buildDir, "pathlab-smoke-"));
   const state = join(dir, ".d1");
   const calls = [];
-  const mock = createModelMock(calls);
+  const searches = [];
+  const mock = createModelMock(calls, searches);
   let app;
   try {
     const files = ["functions", "lib", "migrations", "tsconfig.json", "wrangler.toml"];
@@ -834,7 +836,7 @@ async function main() {
     assert.equal(unauthorized.status, 401);
     const cookie = await signIn(origin, account);
     if (experiences) {
-      await verifyExperiences({ origin, cookie, otherCookie: await signIn(origin, other), calls, post, request, readEvents,
+      await verifyExperiences({ origin, cookie, otherCookie: await signIn(origin, other), calls, searches, post, request, readEvents,
         multi, streaming: deepseek, restart, checkTrace });
       if (process.argv.includes("--serve")) {
         console.log(`模拟演示地址 ${origin}，临时登录 key ${account.key}`);

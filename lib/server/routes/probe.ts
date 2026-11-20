@@ -4,6 +4,7 @@ import {
   assertIdle, createConversation, type ActiveRun,
 } from "@/lib/server/agent/conversations";
 import { ConversationStore } from "../agent/conversation-store";
+import { recordProbe } from "../agent/probe-recording";
 import { serverEnvironment } from "../environment";
 import { validateQuestionAnswers } from "@/lib/server/agent/tools";
 import { mainContext, snapshot } from "@/lib/server/agent/simulation";
@@ -89,6 +90,7 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
 }
 
 export async function POST(request: Request, waitUntil?: (task: Promise<void>) => void) {
+  const requestedAt = Date.now();
   try {
     const session = await requireSession(request);
     const payload = await readJson(request);
@@ -112,6 +114,10 @@ export async function POST(request: Request, waitUntil?: (task: Promise<void>) =
       live.delete(runId);
       throw error;
     }
+    const order = conversation.revision;
+    const recording = conversation.experiences && recordProbe({
+      runId, startedAt: requestedAt, turnIndex: conversation.history.length - 1, message: archive.message,
+    }, payload, operationId);
     let closed = false;
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -123,7 +129,12 @@ export async function POST(request: Request, waitUntil?: (task: Promise<void>) =
             try { controller.enqueue(chunk); }
             catch { closed = true; }
           };
-          const send = (event: ProbeEvent) => write(encoder.encode(JSON.stringify(event) + "\n"));
+          const capture = (event: ProbeEvent) => {
+            const serialized = JSON.stringify(event);
+            recording?.event(serialized);
+            return encoder.encode(serialized + "\n");
+          };
+          const send = (event: ProbeEvent) => write(capture(event));
           let saves = Promise.resolve();
           let pending: ProbeEvent[] = [];
           let lastFlush = 0;
@@ -140,7 +151,7 @@ export async function POST(request: Request, waitUntil?: (task: Promise<void>) =
             return saved;
           };
           const emit = async (event: ProbeEvent) => {
-            // The current canvas is stored separately from the replayable transcript.
+            // The current canvas and raw replay frames are stored separately from the transcript.
             const last = archive.events.at(-1);
             if (event.type === "assistant.delta" && last?.type === "assistant.delta" && last.id === event.id) {
               archive.events[archive.events.length - 1] = { ...last, text: last.text + event.text };
@@ -193,11 +204,16 @@ export async function POST(request: Request, waitUntil?: (task: Promise<void>) =
             archive.events.push(terminal);
             await store.save(conversation, waiting, true);
             for (const event of pending) send(event);
-            send(terminal);
           } catch (error) {
-            send(error instanceof ApiError && error.code === "operation_interrupted"
+            terminal = error instanceof ApiError && error.code === "operation_interrupted"
               ? { type: "run.stopped", elapsedMs: elapsed() }
-              : { type: "run.error", error: { code: "save_failed", message: "保存未完成，请刷新探索记录后重试。" } });
+              : { type: "run.error", error: { code: "save_failed", message: "保存未完成，请刷新探索记录后重试。" } };
+          }
+          try {
+            const chunk = capture(terminal);
+            const tape = recording?.finish();
+            if (tape) await store.saveReplay(conversation.id, runId, order, tape).catch(() => {});
+            write(chunk);
           } finally {
             clearInterval(heartbeat);
             clearInterval(connectionHeartbeat);
@@ -223,8 +239,8 @@ export async function DELETE(request: Request) {
     const { conversationId, runId } = await readJson(request);
     const id = requiredText(runId, 64, "运行 ID");
     const store = new ConversationStore(serverEnvironment().DB, session);
-    await store.load(conversationId);
-    if (await store.stop(conversationId, id)) live.get(id)?.abort();
+    const conversation = await store.load(conversationId);
+    if (await store.stop(conversationId, id, Boolean(conversation.experiences))) live.get(id)?.abort();
     return json({ ok: true });
   } catch (error) {
     return errorResponse(error);

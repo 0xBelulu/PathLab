@@ -1,8 +1,10 @@
 import type { SessionView } from "@/lib/account";
 import type { ConversationDetail, ConversationSummary } from "@/lib/probe-events";
+import type { ProbeReplay } from "@/lib/probe-replay";
 
 export type HistoryManifest = { version: number; conversations: ConversationSummary[] };
 type CachedManifest = HistoryManifest & { removed?: string[]; pendingDeletes?: string[] };
+type CachedReplay = { revision: number; replay: ProbeReplay };
 type Store = "accounts" | "history" | "details";
 export const activeAccountKey = "pathlab:active-account";
 const offlineSignOut = "signed-out";
@@ -88,6 +90,25 @@ export function localConversation(account: string, id: string) {
   return read<ConversationDetail>("details", [account, id]);
 }
 
+export async function localReplay(account: string, id: string) {
+  return (await read<CachedReplay>("details", [account, id, "replay"]))?.replay;
+}
+
+export async function saveLocalReplay(account: string, id: string, revision: number, replay: ProbeReplay) {
+  const transaction = (await database()).transaction(["history", "details"], "readwrite");
+  const done = completion(transaction);
+  const details = transaction.objectStore("details");
+  const key = [account, id, "replay"];
+  const [previous, history] = await Promise.all([
+    value(details.get(key)) as Promise<CachedReplay | undefined>,
+    value(transaction.objectStore("history").get(account)) as Promise<CachedManifest | undefined>,
+  ]);
+  if (!history?.removed?.includes(id) && (!previous || previous.revision <= revision)) {
+    details.put({ revision, replay } satisfies CachedReplay, key);
+  }
+  await done;
+}
+
 export async function saveManifest(account: string, manifest: HistoryManifest) {
   const transaction = (await database()).transaction(["history", "details"], "readwrite");
   const done = completion(transaction);
@@ -103,7 +124,10 @@ export async function saveManifest(account: string, manifest: HistoryManifest) {
     };
     summaries.put(current, account);
     const details = transaction.objectStore("details");
-    for (const id of removed) details.delete([account, id]);
+    for (const id of removed) {
+      details.delete([account, id]);
+      details.delete([account, id, "replay"]);
+    }
   }
   await done;
   return current;
@@ -120,6 +144,7 @@ export async function deleteLocalConversation(account: string, id: string) {
     pendingDeletes: [...new Set([...(previous?.pendingDeletes ?? []), id])],
   } satisfies CachedManifest, account);
   transaction.objectStore("details").delete([account, id]);
+  transaction.objectStore("details").delete([account, id, "replay"]);
   await done;
 }
 

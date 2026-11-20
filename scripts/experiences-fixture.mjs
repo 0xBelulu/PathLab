@@ -51,6 +51,7 @@ const testExperiment = {
 };
 
 const timeQuestion = "哪段时间是你想留给自己的？";
+const stopPrompt = "测试经历主动停止";
 
 export function experiencesResponse(input, index, toolCall) {
   if (!input.messages[0]?.content?.startsWith("你是 PathLab 的探索搭档")) return;
@@ -69,7 +70,10 @@ export function experiencesResponse(input, index, toolCall) {
   const last = input.messages.at(-1);
   const truncation = input.messages[1]?.content?.startsWith("测试经历截断");
   let content = null, tools = [], finishReason;
-  if (last.role === "user" && last.content.startsWith("测试画布实验")) {
+  const holdStream = last.role === "user" && last.content.startsWith(stopPrompt);
+  if (holdStream) {
+    content = "正在整理，等待停止。";
+  } else if (last.role === "user" && last.content.startsWith("测试画布实验")) {
     tools = [toolCall("canvas-first", "edit_experiences", { questions: [{ question: "每周必须去另一座城吗？",
       type: "single_choice", options: ["每周要去", "只在需要时去"] }] })];
   } else if (last.tool_call_id === "canvas-first") {
@@ -186,11 +190,32 @@ export function experiencesResponse(input, index, toolCall) {
   } else content = "找到了几位处境值得对照的分享者。点开卡片，读读他们真实经历过的选择与转折。";
   const message = { role: "assistant", content, reasoning_content: "核对实际来源，再整理人物经历。", ...(tools.length && { tool_calls: tools }) };
   const draftCheckpoint = tools[0]?.id === "people-first" && input.messages[1]?.content?.startsWith("测试经历卡片：");
-  return { draftCheckpoint, output: { id: `experience-fixture-${index}`, object: "chat.completion", model: input.model,
+  return { draftCheckpoint, holdStream, output: { id: `experience-fixture-${index}`, object: "chat.completion", model: input.model,
     choices: [{ index: 0, finish_reason: finishReason ?? (tools.length ? "tool_calls" : "stop"), message }], usage: { prompt_tokens: 180, completion_tokens: 150, total_tokens: 330 } } };
 }
 
-export async function verifyExperiences({ origin, cookie, otherCookie, calls, post, request, readEvents, multi, streaming, restart, checkTrace }) {
+export async function verifyExperiences({ origin, cookie, otherCookie, calls, searches, post, request, readEvents, multi, streaming, restart, checkTrace }) {
+  const replayPath = (id) => `/api/conversations?id=${id}&replay=1`;
+  async function verifyReplay(owner, streams) {
+    const count = calls.length;
+    const searchCount = searches.length;
+    const response = await request(origin, replayPath(streams[0][0].conversationId), owner);
+    assert.equal(response.status, 200, await response.clone().text());
+    const { version, runs } = await response.json();
+    assert.equal(version, 1);
+    assert.equal(runs.length, streams.length);
+    runs.forEach(({ frames, runId, turnIndex }, index) => {
+      assert.equal(turnIndex, index);
+      assert.equal(runId, streams[index][0].runId);
+      assert.equal(frames[0].type, "request");
+      assert.equal(frames[0].at, 0);
+      assert.ok(frames.every(({ at }, i) => i === 0 || at >= frames[i - 1].at));
+      assert.deepEqual(frames.filter(({ type }) => type === "event").map(({ event }) => event), streams[index]);
+    });
+    assert.equal(calls.length, count, "loading replay must not call the model");
+    assert.equal(searches.length, searchCount, "loading replay must not call Zhihu");
+    return runs;
+  }
   calls.length = 0;
   const initial = { mode: "experiences", message: "测试经历卡片：外地工作与伴侣留在原城。", streamDetails: true };
   let conversationId, observedDraft = false;
@@ -243,11 +268,17 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, po
   assert.equal(changes[1].label, collection.items[0].nickname);
   const id = events.find(({ type }) => type === "run.start").conversationId;
   assert.equal((await request(origin, `/api/conversations?id=${id}`, otherCookie)).status, 404);
+  assert.equal((await request(origin, replayPath(id), otherCookie)).status, 404);
+  assert.equal((await request(origin, replayPath(id))).status, 401);
   let detail = (await (await request(origin, `/api/conversations?id=${id}`, cookie)).json()).conversation;
+  assert.equal(detail.hasReplay, true);
   assert.deepEqual(detail.experiences, collection);
   assert.ok(detail.turns[0].events.some(({ type }) => type === "tool.start"));
   assert.ok(!detail.turns[0].events.some(({ type }) => type === "experiences.update" || type === "model.stream"));
   await restart();
+  const [firstRecording] = await verifyReplay(cookie, [events]);
+  assert.equal(firstRecording.frames[0].body.message, initial.message);
+  assert.equal(firstRecording.frames[0].body.streamDetails, true);
   detail = (await (await request(origin, `/api/conversations?id=${id}`, cookie)).json()).conversation;
   assert.deepEqual(detail.experiences, collection, "cards and long source material survive a worker restart");
   assert.deepEqual(detail.turns[0].events.filter(({ type, output }) => type === "tool.finish" && output?.changes).flatMap(({ output }) => output.changes), changes,
@@ -255,6 +286,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, po
   const changed = await readEvents(await post(origin, "/api/probe", { conversationId: id, streamDetails: true,
     message: "测试经历修改：读一下阿舟的详情，修改他的标签并删除小禾。", ...(multi && { modelId: "spark", reasoningLevel: "auto" }) }, cookie));
   assert.equal(changed.at(-1).type, "run.end");
+  await verifyReplay(cookie, [events, changed]);
   if (multi) assert.ok(changed.some(({ type, update }) => type === "model.stream" && update.kind === "reasoning"));
   checkTrace(changed, calls.splice(0), true);
   const next = changed.findLast(({ type }) => type === "experiences.update").experiences;
@@ -287,6 +319,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, po
     ...(multi && { modelId: "deepseek", reasoningLevel: "off" }) }, cookie));
   assert.equal(truncated.at(-1).type, "run.error");
   assert.equal(truncated.at(-1).error.code, "llm_length");
+  await verifyReplay(cookie, [truncated]);
   assert.equal(truncated.filter(({ type }) => type === "model.start").length, 3, "a length stop must not start another model call");
   assert.equal(truncated.filter(({ type, error }) => type === "model.finish" && error?.code === "llm_length").length, 1);
   assert.deepEqual(truncated.filter(({ type }) => type === "tool.start").map(({ callId }) => callId), ["people-search", "people-first"]);
@@ -376,5 +409,26 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, po
   const detailAfterShare = await getCanvas();
   assert.deepEqual(detailAfterShare.experiences, editedCanvas);
   assert.equal(detailAfterShare.turns.length, 5);
+  const canvasRuns = await verifyReplay(otherCookie, [canvasStart, sideChat, continued, answered, shared]);
+  assert.deepEqual(canvasRuns[2].frames[0].body.canvasAction, earlyAction);
+  assert.deepEqual(canvasRuns[4].frames[0].body.canvasAction, share);
   console.log("PASS  一次整理写入提问、路径、实验和编排，稳定 ID 随历史恢复，提交锁定问答，实验可校验并分享");
+
+  let target;
+  const stopped = await readEvents(await post(origin, "/api/probe", {
+    mode: "experiences", message: stopPrompt, streamDetails: true,
+  }, cookie), async (event) => {
+    if (event.type === "run.start") target = { conversationId: event.conversationId, runId: event.runId };
+    if (event.type !== (streaming ? "assistant.delta" : "model.start")) return;
+    const { conversation } = await (await request(origin, `/api/conversations?id=${target.conversationId}`, cookie)).json();
+    assert.equal(conversation.hasReplay, undefined);
+    assert.equal((await request(origin, "/api/probe", cookie, "DELETE", { ...target, runId: "stale" })).status, 200);
+    assert.equal((await request(origin, "/api/probe", cookie, "DELETE", target)).status, 200);
+  });
+  assert.equal(stopped.at(-1).type, "run.stopped");
+  const [{ frames }] = await verifyReplay(cookie, [stopped]);
+  assert.deepEqual(frames.filter(({ type }) => type === "stop").map(({ runId }) => runId), [target.runId]);
+  assert.equal((await request(origin, "/api/conversations", cookie, "DELETE", { id: target.conversationId })).status, 200);
+  assert.equal((await request(origin, replayPath(target.conversationId), cookie)).status, 404);
+  console.log("PASS  重放录制与实时流一致，跨进程恢复，按账号隔离，支持提交和主动停止，随探索删除");
 }

@@ -52,6 +52,8 @@ npm.cmd run dev -- --ip 127.0.0.1
 
 人物卡面显示线描头像、阅读昵称、处境说明和事实标签；鼠标悬停或键盘聚焦时可读短摘要。选择人物后阅读保存的完整经历和知乎出处。逐级返回时恢复各页的位置和焦点。阅读昵称是代称，原网名在详情页署名。头像是预先准备的虚拟线描素材，按来源和可选的性别标记匹配，未知时使用中性头像。浏览直接读取已保存的数据。
 
+打开探索记录时先显示已保存的结果。有录制的探索可从顶部进入「任务回放」，按顺序查看消息、已提交的问答和实验分享、Agent 响应、画布状态更新及主动停止。每轮按原节奏播放，轮次之间最多等待 600 毫秒。可暂停、继续、从头播放或退出回到结果。首次联网读取后，可在同一浏览器离线回放。
+
 `read_experiences({})` 返回类别列表、人物大纲、问答、实验标题、已保存的 `layout` 和画布版本。人物的 `groupId` 指向所属类别，每项画布内容都有稳定 ID。传 `ids` 可读取指定人物详情和来源材料、问答或实验配置，未命中项通过 `missing` 返回。后续对话会附上画布大纲。
 
 `edit_experiences` 支持一起提交多种改动。
@@ -134,6 +136,8 @@ npm.cmd run dev -- --ip 127.0.0.1
 
 运行 `npm.cmd run smoke:probe -- --experiences --multi` 验收当前人物卡流程：工具列表、分批提交、无效来源隔离、超过 1,600 字的来源保留、详情与调用轨迹保存、读取大纲与完整详情、增删改、两家模型切换、进程重启恢复、账号隔离和空结果。先构建，再加 `--serve` 可保留模拟卡片工作台；模型和搜索均为本地模拟，不消耗真实额度。
 
+反复检查动画时，在同一个本地 D1 和账号里保留一条已录制探索。每次修改界面后运行 `npm.cmd run build`，刷新原本地工作台，打开该探索并点击「任务回放」。回放沿用实时界面，模型和知乎调用次数均为零。`--serve` 提供可以直接播放的模拟探索，每次启动使用独立的临时 D1。
+
 运行 `npm.cmd run smoke:probe -- --simulation --multi`，用本地 Pages、临时 D1 和模拟供应商验收预演、分支串行、待答续跑、截断后换模型续聊、断线继续生成、进程退出后的上下文恢复、主动停止、提交确认前和运行期间删除、迟到结果防恢复、账号隔离及 key 轮换。
 
 单元测试按四层组织，全部使用 Node 内置的 `node:test`，通过真实文件路径编译加载 TypeScript，覆盖率行号可回溯到源码：
@@ -176,13 +180,16 @@ npm.cmd run smoke
 | `/api/probe` | `DELETE {"conversationId":"…","runId":"…"}` 停止 `run.start` 对应的请求。结束后会收到 `run.stopped`。 |
 | `/api/probe/expand` | `POST {"conversationId":"…","nodeId":"…","choiceId":"…"}` 展开选择。对已展开节点传 `action:"search"` 重试失败的知乎搜索。返回 NDJSON。 |
 | `/api/probe/compare` | `POST {"conversationId":"…","nodeId":"…","experienceId":"…"}` 对比该节点下的一条知乎经历。 |
-| `/api/conversations` | `GET` 返回当前账号的历史清单和版本号，`GET ?id=…` 返回可回放的详情和对话版本号，`PATCH {"id":"…","title":"…"}` 重命名，`DELETE {"id":"…"}` 可删除运行中或初始化中的对话，重复删除安全。提交确认前也可使用创建请求的 `operationId` 取消该对话的创建。 |
+| `/api/conversations` | `GET` 返回当前账号的历史清单和版本号，`GET ?id=…` 返回保存的结果、调用摘要和对话版本。有录制时带 `hasReplay: true`，`GET ?id=…&replay=1` 按需读取录制。 |
+| `/api/conversations` | `PATCH {"id":"…","title":"…"}` 重命名，`DELETE {"id":"…"}` 删除探索及其录制，包括正在运行或初始化的对话。重复删除安全。提交确认前也可用创建请求的 `operationId` 取消创建。 |
 
 发送请求体时使用 JSON。探索记录、对话、LLM 和搜索都要求登录 Cookie。主对话、展开和对比的 POST 可传 `operationId` 以防同一操作重复执行。启动新对话时，该 ID 也是会话 ID。浏览器的带账号请求还会发送 `X-PathLab-Account`，账号须与 Cookie 一致。
 
 主流程的 `model.start` 事件包含实际发送给模型的请求正文 `input` 和可选的 `contextBytes`。后者记录 `system`、`history`、`user`、`workbench`、`exchange` 和 `tools` 各段的 JSON 字节数。两者随调用事件一同归档。
 
-流式模型支持在 `POST /api/probe` 请求中传 `streamDetails: true`。连接会收到 `model.stream`，其中 `id` 对应 `model.start`。`update.kind` 可为 `reasoning`（`text` 增量）、`phase`（`phase` 为 `answer`、`tool_arguments` 或 `finishing`），或 `card_progress`（工具 `index` 和 `progress` 快照）。快照含 `argumentChars`、`groups`、`people` 及可选的 `operation`、`group`、`person`、`section`、`field`。写问题时 `operation` 为 `questions`，可带当前 `question` 序号和问题草稿数 `questions`。写实验时 `operation` 为 `experiments`，可带 `experiment`、`experimentField` 和实验草稿数 `experiments`。写编排时 `operation` 为 `layout`。序号从 1 开始。实时事件仅在当前连接发送，历史从 `model.finish` 读取完整思考。草稿进度统计模型输出，工具执行仍使用完整参数。
+流式模型支持在 `POST /api/probe` 请求中传 `streamDetails: true`。连接会收到 `model.stream`，其中 `id` 对应 `model.start`。`update.kind` 可为 `reasoning`（`text` 增量）、`phase`（`phase` 为 `answer`、`tool_arguments` 或 `finishing`），或 `card_progress`（工具 `index` 和 `progress` 快照）。快照含 `argumentChars`、`groups`、`people` 及可选的 `operation`、`group`、`person`、`section`、`field`。写问题时 `operation` 为 `questions`，可带当前 `question` 序号和问题草稿数 `questions`。写实验时 `operation` 为 `experiments`，可带 `experiment`、`experimentField` 和实验草稿数 `experiments`。写编排时 `operation` 为 `layout`。序号从 1 开始。普通历史从 `model.finish` 读取完整思考，人物卡录制另外保存实际发布的流式事件。草稿进度统计模型输出，工具执行仍使用完整参数。
+
+回放接口返回 `{version:1,runs:[{runId,startedAt,turnIndex,message,frames}]}`。`startedAt` 是请求开始的 Unix 毫秒时间，`turnIndex` 是历史轮次的零基序号。每个帧的 `at` 是从该次请求开始算起的毫秒数。帧类型为 `request`（`body` 为接受的任务参数）、`event`（`event` 为发布的探查事件）或 `stop`（`runId` 为已停止的请求）。录制覆盖新版接受的人物卡请求，每轮最多 4 MiB。超限、写入失败或进程在写入前退出的轮次会缺少录制，已保存的结果仍可从普通历史打开。
 
 经历模式返回 `experiences.update`，其 `experiences` 为 `{query,revision,groups,items,questions?,experiments?,layout?}`。`groups` 的每项为 `{id,title}`，`items` 的每项含稳定 `id`、所属 `groupId`、`title`、`nickname`、`personLabel`、`gender`、`tags`、`identity`、`summary`、`relevance`、`sections` 和服务端绑定的 `source:{ref,title,author,url,excerpt}`。问题和实验都带 `id` 与配置 `version`。提交后的问题也带 `answer`。`GET /api/conversations?id=…` 恢复同一份 `experiences`。画布更新独立保存在状态中，调用事件归档模型和工具的实际输入输出。
 
