@@ -524,12 +524,23 @@ h2.canvas-section-break {
   .experience-workbench .workbench-main { flex-direction: row; }
   .experience-workbench .workspace-sidebar {
     --sidebar-width: min(390px, 87vw);
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 3;
     width: var(--sidebar-preferred-width, var(--sidebar-width));
     min-width: min(300px, 70vw);
     max-width: 87vw;
     height: 100%;
+    box-shadow: -15px 0 35px #312e2515;
   }
-  .experience-workbench .workspace-sidebar:not([hidden]) { position: absolute; inset: 0 0 0 auto; z-index: 3; box-shadow: -15px 0 35px #312e2515; }
+  .experience-workbench .workspace-sidebar[data-collapsed="true"] {
+    width: 0;
+    min-width: 0;
+    box-shadow: none;
+  }
+  .experience-workbench .workspace-sidebar > :is(.workspace-sidebar-heading, .conversation, .agent-status-panel) {
+    width: var(--sidebar-content-width);
+  }
   .experience-workbench .workspace-sidebar-resizer { display: block; }
   .people-desk { padding: 30px 25px 40px; }
 }

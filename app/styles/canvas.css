@@ -369,8 +369,23 @@
 
 .conversation-rail {
   flex: 0 0 42px;
+  max-width: 42px;
+  overflow: hidden;
   background: var(--paper-sunken);
   border-inline-start: 1px solid var(--line);
+  transition:
+    max-width var(--dur-3) var(--ease-out),
+    max-height var(--dur-3) var(--ease-out),
+    opacity var(--dur-2) var(--ease-out),
+    border-inline-start-width var(--dur-3) var(--ease-out),
+    border-block-start-width var(--dur-3) var(--ease-out);
+}
+.conversation-rail[data-collapsed="true"] {
+  max-width: 0;
+  opacity: 0;
+  border-inline-start-width: 0;
+  border-block-start-width: 0;
+  pointer-events: none;
 }
 .conversation-rail button {
   display: flex;
@@ -410,6 +425,8 @@
   .idea-detail { padding: 26px 20px 24px; animation: fade-up var(--dur-3) var(--ease-out); }
   .idea-hint { display: none; }
   .conversation-rail { flex-basis: auto; border-inline-start: 0; border-block-start: 1px solid var(--line); }
+  .canvas-workbench:not(.experience-workbench) .conversation-rail { max-width: none; max-height: 46px; }
+  .canvas-workbench:not(.experience-workbench) .conversation-rail[data-collapsed="true"] { max-width: none; max-height: 0; }
   .conversation-rail button { flex-direction: row; justify-content: center; padding-block: 9px; }
   .conversation-rail-chevron { transform: rotate(-90deg); }
   .conversation-rail button > span:not(.conversation-rail-chevron) { writing-mode: horizontal-tb; }

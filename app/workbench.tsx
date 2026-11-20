@@ -33,6 +33,8 @@ import type { CanvasAction } from "@/lib/canvas-interactions";
 
 const simulationRequestTimeoutMs = 210_000;
 
+type SidebarView = "conversation" | "agent";
+
 type Turn = {
   id: number;
   message: string;
@@ -538,7 +540,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const [replayError, setReplayError] = useState("");
   const replaySession = useRef<{
     controller: AbortController; player?: ReturnType<typeof replayPlayer>;
-    conversationOpen: boolean; agentStatusOpen: boolean;
+    sidebarOpen: boolean; sidebarView: SidebarView;
   } | null>(null);
   const replayToggle = useRef<HTMLButtonElement>(null);
   const replayControl = useRef<HTMLButtonElement>(null);
@@ -571,9 +573,10 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const deletedConversations = useRef(new Set<string>());
   const queuedDeletions = useRef(new Set<string>());
   const deletionSync = useRef<Promise<void> | null>(null);
-  const [conversationOpen, setConversationOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [questionJump, setQuestionJump] = useState(0);
-  const [agentStatusOpen, setAgentStatusOpen] = useState(false);
+  const [sidebarView, setSidebarView] = useState<SidebarView>("conversation");
+  const agentStatusOpen = sidebarView === "agent";
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const agentStatusToggle = useRef<HTMLButtonElement>(null);
@@ -657,12 +660,12 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     if (!waiting?.id) return;
     setExperienceFocus(undefined);
     follow.current = true;
-    if (!agentStatusOpen) setConversationOpen(!waiting.canvasQuestionId || !window.matchMedia("(max-width: 850px)").matches);
+    if (!agentStatusOpen) setSidebarOpen(!waiting.canvasQuestionId || !window.matchMedia("(max-width: 850px)").matches);
   }, [waiting?.id]);
 
   useEffect(() => {
     const container = scrollRef.current;
-    if (!conversationOpen || agentStatusOpen || !container) return;
+    if (!sidebarOpen || agentStatusOpen || !container) return;
     const form = questionRow.current;
     if (waiting?.id && form && (follow.current || focusQuestion.current)) {
       const y = container.scrollTop + form.getBoundingClientRect().top - container.getBoundingClientRect().top;
@@ -674,7 +677,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     } else if (follow.current) {
       container.scrollTop = container.scrollHeight;
     }
-  }, [chat.turns, conversationOpen, waiting?.id, questionJump]);
+  }, [chat.turns, sidebarOpen, waiting?.id, questionJump]);
 
   useEffect(() => {
     const id = new URL(window.location.href).searchParams.get("conversation");
@@ -782,7 +785,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   async function openReplay() {
     const id = liveChat.conversationId;
     if (!id || !liveChat.hasReplay || busy || sending.current || replaySession.current) return;
-    const attempt = { controller: new AbortController(), conversationOpen, agentStatusOpen,
+    const attempt = { controller: new AbortController(), sidebarOpen, sidebarView,
       player: undefined as ReturnType<typeof replayPlayer> | undefined };
     const revision = viewRevision.current;
     replaySession.current = attempt;
@@ -823,8 +826,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
         if (current()) setReplayView((view) => view && { ...view, status });
       });
       setHistoryOpen(false);
-      setAgentStatusOpen(false);
-      setConversationOpen(!window.matchMedia("(max-width: 850px)").matches);
+      setSidebarView("conversation");
+      setSidebarOpen(!window.matchMedia("(max-width: 850px)").matches);
       follow.current = true;
       focusQuestion.current = false;
       setReplayView({ chat: { turns: [] }, pass: 1, status: "playing" });
@@ -848,8 +851,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     setReplayLoading(false);
     setReplayError("");
     if (!attempt) return;
-    setConversationOpen(attempt.conversationOpen);
-    setAgentStatusOpen(attempt.agentStatusOpen);
+    setSidebarOpen(attempt.sidebarOpen);
+    setSidebarView(attempt.sidebarView);
     if (focus) window.requestAnimationFrame(() => replayToggle.current?.focus());
   }
 
@@ -901,11 +904,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     setSelectedNode(undefined);
     setExperienceFocus(undefined);
     setSimulationErrors(new Map());
-    setConversationOpen(true);
+    setSidebarOpen(true);
     setDraft("");
     setAnswerError("");
     setActiveInteraction(undefined);
-    setAgentStatusOpen(false);
+    setSidebarView("conversation");
     follow.current = true;
     replaceActiveConversation(conversation.id);
   }
@@ -1072,7 +1075,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           if ((!answering || update.message) && selection) clearPendingModel(update.conversationId, selection);
           replaceActiveConversation(update.conversationId);
         }
-        if (update.type === "run.error" && openOnError) setConversationOpen(true);
+        if (update.type === "run.error" && openOnError) setSidebarOpen(true);
         dispatch({ type: "event", id: turnId, event: update });
       }, "/api/probe", accountId);
     } catch (error) {
@@ -1088,7 +1091,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
         setLoadError("连接中断，正在找回已保存的进度…");
       } else if (!request.stopRequested && answering) setAnswerError(message);
       else if (!request.stopRequested) {
-        if (openOnError) setConversationOpen(true);
+        if (openOnError) setSidebarOpen(true);
         dispatch({ type: "event", id, event: { type: "run.error", error: {
           code: "request_unconfirmed", message,
         } } });
@@ -1153,7 +1156,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     const id = ++nextTurn.current;
     follow.current = true;
     setLoadError("");
-    setConversationOpen(true);
+    setSidebarOpen(true);
     dispatch({ type: "submit", id, message });
     await streamTurn(id, {
       message, conversationId: chat.conversationId, modelId: model.id, reasoningLevel: reasoningLevel ?? undefined, nodeId,
@@ -1171,8 +1174,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
 
   function focusExperience(focus: { nodeId: string; experienceId: string }) {
     setExperienceFocus(focus);
-    setConversationOpen(true);
-    setAgentStatusOpen(false);
+    setSidebarOpen(true);
+    setSidebarView("conversation");
     void simulationRequest(focus.experienceId, "compare", focus);
   }
 
@@ -1221,26 +1224,29 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   function selectNode(id: string) {
     setSelectedNode(id);
     if (id === questionNode) showQuestion();
-    else {
-      setConversationOpen(false);
-      setAgentStatusOpen(false);
-    }
+    else setSidebarOpen(false);
   }
 
   function showQuestion() {
     if (!waiting) return;
-    setAgentStatusOpen(false);
+    setSidebarView("conversation");
     if (!waiting.canvasQuestionId) {
       focusQuestion.current = true;
-      setConversationOpen(true);
+      setSidebarOpen(true);
     } else if (window.matchMedia("(max-width: 850px)").matches) {
-      setConversationOpen(false);
+      setSidebarOpen(false);
     }
     setQuestionJump((count) => count + 1);
   }
 
-  function closeConversation() {
-    setConversationOpen(false);
+  function collapseSidebar() {
+    if (!inResearch) {
+      setSidebarView("conversation");
+      setSidebarOpen(false);
+      agentStatusToggle.current?.focus();
+      return;
+    }
+    setSidebarOpen(false);
     window.requestAnimationFrame(() => conversationToggle.current?.focus());
   }
 
@@ -1259,15 +1265,10 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     setActiveInteraction(action.id);
     setAnswerError("");
     follow.current = true;
-    setAgentStatusOpen(false);
-    setConversationOpen(true);
+    setSidebarView("conversation");
+    setSidebarOpen(true);
     void streamTurn(latest.id, { conversationId: chat.conversationId, canvasAction: action,
       modelId: model?.id, reasoningLevel: reasoningLevel ?? undefined }, true);
-  }
-
-  function closeAgentStatus() {
-    setAgentStatusOpen(false);
-    agentStatusToggle.current?.focus();
   }
 
   function startOver(focus = true) {
@@ -1285,11 +1286,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     setSelectedNode(undefined);
     setExperienceFocus(undefined);
     setSimulationErrors(new Map());
-    setConversationOpen(false);
+    setSidebarOpen(false);
     setLoadError("");
     setAnswerError("");
     setActiveInteraction(undefined);
-    setAgentStatusOpen(false);
+    setSidebarView("conversation");
     setDraft("");
     nextTurn.current = 0;
     follow.current = true;
@@ -1308,9 +1309,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     <div className={inResearch ? `workbench canvas-workbench${cardResearch ? " experience-workbench" : ""}` : "workbench"} onKeyDown={(event) => {
       if (event.key !== "Escape") return;
       if (historyOpen) closeHistory();
-      else if (agentStatusOpen) closeAgentStatus();
+      else if (sidebarOpen) collapseSidebar();
       else if (readOnly) exitReplay();
-      else if (conversationOpen) closeConversation();
       else setSelectedNode(undefined);
     }}>
       <header className="workbench-header">
@@ -1322,7 +1322,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             aria-expanded={historyOpen} aria-controls="research-history" aria-label="探索记录" title="探索记录" onClick={() => {
               if (historyOpen) closeHistory();
               else {
-                setAgentStatusOpen(false);
                 setHistoryOpen(true);
                 void refreshHistory();
               }
@@ -1343,7 +1342,13 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           </button>}
           <button className="toolbar-button agent-status-toggle" type="button" ref={agentStatusToggle} aria-expanded={agentStatusOpen}
             aria-controls="agent-status-panel" aria-label="Agent 状态" title="Agent 状态"
-            onClick={() => setAgentStatusOpen((open) => !open)}>
+            onClick={() => {
+              if (agentStatusOpen) setSidebarView("conversation");
+              else {
+                setSidebarView("agent");
+                setSidebarOpen(true);
+              }
+            }}>
             <Icon name="trace" /> <span>Agent 状态</span>
           </button>
           {!connected && <span className="offline-label" role="status">{checkingConnection ? "正在连接" : sessionExpired ? "登录已失效" : "连接未确认"}</span>}
@@ -1377,25 +1382,27 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             onExperience={focusExperience} />}
           {inResearch && !simulation && !cardResearch && <IdeaCanvas key={chat.conversationId ?? "new"} canvas={canvas}
             selected={selected} questionNode={questionNode} running={pending} onSelect={selectNode} />}
-          {inResearch && !simulation && !cardResearch && selected && !conversationOpen && !agentStatusOpen && <CanvasDetail canvas={canvas} selected={selected}
+          {inResearch && !simulation && !cardResearch && selected && !sidebarOpen && <CanvasDetail canvas={canvas} selected={selected}
             busy={pending || Boolean(waiting) || !canSend || opening || !chat.conversationId}
             onClose={() => setSelectedNode(undefined)} onSelect={selectNode}
             onFollow={(id, title) => { void startTurn(`沿「${title}」继续研究。`, id); }} />}
-          {inResearch && !conversationOpen && !agentStatusOpen && <aside className="conversation-rail" aria-label="已收起的研究对话">
+          {inResearch && <aside className="conversation-rail" aria-label="已收起的侧栏"
+            data-collapsed={sidebarOpen ? "true" : undefined}
+            inert={sidebarOpen} aria-hidden={sidebarOpen || undefined}>
             <button type="button" ref={conversationToggle} aria-controls="research-conversation" aria-expanded={false}
-              aria-label={waiting ? "展开研究对话，有待回答的问题" : "展开研究对话"} onClick={() => {
+              aria-label={waiting ? "展开侧栏，有待回答的问题" : "展开侧栏"} onClick={() => {
                 if (waiting && !waiting.canvasQuestionId) showQuestion();
                 else {
-                  setConversationOpen(true);
+                  setSidebarOpen(true);
                   window.requestAnimationFrame(() => conversationCollapse.current?.focus());
                 }
               }}>
               <span className="conversation-rail-chevron"><Icon name="chevron" size={15} /></span>
-              <span>{cardResearch ? "探索对话" : simulation ? "主对话" : "研究对话"}</span>
+              <span>{agentStatusOpen ? "Agent 状态" : cardResearch ? "探索对话" : simulation ? "主对话" : "研究对话"}</span>
               {waiting && <span className="conversation-rail-waiting">待回答</span>}
             </button>
           </aside>}
-          <WorkspaceSidebar isSidebar={inResearch || agentStatusOpen} hidden={inResearch && !conversationOpen && !agentStatusOpen}>
+          <WorkspaceSidebar isSidebar={inResearch || agentStatusOpen} hidden={inResearch && !sidebarOpen}>
           {(inResearch || agentStatusOpen) && <header className="panel-heading workspace-sidebar-heading">
             <div>
               <h2 id="workspace-sidebar-heading">{agentStatusOpen ? "Agent 状态" : cardResearch ? "探索对话" : experience ? "相似经历" : legacyResearch ? "研究对话" : "主对话"}</h2>
@@ -1403,14 +1410,14 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             </div>
             <div className="workspace-sidebar-actions">
               {!agentStatusOpen && experience && <button type="button" className="text-button" onClick={() => setExperienceFocus(undefined)}>返回主对话</button>}
-              <button type="button" className="icon-button sidebar-collapse" ref={agentStatusOpen ? undefined : conversationCollapse}
-                aria-label={agentStatusOpen ? "收起 Agent 状态" : "收起侧栏"} aria-expanded
+              <button type="button" className="icon-button sidebar-collapse" ref={conversationCollapse}
+                aria-label={inResearch ? "收起侧栏" : "关闭 Agent 状态"} aria-expanded
                 aria-controls={agentStatusOpen ? "agent-status-panel" : "research-conversation"}
-                onClick={agentStatusOpen ? closeAgentStatus : closeConversation}><Icon name="chevron" size={17} /></button>
+                onClick={collapseSidebar}><Icon name="chevron" size={17} /></button>
             </div>
           </header>}
           <section className={inResearch ? "conversation canvas-conversation" : "conversation is-empty"}
-            id="research-conversation" aria-label="研究对话" hidden={agentStatusOpen || (inResearch && !conversationOpen)}>
+            id="research-conversation" aria-label="研究对话" hidden={agentStatusOpen}>
           {experience && experienceFocus ? <ExperiencePanel experience={experience}
             pending={simulationPending.has(experience.id)} error={simulationErrors.get(experience.id)}
             onRetry={() => { void simulationRequest(experience.id, "compare", experienceFocus); }} /> : <>

@@ -114,8 +114,12 @@ export function WorkspaceSidebar({ isSidebar, hidden, children }: {
     rememberSidebarWidth(adjusted);
   }
 
+  const collapsed = isSidebar && hidden;
   return <div ref={sidebar} id={isSidebar ? "workspace-sidebar" : undefined}
-    className={isSidebar ? "workspace-sidebar" : "workspace-conversation-home"} hidden={hidden}
+    className={isSidebar ? "workspace-sidebar" : "workspace-conversation-home"}
+    data-collapsed={collapsed ? "true" : undefined}
+    data-resizing={dragging ? "true" : undefined}
+    inert={collapsed} aria-hidden={collapsed || undefined}
     style={width === undefined ? undefined : { "--sidebar-preferred-width": `${width}px` } as CSSProperties}>
     {isSidebar && <div className="workspace-sidebar-resizer" data-dragging={dragging}
       role="separator" tabIndex={0} aria-label="调整侧栏宽度" aria-orientation="vertical" aria-controls="workspace-sidebar"
