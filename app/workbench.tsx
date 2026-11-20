@@ -29,7 +29,8 @@ import { ModelDraftRows, ModelInlineCall, modelDraftActivity } from "./model-cal
 import { CallDisclosure, Disclosure } from "./disclosure";
 import { WorkspaceSidebar } from "./workspace-sidebar";
 import type { ExperienceCollection, ExperienceDraftPath } from "@/lib/experiences";
-import type { CanvasAction } from "@/lib/canvas-interactions";
+import { emptyQuestionDraft, questionDraftKey, type CanvasAction, type CanvasQuestion, type QuestionDraft } from "@/lib/canvas-interactions";
+import { ConversationQuestion } from "./conversation-question";
 
 const simulationRequestTimeoutMs = 210_000;
 
@@ -147,6 +148,17 @@ function visibleDraftPaths(chat: Chat) {
   return Object.values(chat.draftPaths).flat().map((path) => ({ ...path,
     people: path.people.filter(({ sourceRef }) => sourceRef && refs.has(sourceRef)),
   }));
+}
+
+function turnCanvasQuestions(entries: Turn["entries"]) {
+  const found = new Map<string, { key: string; canvasId?: string; question: string }>();
+  for (const entry of entries) {
+    if (entry.kind !== "tool") continue;
+    for (const item of writtenCanvasQuestions(entry)) {
+      found.set(item.canvasId ?? item.key, item);
+    }
+  }
+  return Array.from(found.values());
 }
 
 function reduceChat(chat: Chat, action: Action): Chat {
@@ -563,6 +575,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const [activeInteraction, setActiveInteraction] = useState<string>();
   const [streaming, setStreaming] = useState(false);
   const [answerSubmitting, setAnswerSubmitting] = useState(false);
+  const [questionDrafts, setQuestionDrafts] = useState<Record<string, QuestionDraft>>({});
   const [stopping, setStopping] = useState(false);
   const [remoteRunning, setRemoteRunning] = useState(false);
   const [selectedNode, setSelectedNode] = useState<string>();
@@ -1271,6 +1284,14 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       modelId: model?.id, reasoningLevel: reasoningLevel ?? undefined }, true);
   }
 
+  function questionDraftFor(question: CanvasQuestion) {
+    return questionDrafts[questionDraftKey(question)] ?? emptyQuestionDraft;
+  }
+
+  function updateQuestionDraft(question: CanvasQuestion, next: QuestionDraft) {
+    setQuestionDrafts((previous) => ({ ...previous, [questionDraftKey(question)]: next }));
+  }
+
   function startOver(focus = true) {
     exitReplay(false);
     cancelCurrentRequests();
@@ -1289,6 +1310,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     setSidebarOpen(false);
     setLoadError("");
     setAnswerError("");
+    setQuestionDrafts({});
     setActiveInteraction(undefined);
     setSidebarView("conversation");
     setDraft("");
@@ -1370,6 +1392,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
               canInteract={!readOnly && !busy && (waiting?.canvasQuestionId ? connected : canSend)}
               activeInteraction={replayView ? replayView.answer?.interactionId : activeInteraction}
               interactionError={replayView ? "" : answerError} submitting={replayView ? Boolean(replayView.answer) : answerSubmitting}
+              questionDraft={questionDraftFor} onQuestionDraft={updateQuestionDraft}
               onSubmit={submitCanvasAction} onSkip={() => answerQuestions({})} />
             {(liveChat.hasReplay || replayView) && <ReplayControls
               session={replayView && replay ? { player: replay, status: replayView.status } : undefined}
@@ -1431,7 +1454,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                 const last = turn.entries.at(-1);
                 const reply = turn.status === "done" && last?.kind === "assistant" ? last : undefined;
                 const process = reply ? turn.entries.slice(0, -1) : turn.entries;
-                const canvasQuestions = process.flatMap((entry) => entry.kind === "tool" ? writtenCanvasQuestions(entry) : []);
+                const canvasQuestions = turnCanvasQuestions(process);
                 const ended = turn.status !== "running" && turn.status !== "waiting";
                 const showSummary = ended && process.some((entry) => entry.kind !== "model" || entry.error || modelThought(entry));
                 const entries = process.map((entry, index) => {
@@ -1455,10 +1478,19 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                       {entries.length > 0 && <ConversationProcess showSummary={showSummary} elapsedMs={turn.elapsedMs}>
                         {entries}
                       </ConversationProcess>}
-                      {canvasQuestions.map(({ id, question }) =>
-                        <p key={id} className="assistant-message canvas-question-message">{question}</p>)}
                       {reply && <AssistantMessage text={reply.text} />}
                       {cardResearch && <ModelDraftRows drafts={turn === latest ? liveDrafts : undefined} />}
+                      {canvasQuestions.map(({ key, canvasId, question }) => {
+                        const prompt = canvasId ? experiences?.questions?.find((item) => item.id === canvasId) : undefined;
+                        if (!prompt) return <p key={key} className="assistant-message canvas-question-message">{question}</p>;
+                        const submittedHere = !replayView && answerSubmitting && activeInteraction === prompt.id;
+                        return <ConversationQuestion key={key} question={prompt}
+                          draft={questionDraftFor(prompt)} onDraftChange={(next) => updateQuestionDraft(prompt, next)}
+                          submitting={submittedHere}
+                          disabled={readOnly || !connected || busy}
+                          error={!replayView && activeInteraction === prompt.id ? answerError : ""}
+                          onSubmit={submitCanvasAction} />;
+                      })}
                       {turn.status === "running" && !(turn === latest && (liveDrafts || isThinking)) && (
                         pending || simulationOpening ? <p className="working" role="status"><span />
                           {turn === latest && preparingTool ? "正在准备工具调用" : "正在处理"}</p>

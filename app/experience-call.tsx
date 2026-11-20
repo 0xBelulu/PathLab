@@ -19,7 +19,7 @@ function list(value: unknown): unknown[] { return Array.isArray(value) ? value :
 export function writtenCanvasQuestions(call: ToolCall) {
   const output = record(call.output);
   if (call.name === "ask_canvas_question" && typeof output?.question === "string") {
-    return [{ id: call.id, question: output.question }];
+    return [{ key: call.id, canvasId: undefined, question: output.question }];
   }
   if (call.name !== "edit_experiences") return [];
   const questions = new Map<string, string>();
@@ -31,7 +31,7 @@ export function writtenCanvasQuestions(call: ToolCall) {
       questions.set(row.id, row.label);
     }
   }
-  return Array.from(questions, ([id, question]) => ({ id: `${call.id}/${id}`, question }));
+  return Array.from(questions, ([id, question]) => ({ key: `${call.id}/${id}`, canvasId: id, question }));
 }
 
 function changeRows(call: ToolCall, ended: boolean): ChangeRow[] {

@@ -3,6 +3,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { experienceName, experiencePersonKey, type Experience, type ExperienceBlockRef, type ExperienceCollection, type ExperienceDraftPath,
   type ExperienceDraftPerson, type ExperienceGender, type ExperienceGroup } from "@/lib/experiences";
+import type { CanvasQuestion, QuestionDraft } from "@/lib/canvas-interactions";
 import { CanvasExperimentCard, CanvasQuestionCard, type CanvasInteractionProps } from "./canvas-interactions";
 import { Icon } from "./icons";
 
@@ -233,11 +234,14 @@ function ExperienceDetail({ item, onBack, headingRef }: {
 
 export function ExperienceGallery({
   collection, draftPaths, draftedTitles, snapshot, paused, running, failed, canInteract, waitingQuestion, questionJump, activeInteraction, interactionError, submitting, onSubmit, onSkip,
+  questionDraft, onQuestionDraft,
 }: {
   collection: ExperienceCollection; running: boolean; failed: boolean; canInteract: boolean;
   draftPaths?: ExperienceDraftPath[]; draftedTitles?: Record<string, string>; snapshot?: boolean; paused?: boolean;
   waitingQuestion?: string; questionJump: number; activeInteraction?: string; interactionError: string; submitting: boolean;
   onSubmit: CanvasInteractionProps["onSubmit"]; onSkip: () => void;
+  questionDraft?: (question: CanvasQuestion) => QuestionDraft;
+  onQuestionDraft?: (question: CanvasQuestion, draft: QuestionDraft) => void;
 }) {
   const [groupId, setGroupId] = useState<string>();
   const [personId, setPersonId] = useState<string>();
@@ -293,6 +297,8 @@ export function ExperienceGallery({
   for (const question of questions) {
     const ref = `question:${question.id}` as const;
     blocks.set(ref, <CanvasQuestionCard key={ref} question={question} {...interactionProps(question.id)}
+      draft={questionDraft?.(question)}
+      onDraftChange={onQuestionDraft ? (draft) => onQuestionDraft(question, draft) : undefined}
       onSkip={waitingQuestion === question.id ? onSkip : undefined} />);
   }
   groups.forEach((category, index) => {

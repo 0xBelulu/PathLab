@@ -32,6 +32,22 @@ export type CanvasAction = { id: string; version: number } & (
   | { type: "share_experiment"; values: Record<string, number> }
 );
 
+export type QuestionDraft = { choices: string[]; custom: string };
+export const emptyQuestionDraft: QuestionDraft = { choices: [], custom: "" };
+
+export function questionDraftKey(question: Pick<CanvasQuestion, "id" | "version">) {
+  return question.id + "@" + question.version;
+}
+
+export function answerFromDraft(question: UserQuestion, draft: QuestionDraft): QuestionAnswer | undefined {
+  const custom = draft.custom.trim();
+  if (question.type === "text") return custom || undefined;
+  const choices = draft.choices.filter((choice) => question.options.includes(choice));
+  if (custom) return { choices: question.type === "single_choice" ? [] : choices, custom };
+  if (question.type === "single_choice") return choices[0] || undefined;
+  return choices.length ? choices : undefined;
+}
+
 export function formatQuestionAnswer(answer: NonNullable<QuestionAnswer>) {
   if (typeof answer === "string") return answer;
   return (Array.isArray(answer) ? answer : [...answer.choices, answer.custom]).join("、");

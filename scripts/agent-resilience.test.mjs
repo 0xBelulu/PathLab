@@ -41,6 +41,7 @@ const { api, readProbe } = require("../app/client-api.ts");
 const localHistory = require("../app/local-history.ts");
 const { Workbench, InlineCall } = require("../app/workbench.tsx");
 const { writtenCanvasQuestions } = require("../app/experience-call.tsx");
+const { ConversationQuestion } = require("../app/conversation-question.tsx");
 const { ModelDraftRows, modelDraftActivity } = require("../app/model-call.tsx");
 const { ExperienceGallery, experienceAvatar } = require("../app/experience-gallery.tsx");
 const { AgentStatus } = require("../app/trace-inspector.tsx");
@@ -537,9 +538,40 @@ test("conversation shows successful question writes and reads archived question 
     { ...question, id: "skipped", status: "skipped", label: "未保存的题" },
     { ...question, id: "unchanged", operation: "update", fields: [], label: "重复的题" },
   ] } };
-  assert.deepEqual(writtenCanvasQuestions(call), [{ id: "edit/saved", question: "准备哪天出发？" }]);
+  assert.deepEqual(writtenCanvasQuestions(call), [{ key: "edit/saved", canvasId: "saved", question: "准备哪天出发？" }]);
   assert.deepEqual(writtenCanvasQuestions({ id: "older", name: "ask_canvas_question", output: { question: "原先存的题" } }),
-    [{ id: "older", question: "原先存的题" }]);
+    [{ key: "older", canvasId: undefined, question: "原先存的题" }]);
+});
+
+test("shared question drafts compose the same answers for canvas and conversation", () => {
+  const { answerFromDraft, emptyQuestionDraft, questionDraftKey } = require("../lib/canvas-interactions.ts");
+  const single = { id: "q1", question: "去哪？", type: "single_choice", options: ["A", "B"], version: 2 };
+  assert.equal(questionDraftKey(single), "q1@2");
+  assert.equal(answerFromDraft(single, emptyQuestionDraft), undefined);
+  assert.equal(answerFromDraft(single, { choices: ["B"], custom: "" }), "B");
+  assert.deepEqual(answerFromDraft(single, { choices: ["B"], custom: " 自己写 " }), { choices: [], custom: "自己写" });
+  const multiple = { ...single, type: "multiple_choice" };
+  assert.deepEqual(answerFromDraft(multiple, { choices: ["A", "B"], custom: "" }), ["A", "B"]);
+  assert.deepEqual(answerFromDraft(multiple, { choices: ["A"], custom: "补充" }), { choices: ["A"], custom: "补充" });
+  const text = { id: "q2", question: "说说", type: "text", version: 1 };
+  assert.equal(answerFromDraft(text, { choices: [], custom: "  " }), undefined);
+  assert.equal(answerFromDraft(text, { choices: [], custom: "好" }), "好");
+});
+
+test("conversation question keeps options behind a collapsed head and shows a saved answer", () => {
+  const question = { id: "q1", version: 1, question: "读完这三年，你最想拿到的是哪一样？", type: "single_choice", options: ["A", "B"] };
+  const base = { question, draft: { choices: [], custom: "" }, onDraftChange() {}, submitting: false, disabled: false, error: "", onSubmit() {} };
+  const markup = renderToStaticMarkup(React.createElement(ConversationQuestion, base));
+  assert.match(markup, /留给你的问题/);
+  assert.match(markup, /aria-expanded="false"/);
+  assert.match(markup, /class="disclosure-panel"/);
+  assert.match(markup, /data-open="false"/);
+  assert.match(markup, /提交回答/);
+  assert.match(markup, /type="radio"/);
+  const answered = renderToStaticMarkup(React.createElement(ConversationQuestion, { ...base, question: { ...question, answer: "B" } }));
+  assert.match(answered, /已提交/);
+  assert.match(answered, />B</);
+  assert.doesNotMatch(answered, /type="radio"/);
 });
 
 test("card reads and empty searches have readable previews while the inspector keeps full data", () => {

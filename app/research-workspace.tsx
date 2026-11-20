@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { ConversationSummary } from "@/lib/probe-events";
 import type { PendingQuestions, QuestionAnswer, QuestionAnswers } from "@/lib/research-document";
+import type { QuestionDraft } from "@/lib/canvas-interactions";
 import { Icon } from "./icons";
 
 export function safeLink(value: unknown): string | undefined {
@@ -15,21 +16,70 @@ export function safeLink(value: unknown): string | undefined {
   }
 }
 
-export function QuestionsForm({ pending, error, submitting, disabled = false, onAnswer, canvas = false, onSkip }: {
+export function QuestionsForm({ pending, error, submitting, disabled = false, onAnswer, canvas = false, onSkip, draft, onDraftChange }: {
   pending: PendingQuestions; error: string; submitting: boolean; disabled?: boolean; onAnswer: (answers: QuestionAnswers) => void;
   canvas?: boolean; onSkip?: () => void;
+  draft?: QuestionDraft; onDraftChange?: (draft: QuestionDraft) => void;
 }) {
   const namePrefix = useId();
   const [values, setValues] = useState(() => new Map<string, string | string[]>());
   const [custom, setCustom] = useState(() => new Map<string, string>());
+  const controlled = draft !== undefined && onDraftChange !== undefined && pending.questions.length === 1;
+  const controlledId = controlled ? pending.questions[0].id : undefined;
 
-  function update(id: string, value: string | string[]) {
-    setValues((previous) => new Map(previous).set(id, value));
+  function valueFor(id: string, type: PendingQuestions["questions"][number]["type"]): string | string[] | undefined {
+    if (controlled && controlledId === id) {
+      if (type === "text") return draft!.custom;
+      return type === "single_choice" ? draft!.choices[0] ?? "" : draft!.choices;
+    }
+    return values.get(id);
+  }
+
+  function customFor(id: string) {
+    if (controlled && controlledId === id) return draft!.custom;
+    return custom.get(id) ?? "";
+  }
+
+  function setText(id: string, text: string) {
+    if (controlled && controlledId === id) {
+      onDraftChange!({ ...draft!, custom: text });
+      return;
+    }
+    setValues((previous) => new Map(previous).set(id, text));
+  }
+
+  function setChoice(id: string, option: string, checked?: boolean) {
+    if (controlled && controlledId === id) {
+      if (checked === undefined) {
+        onDraftChange!({ choices: [option], custom: "" });
+        return;
+      }
+      const choices = checked ? [...draft!.choices, option] : draft!.choices.filter((choice) => choice !== option);
+      onDraftChange!({ ...draft!, choices });
+      return;
+    }
+    if (checked === undefined) {
+      setValues((previous) => new Map(previous).set(id, option));
+      setCustom((previous) => new Map(previous).set(id, ""));
+      return;
+    }
+    const currentValue = values.get(id);
+    const current = Array.isArray(currentValue) ? currentValue : [];
+    setValues((previous) => new Map(previous).set(id, checked ? [...current, option] : current.filter((choice) => choice !== option)));
+  }
+
+  function setCustomText(id: string, text: string, single: boolean) {
+    if (controlled && controlledId === id) {
+      onDraftChange!({ choices: single && text.trim() ? [] : draft!.choices, custom: text });
+      return;
+    }
+    if (single && text.trim()) setValues((previous) => new Map(previous).set(id, ""));
+    setCustom((previous) => new Map(previous).set(id, text));
   }
 
   function answerFor(id: string, type: PendingQuestions["questions"][number]["type"]): QuestionAnswer | undefined {
-    const value = values.get(id);
-    const text = custom.get(id)?.trim();
+    const value = valueFor(id, type);
+    const text = customFor(id).trim();
     if (type !== "text" && text) return { choices: Array.isArray(value) ? value : [], custom: text };
     if (typeof value === "string") return value.trim() || undefined;
     return value?.length ? value : undefined;
@@ -47,39 +97,30 @@ export function QuestionsForm({ pending, error, submitting, disabled = false, on
   }
 
   const fields = pending.questions.map((item) => {
-    const value = values.get(item.id);
+    const value = valueFor(item.id, item.type);
     return (
       <fieldset key={item.id} disabled={submitting || disabled} className="research-question">
         <legend>{item.question}</legend>
         {item.type === "text" ? <textarea
           aria-label={item.question} value={typeof value === "string" ? value : ""}
           placeholder="填写你的回答，也可暂时留空" maxLength={500} rows={2}
-          onChange={(event) => update(item.id, event.target.value)} />
+          onChange={(event) => setText(item.id, event.target.value)} />
           : <>
             {item.type === "multiple_choice" && <p className="question-hint">可多选</p>}
             <div className="question-options">
               {item.options.map((option) => <label key={option} className="question-option">
                 {item.type === "single_choice"
                   ? <input type="radio" name={`${namePrefix}-${item.id}`} value={option}
-                    checked={value === option} onChange={() => {
-                      update(item.id, option);
-                      setCustom((previous) => new Map(previous).set(item.id, ""));
-                    }} />
+                    checked={value === option} onChange={() => setChoice(item.id, option)} />
                   : <input type="checkbox" name={`question-${item.id}`} value={option}
-                    checked={Array.isArray(value) && value.includes(option)} onChange={(event) => {
-                      const current = Array.isArray(value) ? value : [];
-                      update(item.id, event.target.checked ? [...current, option] : current.filter((entry) => entry !== option));
-                    }} />}
+                    checked={Array.isArray(value) && value.includes(option)}
+                    onChange={(event) => setChoice(item.id, option, event.target.checked)} />}
                 <span>{option}</span>
               </label>)}
             </div>
             <textarea aria-label={`自定义回答 · ${item.question}`} className="question-custom"
-              placeholder="补充自己的回答" maxLength={500} rows={canvas ? 1 : 2} value={custom.get(item.id) ?? ""}
-              onChange={(event) => {
-                const text = event.target.value;
-                if (item.type === "single_choice" && text.trim()) update(item.id, "");
-                setCustom((previous) => new Map(previous).set(item.id, text));
-              }} />
+              placeholder="补充自己的回答" maxLength={500} rows={canvas ? 1 : 2} value={customFor(item.id)}
+              onChange={(event) => setCustomText(item.id, event.target.value, item.type === "single_choice")} />
           </>}
       </fieldset>
     );

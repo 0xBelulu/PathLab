@@ -1,0 +1,1224 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>问题交接 · 视觉小样</title>
+<style>
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("../app/fonts/instrument-sans-var.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("../app/fonts/instrument-serif.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Plex Mono";
+  src: url("../app/fonts/ibm-plex-mono-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --font-sans: "Instrument Sans", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --font-serif-cn: "Instrument Serif", "Songti SC", "Noto Serif SC", "Source Han Serif SC", "SimSun", Georgia, serif;
+  --font-mono: "Plex Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+
+  --paper: #f6f3ec;
+  --paper-raised: #fffdf8;
+  --paper-sunken: #efebe2;
+  --paper-deep: #e7e1d6;
+  --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --ink: #1d1c1a;
+  --ink-soft: #4c4943;
+  --ink-faint: #6e6a62;
+  --ink-ghost: #9a958b;
+  --line: #ddd7cb;
+  --line-strong: #c7c0b2;
+  --accent: #b3222a;
+  --accent-deep: #8e1820;
+  --amber: #9c722c;
+  --sage: #5c6a59;
+  --paper-ink: #3f352a;
+  --paper-pencil: #4e604a;
+  --paper-rule: #9a866146;
+  --paper-shadow-rest: 1px 3px 0 -1px #c8bead80, 0 9px 18px -14px #4e433b80;
+
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --dur-1: 130ms;
+  --dur-2: 220ms;
+  --dur-3: 380ms;
+  --disclosure-duration: 300ms;
+  --disclosure-ease: cubic-bezier(.25, .65, .35, 1);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+}
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  opacity: .026;
+  background-image: var(--paper-grain);
+  background-size: 180px 180px;
+}
+h1, h2, h3, p { margin: 0; }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; border: 0; background: none; padding: 0; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+::selection { background: #efd2ce; }
+
+.page {
+  width: min(1200px, calc(100% - 64px));
+  margin: 0 auto;
+  padding: 64px 0 80px;
+}
+.kicker {
+  color: var(--accent);
+  font: 500 10px/1.4 var(--font-mono);
+  letter-spacing: .18em;
+  text-transform: uppercase;
+}
+.page-head h1 {
+  max-width: 22em;
+  margin-top: 14px;
+  font: 600 clamp(30px, 3.4vw, 42px)/1.32 var(--font-serif-cn);
+  letter-spacing: -.035em;
+}
+.page-head .lede {
+  max-width: 40em;
+  margin-top: 14px;
+  color: var(--ink-faint);
+  font-size: 13.5px;
+  line-height: 1.95;
+}
+.rules {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  margin-top: 34px;
+  border: 1px solid var(--line);
+  background: var(--line);
+}
+.rules > div { padding: 15px 18px 16px; background: var(--paper-raised); }
+.rule-num { display: block; color: var(--ink-ghost); font: 9px/1 var(--font-mono); letter-spacing: .12em; }
+.rules b { display: block; margin-top: 7px; font-size: 12px; font-weight: 600; letter-spacing: .02em; }
+.rules p { margin-top: 3px; color: var(--ink-faint); font-size: 11.5px; line-height: 1.7; }
+
+.specs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 40px 34px;
+  margin-top: 58px;
+}
+.spec { display: flex; flex-direction: column; min-width: 0; }
+.spec-head { min-height: 154px; padding-bottom: 14px; }
+.spec-kicker { color: var(--ink-ghost); font: 9px/1 var(--font-mono); letter-spacing: .16em; text-transform: uppercase; }
+.spec-head h2 {
+  margin-top: 9px;
+  font: 600 20px/1.4 var(--font-serif-cn);
+  letter-spacing: -.02em;
+}
+.spec-head > p:last-child {
+  margin-top: 7px;
+  color: var(--ink-faint);
+  font-size: 11.5px;
+  line-height: 1.85;
+}
+.spec-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 9px;
+}
+.tools-label { color: var(--ink-ghost); font: 8.5px/1 var(--font-mono); letter-spacing: .14em; text-transform: uppercase; }
+.seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 999px; background: #f1ede4; }
+.seg button {
+  padding: 3px 9px;
+  border-radius: 999px;
+  color: var(--ink-faint);
+  font-size: 10px;
+  line-height: 1.5;
+  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper-raised); }
+
+.frame {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: 0 1px 2px rgb(45 38 28 / .04), 0 24px 50px -40px rgb(45 38 28 / .4);
+}
+.frame-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 37px;
+  padding: 0 13px;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper-raised);
+  color: var(--ink-faint);
+  font-size: 11px;
+}
+.frame-bar .bar-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--sage); }
+.frame-bar .bar-collapse { display: inline-flex; margin-left: auto; color: var(--ink-ghost); }
+.frame-scroll { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: 18px 20px 10px; }
+.frame-scroll::-webkit-scrollbar { width: 6px; }
+.frame-scroll::-webkit-scrollbar-thumb { border: 0; background: var(--line-strong); }
+.composer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+}
+.composer-field {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  height: 38px;
+  padding: 0 13px;
+  border: 1px solid var(--line);
+  border-radius: 19px;
+  background: var(--paper-raised);
+  color: var(--ink-ghost);
+  font-size: 12px;
+  box-shadow: inset 0 1px 2px rgb(45 38 28 / .03);
+}
+.composer-send {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+}
+.composer-send svg { width: 14px; height: 14px; }
+
+.turn { display: grid; gap: 16px; }
+.user-msg {
+  justify-self: end;
+  max-width: 86%;
+  padding: 8px 12px;
+  border: 1px solid #e2dcd0;
+  border-radius: 13px 13px 4px 13px;
+  background: linear-gradient(180deg, #efebe2, #eae5db);
+  font-size: 12.5px;
+  line-height: 1.7;
+  box-shadow: 0 1px 2px rgb(45 38 28 / .05);
+}
+.reply { display: grid; gap: 13px; min-width: 0; }
+.reply p { font-size: 13.4px; line-height: 1.88; color: #2a2825; }
+.reply p strong { font-weight: 600; }
+
+.process-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 7px;
+  border-radius: 8px;
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  text-align: left;
+  transition: background var(--dur-1) var(--ease-out);
+}
+.process-row:hover { background: var(--paper-sunken); }
+.icon-box {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper-raised);
+  color: var(--ink-faint);
+}
+.icon-box svg { width: 12px; height: 12px; }
+.process-name { color: var(--ink); font-weight: 600; letter-spacing: -.01em; }
+.process-meta { margin-left: auto; color: var(--ink-faint); font-size: 10.5px; white-space: nowrap; }
+.chev { display: inline-flex; flex: none; color: var(--ink-ghost); transition: transform var(--disclosure-duration) var(--disclosure-ease); }
+.chev svg { width: 11px; height: 11px; }
+[aria-expanded="true"] > .chev, [aria-expanded="true"] .chev { transform: rotate(90deg); }
+.process-body {
+  margin: 2px 0 2px 18px;
+  padding: 7px 0 5px 13px;
+  border-left: 2px solid var(--line);
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.85;
+}
+
+.disclosure {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows var(--disclosure-duration) var(--disclosure-ease), opacity var(--disclosure-duration) var(--disclosure-ease);
+}
+.disclosure[data-open="true"] { grid-template-rows: 1fr; opacity: 1; }
+.disclosure > .clip { min-height: 0; overflow: hidden; }
+
+/* ---------- shared question parts ---------- */
+.qblock { min-width: 0; }
+.q-head {
+  display: grid;
+  width: 100%;
+  gap: 4px;
+  padding: 5px 7px 7px;
+  border-radius: 9px;
+  text-align: left;
+  transition: background var(--dur-1) var(--ease-out);
+}
+.q-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.q-name { color: var(--ink); font-size: 12px; font-weight: 600; letter-spacing: -.01em; }
+.chip {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 6px;
+  border: 1px solid #d6cfbe;
+  border-radius: 999px;
+  color: var(--ink-ghost);
+  font-size: 9px;
+  letter-spacing: .04em;
+  white-space: nowrap;
+}
+.status { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; color: var(--ink-faint); font-size: 9.5px; white-space: nowrap; }
+.status i { width: 5px; height: 5px; border-radius: 50%; background: var(--amber); }
+.q-question {
+  padding-left: 30px;
+  color: var(--paper-ink);
+  font: 600 15.5px/1.55 var(--font-serif-cn);
+  letter-spacing: -.01em;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.q-preview-hint { padding-left: 30px; color: var(--ink-ghost); font-size: 9.5px; letter-spacing: .02em; }
+
+.qa-body {
+  margin: 2px 0 4px 18px;
+  padding: 8px 0 6px 13px;
+  border-left: 2px solid var(--line);
+}
+.opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 2px;
+  border-bottom: 1px solid #e8e2d6;
+  color: var(--ink-soft);
+  font-size: 12.2px;
+  line-height: 1.62;
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+.opt:last-of-type { border-bottom: 0; }
+.opt:hover { background: #73846710; }
+.opt input {
+  appearance: none;
+  display: grid;
+  place-content: center;
+  width: 13px;
+  height: 13px;
+  margin: 3px 0 0;
+  flex: none;
+  border: 1.4px solid #b8b1a1;
+  border-radius: 50%;
+  background: var(--paper-raised);
+  transition: border-color var(--dur-1) var(--ease-out);
+}
+.opt input::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--paper-pencil);
+  transform: scale(0);
+  transition: transform var(--dur-1) var(--ease-out);
+}
+.opt input:checked { border-color: var(--paper-pencil); }
+.opt input:checked::after { transform: scale(1); }
+.opt:has(:checked) { color: #3b5234; background: #73846716; }
+.opt span { min-width: 0; }
+.custom {
+  display: block;
+  width: 100%;
+  min-height: 30px;
+  margin-top: 8px;
+  padding: 5px 2px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 11.5px;
+  line-height: 1.6;
+  resize: none;
+  field-sizing: content;
+  transition: border-color var(--dur-1) var(--ease-out);
+}
+.custom::placeholder { color: var(--ink-ghost); }
+.custom:focus { outline: none; border-color: var(--paper-pencil); }
+.q-actions { display: flex; align-items: center; gap: 12px; margin-top: 11px; }
+.btn-answer {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 3px;
+  background: var(--paper-pencil);
+  color: #fdfbf3;
+  font-size: 11.5px;
+  font-weight: 560;
+  transition: background var(--dur-1) var(--ease-out), opacity var(--dur-1) var(--ease-out);
+}
+.btn-answer:hover:not(:disabled) { background: #3d5039; }
+.btn-answer:disabled { opacity: .4; cursor: not-allowed; }
+.btn-answer svg { width: 12px; height: 12px; }
+.btn-quiet {
+  padding: 3px 0;
+  color: var(--ink-faint);
+  font-size: 10.5px;
+  text-decoration: underline;
+  text-decoration-color: #c9c2b3;
+  text-underline-offset: 3px;
+}
+.btn-quiet:hover { color: var(--ink); text-decoration-color: currentColor; }
+.sync-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 2px;
+  color: var(--ink-ghost);
+  font-size: 9px;
+  letter-spacing: .02em;
+  transition: color var(--dur-2) var(--ease-out);
+}
+.sync-hint::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: #cfc8b8; transition: background var(--dur-2) var(--ease-out); }
+.sync-hint[data-active="true"] { color: var(--sage); }
+.sync-hint[data-active="true"]::before { background: var(--sage); }
+
+.q-done { display: none; padding: 2px 0 4px 30px; }
+.done-line { display: flex; align-items: center; gap: 6px; color: var(--sage); font-size: 10.5px; }
+.done-line svg { width: 12px; height: 12px; }
+.done-answer { margin-top: 5px; color: var(--paper-ink); font-size: 12.5px; line-height: 1.7; }
+.done-meta { margin-top: 4px; color: var(--ink-ghost); font-size: 9.5px; }
+.done-meta button { color: var(--ink-faint); font-size: 9.5px; text-decoration: underline; text-underline-offset: 2px; }
+.skipped-note { display: none; padding: 1px 0 3px 30px; color: var(--ink-ghost); font-size: 10px; }
+.skipped-note button { color: var(--ink-faint); text-decoration: underline; text-underline-offset: 2px; }
+
+.qblock[data-state="answered"] .qa-body,
+.qblock[data-state="answered"] .q-form { display: none; }
+.qblock[data-state="answered"] .q-done { display: block; }
+.qblock[data-state="answered"] .q-question { color: var(--ink-soft); }
+.qblock[data-state="answered"] .status i { background: var(--sage); }
+.qblock[data-state="answered"] .chip { display: none; }
+.qblock[data-state="skipped"] .disclosure { display: none; }
+.qblock[data-state="skipped"] .q-form { display: none; }
+.qblock[data-state="skipped"] .skipped-note { display: block; }
+.qblock[data-state="skipped"] .status i { background: var(--ink-ghost); }
+.icon-check { display: none; }
+.qblock[data-state="answered"] .icon-question { display: none; }
+.qblock[data-state="answered"] .icon-check { display: grid; color: var(--sage); }
+
+/* ---------- A ---------- */
+.q-a .q-head:hover { background: var(--paper-sunken); }
+.q-a[data-state="expanded"] .q-head { background: transparent; }
+.q-a .q-question { margin-top: 1px; }
+
+/* ---------- B ---------- */
+.q-b {
+  position: relative;
+  margin-top: 4px;
+  padding: 13px 15px 12px;
+  border: 1px solid var(--paper-rule);
+  border-radius: 2px;
+  background: linear-gradient(#fcf5e8df, #fcf5e8df), var(--paper-grain) #fcf5e8;
+  box-shadow: var(--paper-shadow-rest);
+}
+.q-b::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: 13px;
+  width: 40px;
+  height: 11px;
+  background: #c5ab7b78;
+  clip-path: polygon(1% 0, 97% 3%, 100% 91%, 2% 100%, 4% 56%);
+  transform: rotate(-10deg);
+  pointer-events: none;
+}
+.q-b .q-head { padding: 0; border-radius: 2px; }
+.q-b .q-head:hover { background: #f6ecd7; }
+.q-b .q-name { color: var(--paper-ink); }
+.q-b .chip { border-color: #d9cbb0; color: #8b8069; }
+.q-b .status { color: #8b8069; }
+.q-b .q-question { padding-left: 29px; margin-top: 7px; font-size: 16px; color: var(--paper-ink); }
+.q-b .q-preview-hint { padding-left: 29px; margin-top: 5px; color: #8b8069; }
+.q-b .qa-body { margin-left: 0; margin-top: 9px; padding: 9px 0 0; border-left: 0; border-top: 1px dashed #d9c9ab; }
+.q-b .opt { border-bottom-color: #e6d8be; }
+.q-b .opt:has(:checked) { background: #7384671c; }
+.q-b .custom { border-bottom-color: #d9cbb0; }
+.q-b .done-answer { color: var(--paper-ink); }
+.q-b .q-done { padding-left: 29px; }
+
+/* ---------- C ---------- */
+.q-c { margin-top: 2px; padding-top: 13px; border-top: 1px solid var(--line); }
+.q-c .q-head { width: calc(100% + 14px); margin-inline: -7px; padding: 4px 7px; border-radius: 9px; }
+.q-c .q-head:hover { background: var(--paper-sunken); }
+.q-c .q-question { padding-left: 0; margin-top: 4px; font-size: 17px; color: var(--paper-ink); -webkit-line-clamp: 3; }
+.q-c .c-options { display: grid; margin-top: 10px; }
+.q-c .opt { padding: 6px 4px; font-size: 12.4px; }
+.q-c .custom { margin-top: 10px; }
+.q-c .q-actions { margin-top: 10px; }
+.q-c .q-done { padding-left: 0; }
+
+/* ---------- canvas card ---------- */
+.canvas-card {
+  position: relative;
+  width: 100%;
+  padding: 20px 19px 18px;
+  border: 1px solid var(--paper-rule);
+  border-radius: 2px;
+  background: linear-gradient(#fcf5e8df, #fcf5e8df), var(--paper-grain) #fcf5e8;
+  box-shadow: var(--paper-shadow-rest);
+  color: var(--paper-ink);
+}
+.canvas-card::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: 14px;
+  width: 42px;
+  height: 12px;
+  background: #c5ab7b78;
+  clip-path: polygon(1% 0, 97% 3%, 100% 91%, 2% 100%, 4% 56%);
+  transform: rotate(-10deg);
+  pointer-events: none;
+}
+.canvas-caption { display: flex; align-items: center; gap: 6px; color: var(--paper-pencil); font-size: 11.5px; }
+.canvas-caption svg { width: 13px; height: 13px; }
+.canvas-caption .cap-done { display: none; }
+.canvas-card h2 {
+  margin: 9px 0 11px;
+  color: var(--paper-ink);
+  font: 600 20px/1.52 var(--font-serif-cn);
+  letter-spacing: -.015em;
+}
+.canvas-card .opt { font-size: 12.6px; }
+.canvas-card .custom { font-size: 12px; }
+.canvas-card .btn-answer { padding: 7px 15px; font-size: 12px; border-radius: 3px; }
+.canvas-card[data-answered="true"] .canvas-form { display: none; }
+.canvas-card[data-answered="true"] .canvas-answer { display: block; }
+.canvas-card[data-answered="true"] .cap-open { display: none; }
+.canvas-card[data-answered="true"] .cap-done { display: inline-flex; align-items: center; gap: 6px; }
+.canvas-answer { display: none; margin-top: 4px; padding-top: 8px; border-top: 1px solid #e2d3b6; font-size: 13px; line-height: 1.7; }
+.canvas-answer small { display: block; margin-top: 5px; color: #8b8069; font-size: 10px; }
+
+/* ---------- sync demo ---------- */
+.sync-section { margin-top: 78px; padding-top: 34px; border-top: 1px solid var(--line); }
+.sync-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; }
+.sync-head .spec-kicker { color: var(--ink-ghost); }
+.sync-head h2 { margin-top: 8px; font: 600 24px/1.4 var(--font-serif-cn); letter-spacing: -.025em; }
+.sync-head p { max-width: 38em; margin-top: 8px; color: var(--ink-faint); font-size: 12px; line-height: 1.85; }
+.sync-badge { flex: none; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink-faint); font: 9px/1.6 var(--font-mono); letter-spacing: .1em; }
+.sync-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 66px minmax(0, 1fr);
+  align-items: stretch;
+  margin-top: 26px;
+  padding: clamp(18px, 3vw, 34px);
+  border: 1px solid var(--line);
+  background: var(--paper-sunken);
+}
+.sync-side { display: grid; align-content: start; gap: 11px; min-width: 0; }
+.sync-label { display: flex; align-items: center; gap: 7px; color: var(--ink-faint); font: 9px/1.4 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; }
+.sync-label::before { content: ""; width: 14px; height: 1px; background: var(--line-strong); }
+.sync-panel {
+  padding: 14px 14px 12px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.sync-panel .user-msg { font-size: 11.5px; }
+.sync-panel .reply { margin-top: 12px; gap: 10px; }
+.sync-panel .reply p { font-size: 12px; line-height: 1.8; }
+.sync-panel .q-a .q-head { padding-left: 0; }
+.sync-panel .q-a .q-question { font-size: 15px; }
+.sync-panel .qa-body { margin-left: 0; padding-left: 0; border-left: 0; }
+.sync-panel .q-actions { gap: 9px; }
+.sync-rail { position: relative; display: grid; place-items: center; }
+.sync-rail::before { content: ""; position: absolute; inset: 20px 50% 20px auto; border-left: 1px dashed #cfc7b6; }
+.sync-rail span {
+  position: relative;
+  padding: 7px 4px;
+  background: var(--paper-sunken);
+  color: var(--ink-ghost);
+  font: 8.5px/1.4 var(--font-mono);
+  letter-spacing: .18em;
+  writing-mode: vertical-rl;
+}
+.canvas-wrap { display: grid; gap: 9px; }
+.sync-caption { color: var(--ink-ghost); font-size: 10px; text-align: right; }
+.sync-caption button { color: var(--ink-faint); font-size: 10px; text-decoration: underline; text-underline-offset: 2px; }
+@keyframes sync-pulse { 0% { box-shadow: 0 0 0 0 #73846700; } 30% { box-shadow: 0 0 0 3px #73846733; } 100% { box-shadow: 0 0 0 0 #73846700; } }
+.is-syncing { animation: sync-pulse .75s var(--ease-out); }
+
+.spec-note { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.spec-note p { display: flex; gap: 8px; color: var(--ink-faint); font-size: 10.5px; line-height: 1.8; }
+.spec-note p + p { margin-top: 3px; }
+.spec-note b { flex: 0 0 26px; color: var(--ink-soft); font-weight: 600; }
+
+.impl {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 26px;
+  margin-top: 58px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+}
+.impl h2 { font: 600 15px/1.5 var(--font-serif-cn); }
+.impl ol { display: grid; gap: 8px; margin: 0; padding-left: 17px; color: var(--ink-faint); font-size: 11.5px; line-height: 1.85; }
+.impl li b { color: var(--ink-soft); font-weight: 600; }
+.impl code { padding: 1px 4px; border: 1px solid var(--line); border-radius: 3px; background: var(--paper-raised); color: var(--ink-soft); font: 10.5px var(--font-mono); }
+.page-foot { margin-top: 40px; color: var(--ink-ghost); font-size: 10px; }
+
+@media (max-width: 1080px) {
+  .specs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .spec-head { min-height: 0; }
+}
+@media (max-width: 860px) {
+  .page { width: calc(100% - 36px); padding-top: 44px; }
+  .rules { grid-template-columns: 1fr; }
+  .specs { grid-template-columns: minmax(0, 1fr); }
+  .spec { width: min(100%, 430px); margin-inline: auto; }
+  .spec + .spec { margin-top: 38px; padding-top: 34px; border-top: 1px solid var(--line); }
+  .spec-head { min-height: 0; }
+  .frame { max-width: none; }
+  .sync-stage { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+  .sync-rail { display: none; }
+  .impl { grid-template-columns: 1fr; gap: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="page-head">
+    <p class="kicker">PathLab · 探索对话 · 交互小样</p>
+    <h1>把「留给你的问题」放回对话末尾</h1>
+    <p class="lede">回复写完之后，再把它交出去。收起时也能看出是什么问题；展开后的选项和画布里的那张卡，是同一份答案。</p>
+    <div class="rules">
+      <div><span class="rule-num">01</span><b>位置</b><p>始终是这一轮回复的最后一项，在正文之后。</p></div>
+      <div><span class="rule-num">02</span><b>语气</b><p>它是邀请，不是追问；不挡着继续聊。</p></div>
+      <div><span class="rule-num">03</span><b>状态</b><p>对话与画布共用同一份选择与提交结果。</p></div>
+    </div>
+  </header>
+
+  <main class="specs">
+    <!-- A -->
+    <section class="spec">
+      <header class="spec-head">
+        <p class="spec-kicker">方案 A</p>
+        <h2>对话行</h2>
+        <p>沿用思考、搜索那一行的语法：图标、名字、状态、折叠箭头。问题正文收在下面两行，展开后原地变成表单。</p>
+      </header>
+      <div class="spec-tools">
+        <span class="tools-label">预览状态</span>
+        <div class="seg" role="group" aria-label="方案 A 预览状态">
+          <button type="button" data-target="a" data-mode="collapsed" aria-pressed="true">收起</button>
+          <button type="button" data-target="a" data-mode="expanded" aria-pressed="false">展开</button>
+          <button type="button" data-target="a" data-mode="answered" aria-pressed="false">已提交</button>
+        </div>
+      </div>
+      <div class="frame">
+        <div class="frame-bar"><span class="bar-dot"></span>探索对话<span class="bar-collapse">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="m9 5 7 7-7 7"/></svg>
+        </span></div>
+        <div class="frame-scroll">
+          <div class="turn">
+            <p class="user-msg">我 30 岁，做运营，明年准备读非全研究生。读完就 33 了，值得吗？</p>
+            <div class="reply">
+              <button type="button" class="process-row" data-toggle aria-expanded="false">
+                <span class="icon-box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6m-5 3h4M8 15a6 6 0 1 1 8 0l-1 2H9l-1-2Z"/></svg></span>
+                <span class="process-name">思考</span>
+                <span class="process-meta">已工作 12 秒</span>
+                <span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></span>
+              </button>
+              <div class="disclosure" data-open="false" inert>
+                <div class="clip">
+                  <div class="process-body">先别急着算回报率。你真正想知道的不是「值不值」，而是「读完能不能换一种处境」。所以这一轮先放人，再放账。</div>
+                </div>
+              </div>
+              <p>看完这五组人，我先说一个不太舒服的结论：<strong>三年后你拿到的东西，和这张文凭本身的关系，没有你想的那么大。</strong></p>
+              <p>真正被这张纸改变的，是你能进的门、能换的岗，以及你愿不愿意承认自己已经不想在这条线上待了。</p>
+
+              <section class="qblock q-a" data-q="a" data-state="collapsed">
+                <button type="button" class="q-head" data-toggle aria-expanded="false">
+                  <span class="q-row">
+                    <span class="icon-box icon-question"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v12H9l-5 4z"/><path d="M9.8 8.4a2.3 2.3 0 1 1 3.4 2.1c-.7.4-1.2.9-1.2 1.8"/><path d="M12 14.6h.01"/></svg></span>
+                    <span class="icon-box icon-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg></span>
+                    <span class="q-name">留给你的问题</span>
+                                        <span class="status"><i></i><span data-status-text>待回答</span></span>
+                    <span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></span>
+                  </span>
+                  <span class="q-question">读完这三年，你最想拿到的是哪一样？</span>
+                </button>
+                                <div class="disclosure" data-open="false" inert>
+                  <div class="clip">
+                    <div class="qa-body">
+                      <form class="q-form" aria-label="回答问题">
+                        <label class="opt"><input type="radio" name="qa" value="一个能考公考编、进国企的学历门槛"><span>一个能考公考编、进国企的学历门槛</span></label>
+                        <label class="opt"><input type="radio" name="qa" value="换到另一个行业或岗位（产品、数据、品牌这类）"><span>换到另一个行业或岗位（产品、数据、品牌这类）</span></label>
+                        <label class="opt"><input type="radio" name="qa" value="还在运营这条线上，但换一个更大的平台"><span>还在运营这条线上，但换一个更大的平台</span></label>
+                        <label class="opt"><input type="radio" name="qa" value="主要是想离开现在这份工作"><span>主要是想离开现在这份工作</span></label>
+                        <textarea class="custom" rows="1" placeholder="补充自己的回答" maxlength="500"></textarea>
+                        <div class="q-actions">
+                          <button type="submit" class="btn-answer" disabled>提交回答
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13 M13 7l5 5-5 5"/></svg>
+                          </button>
+                          <span class="sync-hint">与画布同步</span>
+                        </div>
+                      </form>
+                    </div>
+                    <div class="q-done">
+                      <p class="done-line"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>已提交</p>
+                      <p class="done-answer" data-done-answer></p>
+                      <p class="done-meta">画布上那张卡也更新了 · <button type="button" data-reopen>改一下</button></p>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <div class="composer-field">继续说点什么…</div>
+          <span class="composer-send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 11 6-6 6 6 M12 5v14"/></svg></span>
+        </div>
+      </div>
+      <footer class="spec-note">
+        <p><b>适合</b>默认方案：最轻，不抢正文，和现有思考 / 搜索块同构，实现成本最低。</p>
+        <p><b>代价</b>像一次工具调用，情绪重量比画布上的纸片轻一点。</p>
+      </footer>
+    </section>
+
+    <!-- B -->
+    <section class="spec">
+      <header class="spec-head">
+        <p class="spec-kicker">方案 B</p>
+        <h2>一张便签</h2>
+        <p>把画布上的那张纸直接递进对话：胶带、米色纸、衬线问题。收起时像夹在回复末尾的一张便签。</p>
+      </header>
+      <div class="spec-tools">
+        <span class="tools-label">预览状态</span>
+        <div class="seg" role="group" aria-label="方案 B 预览状态">
+          <button type="button" data-target="b" data-mode="collapsed" aria-pressed="true">收起</button>
+          <button type="button" data-target="b" data-mode="expanded" aria-pressed="false">展开</button>
+          <button type="button" data-target="b" data-mode="answered" aria-pressed="false">已提交</button>
+        </div>
+      </div>
+      <div class="frame">
+        <div class="frame-bar"><span class="bar-dot"></span>探索对话<span class="bar-collapse">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="m9 5 7 7-7 7"/></svg>
+        </span></div>
+        <div class="frame-scroll">
+          <div class="turn">
+            <p class="user-msg">我 30 岁，做运营，明年准备读非全研究生。读完就 33 了，值得吗？</p>
+            <div class="reply">
+              <button type="button" class="process-row" data-toggle aria-expanded="false">
+                <span class="icon-box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6m-5 3h4M8 15a6 6 0 1 1 8 0l-1 2H9l-1-2Z"/></svg></span>
+                <span class="process-name">思考</span>
+                <span class="process-meta">已工作 12 秒</span>
+                <span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></span>
+              </button>
+              <div class="disclosure" data-open="false" inert>
+                <div class="clip">
+                  <div class="process-body">先别急着算回报率。你真正想知道的不是「值不值」，而是「读完能不能换一种处境」。所以这一轮先放人，再放账。</div>
+                </div>
+              </div>
+              <p>看完这五组人，我先说一个不太舒服的结论：<strong>三年后你拿到的东西，和这张文凭本身的关系，没有你想的那么大。</strong></p>
+              <p>真正被这张纸改变的，是你能进的门、能换的岗，以及你愿不愿意承认自己已经不想在这条线上待了。</p>
+
+              <section class="qblock q-b" data-q="b" data-state="collapsed">
+                <button type="button" class="q-head" data-toggle aria-expanded="false">
+                  <span class="q-row">
+                    <span class="icon-box icon-question"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v12H9l-5 4z"/><path d="M9.8 8.4a2.3 2.3 0 1 1 3.4 2.1c-.7.4-1.2.9-1.2 1.8"/><path d="M12 14.6h.01"/></svg></span>
+                    <span class="icon-box icon-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg></span>
+                    <span class="q-name">留给你的问题</span>
+                                        <span class="status"><i></i><span data-status-text>待回答</span></span>
+                    <span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></span>
+                  </span>
+                  <span class="q-question">读完这三年，你最想拿到的是哪一样？</span>
+                  <span class="q-preview-hint">4 个选项 · 选择会同步到画布</span>
+                </button>
+                                <div class="disclosure" data-open="false" inert>
+                  <div class="clip">
+                    <div class="qa-body">
+                      <form class="q-form" aria-label="回答问题">
+                        <label class="opt"><input type="radio" name="qb" value="一个能考公考编、进国企的学历门槛"><span>一个能考公考编、进国企的学历门槛</span></label>
+                        <label class="opt"><input type="radio" name="qb" value="换到另一个行业或岗位（产品、数据、品牌这类）"><span>换到另一个行业或岗位（产品、数据、品牌这类）</span></label>
+                        <label class="opt"><input type="radio" name="qb" value="还在运营这条线上，但换一个更大的平台"><span>还在运营这条线上，但换一个更大的平台</span></label>
+                        <label class="opt"><input type="radio" name="qb" value="主要是想离开现在这份工作"><span>主要是想离开现在这份工作</span></label>
+                        <textarea class="custom" rows="1" placeholder="补充自己的回答" maxlength="500"></textarea>
+                        <div class="q-actions">
+                          <button type="submit" class="btn-answer" disabled>提交回答
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13 M13 7l5 5-5 5"/></svg>
+                          </button>
+                          <span class="sync-hint">与画布同步</span>
+                        </div>
+                      </form>
+                    </div>
+                    <div class="q-done">
+                      <p class="done-line"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>已提交</p>
+                      <p class="done-answer" data-done-answer></p>
+                      <p class="done-meta">画布上那张卡也更新了 · <button type="button" data-reopen>改一下</button></p>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <div class="composer-field">继续说点什么…</div>
+          <span class="composer-send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 11 6-6 6 6 M12 5v14"/></svg></span>
+        </div>
+      </div>
+      <footer class="spec-note">
+        <p><b>适合</b>问题本身是这一轮的落点，需要一点仪式感；一眼看出它来自画布。</p>
+        <p><b>代价</b>在窄侧栏里偏重，连续几轮都出现会显得吵。</p>
+        <p><b>注意</b>和画布里的那张卡几乎同构，同屏出现两次会重复；选 B 的话画布侧要弱化。</p>
+      </footer>
+    </section>
+
+    <!-- C -->
+    <section class="spec">
+      <header class="spec-head">
+        <p class="spec-kicker">方案 C</p>
+        <h2>选项直出</h2>
+        <p>展开后不再套一层卡片：选项直接铺在问题下面，补充回答也只是一行下划线。收起时只留一个头，和 A 一样。</p>
+      </header>
+      <div class="spec-tools">
+        <span class="tools-label">预览状态</span>
+        <div class="seg" role="group" aria-label="方案 C 预览状态">
+          <button type="button" data-target="c" data-mode="collapsed" aria-pressed="true">收起</button>
+          <button type="button" data-target="c" data-mode="expanded" aria-pressed="false">展开</button>
+          <button type="button" data-target="c" data-mode="answered" aria-pressed="false">已提交</button>
+        </div>
+      </div>
+      <div class="frame">
+        <div class="frame-bar"><span class="bar-dot"></span>探索对话<span class="bar-collapse">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="m9 5 7 7-7 7"/></svg>
+        </span></div>
+        <div class="frame-scroll">
+          <div class="turn">
+            <p class="user-msg">我 30 岁，做运营，明年准备读非全研究生。读完就 33 了，值得吗？</p>
+            <div class="reply">
+              <button type="button" class="process-row" data-toggle aria-expanded="false">
+                <span class="icon-box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6m-5 3h4M8 15a6 6 0 1 1 8 0l-1 2H9l-1-2Z"/></svg></span>
+                <span class="process-name">思考</span>
+                <span class="process-meta">已工作 12 秒</span>
+                <span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></span>
+              </button>
+              <div class="disclosure" data-open="false" inert>
+                <div class="clip">
+                  <div class="process-body">先别急着算回报率。你真正想知道的不是「值不值」，而是「读完能不能换一种处境」。所以这一轮先放人，再放账。</div>
+                </div>
+              </div>
+              <p>看完这五组人，我先说一个不太舒服的结论：<strong>三年后你拿到的东西，和这张文凭本身的关系，没有你想的那么大。</strong></p>
+              <p>真正被这张纸改变的，是你能进的门、能换的岗，以及你愿不愿意承认自己已经不想在这条线上待了。</p>
+
+              <section class="qblock q-c" data-q="c" data-state="collapsed">
+                <button type="button" class="q-head" data-toggle aria-expanded="false">
+                  <span class="q-row">
+                    <span class="icon-box icon-question"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v12H9l-5 4z"/><path d="M9.8 8.4a2.3 2.3 0 1 1 3.4 2.1c-.7.4-1.2.9-1.2 1.8"/><path d="M12 14.6h.01"/></svg></span>
+                    <span class="icon-box icon-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg></span>
+                    <span class="q-name">留给你的问题</span>
+                                        <span class="status"><i></i><span data-status-text>待回答</span></span>
+                    <span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></span>
+                  </span>
+                  <span class="q-question">读完这三年，你最想拿到的是哪一样？</span>
+                </button>
+                                <div class="disclosure" data-open="false" inert>
+                  <div class="clip">
+                    <form class="q-form" aria-label="回答问题">
+                      <div class="c-options">
+                        <label class="opt"><input type="radio" name="qc" value="一个能考公考编、进国企的学历门槛"><span>一个能考公考编、进国企的学历门槛</span></label>
+                        <label class="opt"><input type="radio" name="qc" value="换到另一个行业或岗位（产品、数据、品牌这类）"><span>换到另一个行业或岗位（产品、数据、品牌这类）</span></label>
+                        <label class="opt"><input type="radio" name="qc" value="还在运营这条线上，但换一个更大的平台"><span>还在运营这条线上，但换一个更大的平台</span></label>
+                        <label class="opt"><input type="radio" name="qc" value="主要是想离开现在这份工作"><span>主要是想离开现在这份工作</span></label>
+                      </div>
+                      <textarea class="custom" rows="1" placeholder="补充自己的回答（可选）" maxlength="500"></textarea>
+                      <div class="q-actions">
+                        <button type="submit" class="btn-answer" disabled>提交回答
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13 M13 7l5 5-5 5"/></svg>
+                        </button>
+                        <span class="sync-hint">选中即同步到画布</span>
+                      </div>
+                    </form>
+                    <div class="q-done">
+                      <p class="done-line"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>已提交</p>
+                      <p class="done-answer" data-done-answer></p>
+                      <p class="done-meta">画布上那张卡也更新了 · <button type="button" data-reopen>改一下</button></p>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <div class="composer-field">继续说点什么…</div>
+          <span class="composer-send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 11 6-6 6 6 M12 5v14"/></svg></span>
+        </div>
+      </div>
+      <footer class="spec-note">
+        <p><b>适合</b>希望展开后像一张清单，而不是一段工具输出；选项多、要逐条读时更清楚。</p>
+        <p><b>代价</b>收起后与 A 的结构接近，差异主要在展开态；展开时占高最多。</p>
+      </footer>
+    </section>
+  </main>
+
+  <!-- D -->
+  <section class="sync-section">
+    <div class="sync-head">
+      <div>
+        <p class="spec-kicker">联动演示</p>
+        <h2>同一份答案</h2>
+        <p>左边对话、右边画布。点任意一边的选项，另一边同时选中；提交之后，两边一起变成已提交。</p>
+      </div>
+      <span class="sync-badge">DRAFT · 双向</span>
+    </div>
+    <div class="sync-stage" data-demo-stage>
+      <div class="sync-side">
+        <div class="sync-label">对话 · 回复末尾</div>
+        <div class="sync-panel">
+          <p class="user-msg">我 30 岁，做运营，明年准备读非全研究生。读完就 33 了，值得吗？</p>
+          <div class="reply">
+            <p>真正被这张纸改变的，是你能进的门、能换的岗，以及你愿不愿意承认自己已经不想在这条线上待了。</p>
+            <section class="qblock q-a" data-q="d" data-state="expanded">
+              <div class="q-head">
+                <div class="q-row">
+                  <span class="icon-box icon-question"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v12H9l-5 4z"/><path d="M9.8 8.4a2.3 2.3 0 1 1 3.4 2.1c-.7.4-1.2.9-1.2 1.8"/><path d="M12 14.6h.01"/></svg></span>
+                  <span class="icon-box icon-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg></span>
+                  <span class="q-name">留给你的问题</span>
+                                    <span class="status"><i></i><span data-status-text>待回答</span></span>
+                </div>
+                <div class="q-question">读完这三年，你最想拿到的是哪一样？</div>
+              </div>
+              <div class="disclosure" data-open="true">
+                <div class="clip">
+                  <div class="qa-body">
+                    <div class="q-form">
+                      <label class="opt"><input type="radio" name="demo-chat" data-demo value="一个能考公考编、进国企的学历门槛"><span>一个能考公考编、进国企的学历门槛</span></label>
+                      <label class="opt"><input type="radio" name="demo-chat" data-demo value="换到另一个行业或岗位（产品、数据、品牌这类）"><span>换到另一个行业或岗位（产品、数据、品牌这类）</span></label>
+                      <label class="opt"><input type="radio" name="demo-chat" data-demo value="还在运营这条线上，但换一个更大的平台"><span>还在运营这条线上，但换一个更大的平台</span></label>
+                      <label class="opt"><input type="radio" name="demo-chat" data-demo value="主要是想离开现在这份工作"><span>主要是想离开现在这份工作</span></label>
+                      <textarea class="custom" rows="1" placeholder="补充自己的回答" maxlength="500" data-demo></textarea>
+                      <div class="q-actions">
+                        <button type="button" class="btn-answer" data-demo-submit disabled>提交回答
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13 M13 7l5 5-5 5"/></svg>
+                        </button>
+                        <span class="sync-hint">与画布同步</span>
+                      </div>
+                    </div>
+                    <div class="q-done">
+                      <p class="done-line"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>已提交</p>
+                      <p class="done-answer" data-demo-left-answer></p>
+                      <p class="done-meta">画布上那张卡也已更新</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+      <div class="sync-rail" aria-hidden="true"><span>同一份 DRAFT</span></div>
+      <div class="sync-side">
+        <div class="sync-label">画布 · 那张卡</div>
+        <div class="canvas-wrap">
+          <article class="canvas-card" data-answered="false">
+            <p class="canvas-caption">
+              <span class="cap-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v12H9l-5 4z"/><path d="M9.8 8.4a2.3 2.3 0 1 1 3.4 2.1c-.7.4-1.2.9-1.2 1.8"/><path d="M12 14.6h.01"/></svg>留给你的问题</span>
+              <span class="cap-done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>已提交</span>
+            </p>
+            <h2>读完这三年，你最想拿到的是哪一样？</h2>
+            <div class="canvas-form">
+              <label class="opt"><input type="radio" name="demo-canvas" data-demo value="一个能考公考编、进国企的学历门槛"><span>一个能考公考编、进国企的学历门槛</span></label>
+              <label class="opt"><input type="radio" name="demo-canvas" data-demo value="换到另一个行业或岗位（产品、数据、品牌这类）"><span>换到另一个行业或岗位（产品、数据、品牌这类）</span></label>
+              <label class="opt"><input type="radio" name="demo-canvas" data-demo value="还在运营这条线上，但换一个更大的平台"><span>还在运营这条线上，但换一个更大的平台</span></label>
+              <label class="opt"><input type="radio" name="demo-canvas" data-demo value="主要是想离开现在这份工作"><span>主要是想离开现在这份工作</span></label>
+              <textarea class="custom" rows="1" placeholder="补充自己的回答" maxlength="500" data-demo></textarea>
+              <div class="q-actions">
+                <button type="button" class="btn-answer" data-demo-submit disabled>提交回答
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13 M13 7l5 5-5 5"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="canvas-answer">
+              <span data-demo-answer></span>
+              <small>来自对话里的同一个选择</small>
+            </div>
+          </article>
+          <p class="sync-caption"><button type="button" data-demo-reset>重置演示</button></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="impl">
+    <h2>落地时只动三处</h2>
+    <ol>
+      <li><b>顺序。</b><code>workbench.tsx</code> 里把 <code>canvasQuestions</code> 从 <code>ConversationProcess</code> 之后移到 <code>reply</code> 之后，现在的顺序是「问题 → 回复正文」。</li>
+      <li><b>折叠。</b>直接复用 <code>Disclosure</code> / <code>Reveal</code>，动画已经是 <code>grid-template-rows: 0fr → 1fr</code>，和思考 / 搜索完全同一套节奏。</li>
+      <li><b>绑定。</b>把选中值提到 chat 层做 draft，<code>CanvasQuestionCard</code> 与对话块读写同一个 draft；提交仍走同一个 <code>submitCanvasAction</code>。</li>
+    </ol>
+  </section>
+
+  <p class="page-foot">小样使用项目现有 token、字体与 300ms 展开节奏；数据为示意，交互可点。</p>
+</div>
+
+<script>
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+
+function openPanel(panel, open) {
+  panel.dataset.open = open ? 'true' : 'false';
+  panel.inert = !open;
+}
+
+function scrollFrameToEnd(el) {
+  const scroller = el.closest('.frame-scroll');
+  if (!scroller) return;
+  window.setTimeout(() => {
+    scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
+  }, 320);
+}
+
+function firstOptionText(block) {
+  const label = $('.opt span', block);
+  return label ? label.textContent.trim() : '';
+}
+
+function setMode(block, mode) {
+  block.dataset.state = mode;
+  const open = mode === 'expanded' || mode === 'answered';
+  $$(':scope > .disclosure', block).forEach((panel) => openPanel(panel, open));
+  $$(':scope > .q-head[data-toggle]', block).forEach((button) => button.setAttribute('aria-expanded', String(open)));
+  const status = $('[data-status-text]', block);
+  if (status) status.textContent = mode === 'answered' ? '已同步' : mode === 'skipped' ? '已跳过' : '待回答';
+  if (mode === 'answered') {
+    const done = $('[data-done-answer]', block);
+    if (done && !done.textContent.trim()) {
+      const checked = $('input[type="radio"]:checked', block);
+      done.textContent = checked ? checked.value : firstOptionText(block);
+    }
+  }
+  const id = block.dataset.q;
+  $$('.seg button[data-target="' + id + '"]').forEach((button) => {
+    button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
+  });
+  const inner = $('.q-form .disclosure', block);
+  if (inner) {
+    openPanel(inner, mode === 'expanded');
+    const toggle = $('[aria-controls="' + inner.id + '"]', block);
+    if (toggle) toggle.setAttribute('aria-expanded', String(mode === 'expanded'));
+  }
+  if (open) scrollFrameToEnd(block);
+}
+
+$$('[data-toggle]').forEach((button) => {
+  button.addEventListener('click', () => {
+    const controls = button.getAttribute('aria-controls');
+    if (controls) {
+      const panel = document.getElementById(controls);
+      if (panel) {
+        const open = panel.dataset.open !== 'true';
+        openPanel(panel, open);
+        button.setAttribute('aria-expanded', String(open));
+        if (open) scrollFrameToEnd(panel);
+        return;
+      }
+    }
+    const block = button.closest('[data-q]');
+    if (block && button.classList.contains('q-head')) {
+      const panel = $(':scope > .disclosure', block);
+      if (!panel) return;
+      setMode(block, panel.dataset.open === 'true' ? 'collapsed' : 'expanded');
+      return;
+    }
+    const row = button.closest('.process-row');
+    if (row) {
+      const panel = row.nextElementSibling;
+      if (panel && panel.classList.contains('disclosure')) {
+        const open = panel.dataset.open !== 'true';
+        openPanel(panel, open);
+        button.setAttribute('aria-expanded', String(open));
+      }
+    }
+  });
+});
+
+$$('.seg button').forEach((button) => {
+  button.addEventListener('click', () => {
+    const block = $('[data-q="' + button.dataset.target + '"]');
+    if (block) setMode(block, button.dataset.mode);
+  });
+});
+
+$$('[data-skip]').forEach((button) => button.addEventListener('click', () => {
+  const block = button.closest('[data-q]');
+  if (block) setMode(block, 'skipped');
+}));
+
+$$('[data-reopen]').forEach((button) => button.addEventListener('click', () => {
+  const block = button.closest('[data-q]');
+  if (block) setMode(block, 'expanded');
+}));
+
+$$('form.q-form').forEach((form) => {
+  const block = form.closest('[data-q]');
+  const sync = () => {
+    const checked = $('input[type="radio"]:checked', form);
+    const custom = $('textarea', form);
+    const has = Boolean(checked) || Boolean(custom && custom.value.trim());
+    $$('button[type="submit"]', form).forEach((button) => { button.disabled = !has; });
+    const hint = $('.sync-hint', block);
+    if (hint) hint.dataset.active = has ? 'true' : 'false';
+  };
+  form.addEventListener('change', (event) => {
+    if (event.target.matches('input[type="radio"]') && event.target.checked) {
+      const custom = $('textarea', form);
+      if (custom) custom.value = '';
+    }
+    sync();
+  });
+  form.addEventListener('input', (event) => {
+    if (event.target.matches('textarea') && event.target.value.trim()) {
+      $$('input[type="radio"]', form).forEach((input) => { input.checked = false; });
+    }
+    sync();
+  });
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const checked = $('input[type="radio"]:checked', form);
+    const custom = $('textarea', form);
+    const answer = checked ? checked.value : custom && custom.value.trim();
+    if (!answer) return;
+    const done = $('[data-done-answer]', block);
+    if (done) done.textContent = answer;
+    setMode(block, 'answered');
+  });
+  sync();
+});
+
+/* two-way demo */
+const demo = { choice: '', custom: '', answered: false };
+const stage = $('[data-demo-stage]');
+
+function flash(el) {
+  if (!el) return;
+  el.classList.remove('is-syncing');
+  void el.offsetWidth;
+  el.classList.add('is-syncing');
+}
+
+function renderDemo(animate) {
+  $$('input[data-demo]', stage).forEach((input) => {
+    input.checked = !demo.answered && input.value === demo.choice;
+  });
+  $$('textarea[data-demo]', stage).forEach((area) => {
+    if (area.value !== demo.custom) area.value = demo.custom;
+  });
+  const answer = demo.choice || demo.custom;
+  $$('[data-demo-submit]', stage).forEach((button) => { button.disabled = demo.answered || !answer; });
+  const card = $('.canvas-card', stage);
+  card.dataset.answered = String(demo.answered);
+  $('[data-demo-answer]', stage).textContent = answer;
+  $('[data-demo-left-answer]', stage).textContent = answer;
+  const left = $('[data-q="d"]', stage);
+  left.dataset.state = demo.answered ? 'answered' : 'expanded';
+  $('[data-status-text]', left).textContent = demo.answered ? '已同步' : '待回答';
+  openPanel($(':scope > .disclosure', left), true);
+  $$('.sync-hint', stage).forEach((hint) => { hint.dataset.active = String(Boolean(answer)); });
+  if (animate) {
+    flash(card);
+    flash(left);
+  }
+}
+
+$$('input[data-demo]', stage).forEach((input) => {
+  input.addEventListener('change', () => {
+    if (demo.answered) return;
+    demo.choice = input.value;
+    demo.custom = '';
+    renderDemo(true);
+  });
+});
+
+$$('textarea[data-demo]', stage).forEach((area) => {
+  area.addEventListener('input', () => {
+    if (demo.answered) return;
+    demo.custom = area.value;
+    if (demo.custom.trim()) demo.choice = '';
+    renderDemo(false);
+  });
+});
+
+$$('[data-demo-submit]', stage).forEach((button) => {
+  button.addEventListener('click', () => {
+    if (!(demo.choice || demo.custom.trim())) return;
+    demo.answered = true;
+    renderDemo(true);
+  });
+});
+
+$('[data-demo-reset]').addEventListener('click', () => {
+  demo.choice = '';
+  demo.custom = '';
+  demo.answered = false;
+  renderDemo(true);
+});
+
+renderDemo(false);
+</script>
+</body>
+</html>
