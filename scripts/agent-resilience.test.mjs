@@ -88,7 +88,7 @@ test("replay preserves within-run timing, caps between-run delays and freezes it
   assert.deepEqual(steps.map(({ at, turnId }) => [at, turnId]), [[0, 2], [100, 2], [700, 3], [900, 3]]);
   const seen = [];
   const statuses = [];
-  const player = replayPlayer(steps, ({ at }) => seen.push(at), (status) => statuses.push(status),
+  const player = replayPlayer(steps, (frames) => seen.push(...frames.map(({ at }) => at)), (status) => statuses.push(status),
     { now: Date.now, set: setTimeout, clear: clearTimeout });
   player.play();
   t.mock.timers.tick(50);
@@ -110,6 +110,44 @@ test("replay preserves within-run timing, caps between-run delays and freezes it
   player.pause();
   t.mock.timers.tick(1000);
   assert.equal(seen.length, 5);
+});
+
+test("seeking rebuilds through the target frame and resumes from the new playhead", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const steps = [0, 100, 300, 300, 800].map((at, id) => ({ at, id }));
+  let visible = [];
+  let status;
+  const player = replayPlayer(steps, (frames, reset) => {
+    visible = [...(reset ? [] : visible), ...frames.map(({ id }) => id)];
+  }, (value) => { status = value; }, { now: Date.now, set: setTimeout, clear: clearTimeout });
+  assert.equal(player.duration, 800);
+  player.seek(300);
+  assert.equal(player.elapsed(), 300);
+  assert.equal(status, "paused");
+  assert.deepEqual(visible, [0, 1, 2, 3]);
+  player.play();
+  t.mock.timers.tick(40);
+  assert.equal(player.elapsed(), 340);
+  player.seek(50);
+  assert.equal(status, "playing");
+  assert.deepEqual(visible, [0]);
+  t.mock.timers.tick(49);
+  assert.deepEqual(visible, [0]);
+  t.mock.timers.tick(1);
+  assert.deepEqual(visible, [0, 1]);
+  player.seek(1000);
+  assert.equal(player.elapsed(), 800);
+  assert.equal(status, "finished");
+  assert.deepEqual(visible, [0, 1, 2, 3, 4]);
+  player.seek(-20);
+  t.mock.timers.tick(900);
+  assert.equal(player.elapsed(), 0);
+  assert.equal(status, "paused");
+  assert.deepEqual(visible, [0]);
+  player.seek(750, true);
+  t.mock.timers.tick(50);
+  assert.equal(status, "finished");
+  assert.deepEqual(visible, [0, 1, 2, 3, 4]);
 });
 
 function completion(content, toolCalls) {

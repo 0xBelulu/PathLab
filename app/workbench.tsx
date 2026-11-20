@@ -16,6 +16,7 @@ import { SignOut } from "./auth";
 import { api, ApiRequestError, isRunTerminal, ProbeRequestError, readProbe } from "./client-api";
 import { confirmConversationDeletion, deleteLocalConversation, localConversation, localManifest, localReplay, saveLocalConversation, saveLocalReplay, saveManifest, type HistoryManifest } from "./local-history";
 import { replayPlayer, replayTimeline, type PlaybackStatus, type ReplayStep } from "./replay-player";
+import { ReplayControls } from "./replay-controls";
 import {
   callState, elapsedLabel, modelThought, record, responseMessage, resultItems, statusText, thinkingText, toolLabel, toolQuery,
   type AssistantText, type Call, type ModelCall, type ToolCall,
@@ -776,14 +777,20 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       if (!current()) return;
       if (replay.version !== 1 || !replay.runs.length) throw new Error("这条探索暂无可播放的录制。");
       if (downloaded) void saveLocalReplay(accountId, id, revision, replay).catch(() => {});
-      attempt.player = replayPlayer(replayTimeline(replay), (step) => {
-        if (current()) setReplayView((view) => view && applyReplayStep(view, step));
+      attempt.player = replayPlayer(replayTimeline(replay), (steps, reset) => {
+        if (!current()) return;
+        if (reset) {
+          follow.current = true;
+          focusQuestion.current = false;
+        }
+        setReplayView((view) => view && steps.reduce(applyReplayStep,
+          reset ? { chat: { turns: [] }, pass: view.pass + 1, status: view.status } : view));
       }, (status) => {
         if (current()) setReplayView((view) => view && { ...view, status });
       });
       setHistoryOpen(false);
       setAgentStatusOpen(false);
-      setConversationOpen(true);
+      setConversationOpen(!window.matchMedia("(max-width: 850px)").matches);
       follow.current = true;
       focusQuestion.current = false;
       setReplayView({ chat: { turns: [] }, pass: 1, status: "playing" });
@@ -810,12 +817,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     setConversationOpen(attempt.conversationOpen);
     setAgentStatusOpen(attempt.agentStatusOpen);
     if (focus) window.requestAnimationFrame(() => replayToggle.current?.focus());
-  }
-
-  function restartReplay() {
-    setReplayView((view) => view && { chat: { turns: [] }, pass: view.pass + 1, status: "playing" });
-    follow.current = true;
-    replaySession.current?.player?.restart();
   }
 
   async function downloadConversation(id: string) {
@@ -1268,6 +1269,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     rememberModel(next, chat.conversationId);
   }
 
+  const replay = replaySession.current?.player;
   return (
     <div className={inResearch ? `workbench canvas-workbench${cardResearch ? " experience-workbench" : ""}` : "workbench"} onKeyDown={(event) => {
       if (event.key !== "Escape") return;
@@ -1295,16 +1297,12 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           </button>
         </div>
         <div className="top-actions">
-          {runState && <span className="run-indicator" role="status" aria-live="polite" data-state={runState}>
+          {!replayView && runState && <span className="run-indicator" role="status" aria-live="polite" data-state={runState}>
             <span className="run-dot" aria-hidden="true" />
             <span className="run-text">{waiting ? "等待你的回答" : modelActivity ?? (
               cardResearch ? "正在探索" : simulationOpening && !pending ? "正在展开一条路" : "正在研究"
             )}</span>
           </span>}
-          {liveChat.hasReplay && !replayView && <button className="toolbar-button replay-toggle" type="button" ref={replayToggle}
-            disabled={busy} aria-busy={replayLoading} aria-label="任务回放" title="任务回放" onClick={() => { void openReplay(); }}>
-            <Icon name="play" /> <span>{replayLoading ? "加载回放…" : "任务回放"}</span>
-          </button>}
           {(inResearch || loadError) && <button className="toolbar-button new-chat" type="button" onClick={() => startOver()}
             aria-label="新建探索" title="新建探索">
             <Icon name="new" /> <span>新建探索</span>
@@ -1317,31 +1315,25 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           {!connected && <span className="offline-label" role="status">{checkingConnection ? "正在连接" : sessionExpired ? "登录已失效" : "连接未确认"}</span>}
           <SignOut onLogout={() => { exitReplay(false); onLogout(); }} />
         </div>
-        <span className="workbench-progress" data-active={busy} aria-hidden="true" />
+        <span className="workbench-progress" data-active={busy && !replayView} aria-hidden="true" />
       </header>
-      {replayView && <section className="replay-bar" aria-label="任务回放">
-        <p role="status">{replayView.status === "paused" ? "回放已暂停" : replayView.status === "finished" ? "回放已结束" : "任务回放中"}</p>
-        <div className="replay-controls">
-          <button className="toolbar-button" type="button" ref={replayControl} disabled={replayView.status === "finished"}
-            onClick={() => replayView.status === "playing" ? replaySession.current?.player?.pause() : replaySession.current?.player?.play()}>
-            <Icon name={replayView.status === "paused" ? "play" : "pause"} />{replayView.status === "paused" ? "继续" : "暂停"}
-          </button>
-          <button className="toolbar-button" type="button" onClick={restartReplay}><Icon name="history" />从头播放</button>
-          <button className="toolbar-button" type="button" onClick={() => exitReplay()}><Icon name="close" />退出回放</button>
-        </div>
-      </section>}
-      {replayError && <p className="replay-error call-error" role="alert">{replayError}</p>}
-      <div className="workbench-layout" aria-busy={busy}>
+      <div className="workbench-layout">
         {historyOpen && <button type="button" className="drawer-scrim" aria-label="关闭探索记录" onClick={closeHistory} />}
-        <main className="workbench-main">
-          {cardResearch && <ExperienceGallery key={replayView ? "replay-" + replayView.pass : chat.conversationId ?? "new"}
-            collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [] }}
-            running={pending} failed={latest?.status === "error" || latest?.status === "stopped"}
-            waitingQuestion={waiting?.canvasQuestionId} questionJump={questionJump}
-            canInteract={!readOnly && !busy && (waiting?.canvasQuestionId ? connected : canSend)}
-            activeInteraction={replayView ? replayView.answer?.interactionId : activeInteraction}
-            interactionError={replayView ? "" : answerError} submitting={replayView ? Boolean(replayView.answer) : answerSubmitting}
-            onSubmit={submitCanvasAction} onSkip={() => answerQuestions({})} />}
+        <main className="workbench-main" aria-busy={busy}>
+          {cardResearch && <div className="experience-pane">
+            <ExperienceGallery key={replayView ? "replay-" + replayView.pass : chat.conversationId ?? "new"}
+              collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [] }}
+              running={pending} failed={latest?.status === "error" || latest?.status === "stopped"}
+              waitingQuestion={waiting?.canvasQuestionId} questionJump={questionJump}
+              canInteract={!readOnly && !busy && (waiting?.canvasQuestionId ? connected : canSend)}
+              activeInteraction={replayView ? replayView.answer?.interactionId : activeInteraction}
+              interactionError={replayView ? "" : answerError} submitting={replayView ? Boolean(replayView.answer) : answerSubmitting}
+              onSubmit={submitCanvasAction} onSkip={() => answerQuestions({})} />
+            {(liveChat.hasReplay || replayView) && <ReplayControls
+              session={replayView && replay ? { player: replay, status: replayView.status } : undefined}
+              entryRef={replayToggle} playButtonRef={replayControl} loading={replayLoading} disabled={busy}
+              error={replayError} onOpen={() => { void openReplay(); }} onExit={() => exitReplay()} />}
+          </div>}
           {simulation && <SimulationCanvas key={chat.conversationId} simulation={simulation} waiting={Boolean(waiting)}
             enabled={canSend && !busy} pending={simulationPending} errors={simulationErrors}
             onExpand={expandScene} onSearch={(nodeId) => { void simulationRequest(nodeId, "search", { nodeId }); }}

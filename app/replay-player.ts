@@ -24,20 +24,31 @@ const browserClock = {
 
 export function replayPlayer(
   steps: ReplayStep[],
-  deliver: (step: ReplayStep) => void,
+  deliver: (frames: readonly ReplayStep[], reset: boolean) => void,
   onStatus: (status: PlaybackStatus) => void,
   clock = browserClock,
 ) {
+  const duration = steps.at(-1)?.at ?? 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let next = 0;
   let position = 0;
   let anchor = 0;
   let playing = false;
 
+  function elapsed() {
+    return Math.min(duration, playing ? clock.now() - anchor : position);
+  }
+
+  function advance(at: number, reset = false) {
+    const first = next;
+    while (next < steps.length && steps[next].at <= at) next++;
+    if (reset || next > first) deliver(steps.slice(first, next), reset);
+  }
+
   function tick() {
-    const elapsed = clock.now() - anchor;
-    while (next < steps.length && steps[next].at <= elapsed) deliver(steps[next++]);
+    advance(elapsed());
     if (next === steps.length) {
+      position = duration;
       playing = false;
       onStatus("finished");
     } else {
@@ -56,19 +67,22 @@ export function replayPlayer(
   function pause() {
     if (!playing) return;
     clock.clear(timer);
-    position = clock.now() - anchor;
+    position = elapsed();
     playing = false;
-    onStatus("paused");
+    advance(position);
+    onStatus(next === steps.length ? "finished" : "paused");
   }
 
-  return {
-    play, pause,
-    restart() {
-      clock.clear(timer);
-      playing = false;
-      next = 0;
-      position = 0;
-      play();
-    },
-  };
+  function seek(at: number, resume = playing) {
+    clock.clear(timer);
+    playing = false;
+    position = Math.min(duration, Math.max(0, at));
+    next = 0;
+    advance(position, true);
+    if (next === steps.length) onStatus("finished");
+    else if (resume) play();
+    else onStatus("paused");
+  }
+
+  return { duration, elapsed, play, pause, seek, restart: () => seek(0, true) };
 }
