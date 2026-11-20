@@ -1322,7 +1322,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
         <main className="workbench-main" aria-busy={busy}>
           {cardResearch && <div className="experience-pane">
             <ExperienceGallery key={replayView ? "replay-" + replayView.pass : chat.conversationId ?? "new"}
-              collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [] }}
+              collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [], order: [] }}
               running={pending} failed={latest?.status === "error" || latest?.status === "stopped"}
               waitingQuestion={waiting?.canvasQuestionId} questionJump={questionJump}
               canInteract={!readOnly && !busy && (waiting?.canvasQuestionId ? connected : canSend)}

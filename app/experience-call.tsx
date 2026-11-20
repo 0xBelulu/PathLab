@@ -6,9 +6,9 @@ const actions = { add: "新建", update: "修改", remove: "删除" };
 const fieldNames: Record<string, string> = {
   title: "故事标题", nickname: "昵称", personLabel: "处境说明", gender: "性别标记", tags: "标签", identity: "人物背景",
   summary: "摘要", relevance: "关联说明", sections: "经历详情", groupId: "所属类别",
-  description: "玩法说明", inputs: "输入", outputs: "反馈", question: "题干", type: "作答方式", options: "选项", rows: "排版",
+  description: "玩法说明", inputs: "输入", outputs: "反馈", question: "题干", type: "作答方式", options: "选项", order: "阅读顺序",
 };
-const kindNames = { group: "类别", question: "问题", experiment: "实验", layout: "布局" };
+const kindNames = { group: "类别", question: "问题", experiment: "实验", section: "分段", layout: "布局" };
 type ChangeRow = Omit<ExperienceChange, "status"> & {
   status: ExperienceChange["status"] | "pending" | "unknown" | "failed";
   count?: number;

@@ -59,7 +59,8 @@ export function experiencesResponse(input, index, toolCall) {
   assert.deepEqual(input.tools.map(({ function: fn }) => fn.name).sort(), ["edit_experiences", "read_experiences", "search_zhihu"]);
   const fields = input.tools.find(({ function: fn }) => fn.name === "edit_experiences").function.parameters.properties;
   assert.ok(!Object.hasOwn(fields.questions.items.properties, "wait"));
-  assert.ok(fields.layout.properties.rows);
+  assert.ok(fields.layout.properties.place && !Object.hasOwn(fields.layout.properties, "rows"));
+  assert.match(input.messages[0].content, /只有内容确实进入另一个主题或阶段时/);
   const people = fields.groups.items.properties.people;
   assert.equal(people.maxItems, 3);
   const addSchema = people.items;
@@ -94,7 +95,7 @@ export function experiencesResponse(input, index, toolCall) {
     tools = [toolCall("canvas-experiment", "edit_experiences", {
       groups: [
         { ref: "two_cities", title: "接了外地工作，两城生活", people: [card(items[0], 0), card(items[2], 2)] },
-        { title: "留下来，在同城重新找", people: [card(items[1], 1)] },
+        { ref: "same_city", title: "留下来，在同城重新找", people: [card(items[1], 1)] },
       ],
       questions: [{ ref: "free_time", question: timeQuestion, type: "multiple_choice", options: ["周六下午",
         "周六早上，平时工作日收尾太晚，想留一整个上午自然醒，再在家附近走走。",
@@ -105,10 +106,8 @@ export function experiencesResponse(input, index, toolCall) {
         { question: "缺少选项的题", type: "single_choice", options: ["一个选项"] }],
       experiments: [{ ...testExperiment, ref: "week" },
         { ...testExperiment, title: "无效配置", outputs: [{ ...testExperiment.outputs[0], values: ["missing"] }] }],
-      layout: { rows: [
-        { columns: [[`question:${questions[0].id}`, "question:free_time"], ["path:two_cities", "paths"]] },
-        { full: "experiment:week" },
-      ] },
+      layout: { after: `question:${questions[0].id}`,
+        place: ["path:two_cities", "question:free_time", "path:same_city", { section: "试排一周的时间" }, "experiment:week"] },
     })];
   } else if (last.tool_call_id === "canvas-experiment") {
     assert.deepEqual(JSON.parse(last.content).changes.filter(({ kind }) => kind === "question" || kind === "experiment" || kind === "layout")
@@ -119,15 +118,15 @@ export function experiencesResponse(input, index, toolCall) {
     const outline = JSON.parse(last.content.split("\n").at(-1));
     const question = outline.questions.find((item) => item.question === timeQuestion);
     assert.deepEqual(question.answer, ["周六下午"]);
-    assert.equal(outline.layout.rows.length, 2);
+    const section = outline.order.find((entry) => typeof entry === "object");
+    assert.equal(section.section, "试排一周的时间");
     tools = [toolCall("canvas-update", "edit_experiences", {
       questions: [{ id: question.id, question: "换一个题干", type: "text" }],
-      remove: [question.id], experiments: [{ id: outline.experiments[0].id, title: "给自己留一段时间" }],
-      layout: { rows: [] },
+      remove: [question.id, section.id], experiments: [{ id: outline.experiments[0].id, title: "给自己留一段时间" }],
     })];
   } else if (last.tool_call_id === "canvas-update") {
     assert.deepEqual(JSON.parse(last.content).changes.map(({ kind, status }) => [kind, status]),
-      [["question", "skipped"], ["experiment", "success"], ["question", "skipped"], ["layout", "success"]]);
+      [["question", "skipped"], ["experiment", "success"], ["question", "skipped"], ["section", "success"]]);
     content = "周六下午的答案已经留在画布上。";
   } else if (last.role === "user" && last.content.startsWith("分享实验｜")) {
     assert.match(last.content, /陪伴：6 小时；往返：本周不往返/);
@@ -375,12 +374,13 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   assert.equal(initialCanvas.questions.length, 2);
   assert.equal(initialCanvas.groups.length, 2);
   assert.equal(initialCanvas.experiments.length, 1);
-  assert.deepEqual(initialCanvas.layout, { rows: [
-    { columns: [[`question:${early.id}`, `question:${late.id}`], [`path:${initialCanvas.groups[0].id}`, "paths"]] },
-    { full: `experiment:${initialCanvas.experiments[0].id}` },
-  ] });
-  const finishedWrite = continued.find(({ type, output }) => type === "tool.finish" && output?.layout);
-  assert.deepEqual(finishedWrite.output.layout, initialCanvas.layout);
+  const section = initialCanvas.order[4];
+  assert.deepEqual(initialCanvas.order, [
+    `question:${early.id}`, `path:${initialCanvas.groups[0].id}`, `question:${late.id}`, `path:${initialCanvas.groups[1].id}`,
+    { id: section.id, section: "试排一周的时间" }, `experiment:${initialCanvas.experiments[0].id}`,
+  ]);
+  const finishedWrite = continued.find(({ type, output }) => type === "tool.finish" && output?.order);
+  assert.deepEqual(finishedWrite.output.order, initialCanvas.order);
   if (streaming) {
     const experimentDraft = continued.findIndex(({ type, update }) => type === "model.stream" && update.kind === "card_progress" &&
       (update.progress.operation === "experiments" || update.progress.experiments > 0));
@@ -397,7 +397,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   const editedCanvas = collectionOf(answered);
   assert.deepEqual(editedCanvas.questions[1].answer, ["周六下午"]);
   assert.equal(editedCanvas.questions[1].question, timeQuestion);
-  assert.equal(editedCanvas.layout, undefined);
+  assert.deepEqual(editedCanvas.order, initialCanvas.order.filter((entry) => typeof entry === "string"));
   const experiment = editedCanvas.experiments[0];
   assert.equal(experiment.version, 2);
   const share = { type: "share_experiment", id: experiment.id, version: experiment.version, values: { family: 6, travel: 0 } };

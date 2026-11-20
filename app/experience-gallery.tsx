@@ -48,7 +48,7 @@ function GroupCard({ group, items, position, onOpen }: { group: ExperienceGroup;
     </span>
     <span className="postcard-footer">
       <span className="group-card-count">{items.length} 位</span>
-      <span className="group-card-link">看看谁走过 <Icon name="arrow" size={17} /></span>
+      <span className="group-card-link">{items.length === 1 ? "Ta走过的路" : "Ta们走过的路"} <Icon name="arrow" size={17} /></span>
     </span>
   </button>;
 }
@@ -183,60 +183,28 @@ export function ExperienceGallery({
     positions.current.set(page, scrollRef.current?.scrollTop ?? 0);
   }
 
-  const rows = collection.layout?.rows ?? [];
-  const assigned = new Set(rows.flatMap((row) => "full" in row ? [row.full] : row.columns.flat()));
-  const blocks = new Map<ExperienceBlockRef | "paths", ReactNode>();
-  const defaultCards: ReactNode[] = [], defaultPaths: ReactNode[] = [], defaultExperiments: ReactNode[] = [];
+  const blocks = new Map<ExperienceBlockRef, ReactNode>();
   for (const question of questions) {
     const ref = `question:${question.id}` as const;
-    const card = <CanvasQuestionCard key={ref} question={question} {...interactionProps(question.id)}
-      onSkip={waitingQuestion === question.id ? onSkip : undefined} />;
-    blocks.set(ref, card);
-    if (!assigned.has(ref)) defaultCards.push(card);
+    blocks.set(ref, <CanvasQuestionCard key={ref} question={question} {...interactionProps(question.id)}
+      onSkip={waitingQuestion === question.id ? onSkip : undefined} />);
   }
   groups.forEach((category, index) => {
     const ref = `path:${category.id}` as const;
-    const card = <GroupCard key={ref} group={category} position={index}
+    blocks.set(ref, <GroupCard key={ref} group={category} position={index}
       items={collection.items.filter(({ groupId }) => groupId === category.id)}
       onOpen={() => {
         rememberPosition();
         positions.current.delete("category-" + category.id);
         setPersonId(undefined);
         setGroupId(category.id);
-      }} />;
-    blocks.set(ref, card);
-    if (!assigned.has(ref)) defaultPaths.push(card);
+      }} />);
   });
   for (const experiment of experiments) {
     const ref = `experiment:${experiment.id}` as const;
-    const card = <CanvasExperimentCard key={ref + "/" + experiment.version} experiment={experiment} {...interactionProps(experiment.id)} />;
-    blocks.set(ref, card);
-    if (!assigned.has(ref)) defaultExperiments.push(card);
+    blocks.set(ref, <CanvasExperimentCard key={ref + "/" + experiment.version} experiment={experiment} {...interactionProps(experiment.id)} />);
   }
-  if (assigned.has("paths") && defaultPaths.length) {
-    blocks.set("paths", <section key="paths" className="postcard-grid canvas-path-group" aria-label="他们走过的路">{defaultPaths}</section>);
-  } else defaultCards.push(...defaultPaths);
-
-  const showSkeleton = running && !groups.length && !hasInteractions;
-  const firstPathRow = rows.findIndex((row) => "columns" in row && row.columns.flat().some(
-    (ref) => (ref === "paths" || ref.startsWith("path:")) && blocks.has(ref),
-  ));
-  const showDefaultPathLabel = firstPathRow < 0 && (groups.length > 0 || !hasInteractions);
-  const pathLabel = <header className="people-shelf-label canvas-shelf-label">
-    <h2>他们走过的路</h2>
-    <span role="status">{running ? <><span className="people-search-dot" />正在寻找</>
-      : groups.length ? "整理自知乎" : failed ? "寻找暂未完成" : "暂未找到合适的亲历"}</span>
-  </header>;
-  const arranged = rows.map((row, index) => {
-    if ("full" in row) return blocks.get(row.full);
-    const columns = row.columns.map((column) => column.map((ref) => blocks.get(ref)).filter(Boolean)).filter((column) => column.length);
-    return columns.length > 0 && <div key={index}>
-      {index === firstPathRow && pathLabel}
-      <div className="canvas-layout-row" data-columns={columns.length}>
-        {columns.map((column, index) => <div className="canvas-layout-column" key={index}>{column}</div>)}
-      </div>
-    </div>;
-  });
+  const showSkeleton = running && !blocks.size;
 
   return <section className="people-workspace" ref={scrollRef} aria-label="探索画布">
     {person ? <ExperienceDetail item={person} headingRef={headingRef} onBack={() => {
@@ -256,17 +224,17 @@ export function ExperienceGallery({
         <h1 tabIndex={-1} ref={page === "categories" ? headingRef : undefined}>探索画布</h1>
         <details className="people-query"><summary><Icon name="search" size={15} />从你的问题出发</summary><p>{collection.query}</p></details>
       </header>
-      <div className="canvas-board">
-        {arranged}
-        {(showDefaultPathLabel || defaultCards.length > 0 || showSkeleton) && <div>
-          {showDefaultPathLabel && pathLabel}
-          {(defaultCards.length > 0 || showSkeleton) && <div className="postcard-grid canvas-card-grid">
-            {defaultCards}
-            {showSkeleton && [0, 1, 2].map((index) => <div className="group-placeholder" key={index} aria-hidden="true"><span /><span /></div>)}
-          </div>}
-        </div>}
-        {defaultExperiments}
-      </div>
+      {(blocks.size > 0 || showSkeleton) && <div className="canvas-board">
+        {showSkeleton && <p className="canvas-search-status" role="status"><span className="people-search-dot" />正在寻找</p>}
+        <div className="postcard-grid canvas-card-grid">
+          {Array.from(collection.order ?? blocks.keys(), (entry) => {
+            if (typeof entry === "string") return blocks.get(entry);
+            return entry.section ? <h2 key={entry.id} className="canvas-section-break">{entry.section}</h2>
+              : <hr key={entry.id} className="canvas-section-break" />;
+          })}
+          {showSkeleton && [0, 1, 2].map((index) => <div className="group-placeholder" key={index} aria-hidden="true"><span /><span /></div>)}
+        </div>
+      </div>}
       {!hasInteractions && !running && !groups.length && <div className="people-empty"><Icon name="search" size={30} />
         <h2>{failed ? "这次寻找还没完成" : "还没有找到值得递给你的经历"}</h2>
         <p>{failed ? "已保存检索进度，可以在对话中继续尝试。" : "可以补充一个具体条件，或换个说法再找找。"}</p>

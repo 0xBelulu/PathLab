@@ -29,9 +29,8 @@ export type Experience = {
 export type ExperienceGroup = { id: string; title: string };
 export type ExperienceBlockKind = "question" | "path" | "experiment";
 export type ExperienceBlockRef = `${ExperienceBlockKind}:${string}`;
-export type ExperienceLayout = {
-  rows: ({ columns: (ExperienceBlockRef | "paths")[][] } | { full: `experiment:${string}` })[];
-};
+export type ExperienceCanvasSection = { id: string; section: string };
+export type ExperienceCanvasEntry = ExperienceBlockRef | ExperienceCanvasSection;
 
 export type ExperienceCollection = {
   query: string;
@@ -40,7 +39,7 @@ export type ExperienceCollection = {
   items: Experience[];
   questions?: CanvasQuestion[];
   experiments?: CanvasExperiment[];
-  layout?: ExperienceLayout;
+  order: ExperienceCanvasEntry[];
 };
 
 export function experienceName(item: Pick<Experience, "nickname" | "personLabel" | "title">) {
@@ -48,7 +47,7 @@ export function experienceName(item: Pick<Experience, "nickname" | "personLabel"
 }
 
 export type ExperienceChange = {
-  kind?: "group" | "question" | "experiment" | "layout";
+  kind?: "group" | "question" | "experiment" | "section" | "layout";
   operation: "add" | "update" | "remove";
   status: "success" | "skipped";
   id?: string;

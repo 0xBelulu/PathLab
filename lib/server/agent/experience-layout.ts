@@ -1,84 +1,107 @@
-import type { ExperienceBlockRef, ExperienceCollection, ExperienceLayout } from "@/lib/experiences";
+import { randomUUID } from "node:crypto";
+import type { ExperienceBlockRef, ExperienceCanvasEntry, ExperienceCollection } from "@/lib/experiences";
 import { ApiError, asRecord } from "../http";
 
 const blockIdPattern = "[a-zA-Z0-9_-]{1,80}";
 const blockId = new RegExp(`^${blockIdPattern}$`);
-const block = new RegExp(`^(question|path|experiment):${blockIdPattern}$`);
-const experimentBlock = new RegExp(`^experiment:${blockIdPattern}$`);
-const maxColumns = 3;
+const blockRefPattern = `^(question|path|experiment):${blockIdPattern}$`;
+const blockRef = new RegExp(blockRefPattern);
+const maxSectionTitleLength = 40;
 
 export const layoutRefSchema = {
   type: "string", pattern: blockId.source,
-  description: "可选。本次调用内给该块起的简称，供 layout 引用。保存后会换成正式 ID。",
+  description: "可选。本次调用内给卡片起的简称，供 layout 引用。保存后会换成正式 ID。",
 };
 
 export const experienceLayoutSchema = {
-  type: "object", required: ["rows"], additionalProperties: false,
-  description: "可选。按阅读顺序编排画布，未编排的内容接在后面按默认布局显示。省略沿用已存布局，rows:[] 恢复默认。",
+  type: "object", required: ["place"], additionalProperties: false,
+  description: "可选。按阅读顺序放置指定卡片和分段，其他卡片保留相对顺序。省略时新卡按写入顺序追加。",
   properties: {
-    rows: { type: "array", items: { anyOf: [
-      { type: "object", required: ["columns"], additionalProperties: false, properties: {
-        columns: { type: "array", minItems: 1, maxItems: maxColumns,
-          description: "列从左到右，每列中的内容从上到下。每项用 question:<id>、path:<id>、experiment:<id> 或 paths。paths 代表未单独编排的路径，id 可用本次写入的 ref。短实验可占一个卡位。",
-          items: { type: "array", minItems: 1, items: { type: "string", pattern: `^(paths|(question|path|experiment):${blockIdPattern})$` } } },
-      } },
-      { type: "object", required: ["full"], additionalProperties: false, properties: {
-        full: { type: "string", pattern: experimentBlock.source, description: "这个实验单独占整行，例如 experiment:rent。" },
+    place: { type: "array", minItems: 1, items: { anyOf: [
+      { type: "string", pattern: blockRefPattern,
+        description: "用 question:<id>、path:<id> 或 experiment:<id> 引用卡片。id 可以是本次写入的 ref。" },
+      { type: "object", required: ["section"], additionalProperties: false, properties: {
+        section: { type: "string", maxLength: maxSectionTitleLength,
+          description: "在两张卡之间另起一段。留空字符串只留分隔；有必要时写短标题。" },
       } },
     ] } },
+    after: { anyOf: [{ type: "string", pattern: blockRefPattern }, { type: "null" }],
+      description: "插在这张卡之后。省略时放到末尾，null 放到开头。after 指向 place 之外的卡片。" },
   },
 };
 
-export function parseExperienceLayout(value: unknown): ExperienceLayout {
-  const layout = asRecord(value);
-  if (!Array.isArray(layout?.rows) || Object.keys(layout).length !== 1) {
-    throw new ApiError(400, "invalid_layout", "布局需要提供 rows 数组。");
-  }
-  const rows = layout.rows.map((raw): ExperienceLayout["rows"][number] => {
-    const row = asRecord(raw);
-    if (row && Object.keys(row).length === 1) {
-      if (typeof row.full === "string" && experimentBlock.test(row.full)) return { full: row.full as `experiment:${string}` };
-      if (Array.isArray(row.columns) && row.columns.length >= 1 && row.columns.length <= maxColumns &&
-        row.columns.every((column) => Array.isArray(column) && column.length && column.every(
-          (ref) => typeof ref === "string" && (ref === "paths" || block.test(ref))))) {
-        return { columns: row.columns };
-      }
-    }
-    throw new ApiError(400, "invalid_layout", "每行需要 1–3 列有效的块引用，或用 full 指定一个通栏实验。");
-  });
-  return { rows };
-}
-
-export function normalizeExperienceLayout(layout: ExperienceLayout, collection: ExperienceCollection,
-  aliases?: ReadonlyMap<ExperienceBlockRef, ExperienceBlockRef>, warnings?: string[]): ExperienceLayout {
-  const available = new Set<ExperienceBlockRef | "paths">([
-    "paths",
-    ...collection.groups.map(({ id }) => `path:${id}` as const),
-    ...(collection.questions ?? []).map(({ id }) => `question:${id}` as const),
-    ...(collection.experiments ?? []).map(({ id }) => `experiment:${id}` as const),
-  ]);
-  const used = new Set<ExperienceBlockRef | "paths">();
-  function resolve(ref: ExperienceBlockRef | "paths") {
-    const id = ref === "paths" || available.has(ref) ? ref : aliases?.get(ref);
-    if (!id || !available.has(id) || used.has(id)) {
-      warnings?.push(`布局引用 ${ref} 未保留。请使用画布上存在且尚未编排的块。`);
-      return;
-    }
-    used.add(id);
-    return id;
-  }
-  const rows = layout.rows.flatMap((row): ExperienceLayout["rows"] => {
-    if ("full" in row) {
-      const ref = resolve(row.full);
-      return ref?.startsWith("experiment:") ? [{ full: ref as `experiment:${string}` }] : [];
-    }
-    const columns = row.columns.map((column) => column.map(resolve).filter((ref) => ref !== undefined))
-      .filter((column) => column.length > 0);
-    return columns.length ? [{ columns }] : [];
-  });
-  return { rows };
+function isBlockRef(value: unknown): value is ExperienceBlockRef {
+  return typeof value === "string" && blockRef.test(value);
 }
 
 export function validLayoutRef(value: unknown): value is string {
   return typeof value === "string" && blockId.test(value);
+}
+
+// Once a section loses all of its cards, keep the heading of the next nonempty section.
+function pruneEmptySections(entries: ExperienceCanvasEntry[]) {
+  const order: ExperienceCanvasEntry[] = [];
+  for (const entry of entries) {
+    if (typeof entry !== "string") {
+      if (!order.length) continue;
+      if (typeof order.at(-1) !== "string") order.pop();
+    }
+    order.push(entry);
+  }
+  if (typeof order.at(-1) === "object") order.pop();
+  return order;
+}
+
+export function syncExperienceOrder(collection: ExperienceCollection, entries: ExperienceCanvasEntry[]) {
+  const available = new Set<ExperienceBlockRef>([
+    ...collection.groups.map(({ id }) => `path:${id}` as const),
+    ...(collection.questions ?? []).map(({ id }) => `question:${id}` as const),
+    ...(collection.experiments ?? []).map(({ id }) => `experiment:${id}` as const),
+  ]);
+  const order = pruneEmptySections(entries.filter((entry) => typeof entry !== "string" || available.delete(entry)));
+  return [...order, ...available];
+}
+
+export function placeExperienceBlocks(order: ExperienceCanvasEntry[], value: unknown,
+  aliases: ReadonlyMap<ExperienceBlockRef, ExperienceBlockRef>): ExperienceCanvasEntry[] {
+  const input = asRecord(value);
+  if (!Array.isArray(input?.place) || !input.place.length || Object.keys(input).some((key) => key !== "place" && key !== "after")) {
+    throw new ApiError(400, "invalid_layout", "请提供包含卡片引用或分段的 place 数组。");
+  }
+  const available = new Set(order.filter((entry) => typeof entry === "string"));
+  const moved = new Set<ExperienceBlockRef>();
+  function resolve(value: unknown) {
+    if (!isBlockRef(value)) throw new ApiError(400, "invalid_layout", "请使用有效的卡片引用。");
+    const ref = available.has(value) ? value : aliases.get(value);
+    if (!ref || !available.has(ref) || moved.has(ref)) {
+      throw new ApiError(400, "invalid_layout", `卡片引用 ${value} 不存在或已用于本次放置。`);
+    }
+    return ref;
+  }
+
+  const sections = new Set<string>();
+  const placed = input.place.map((entry): ExperienceCanvasEntry => {
+    if (typeof entry === "string") {
+      const ref = resolve(entry);
+      moved.add(ref);
+      return ref;
+    }
+    const fields = asRecord(entry);
+    const title = fields?.section;
+    if (!fields || typeof title !== "string" || title.length > maxSectionTitleLength || /[\r\n]/.test(title) || Object.keys(fields).length !== 1) {
+      throw new ApiError(400, "invalid_layout", "分段需要提供不超过 40 字的单行 section 标题，可以留空。");
+    }
+    const id = randomUUID();
+    sections.add(id);
+    return { id, section: title.trim() };
+  });
+
+  const remaining = order.filter((entry) => typeof entry !== "string" || !moved.has(entry));
+  const index = input.after === undefined ? remaining.length : input.after === null ? 0 : remaining.indexOf(resolve(input.after)) + 1;
+  const next = [...remaining.slice(0, index), ...placed, ...remaining.slice(index)];
+  if (next.some((entry, position) => typeof entry !== "string" && sections.has(entry.id) &&
+      (typeof next[position - 1] !== "string" || typeof next[position + 1] !== "string"))) {
+    throw new ApiError(400, "invalid_layout", "每个分段需要放在两张卡之间，每段至少有一张卡。");
+  }
+  return pruneEmptySections(next);
 }

@@ -42,15 +42,23 @@ export function CanvasExperimentCard({ experiment, disabled, submitting, error, 
     </header>
     <div className="canvas-experiment-body">
       <dl className="canvas-experiment-results">
-        {results.map(({ output, value, feedback }) => <div key={output.id}>
-          <dt>{output.label}</dt>
-          <dd>
-            <output>{value === null ? "无法计算" : formatExperimentValue(value, output.unit)}</output>
-            {output.meterMax !== undefined && value !== null && <meter aria-label={output.label} min={0} max={output.meterMax}
-              value={Math.max(0, Math.min(value, output.meterMax))} />}
-            {feedback && <p>{feedback}</p>}
-          </dd>
-        </div>)}
+        {results.map(({ output, value, feedback }) => {
+          const { meterMax } = output;
+          const meterValue = meterMax === undefined || value === null ? null : Math.max(0, Math.min(value, meterMax));
+          return <div key={output.id}>
+            <dt>{output.label}</dt>
+            <dd>
+              <output>{value === null ? "无法计算" : formatExperimentValue(value, output.unit)}</output>
+              {meterMax !== undefined && meterValue !== null && <>
+                <meter className="visually-hidden" aria-label={output.label} min={0} max={meterMax} value={meterValue} />
+                <span className="canvas-experiment-meter" aria-hidden="true">
+                  <span style={{ transform: `scaleX(${meterValue / meterMax})` }} />
+                </span>
+              </>}
+              {feedback && <p>{feedback}</p>}
+            </dd>
+          </div>;
+        })}
       </dl>
       <div className="canvas-experiment-inputs">
         {experiment.inputs.map((input) => {

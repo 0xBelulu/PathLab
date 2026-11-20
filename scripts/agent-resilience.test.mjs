@@ -338,7 +338,7 @@ test("category cards include title, count, portraits and at most two person clue
   const base = { id: "person", groupId: "group", title: "详情里的经历标题", identity: "已知背景", summary: "保存的摘要。", relevance: "相关性。",
     sections: [{ heading: "当时", text: "来源材料。" }], source: { ref: "saved-source", author: "突兀的原始昵称", title: "来源", url: "https://example.com/saved", excerpt: "摘录" } };
   const collection = { query: "问题", revision: 2,
-    groups: [{ id: "group", title: "去了外地，但每周见面" }],
+    groups: [{ id: "group", title: "去了外地，但每周见面" }], order: ["path:group"],
     items: [
       { ...base, nickname: "小禾", personLabel: "靠请假凑见面", gender: "female", tags: ["280 公里", "休息日错开"] },
       { ...base, id: "older", title: "只能周末往返" },
@@ -354,17 +354,14 @@ test("category cards include title, count, portraits and at most two person clue
   assert.match(current, /class="group-card-preview-row"><strong>小禾<\/strong><span>靠请假凑见面<\/span>/);
   assert.match(current, /class="group-card-preview-row"><span>只能周末往返<\/span>/);
   assert.match(current, /aria-describedby="([^"]+)".*id="\1" hidden="">小禾，靠请假凑见面。只能周末往返<\/span>/);
-  assert.match(current, /看看谁走过/);
+  assert.match(current, /class="group-card-link">Ta们走过的路/);
+  assert.match(render({ ...collection, items: collection.items.slice(0, 1) }), /class="group-card-link">Ta走过的路/);
   assert.doesNotMatch(current, /person-postcard|阿远|280 公里|突兀的原始昵称|详情里的经历标题/);
 
-  const mixed = { ...collection, questions: [{ id: "care", question: "多久回一次家？", type: "text", version: 1 }] };
-  const heading = "<h2>他们走过的路</h2>";
-  const arranged = render({ ...mixed, layout: { rows: [{ columns: [["question:care"]] }, { columns: [["paths"]] }] } });
-  for (const markup of [current, render(mixed), arranged]) {
-    assert.equal(markup.split(heading).length, 2);
-    assert.ok(markup.indexOf(heading) < markup.indexOf('id="category-group"'));
-  }
-  assert.ok(arranged.indexOf('id="canvas-question-care"') < arranged.indexOf(heading));
+  const mixed = render({ ...collection, questions: [{ id: "care", question: "多久回一次家？", type: "text", version: 1 }],
+    order: ["path:group", "question:care"] });
+  assert.doesNotMatch(current + mixed, /他们走过的路|canvas-section-break/);
+  assert.ok(mixed.indexOf('id="category-group"') < mixed.indexOf('id="canvas-question-care"'));
 });
 
 test("card edits show named actions and confirmed outcomes instead of raw JSON", () => {
@@ -393,7 +390,7 @@ test("card edits show named actions and confirmed outcomes instead of raw JSON",
   assert.doesNotMatch(legacy, /saved-card|<pre>/);
 });
 
-test("canvas layouts prune missing references and keep questions in the default grid when unplaced", () => {
+test("canvas keeps the saved order and starts a new section only at an explicit break", () => {
   const conversation = createConversation("owner", "layout", "怎么调整一周的安排？", "experiences");
   const saved = callExperienceTool("edit_experiences", conversation, {
     questions: [
@@ -401,26 +398,35 @@ test("canvas layouts prune missing references and keep questions in the default 
       { ref: "two", question: "周日需要往返吗？", type: "text" },
       { question: "工作日也能调整吗？", type: "text" },
     ],
-    layout: { rows: [{ columns: [["question:one"], ["question:two", "question:one", "question:missing"]] }] },
+    layout: { after: "question:one", place: [{ section: "接下来看看周日" }, "question:two"] },
   });
   const [first, second, spare] = conversation.experiences.questions;
-  assert.deepEqual(saved.layout.rows, [{ columns: [[`question:${first.id}`], [`question:${second.id}`]] }]);
-  assert.equal(saved.warnings.length, 2);
+  const [firstRef, secondRef, spareRef] = [first, second, spare].map(({ id }) => `question:${id}`);
+  const section = saved.order[1];
+  assert.deepEqual(saved.order, [firstRef, { id: section.id, section: "接下来看看周日" }, secondRef, spareRef]);
+  assert.equal(saved.changes.find(({ kind }) => kind === "section").id, section.id);
   const markup = renderToStaticMarkup(React.createElement(ExperienceGallery, { collection: conversation.experiences }));
   for (const question of [first, second, spare]) {
     assert.equal(markup.split(`id="canvas-question-${question.id}"`).length, 2, "every card renders exactly once");
   }
-  assert.match(markup, /canvas-layout-row" data-columns="2"/);
-  assert.ok(markup.indexOf('class="postcard-grid canvas-card-grid"') < markup.indexOf(`id="canvas-question-${spare.id}"`));
+  const heading = '<h2 class="canvas-section-break">接下来看看周日</h2>';
+  assert.ok(markup.indexOf(`id="canvas-question-${first.id}"`) < markup.indexOf(heading));
+  assert.ok(markup.indexOf(heading) < markup.indexOf(`id="canvas-question-${second.id}"`));
 
   const partial = callExperienceTool("edit_experiences", conversation, {
-    remove: [first.id], questions: [{ id: second.id, question: "周日几点出发？", type: "text" }],
-    layout: { rows: [{ full: "question:two" }] },
+    questions: [{ id: second.id, question: "周日几点出发？", type: "text" }, { question: "什么时候休息？", type: "text" }],
+    layout: { place: [secondRef, "question:missing"] },
   });
   assert.equal(partial.changes.find(({ kind }) => kind === "layout").status, "skipped");
-  assert.deepEqual(conversation.experiences.layout.rows, [{ columns: [[`question:${second.id}`]] }]);
-  assert.equal(conversation.experiences.questions[0].question, "周日几点出发？");
-  assert.equal(conversation.experiences.questions[0].version, 2);
+  const appendedRef = `question:${conversation.experiences.questions[3].id}`;
+  assert.deepEqual(conversation.experiences.order, [...saved.order, appendedRef]);
+  assert.equal(conversation.experiences.questions[1].version, 2);
+
+  callExperienceTool("edit_experiences", conversation, { remove: [first.id] });
+  assert.deepEqual(conversation.experiences.order, [secondRef, spareRef, appendedRef]);
+  callExperienceTool("edit_experiences", conversation, { layout: { after: spareRef, place: [{ section: "" }] } });
+  const divided = renderToStaticMarkup(React.createElement(ExperienceGallery, { collection: conversation.experiences }));
+  assert.match(divided, /<hr class="canvas-section-break"\/>/);
 });
 
 test("conversation shows successful question writes and reads archived question receipts", () => {
