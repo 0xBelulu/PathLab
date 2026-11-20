@@ -52,6 +52,12 @@ export type UserQuestion = { id: string; question: string } & (
   | { type: "single_choice" | "multiple_choice"; options: string[] }
 );
 
-export type PendingQuestions = { id: string; nodeId?: string; canvasQuestionId?: string; questions: UserQuestion[] };
+export type PendingQuestions = {
+  id: string;
+  nodeId?: string;
+  /** Legacy archived canvas-waiting runs only. Current canvas questions finish as ordinary tool calls and never pause the run. */
+  canvasQuestionId?: string;
+  questions: UserQuestion[];
+};
 export type QuestionAnswer = string | string[] | { choices: string[]; custom: string } | null;
 export type QuestionAnswers = Record<string, QuestionAnswer>;
