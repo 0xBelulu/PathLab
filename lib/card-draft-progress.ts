@@ -19,7 +19,8 @@ function isPreviewField([operation, group, field, person, personField, ...rest]:
   if (operation !== "groups" || typeof group !== "number" || group >= 12) return false;
   if (person === undefined) return field === "id" || field === "title";
   return !rest.length && field === "people" && typeof person === "number" && person < 3
-    && (personField === "sourceRef" || personField === "nickname" || personField === "personLabel" || personField === "gender");
+    && (personField === "sourceRef" || personField === "personRef" || personField === "nickname" ||
+      personField === "personLabel" || personField === "gender");
 }
 
 /** Reads a JSON prefix for display. Execution still parses and validates the complete arguments. */

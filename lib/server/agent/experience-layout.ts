@@ -10,7 +10,7 @@ const maxSectionTitleLength = 40;
 
 export const layoutRefSchema = {
   type: "string", pattern: blockId.source,
-  description: "可选。本次调用内给卡片起的简称，供 layout 引用。保存后会换成正式 ID。",
+  description: "可选。本次调用内给卡片起的简称。若填 care，layout.place 按卡片类型写 question:care、path:care 或 experiment:care。正式 ID 由服务端分配。",
 };
 
 export const experienceLayoutSchema = {
@@ -62,29 +62,59 @@ export function syncExperienceOrder(collection: ExperienceCollection, entries: E
   return [...order, ...available];
 }
 
+const layoutHelp = "请用 layout.place 按顺序列出卡片，例如 [\"question:care\", \"path:nearby\"]。";
+
+function legacyLayoutRefs(rows: unknown[]) {
+  return rows.flatMap((raw): unknown[] => {
+    const row = asRecord(raw);
+    if (typeof row?.full === "string") return [row.full];
+    if (Array.isArray(row?.columns) && row.columns.every(Array.isArray)) return row.columns.flat();
+    throw new ApiError(400, "invalid_layout", layoutHelp);
+  });
+}
+
 export function placeExperienceBlocks(order: ExperienceCanvasEntry[], value: unknown,
-  aliases: ReadonlyMap<ExperienceBlockRef, ExperienceBlockRef>): ExperienceCanvasEntry[] {
+  aliases: ReadonlyMap<ExperienceBlockRef, ExperienceBlockRef>, warnings: string[]): ExperienceCanvasEntry[] {
   const input = asRecord(value);
-  if (!Array.isArray(input?.place) || !input.place.length || Object.keys(input).some((key) => key !== "place" && key !== "after")) {
-    throw new ApiError(400, "invalid_layout", "请提供包含卡片引用或分段的 place 数组。");
+  if (!input) throw new ApiError(400, "invalid_layout", layoutHelp);
+  const rows = Array.isArray(input.rows) && Object.keys(input).length === 1 ? input.rows : undefined;
+  const entries = rows ? legacyLayoutRefs(rows) : input.place;
+  if (!Array.isArray(entries) || (!rows && (!entries.length || Object.keys(input).some((key) => key !== "place" && key !== "after")))) {
+    throw new ApiError(400, "invalid_layout", layoutHelp);
   }
   const available = new Set(order.filter((entry) => typeof entry === "string"));
   const moved = new Set<ExperienceBlockRef>();
   function resolve(value: unknown) {
-    if (!isBlockRef(value)) throw new ApiError(400, "invalid_layout", "请使用有效的卡片引用。");
+    if (!isBlockRef(value)) return;
     const ref = available.has(value) ? value : aliases.get(value);
-    if (!ref || !available.has(ref) || moved.has(ref)) {
-      throw new ApiError(400, "invalid_layout", `卡片引用 ${value} 不存在或已用于本次放置。`);
-    }
-    return ref;
+    return ref && available.has(ref) ? ref : undefined;
   }
 
+  function expandPaths(entries: unknown[]) {
+    const explicit = new Set(entries.map(resolve));
+    return [...available].filter((ref) => ref.startsWith("path:") && !explicit.has(ref));
+  }
+
+  const allPaths = rows && entries.includes("paths") ? expandPaths(entries) : [];
   const sections = new Set<string>();
-  const placed = input.place.map((entry): ExperienceCanvasEntry => {
+  const placed: ExperienceCanvasEntry[] = [];
+  for (const entry of entries) {
+    if (rows && entry === "paths") {
+      for (const ref of allPaths) {
+        if (moved.has(ref)) continue;
+        moved.add(ref);
+        placed.push(ref);
+      }
+      continue;
+    }
     if (typeof entry === "string") {
       const ref = resolve(entry);
-      moved.add(ref);
-      return ref;
+      if (!ref || moved.has(ref)) warnings.push(`编排跳过 ${entry}，该卡片不存在或已在本次编排中。`);
+      else {
+        moved.add(ref);
+        placed.push(ref);
+      }
+      continue;
     }
     const fields = asRecord(entry);
     const title = fields?.section;
@@ -93,15 +123,22 @@ export function placeExperienceBlocks(order: ExperienceCanvasEntry[], value: unk
     }
     const id = randomUUID();
     sections.add(id);
-    return { id, section: title.trim() };
-  });
-
-  const remaining = order.filter((entry) => typeof entry !== "string" || !moved.has(entry));
-  const index = input.after === undefined ? remaining.length : input.after === null ? 0 : remaining.indexOf(resolve(input.after)) + 1;
-  const next = [...remaining.slice(0, index), ...placed, ...remaining.slice(index)];
-  if (next.some((entry, position) => typeof entry !== "string" && sections.has(entry.id) &&
-      (typeof next[position - 1] !== "string" || typeof next[position + 1] !== "string"))) {
-    throw new ApiError(400, "invalid_layout", "每个分段需要放在两张卡之间，每段至少有一张卡。");
+    placed.push({ id, section: title.trim() });
   }
-  return pruneEmptySections(next);
+
+  if (!placed.length) return order;
+  const remaining = order.filter((entry) => typeof entry !== "string" || !moved.has(entry));
+  const after = input.after;
+  const anchor = resolve(after);
+  if (after != null && (!anchor || moved.has(anchor))) {
+    throw new ApiError(400, "invalid_layout", "layout.after 需要引用一张存在且未列入 place 的卡片。");
+  }
+  const index = anchor ? remaining.indexOf(anchor) + 1 : after === null ? 0 : remaining.length;
+  const next = [...remaining.slice(0, index), ...placed, ...remaining.slice(index)];
+  return pruneEmptySections(next.filter((entry, position) => {
+    if (typeof entry === "string" || !sections.has(entry.id) ||
+        (typeof next[position - 1] === "string" && typeof next[position + 1] === "string")) return true;
+    warnings.push("编排跳过分段。分段需要放在两张卡之间。");
+    return false;
+  }));
 }

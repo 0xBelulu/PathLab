@@ -61,14 +61,16 @@ npm.cmd run dev -- --ip 127.0.0.1
 `edit_experiences` 支持一起提交多种改动。
 
 - `groups` 按类别提交人物。例如 `{"groups":[{"title":"去了外地，但每周见面","people":[人物对象]}]}`。新类别至少有一张成功写入的人物卡才会保存。对已有类别传 `id`，并按需传 `title` 改名、传 `people` 补人；同名提交复用已有类别。
-- 新人物对象包含 `sourceRef`、`title`、`nickname`、`personLabel`、`tags`、`summary`、`relevance` 和非空的 `sections:[{heading,text}]`。可选字段有 `gender` 和 `identity`。标签最多三个，未知性别归一为 `unknown`。向同一类别重复提交同一来源会保留原人物 ID。
+- 新人物对象包含 `sourceRef`、`title`、`nickname`、`personLabel`、`tags`、`summary`、`relevance` 和非空的 `sections:[{heading,text}]`。可选字段有 `gender` 和 `identity`。标签最多三个，未知性别归一为 `unknown`。同一篇材料明确写了多位当事人时，额外的人可以用同一 `sourceRef` 和不同的 `personRef` 分别保存。`personRef` 是最多 80 字的来源内标记，同一类别重试沿用原标记（或继续省略）会保留原人物 ID。
 - `update` 按人物 `id` 局部修改。给出目标类别的 `groupId` 可以移动人物，每类最多三人。
-- `questions` 放置问题，每项填写 `question`、`type`，选择题另填 `options`。修改未答的问题时传原 `id` 和完整题目。
-- `experiments` 添加或修改实验。修改时传原 `id` 和变化的字段。传入新的 `inputs` 或 `outputs` 会替换对应列表。
+- `questions` 放置问题，每项填写 `question`、`type`，选择题另填 `options`。新建时省略 `id`。修改未答的问题时传原 `id` 和完整题目。
+- `experiments` 添加或修改实验。新建时省略 `id`，修改时传原 `id` 和变化的字段。传入新的 `inputs` 或 `outputs` 会替换对应列表。
 - `layout` 按顺序放置指定的卡片和分段。可以与新内容在同一次调用里提交。
 - `remove` 接受人物、类别、未答问题、实验或分段的 ID。删除类别会一并删除其中的人物，移走或删除最后一人后也会自动移除空类别。删除分段会接起前后的卡片。
 
 来源必须来自实际知乎检索，作者、链接和摘录由服务端绑定。返回的 `changes` 记录实际操作、名称、成功或跳过状态、变更字段或失败原因。类别、问题、实验、分段与编排记录分别带 `kind:"group"`、`"question"`、`"experiment"`、`"section"` 与 `"layout"`。无效项会逐项跳过，有效项继续保存。知乎返回的 `ContentText` 完整保留，可能是原文的一部分。画布内容、来源和调用轨迹随 D1 历史及本机缓存恢复。
+
+如果新问题或实验误把本次编排的简称填进 `id`，服务端可将未匹配到已有卡片的非 UUID 简称当作 `ref`，前提是 `ref` 省略或与简称一致。回执返回新分配的正式 ID。
 
 ## 画布问题与实验
 
@@ -76,7 +78,7 @@ npm.cmd run dev -- --ip 127.0.0.1
 
 实验配置由 Agent 按当前主题组合。例如用 `range` 调整每周陪伴时长，用带数值的 `choice` 切换往返方式，再用两个输出分别计算已用时间和剩余时间。新增实验要有 `title`、`inputs` 和 `outputs`，可提供 `description` 说明玩法和数字假设。
 
-- 每个输入含 `id`、`label`、`kind`、`initial`。滑块另含 `min`、`max`、`step` 和可选 `unit`。选择另含 `options:[{label,value}]`。
+- 每个输入含 `id`、`label`、`kind`、`initial`。滑块另含 `min`、`max`、`step` 和可选 `unit`。当上限或范围内的初值无法从下限按指定步长到达时，服务端保留原范围和初值，改用 `step:"any"` 连续滑动。也可直接指定 `step:"any"`。选择另含 `options:[{label,value}]`。
 - 每个输出含 `id`、`label`、`operation`、`values`，可选 `unit`、`meterMax` 和按阈值显示的 `feedback:[{atLeast,text}]`。参数可以是数字常量、输入 ID 或排列在前的输出 ID。白名单计算支持 `sum`、`difference`、`product`、`ratio`、`min` 和 `max`。
 
 服务端校验配置。前端本地实时计算输出，数值跟随控件更新，有量程的结果条平滑过渡。试调不会发起请求。「分享这次结果」把当前设置和服务端复算的结果作为一条新消息提交给 Agent。实验的配置随画布恢复，未分享的试调是当前打开页面的临时状态。
@@ -87,7 +89,7 @@ npm.cmd run dev -- --ip 127.0.0.1
 
 省略 `layout` 时，已有卡片保持相对顺序，新卡追加到末尾。同一次调用默认依次追加类别、问题和实验，每种内容保留请求中的顺序。需要跨类型安排先后时，用 `layout.place` 列出要放置的卡片。引用格式为 `question:<id>`、`path:<id>` 和 `experiment:<id>`，同一次调用的新卡可以用其 `ref` 替代 ID。
 
-例如 `{"layout":{"after":"path:category-id","place":["question:care",{"section":"试排一周的时间"},"experiment:week"]}}` 会在该类别后放置问题和实验，并在两者之间另起一段。省略 `after` 会把所列内容放到末尾，`after:null` 插到开头。用 `{"section":""}` 可以只放分隔线。分段需要在两张卡之间，删除卡片后产生的空段会自动收起。无效或重复的引用会跳过该次编排，有效的内容改动仍会保存。编排回执和画布大纲里的 `order` 使用正式卡片 ID，分段则保存为 `{id,section}`。
+例如 `{"layout":{"after":"path:category-id","place":["question:care",{"section":"试排一周的时间"},"experiment:week"]}}` 会在该类别后放置问题和实验，并在两者之间另起一段。省略 `after` 会把所列内容放到末尾，`after:null` 插到开头。用 `{"section":""}` 可以只放分隔线。分段需要在两张卡之间，删除卡片后产生的空段会自动收起。编排会跳过不存在或重复的卡片引用，继续放置能定位的卡片；`after` 的锚点无效时，保留默认顺序和已写入的内容。旧版 `rows` 也可转换成阅读顺序，其中 `paths` 代表尚未单独列出的类别。编排回执和画布大纲里的 `order` 使用正式卡片 ID，分段则保存为 `{id,section}`。
 
 ## 旧版预演与导图兼容
 
@@ -190,9 +192,9 @@ npm.cmd run smoke
 
 回放接口返回 `{version:1,runs:[{runId,startedAt,turnIndex,message,frames}]}`。`startedAt` 是请求开始的 Unix 毫秒时间，`turnIndex` 是历史轮次的零基序号。每个帧的 `at` 是从该次请求开始算起的毫秒数。帧类型为 `request`（`body` 为接受的任务参数）、`event`（`event` 为发布的探查事件）或 `stop`（`runId` 为已停止的请求）。录制覆盖新版接受的人物卡请求，每轮最多 4 MiB。超限、写入失败或进程在写入前退出的轮次会缺少录制，已保存的结果仍可从普通历史打开。
 
-`card_progress` 在类别预览变化时可带 `paths`，按工具 `index` 替换该工具的画布草稿快照。类别包含零基 `index`、可选的 `id` 与 `title`，以及 `people`。人物草稿带零基 `index` 和已写完的 `sourceRef`、`nickname`、`personLabel`、`gender`。`complete` 在整个人物对象闭合时变为 `true`。空数组清除草稿，省略时保留原预览。画布仅将 `experiences.update` 视为已保存的结果。
+`card_progress` 在类别预览变化时可带 `paths`，按工具 `index` 替换该工具的画布草稿快照。类别包含零基 `index`、可选的 `id` 与 `title`，以及 `people`。人物草稿带零基 `index` 和已写完的 `sourceRef`、`personRef`、`nickname`、`personLabel`、`gender`。`complete` 在整个人物对象闭合时变为 `true`。空数组清除草稿，省略时保留原预览。画布仅将 `experiences.update` 视为已保存的结果。
 
-经历模式返回 `experiences.update`，其 `experiences` 为 `{query,revision,groups,items,questions?,experiments?,order}`。`groups` 的每项为 `{id,title}`，`items` 的每项含稳定 `id`、所属 `groupId`、`title`、`nickname`、`personLabel`、`gender`、`tags`、`identity`、`summary`、`relevance`、`sections` 和服务端绑定的 `source:{ref,title,author,url,excerpt}`。问题和实验都带 `id` 与配置 `version`。提交后的问题也带 `answer`。`GET /api/conversations?id=…` 恢复同一份 `experiences`。画布更新独立保存在状态中，调用事件归档模型和工具的实际输入输出。
+经历模式返回 `experiences.update`，其 `experiences` 为 `{query,revision,groups,items,questions?,experiments?,order}`。`groups` 的每项为 `{id,title}`，`items` 的每项含稳定 `id`、所属 `groupId`、`title`、`nickname`、`personLabel`、`gender`、`tags`、`identity`、`summary`、`relevance`、`sections`、可选 `personRef` 和服务端绑定的 `source:{ref,title,author,url,excerpt}`。问题和实验都带 `id` 与配置 `version`。提交后的问题也带 `answer`。`GET /api/conversations?id=…` 恢复同一份 `experiences`。画布更新独立保存在状态中，调用事件归档模型和工具的实际输入输出。
 
 同一个 Pages 实例内，发往知乎的站内和全网搜索请求共用 400 毫秒的发送间隔。上一条请求还在等待响应时，下一条到点就可以发出。缓存命中直接返回，相同的进行中请求合并，已经取消的请求会退出等待。
 

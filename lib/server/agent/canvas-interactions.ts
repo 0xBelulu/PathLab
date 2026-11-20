@@ -17,7 +17,7 @@ export const questionEditSchema = {
   type: "object", required: ["question", "type"], additionalProperties: false,
   description: "放置一个会影响探索方向的问题。用户提交答案时会在同一画布开启新一轮。",
   properties: {
-    id: { ...string, description: "更新未答的问题时传入画布上的问题 ID。" },
+    id: { ...string, description: "仅更新未答的问题时填写已保存的 ID。新建时省略，若需编排请用 ref。" },
     ref: layoutRefSchema,
     question: { ...string, maxLength: 300 },
     type: { ...string, enum: ["text", "single_choice", "multiple_choice"] },
@@ -29,7 +29,7 @@ export const experimentEditSchema = {
   type: "object", additionalProperties: false,
   description: "新增时提供标题、输入和输出；修改时传已有 id 以及变化的字段。完整替换传入的 inputs 或 outputs。界面和计算使用以下原语。",
   properties: {
-    id: string,
+    id: { ...string, description: "仅修改实验时填写已保存的 ID。新建时省略，若需编排请用 ref。" },
     ref: layoutRefSchema,
     title: { ...string, maxLength: 60 },
     description: { ...string, maxLength: 280, description: "简短交代玩法和假设，尤其是数字的来由。空字符串清除说明。" },
@@ -38,12 +38,12 @@ export const experimentEditSchema = {
       properties: {
         id: { ...string, description: "供计算引用的小写英文 ID，允许数字和下划线。" },
         label: string, kind: { ...string, enum: ["range", "choice"] }, initial: number,
-        min: number, max: number, step: number, unit: string,
+        min: number, max: number, step: { anyOf: [number, { ...string, enum: ["any"] }] }, unit: string,
         options: { type: "array", minItems: 2, maxItems: 6, items: {
           type: "object", additionalProperties: false, required: ["label", "value"], properties: { label: string, value: number },
         } },
       },
-      description: "range 必须填 min、max、step，initial 从 min 按步长取值；choice 必须填 options，initial 为某个选项的数值。",
+      description: "range 填 min、max、step。固定步长时让 initial 和 max 都能从 min 按步长到达，也可用 step:\"any\" 连续滑动。choice 填 options，initial 为某个选项的数值。",
     } },
     outputs: { type: "array", minItems: 1, maxItems: maxControls, items: {
       type: "object", additionalProperties: false, required: ["id", "label", "operation", "values"],
@@ -64,7 +64,9 @@ export const experimentEditSchema = {
 
 export function saveCanvasQuestion(collection: ExperienceCollection, fields: Record<string, unknown>) {
   const existing = collection.questions?.find(({ id }) => id === fields.id);
-  if (fields.id !== undefined && !existing) throw new ApiError(404, "question_missing", "找不到问题，请先读取画布。");
+  if (fields.id !== undefined && !existing) {
+    throw new ApiError(404, "question_missing", "找不到该问题 ID。新建时省略 id，可用 ref 参与本次编排。");
+  }
   if (existing?.answer !== undefined) throw new ApiError(409, "question_answered", "已提交的问答不能更改。");
   const question = requiredText(fields.question, 300, "问题");
   const type = fields.type;
@@ -139,10 +141,14 @@ export function parseExperiment(value: Record<string, unknown>, existing?: Canva
     let input: ExperimentInput;
     if (kind === "range") {
       const min = boundedNumber(fields.min, "最小值"), max = boundedNumber(fields.max, "最大值");
-      const step = boundedNumber(fields.step, "步长"), unit = optionalText(fields.unit, 16, "单位");
+      const step = fields.step === "any" ? fields.step : boundedNumber(fields.step, "步长");
+      const unit = optionalText(fields.unit, 16, "单位");
       input = { ...spec, kind, min, max, step, ...(unit && { unit }) };
-      if (max <= min || step < 0.0001 || step > max - min || !validExperimentValue(input, max)) {
-        invalidExperiment("滑块的最大值必须大于最小值，并且可以按正数步长到达。");
+      if (max <= min) invalidExperiment(spec.label + "的最大值需要大于最小值。");
+      if (step !== "any" && step < 0.0001) invalidExperiment(spec.label + "的步长需要至少为 0.0001。");
+      if (!validExperimentValue(input, max) || !validExperimentValue(input, spec.initial)) {
+        // Preserve the supplied scenario and range when they do not share a fixed step.
+        input.step = "any";
       }
     } else if (kind === "choice") {
       const options = boundedList(fields.options, 2, 6, "选项").map((option) => {

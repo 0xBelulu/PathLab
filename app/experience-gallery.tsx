@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { experienceName, type Experience, type ExperienceBlockRef, type ExperienceCollection, type ExperienceDraftPath,
+import { experienceName, experiencePersonKey, type Experience, type ExperienceBlockRef, type ExperienceCollection, type ExperienceDraftPath,
   type ExperienceDraftPerson, type ExperienceGender, type ExperienceGroup } from "@/lib/experiences";
 import { CanvasExperimentCard, CanvasQuestionCard, type CanvasInteractionProps } from "./canvas-interactions";
 import { Icon } from "./icons";
@@ -26,9 +26,11 @@ function PortraitImage({ sourceRef, gender, className }: { sourceRef: string; ge
 type DraftPerson = ExperienceDraftPerson & { sourceRef: string; nickname: string };
 const noDraftPeople: DraftPerson[] = [];
 const draftKey = (title: string) => "draft-path:" + title;
+const draftPersonKey = ({ sourceRef, personRef }: DraftPerson) => experiencePersonKey(sourceRef, personRef);
+const savedPersonKey = ({ source, personRef }: Experience) => experiencePersonKey(source.ref, personRef);
 
 function canvasDrafts(collection: ExperienceCollection, paths: ExperienceDraftPath[] = []) {
-  const sources = new Set(collection.items.map(({ source }) => source.ref));
+  const savedOrDrafted = new Set(collection.items.map(savedPersonKey));
   const byGroup = new Map<string, DraftPerson[]>();
   const newGroups = new Map<string, ExperienceGroup>();
   for (const { id, title, people } of paths) {
@@ -41,9 +43,12 @@ function canvasDrafts(collection: ExperienceCollection, paths: ExperienceDraftPa
     for (const person of people) {
       const { sourceRef, nickname } = person;
       if (visible.length >= remaining) break;
-      if (!sourceRef || !nickname || sources.has(sourceRef)) continue;
-      sources.add(sourceRef);
-      visible.push({ ...person, sourceRef, nickname });
+      if (!sourceRef || !nickname) continue;
+      const draft = { ...person, sourceRef, nickname };
+      const key = draftPersonKey(draft);
+      if (savedOrDrafted.has(key)) continue;
+      savedOrDrafted.add(key);
+      visible.push(draft);
     }
     byGroup.set(groupId, visible);
   }
@@ -53,17 +58,17 @@ function canvasDrafts(collection: ExperienceCollection, paths: ExperienceDraftPa
 type PocketEntry = { person: DraftPerson; phase: "writing" | "filing" | "filed"; enter: boolean };
 
 function syncPocket(entries: PocketEntry[], items: Experience[], drafts: DraftPerson[], snapshot = false): PocketEntry[] {
-  const saved = new Set(items.map(({ source }) => source.ref));
-  const incoming = new Map(drafts.map((person) => [person.sourceRef, person]));
+  const saved = new Set(items.map(savedPersonKey));
+  const incoming = new Map(drafts.map((person) => [draftPersonKey(person), person]));
   const next: PocketEntry[] = [];
   for (const entry of entries) {
-    const { sourceRef } = entry.person;
-    const draft = incoming.get(sourceRef);
-    incoming.delete(sourceRef);
+    const key = draftPersonKey(entry.person);
+    const draft = incoming.get(key);
+    incoming.delete(key);
     if (draft) {
       const phase = draft.complete && entry.phase === "writing" ? "filing" : entry.phase;
       next.push({ ...entry, person: draft, phase });
-    } else if (saved.has(sourceRef) && entry.phase !== "filed") {
+    } else if (saved.has(key) && entry.phase !== "filed") {
       next.push({ ...entry, phase: "filing" });
     }
   }
@@ -84,8 +89,8 @@ function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot, positi
   }
   const papers = pocket.entries.filter(({ phase }) => phase !== "filed");
   const [paper] = papers;
-  const awaitingPortrait = new Set(papers.map(({ person }) => person.sourceRef));
-  const savedPortraits = items.filter(({ source }) => !awaitingPortrait.has(source.ref));
+  const awaitingPortrait = new Set(papers.map(({ person }) => draftPersonKey(person)));
+  const savedPortraits = items.filter((item) => !awaitingPortrait.has(savedPersonKey(item)));
   const draftPortraits = pocket.entries.filter(({ phase }) => phase === "filed").map(({ person }) => person);
   const drafting = !onOpen || draftPeople.length > 0 || papers.length > 0;
   const phrases = group.title.split(/(?<=[，；。！？])(?=[^，；。！？])/u);
@@ -101,15 +106,15 @@ function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot, positi
     aria-describedby={previews.length ? previewId : undefined} onClick={onOpen}>
     {paper && <span className="group-draft-pocket" aria-hidden="true">
       <span className="group-draft-pocket-tab" />
-      <span key={paper.person.sourceRef} className="group-draft-paper"
+      <span key={draftPersonKey(paper.person)} className="group-draft-paper"
         data-slot={paper.person.index % 2} data-enter={paper.enter || undefined}>
         <span className="group-draft-paper-body" data-filing={paper.phase === "filing" || undefined}
           onAnimationEnd={(event) => {
             if (event.animationName !== "group-paper-file") return;
-            const { sourceRef } = paper.person;
+            const key = draftPersonKey(paper.person);
             setPocket((current) => {
-              const saved = current.items.some(({ source }) => source.ref === sourceRef);
-              return { ...current, entries: current.entries.flatMap((entry) => entry.person.sourceRef !== sourceRef ? [entry]
+              const saved = current.items.some((item) => savedPersonKey(item) === key);
+              return { ...current, entries: current.entries.flatMap((entry) => draftPersonKey(entry.person) !== key ? [entry]
                 : saved ? [] : [{ ...entry, phase: "filed" }]) };
             });
           }}>
@@ -123,8 +128,8 @@ function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot, positi
       <span className="group-card-preview-slot">
         <span className="group-card-portraits" aria-hidden="true">
           {[
-            ...savedPortraits.map(({ source, gender }) => <PortraitImage key={source.ref} sourceRef={source.ref} gender={gender} className="group-card-portrait" />),
-            ...draftPortraits.map(({ sourceRef, gender }) => <PortraitImage key={sourceRef} sourceRef={sourceRef} gender={gender} className="group-card-portrait" />),
+            ...savedPortraits.map(({ id, source, gender }) => <PortraitImage key={id} sourceRef={source.ref} gender={gender} className="group-card-portrait" />),
+            ...draftPortraits.map((person) => <PortraitImage key={draftPersonKey(person)} sourceRef={person.sourceRef} gender={person.gender} className="group-card-portrait" />),
           ]}
         </span>
         {!!previews.length && <>
@@ -191,8 +196,8 @@ function GroupPage({ group, items, draftPeople, headingRef, onBack, onRead }: {
     </div>
     <div className="postcard-grid">
       {[
-        ...items.map((item) => <PersonCard key={item.source.ref} item={item} onOpen={() => onRead(item.id)} />),
-        ...(draftPeople ?? []).map((item) => <PersonCard key={item.sourceRef} item={item} />),
+        ...items.map((item) => <PersonCard key={item.id} item={item} onOpen={() => onRead(item.id)} />),
+        ...(draftPeople ?? []).map((item) => <PersonCard key={draftPersonKey(item)} item={item} />),
       ]}
     </div>
   </div>;

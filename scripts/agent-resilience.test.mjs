@@ -30,6 +30,7 @@ const { callSimulationTool, newSimulation, parseScene, snapshot } = require("../
 const { parseQuestions, validateQuestionAnswers } = require("../lib/server/agent/tools.ts");
 const { createConversation } = require("../lib/server/agent/conversations.ts");
 const { callExperienceTool, experienceContext } = require("../lib/server/agent/experiences.ts");
+const { resolveCanvasAction } = require("../lib/server/agent/canvas-interactions.ts");
 const { registerSources } = require("../lib/server/agent/sources.ts");
 const { expandChoice, compareExperience } = require("../lib/server/agent/simulation-jobs.ts");
 const { callModel, runProbe } = require("../lib/server/agent/run.ts");
@@ -238,6 +239,61 @@ test("experience cards bind actual sources, keep IDs and support partial CRUD an
   assert.equal(conversation.experiences.items.length, 0);
   assert.equal(conversation.experiences.groups.length, 0);
   assert.ok(conversation.sources.has(ref), "removing a card keeps the retrieved source available");
+});
+
+test("one article can supply distinct people, a question and an experiment in one edit", () => {
+  const conversation = createConversation("owner", crypto.randomUUID(), "工作以后读研", "experiences");
+  const excerpt = "一位物流员工辞职跨考。另一位运营边工作边读非全。";
+  const { items: [{ ref }] } = registerSources(conversation.sources, { scope: "zhihu", hasMore: false, items: [{
+    id: "article", title: "工作后读研的两个人", summary: excerpt, url: "https://example.com/two-people",
+  }] });
+  const first = { sourceRef: ref, nickname: "阿野", title: "辞职跨考", summary: "物流员工辞职跨考。", relevance: "同样辞职读研。",
+    sections: [{ heading: "经历", text: "一位物流员工辞职跨考。" }] };
+  const second = { ...first, personRef: "非全日制运营", nickname: "阿栗", title: "在职读非全", summary: "运营边工作边读非全。",
+    sections: [{ heading: "经历", text: "另一位运营边工作边读非全。" }] };
+  const saved = callExperienceTool("edit_experiences", conversation, {
+    groups: [{ title: "辞职跨考", people: [first] }, { title: "在职读非全", people: [second] }],
+    questions: [{ id: "read", question: "读研想拿到什么？", type: "text" }],
+    experiments: [{ id: "money", ref: "money", title: "读研账本",
+      inputs: [{ id: "savings", kind: "range", label: "存款", min: 50_000, max: 800_000, step: 20_000, initial: 240_000 }],
+      outputs: [{ id: "left", label: "余额", operation: "difference", values: ["savings", 200_000] }] }],
+    layout: { rows: [{ columns: [["question:read"]] }, { columns: [["paths"]] }, { full: "experiment:money" }] },
+  });
+  const { questions: [question], experiments: [experiment], groups, items } = conversation.experiences;
+  assert.equal(saved.warnings, undefined);
+  assert.equal(saved.added.length, 2);
+  assert.deepEqual(saved.order, [`question:${question.id}`, ...groups.map(({ id }) => `path:${id}`), `experiment:${experiment.id}`]);
+  assert.notEqual(question.id, "read");
+  assert.notEqual(experiment.id, "money");
+  assert.deepEqual(saved.changes.filter(({ kind }) => kind === "question" || kind === "experiment")
+    .map(({ operation, status }) => [operation, status]), [["add", "success"], ["add", "success"]]);
+  assert.deepEqual(items.map(({ source, nickname }) => [source.ref, nickname]), [[ref, "阿野"], [ref, "阿栗"]]);
+  assert.equal(callExperienceTool("read_experiences", conversation).items[1].personRef, second.personRef);
+  assert.equal(experiment.inputs[0].step, "any");
+  assert.equal(experiment.inputs[0].initial, 240_000);
+  assert.match(resolveCanvasAction(conversation.experiences,
+    { type: "share_experiment", id: experiment.id, version: experiment.version, values: { savings: 800_000 } }).message, /余额：600,000/);
+  assert.throws(() => resolveCanvasAction(conversation.experiences,
+    { type: "share_experiment", id: experiment.id, version: experiment.version, values: { savings: 800_001 } }), /不在可选范围内/);
+
+  const retried = callExperienceTool("edit_experiences", conversation, {
+    groups: [{ id: groups[1].id, people: [second] }, { title: "重复归类", people: [first] }],
+    questions: [{ id: crypto.randomUUID(), question: "过时的修改", type: "text" }],
+  });
+  assert.deepEqual(retried.updated, [items[1].id]);
+  assert.equal(retried.count, 2);
+  assert.equal(retried.groupCount, 2);
+  assert.equal(conversation.experiences.questions.length, 1);
+  assert.match(retried.warnings[0], /阿野.*personRef/);
+  assert.match(retried.warnings[1], /找不到该问题 ID/);
+  const drafted = new CardDraftTracker();
+  drafted.append(JSON.stringify({ groups: [{ title: "同篇材料", people: [first, second] }] }));
+  const draftPaths = drafted.preview;
+  assert.equal(draftPaths[0].people[1].personRef, second.personRef);
+  const markup = renderToStaticMarkup(React.createElement(ExperienceGallery, {
+    collection: { ...conversation.experiences, groups: [], items: [], order: [] }, running: true, snapshot: true, draftPaths,
+  }));
+  assert.equal([...markup.matchAll(/class="group-card-portrait"/g)].length, 2);
 });
 
 test("Zhihu ContentText survives the former 1600 character boundary", async () => {
@@ -459,13 +515,14 @@ test("canvas keeps the saved order and starts a new section only at an explicit 
     questions: [{ id: second.id, question: "周日几点出发？", type: "text" }, { question: "什么时候休息？", type: "text" }],
     layout: { place: [secondRef, "question:missing"] },
   });
-  assert.equal(partial.changes.find(({ kind }) => kind === "layout").status, "skipped");
+  assert.equal(partial.changes.find(({ kind }) => kind === "layout").status, "success");
+  assert.match(partial.warnings[0], /question:missing/);
   const appendedRef = `question:${conversation.experiences.questions[3].id}`;
-  assert.deepEqual(conversation.experiences.order, [...saved.order, appendedRef]);
+  assert.deepEqual(conversation.experiences.order, [firstRef, section, spareRef, appendedRef, secondRef]);
   assert.equal(conversation.experiences.questions[1].version, 2);
 
   callExperienceTool("edit_experiences", conversation, { remove: [first.id] });
-  assert.deepEqual(conversation.experiences.order, [secondRef, spareRef, appendedRef]);
+  assert.deepEqual(conversation.experiences.order, [spareRef, appendedRef, secondRef]);
   callExperienceTool("edit_experiences", conversation, { layout: { after: spareRef, place: [{ section: "" }] } });
   const divided = renderToStaticMarkup(React.createElement(ExperienceGallery, { collection: conversation.experiences }));
   assert.match(divided, /<hr class="canvas-section-break"\/>/);

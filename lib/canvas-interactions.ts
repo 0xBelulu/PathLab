@@ -3,7 +3,7 @@ import type { QuestionAnswer, UserQuestion } from "./research-document";
 export type CanvasQuestion = UserQuestion & { version: number; answer?: NonNullable<QuestionAnswer> };
 
 export type ExperimentInput = { id: string; label: string; initial: number } & (
-  | { kind: "range"; min: number; max: number; step: number; unit?: string }
+  | { kind: "range"; min: number; max: number; step: number | "any"; unit?: string }
   | { kind: "choice"; options: { label: string; value: number }[] }
 );
 
@@ -44,8 +44,10 @@ export function initialExperimentValues(experiment: CanvasExperiment) {
 export function validExperimentValue(input: ExperimentInput, value: unknown): value is number {
   if (typeof value !== "number" || !Number.isFinite(value)) return false;
   if (input.kind === "choice") return input.options.some((option) => option.value === value);
+  if (value < input.min || value > input.max) return false;
+  if (input.step === "any") return true;
   const steps = (value - input.min) / input.step;
-  return value >= input.min && value <= input.max && Math.abs(steps - Math.round(steps)) < 1e-6;
+  return Math.abs(steps - Math.round(steps)) < 1e-6;
 }
 
 function calculate(operation: ExperimentOutput["operation"], values: number[]) {

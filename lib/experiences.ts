@@ -14,6 +14,7 @@ export type ExperienceSource = {
 export type Experience = {
   id: string;
   groupId: string;
+  personRef?: string;
   title: string;
   nickname?: string;
   personLabel?: string;
@@ -30,6 +31,7 @@ export type ExperienceGroup = { id: string; title: string };
 export type ExperienceDraftPerson = {
   index: number;
   sourceRef?: string;
+  personRef?: string;
   nickname?: string;
   personLabel?: string;
   gender?: ExperienceGender;
@@ -41,6 +43,10 @@ export type ExperienceDraftPath = {
   title?: string;
   people: ExperienceDraftPerson[];
 };
+
+export function experiencePersonKey(sourceRef: string, personRef?: string) {
+  return JSON.stringify([sourceRef, personRef ?? ""]);
+}
 
 export function experienceGender(value: unknown): ExperienceGender {
   const gender = typeof value === "string" ? value.trim().toLowerCase() : "";
