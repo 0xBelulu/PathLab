@@ -2,6 +2,9 @@
   --paper-ink: #3f352a;
   --paper-pencil: #4e604a;
   --paper-rule: #9a866146;
+  /* 纸片阴影：同一色系两档高度，rest 为平放，lift 为悬起（hover / 悬浮纸条 / 信纸） */
+  --paper-shadow-rest: 1px 3px 0 -1px #c8bead80, 0 9px 18px -14px #4e433b80;
+  --paper-shadow-lift: 1px 3px 0 -1px #c8bead80, 0 13px 23px -12px #4e433b75;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -57,7 +60,7 @@ h2.canvas-section-break {
   position: relative;
   scroll-margin: 16px;
   background: linear-gradient(#fcf5e8df, #fcf5e8df), var(--paper-grain) #fcf5e8;
-  box-shadow: 0 2px 2px #6048280f, 0 9px 16px -14px #6048285c;
+  box-shadow: var(--paper-shadow-rest);
 }
 .canvas-question::before {
   content: "";
@@ -220,7 +223,7 @@ h2.canvas-section-break {
   color: var(--ink);
   font-weight: 400;
   text-align: left;
-  box-shadow: 1px 3px 0 -1px #c8bead80, 0 9px 18px -14px #4e433b80;
+  box-shadow: var(--paper-shadow-rest);
   transform: translateY(var(--card-lift, 0px)) rotate(var(--card-tilt));
   transition: transform .25s var(--ease-out), box-shadow .25s var(--ease-out);
 }
@@ -247,7 +250,7 @@ h2.canvas-section-break {
 }
 .postcard:hover:not(:disabled), .postcard:focus-visible {
   background: linear-gradient(145deg, color-mix(in srgb, var(--card-paper), #fff 18%), color-mix(in srgb, var(--card-paper), #fff 45%));
-  box-shadow: 1px 3px 0 -1px #c8bead80, 0 13px 23px -12px #4e433b75;
+  box-shadow: var(--paper-shadow-lift);
 }
 .person-postcard:hover:not(:disabled), .person-postcard:focus-visible { transform: translateY(-3px) rotate(0); }
 .person-postcard:active:not(:disabled) { transform: translateY(0) rotate(0); }
@@ -329,7 +332,7 @@ h2.canvas-section-break {
   border: 1px solid color-mix(in srgb, var(--card-edge), var(--card-ink) 19%);
   border-radius: 5px;
   background: linear-gradient(155deg, #fffdf8, color-mix(in srgb, #fffdf8 73%, var(--card-paper)));
-  box-shadow: 0 2px 4px #3f352a20, 0 11px 18px -6px #3f352a52;
+  box-shadow: var(--paper-shadow-lift);
   transform: rotate(var(--paper-angle));
 }
 .group-draft-paper-body[data-filing] { animation: group-paper-file .46s cubic-bezier(.57, .15, .36, .98) both; }
@@ -488,7 +491,7 @@ h2.canvas-section-break {
 .people-empty svg { margin-bottom: 18px; color: var(--sage); }
 .people-empty h2 { font: 500 23px var(--font-serif-cn); }
 .people-empty p { margin-top: 12px; font-size: 12px; }
-.experience-letter { width: min(810px, calc(100% - 48px)); margin: 26px auto 50px; padding: 22px clamp(24px, 4vw, 55px) 40px; border: 1px solid #d9d2c5; background: var(--paper-raised); box-shadow: 0 9px 30px -20px #4a413e60; animation: fade-up .3s var(--ease-out); }
+.experience-letter { width: min(810px, calc(100% - 48px)); margin: 26px auto 50px; padding: 22px clamp(24px, 4vw, 55px) 40px; border: 1px solid #d9d2c5; background: var(--paper-raised); box-shadow: var(--paper-shadow-lift); animation: fade-up .3s var(--ease-out); }
 .letter-nav { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 42px; }
 .letter-nav .text-button { padding-left: 0; color: var(--ink-faint); font-size: 12px; }
 .back-arrow { display: inline-flex; transform: rotate(180deg); }
