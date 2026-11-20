@@ -22,7 +22,7 @@ const { ApiError } = require("../lib/server/http.ts");
 const { llmOptions, llmSettings } = require("../lib/server/llm.ts");
 const { search } = require("../lib/server/zhihu.ts");
 const { parseModelJson } = require("../lib/server/agent/model-json.ts");
-const { CardDraftTracker } = require("../lib/server/agent/card-draft-progress.ts");
+const { CardDraftTracker } = require("../lib/card-draft-progress.ts");
 const { modelStream } = require("../lib/server/agent/model-stream.ts");
 const { recordProbe } = require("../lib/server/agent/probe-recording.ts");
 const { replayPlayer, replayTimeline } = require("../app/replay-player.ts");
@@ -110,6 +110,31 @@ test("replay preserves within-run timing, caps between-run delays and freezes it
   player.pause();
   t.mock.timers.tick(1000);
   assert.equal(seen.length, 5);
+});
+
+test("older recordings reconstruct draft previews at the original prefix boundaries", () => {
+  const prefix = '{"groups":[{"title":"走了🧭，再回来","people":[{"sourceRef":"ref","nickname":';
+  const person = '"阿舟","sections":[{"text":"没写完';
+  const args = prefix + person + '"}]}]}]}';
+  const event = (at, event) => ({ type: "event", at, event });
+  const draft = (at, text) => event(at, { type: "model.stream", id: "model",
+    update: { kind: "card_progress", index: 0, progress: { argumentChars: Array.from(text).length } } });
+  const frames = [draft(300, prefix), draft(600, prefix + person), draft(750, args), event(900, { type: "model.finish", id: "model", output: {
+    choices: [{ message: { tool_calls: [{ function: { name: "edit_experiences", arguments: args } }] } }],
+  } })];
+  const replay = () => replayTimeline({ runs: [{ frames }] }).map(({ at, frame }) => [at, frame.event.update?.paths]);
+  const expected = [
+    [300, [{ index: 0, title: "走了🧭，再回来", people: [{ index: 0, sourceRef: "ref", complete: false }] }]],
+    [600, [{ index: 0, title: "走了🧭，再回来", people: [{ index: 0, sourceRef: "ref", nickname: "阿舟", complete: false }] }]],
+    [750, [{ index: 0, title: "走了🧭，再回来", people: [{ index: 0, sourceRef: "ref", nickname: "阿舟", complete: true }] }]],
+    [900, undefined],
+  ];
+  assert.deepEqual(replay(), expected);
+  assert.equal(frames[0].event.update.paths, undefined, "the saved recording is immutable");
+  frames[1].event.update.paths = [{ index: 0, title: "走了🧭，再回来", people: [{ index: 0, sourceRef: "ref", nickname: "阿舟" }] }];
+  assert.deepEqual(replay(), expected, "older preview snapshots can recover the completion frame");
+  frames[1].event.update.paths = [];
+  assert.deepEqual(replay(), [[300, undefined], [600, []], [750, undefined], [900, undefined]], "recorded invalidation takes precedence");
 });
 
 test("seeking rebuilds through the target frame and resumes from the new playhead", (t) => {
@@ -364,6 +389,23 @@ test("category cards include title, count, portraits and at most two person clue
   assert.ok(mixed.indexOf('id="category-group"') < mixed.indexOf('id="canvas-question-care"'));
 });
 
+test("a drafting person hovers until the whole object closes and seeking shows the settled avatar", () => {
+  const collection = { query: "问题", revision: 0, groups: [], items: [], order: [] };
+  const render = (complete, snapshot, queued = []) => renderToStaticMarkup(React.createElement(ExperienceGallery, {
+    collection, running: true, snapshot,
+    draftPaths: [{ index: 0, title: "工作几年再读研", people: [{ index: 0, sourceRef: "source", nickname: "阿禾", complete }, ...queued] }],
+  }));
+  assert.match(render(false), /class="group-draft-paper-body"><img[^>]*>.*阿禾/);
+  assert.doesNotMatch(render(false), /data-filing|class="group-card-portrait"|正在写/);
+  assert.match(render(true), /class="group-draft-paper-body" data-filing="true"/);
+  assert.doesNotMatch(render(true), /class="group-card-portrait"/);
+  assert.match(render(true, true), /class="group-card-portrait"/);
+  assert.doesNotMatch(render(true, true), /group-draft-pocket/);
+  const queued = [{ index: 1, sourceRef: "second", nickname: "小舟", complete: false }];
+  assert.doesNotMatch(render(true, false, queued), /小舟/, "the next sheet waits until the first has filed");
+  assert.match(render(true, true, queued), /class="group-draft-paper" data-slot="1">.*小舟/);
+});
+
 test("card edits show named actions and confirmed outcomes instead of raw JSON", () => {
   const call = { kind: "tool", id: "edit", modelId: "model", callId: "tool-call", name: "edit_experiences",
     input: { remove: ["saved-card"] } };
@@ -553,6 +595,8 @@ test("card draft prefixes count closed objects and locate a split, escaped detai
   let progress;
   // A provider event can even end between the two halves of an emoji.
   for (const char of prefix.split("")) progress = tracker.append(char);
+  const writing = tracker.preview;
+  assert.deepEqual(writing, [{ index: 0, people: [{ index: 0, ...first, complete: true }] }]);
   assert.deepEqual(progress, {
     argumentChars: Array.from(prefix).length, groups: 0, people: 1,
     operation: "groups", group: 1, person: 2, field: "sections", section: 1,
@@ -561,6 +605,8 @@ test("card draft prefixes count closed objects and locate a split, escaped detai
   assert.deepEqual(tracker.append(suffix), {
     argumentChars: Array.from(prefix + suffix).length, groups: 1, people: 2,
   });
+  assert.equal(tracker.preview[0].title, "类别");
+  assert.equal(writing[0].title, undefined);
   const malformed = '{"groups":[{"people":[{},]}]}';
   assert.deepEqual(new CardDraftTracker().append(malformed), { argumentChars: malformed.length, groups: 0, people: 0 });
   assert.equal(new CardDraftTracker().append('{"update":[{"summary":"写到一半').operation, "update");
@@ -588,7 +634,7 @@ test("live model events publish the first thought and phases immediately and bat
   stream.receive({ kind: "reasoning", text: "乙" });
   stream.receive({ kind: "reasoning", text: "丙" });
   assert.equal(events.length, 1);
-  const firstArgs = '{"groups":[{"people":[{},{"summary":"内容';
+  const firstArgs = '{"groups":[{"title":"同城重新找","people":[{"sourceRef":"src","nickname":"小禾"},{"summary":"内容';
   tool(1, firstArgs, "");
   tool(0, '{"update":[');
   tool(1, firstArgs);
@@ -604,6 +650,7 @@ test("live model events publish the first thought and phases immediately and bat
   assert.equal(drafts[0].progress.operation, "update");
   assert.equal(drafts[1].progress.people, 1);
   assert.equal(drafts[1].progress.field, "summary");
+  assert.deepEqual(drafts[1].paths, [{ index: 0, title: "同城重新找", people: [{ index: 0, sourceRef: "src", nickname: "小禾", complete: true }] }]);
   const beforeQuestion = events.length;
   tool(2, "", "ask_canvas_question");
   tool(2, '{"question":"这个条件', "ask_canvas_question");
@@ -612,6 +659,7 @@ test("live model events publish the first thought and phases immediately and bat
   stream.receive({ kind: "finishing" });
   stream.flush();
   assert.equal(events.at(-2).update.progress.people, 2);
+  assert.equal(events.at(-2).update.paths, undefined, "unchanged previews are not sent again");
   assert.deepEqual(events.at(-1).update, { kind: "phase", phase: "finishing" });
 });
 

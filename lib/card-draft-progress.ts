@@ -1,17 +1,26 @@
-import type { CardDraftField, CardDraftProgress } from "@/lib/probe-events";
+import { experienceGender, type ExperienceDraftPath } from "./experiences";
+import type { CardDraftField, CardDraftProgress } from "./probe-events";
 
 type Path = (string | number)[];
 type Frame =
   | { kind: "object"; path: Path; state: "first" | "key" | "colon" | "value" | "next"; key?: string }
   | { kind: "array"; path: Path; state: "first" | "value" | "next"; index: number };
 type Token =
-  | { kind: "string"; key?: string; escaped: boolean; unicode: number }
+  | { kind: "string"; key?: string; preview?: string; escaped: boolean; unicode: number }
   | { kind: "scalar"; text: string };
 
 const fields = new Set<string>([
   "sourceRef", "title", "nickname", "personLabel", "gender", "tags", "identity", "summary", "relevance", "sections",
 ] satisfies CardDraftField[]);
 const whitespace = /^[ \t\r\n]$/;
+const emptyPreview: ExperienceDraftPath[] = [];
+
+function isPreviewField([operation, group, field, person, personField, ...rest]: Path) {
+  if (operation !== "groups" || typeof group !== "number" || group >= 12) return false;
+  if (person === undefined) return field === "id" || field === "title";
+  return !rest.length && field === "people" && typeof person === "number" && person < 3
+    && (personField === "sourceRef" || personField === "nickname" || personField === "personLabel" || personField === "gender");
+}
 
 /** Reads a JSON prefix for display. Execution still parses and validates the complete arguments. */
 export class CardDraftTracker {
@@ -26,6 +35,9 @@ export class CardDraftTracker {
   private questions = 0;
   private argumentChars = 0;
   private highSurrogate = false;
+  private paths?: ExperienceDraftPath[];
+
+  get preview() { return this.invalid && this.paths ? emptyPreview : this.paths; }
 
   append(chunk: string): CardDraftProgress {
     for (const char of chunk) {
@@ -82,10 +94,13 @@ export class CardDraftTracker {
           frame.state = "colon";
           this.path = [...frame.path, frame.key];
         }
+      } else if (token.preview !== undefined) {
+        this.savePreview(JSON.parse(token.preview + '"') as string);
       }
       return true;
     }
     if (token.key !== undefined) token.key += char;
+    if (token.preview !== undefined) token.preview = token.preview.length < 1024 ? token.preview + char : undefined;
     if (token.unicode) {
       if (!/^[0-9a-f]$/i.test(char)) this.invalid = true;
       token.unicode--;
@@ -129,9 +144,31 @@ export class CardDraftTracker {
     if (this.stack.length >= 64) this.invalid = true;
     else if (char === "{") this.stack.push({ kind: "object", path, state: "first" });
     else if (char === "[") this.stack.push({ kind: "array", path, state: "first", index: 0 });
-    else if (char === '"') this.token = { kind: "string", escaped: false, unicode: 0 };
+    else if (char === '"') this.token = { kind: "string", escaped: false, unicode: 0,
+      ...(isPreviewField(path) && { preview: '"' }) };
     else if (/^[-0-9tfn]$/.test(char)) this.token = { kind: "scalar", text: char };
     else this.invalid = true;
+  }
+
+  private savePreview(value: string) {
+    const text = value.trim();
+    const [, group, field, person, personField] = this.path;
+    const index = group as number;
+    if (field === "title" && (!text || text.length > 40 || /[\r\n]/.test(text))) return;
+    if (text.length > 128) return;
+    const paths = this.paths ?? emptyPreview;
+    const previous = paths.find((path) => path.index === index);
+    const path = previous ?? { index, people: [] };
+    let next: ExperienceDraftPath;
+    if (field === "id" || field === "title") next = { ...path, [field]: text };
+    else {
+      const personIndex = person as number;
+      const existing = path.people.find((person) => person.index === personIndex);
+      const item = { complete: false, ...existing, index: personIndex,
+        [personField as string]: personField === "gender" ? experienceGender(text) : text };
+      next = { ...path, people: existing ? path.people.map((person) => person === existing ? item : person) : [...path.people, item] };
+    }
+    this.paths = previous ? paths.map((path) => path === previous ? next : path) : [...paths, next];
   }
 
   private close(frame: Frame) {
@@ -145,9 +182,19 @@ export class CardDraftTracker {
     }
     if (frame.kind === "object" && operation === "groups" && typeof group === "number") {
       if (frame.path.length === 2) this.groups++;
-      else if (frame.path.length === 4 && peopleKey === "people" && typeof person === "number") this.people++;
+      else if (frame.path.length === 4 && peopleKey === "people" && typeof person === "number") {
+        this.people++;
+        this.finishPerson(group, person);
+      }
     }
     this.path = this.stack.at(-1)?.path ?? [];
     this.ended = this.stack.length === 0;
+  }
+
+  private finishPerson(groupIndex: number, personIndex: number) {
+    const group = this.paths?.find(({ index }) => index === groupIndex);
+    if (!group?.people.some(({ index }) => index === personIndex)) return;
+    const people = group.people.map((person) => person.index === personIndex ? { ...person, complete: true } : person);
+    this.paths = this.paths?.map((path) => path === group ? { ...group, people } : path);
   }
 }

@@ -27,6 +27,28 @@ export type Experience = {
 };
 
 export type ExperienceGroup = { id: string; title: string };
+export type ExperienceDraftPerson = {
+  index: number;
+  sourceRef?: string;
+  nickname?: string;
+  personLabel?: string;
+  gender?: ExperienceGender;
+  complete?: boolean;
+};
+export type ExperienceDraftPath = {
+  index: number;
+  id?: string;
+  title?: string;
+  people: ExperienceDraftPerson[];
+};
+
+export function experienceGender(value: unknown): ExperienceGender {
+  const gender = typeof value === "string" ? value.trim().toLowerCase() : "";
+  if (["male", "男", "男性"].includes(gender)) return "male";
+  if (["female", "女", "女性"].includes(gender)) return "female";
+  return "unknown";
+}
+
 export type ExperienceBlockKind = "question" | "path" | "experiment";
 export type ExperienceBlockRef = `${ExperienceBlockKind}:${string}`;
 export type ExperienceCanvasSection = { id: string; section: string };

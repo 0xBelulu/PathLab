@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { experienceName, type Experience, type ExperienceBlockKind, type ExperienceBlockRef, type ExperienceChange,
-  type ExperienceCollection, type ExperienceGender, type ExperienceGroup, type ExperienceSection } from "@/lib/experiences";
+import { experienceGender, experienceName, type Experience, type ExperienceBlockKind, type ExperienceBlockRef, type ExperienceChange,
+  type ExperienceCollection, type ExperienceGroup, type ExperienceSection } from "@/lib/experiences";
 import { ApiError, asRecord } from "../http";
 import { experimentEditSchema, parseExperiment, questionEditSchema, saveCanvasQuestion } from "./canvas-interactions";
 import type { Conversation } from "./conversations";
@@ -109,13 +109,6 @@ export function experienceContext(collection: ExperienceCollection) {
 
 function text(value: unknown) { return typeof value === "string" ? value.trim() : ""; }
 
-function parseGender(value: unknown): ExperienceGender {
-  const gender = text(value).toLowerCase();
-  if (["male", "男", "男性"].includes(gender)) return "male";
-  if (["female", "女", "女性"].includes(gender)) return "female";
-  return "unknown";
-}
-
 function parseTags(value: unknown): string[] {
   if (!Array.isArray(value) || value.some((tag) => typeof tag !== "string")) {
     throw new ApiError(400, "invalid_experience", "tags 需要是简短事实标签的字符串数组，信息不足可传空数组。");
@@ -156,7 +149,7 @@ function parseExperience(conversation: Conversation, value: Record<string, unkno
   return {
     id: existing?.id ?? randomUUID(), groupId, title: get("title"), summary: get("summary"), relevance: get("relevance"),
     ...(nickname && { nickname }), ...(personLabel && { personLabel }),
-    gender: value.gender === undefined ? existing?.gender ?? "unknown" : parseGender(value.gender),
+    gender: value.gender === undefined ? existing?.gender ?? "unknown" : experienceGender(value.gender),
     tags: value.tags === undefined ? existing?.tags ?? [] : parseTags(value.tags),
     identity: value.identity === undefined ? existing?.identity ?? "" : text(value.identity), sections: detail,
     source: { ref, title: source.title, author: source.author, url: source.url, excerpt: source.excerpt },

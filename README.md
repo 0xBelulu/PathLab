@@ -52,6 +52,8 @@ npm.cmd run dev -- --ip 127.0.0.1
 
 人物卡面显示线描头像、阅读昵称、处境说明和事实标签；鼠标悬停或键盘聚焦时可读短摘要。选择人物后阅读保存的完整经历和知乎出处。逐级返回时恢复各页的位置和焦点。阅读昵称是代称，原网名在详情页署名。头像是预先准备的虚拟线描素材，按来源和可选的性别标记匹配，未知时使用中性头像。浏览直接读取已保存的数据。
 
+流式写卡时，类别标题先出现在画布上，类别卡保持显示。已写出昵称并有检索来源的人物以纸片形式悬停在类别卡上方，写完整份人物草稿后从上沿滑入，留下头像。同一类别内，上一张收好后，下一张隔一小拍再浮现。类别校验并保存后即可打开，问答、实验和阅读顺序随保存结果更新。任务回放重现同样的过程。旧录制如果保留了写卡进度和完整工具参数，也能还原入袋时刻。
+
 打开探索记录时先显示已保存的结果。有录制的探索可从画布右上角进入「任务回放」，按顺序查看消息、已提交的问答和实验分享、Agent 响应、画布状态更新及主动停止。每轮按原节奏播放，轮次之间最多等待 600 毫秒。展开时拖动标题，收起时拖动回放按钮，均可移动控件。拖动进度条并松开即可跳转。收起控件会保留播放状态，退出后返回保存的结果。首次联网读取后，可在同一浏览器离线回放。
 
 `read_experiences({})` 返回类别列表、人物大纲、问答、实验标题、已保存的阅读顺序 `order` 和画布版本。人物的 `groupId` 指向所属类别，每项画布内容都有稳定 ID。传 `ids` 可读取指定人物详情和来源材料、问答或实验配置，未命中项通过 `missing` 返回。后续对话会附上画布大纲。
@@ -187,6 +189,8 @@ npm.cmd run smoke
 流式模型支持在 `POST /api/probe` 请求中传 `streamDetails: true`。连接会收到 `model.stream`，其中 `id` 对应 `model.start`。`update.kind` 可为 `reasoning`（`text` 增量）、`phase`（`phase` 为 `answer`、`tool_arguments` 或 `finishing`），或 `card_progress`（工具 `index` 和 `progress` 快照）。快照含 `argumentChars`、`groups`、`people` 及可选的 `operation`、`group`、`person`、`section`、`field`。写问题时 `operation` 为 `questions`，可带当前 `question` 序号和问题草稿数 `questions`。写实验时 `operation` 为 `experiments`，可带 `experiment`、`experimentField` 和实验草稿数 `experiments`。写编排时 `operation` 为 `layout`。序号从 1 开始。普通历史从 `model.finish` 读取完整思考，人物卡录制另外保存实际发布的流式事件。草稿进度统计模型输出，工具执行仍使用完整参数。
 
 回放接口返回 `{version:1,runs:[{runId,startedAt,turnIndex,message,frames}]}`。`startedAt` 是请求开始的 Unix 毫秒时间，`turnIndex` 是历史轮次的零基序号。每个帧的 `at` 是从该次请求开始算起的毫秒数。帧类型为 `request`（`body` 为接受的任务参数）、`event`（`event` 为发布的探查事件）或 `stop`（`runId` 为已停止的请求）。录制覆盖新版接受的人物卡请求，每轮最多 4 MiB。超限、写入失败或进程在写入前退出的轮次会缺少录制，已保存的结果仍可从普通历史打开。
+
+`card_progress` 在类别预览变化时可带 `paths`，按工具 `index` 替换该工具的画布草稿快照。类别包含零基 `index`、可选的 `id` 与 `title`，以及 `people`。人物草稿带零基 `index` 和已写完的 `sourceRef`、`nickname`、`personLabel`、`gender`。`complete` 在整个人物对象闭合时变为 `true`。空数组清除草稿，省略时保留原预览。画布仅将 `experiences.update` 视为已保存的结果。
 
 经历模式返回 `experiences.update`，其 `experiences` 为 `{query,revision,groups,items,questions?,experiments?,order}`。`groups` 的每项为 `{id,title}`，`items` 的每项含稳定 `id`、所属 `groupId`、`title`、`nickname`、`personLabel`、`gender`、`tags`、`identity`、`summary`、`relevance`、`sections` 和服务端绑定的 `source:{ref,title,author,url,excerpt}`。问题和实验都带 `id` 与配置 `version`。提交后的问题也带 `answer`。`GET /api/conversations?id=…` 恢复同一份 `experiences`。画布更新独立保存在状态中，调用事件归档模型和工具的实际输入输出。
 

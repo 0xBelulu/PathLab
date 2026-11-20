@@ -28,7 +28,7 @@ import { ExperienceToolPreview, writtenCanvasQuestions } from "./experience-call
 import { ModelDraftRows, ModelInlineCall, modelDraftActivity } from "./model-call";
 import { CallDisclosure, Disclosure } from "./disclosure";
 import { WorkspaceSidebar } from "./workspace-sidebar";
-import type { ExperienceCollection } from "@/lib/experiences";
+import type { ExperienceCollection, ExperienceDraftPath } from "@/lib/experiences";
 import type { CanvasAction } from "@/lib/canvas-interactions";
 
 const simulationRequestTimeoutMs = 210_000;
@@ -42,7 +42,8 @@ type Turn = {
   waiting?: PendingQuestions;
   entries: (Call | AssistantText)[];
 };
-type Chat = { turns: Turn[]; conversationId?: string; activeRunId?: string; canvas?: ResearchCanvas; simulation?: SimulationView; experiences?: ExperienceCollection; hasReplay?: boolean };
+type Chat = { turns: Turn[]; conversationId?: string; activeRunId?: string; canvas?: ResearchCanvas; simulation?: SimulationView; experiences?: ExperienceCollection; hasReplay?: boolean;
+  draftPaths?: Record<number, ExperienceDraftPath[]>; draftedTitles?: Record<string, string> };
 type Action =
   | { type: "submit"; id: number; message: string }
   | { type: "event"; id: number; event: ProbeEvent }
@@ -129,6 +130,23 @@ function retainStreamedThought(turn: Turn, previous?: Turn) {
   };
 }
 
+function visibleDraftPaths(chat: Chat) {
+  if (!chat.draftPaths) return;
+  const refs = new Set<string>();
+  for (const { entries } of chat.turns) {
+    for (const entry of entries) {
+      if (entry.kind !== "tool" || record(entry.output)?.scope !== "zhihu") continue;
+      for (const item of resultItems(entry.output) ?? []) {
+        const ref = record(item)?.ref;
+        if (typeof ref === "string") refs.add(ref);
+      }
+    }
+  }
+  return Object.values(chat.draftPaths).flat().map((path) => ({ ...path,
+    people: path.people.filter(({ sourceRef }) => sourceRef && refs.has(sourceRef)),
+  }));
+}
+
 function reduceChat(chat: Chat, action: Action): Chat {
   if (action.type === "reset") return { turns: [] };
   if (action.type === "recover") return { ...chat, conversationId: action.conversationId };
@@ -142,6 +160,7 @@ function reduceChat(chat: Chat, action: Action): Chat {
       activeRunId: action.detail.activeRunId,
       hasReplay: action.detail.hasReplay,
       canvas: action.detail.canvas,
+      draftedTitles: chat.conversationId === action.detail.id ? chat.draftedTitles : undefined,
       simulation: chat.conversationId === action.detail.id && (chat.simulation?.revision ?? -1) > (action.detail.simulation?.revision ?? -1)
         ? chat.simulation : action.detail.simulation,
       experiences: chat.conversationId === action.detail.id && (chat.experiences?.revision ?? -1) > (action.detail.experiences?.revision ?? -1)
@@ -163,13 +182,26 @@ function reduceChat(chat: Chat, action: Action): Chat {
   if (event.type === "canvas.update") return { ...chat, canvas: event.canvas };
   if (event.type === "simulation.update") return chat.conversationId
     ? reduceChat(chat, { type: "simulation", conversationId: chat.conversationId, simulation: event.simulation }) : chat;
-  if (event.type === "experiences.update") return (chat.experiences?.revision ?? -1) > event.experiences.revision ? chat
-    : { ...chat, experiences: event.experiences };
+  if (event.type === "experiences.update") {
+    if ((chat.experiences?.revision ?? -1) > event.experiences.revision) return chat;
+    const draftTitles = new Set(Object.values(chat.draftPaths ?? {}).flat().filter(({ id }) => id === undefined).map(({ title }) => title));
+    let draftedTitles = chat.draftedTitles;
+    for (const { id, title } of event.experiences.groups) {
+      if (draftTitles.has(title) && !chat.experiences?.groups.some((group) => group.id === id)) {
+        draftedTitles = { ...draftedTitles, [id]: title };
+      }
+    }
+    return { ...chat, experiences: event.experiences, draftedTitles };
+  }
 
   return {
     ...chat,
     ...(event.type === "run.start" && { conversationId: event.conversationId, activeRunId: event.runId }),
     ...(isRunTerminal(event) && { activeRunId: undefined }),
+    ...((event.type === "model.start" || (event.type === "model.finish" && event.error) || isRunTerminal(event)) && { draftPaths: undefined }),
+    ...(event.type === "model.stream" && event.update.kind === "card_progress" && event.update.paths && {
+      draftPaths: { ...chat.draftPaths, [event.update.index]: event.update.paths },
+    }),
     turns: chat.turns.map((turn) => turn.id === id ? reduceTurn(turn, event) : turn),
   };
 }
@@ -178,6 +210,7 @@ type ReplayView = {
   chat: Chat;
   pass: number;
   status: PlaybackStatus;
+  seekSnapshot?: boolean;
   streaming?: boolean;
   stopping?: boolean;
   answer?: { interactionId?: string };
@@ -783,8 +816,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           follow.current = true;
           focusQuestion.current = false;
         }
-        setReplayView((view) => view && steps.reduce(applyReplayStep,
-          reset ? { chat: { turns: [] }, pass: view.pass + 1, status: view.status } : view));
+        setReplayView((view) => view && steps.reduce(applyReplayStep, reset
+          ? { chat: { turns: [] }, pass: view.pass + 1, status: view.status, seekSnapshot: true }
+          : view.seekSnapshot ? { ...view, seekSnapshot: false } : view));
       }, (status) => {
         if (current()) setReplayView((view) => view && { ...view, status });
       });
@@ -1323,6 +1357,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           {cardResearch && <div className="experience-pane">
             <ExperienceGallery key={replayView ? "replay-" + replayView.pass : chat.conversationId ?? "new"}
               collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [], order: [] }}
+              draftPaths={pending ? visibleDraftPaths(chat) : undefined}
+              draftedTitles={chat.draftedTitles}
+              snapshot={replayView?.seekSnapshot} paused={replayView?.status === "paused"}
               running={pending} failed={latest?.status === "error" || latest?.status === "stopped"}
               waitingQuestion={waiting?.canvasQuestionId} questionJump={questionJump}
               canInteract={!readOnly && !busy && (waiting?.canvasQuestionId ? connected : canSend)}

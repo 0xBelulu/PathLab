@@ -217,15 +217,26 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   }
   calls.length = 0;
   const initial = { mode: "experiences", message: "测试经历卡片：外地工作与伴侣留在原城。", streamDetails: true };
-  let conversationId, observedDraft = false;
+  let conversationId, observedWriting = false, observedDraft = false;
   const events = await readEvents(await post(origin, "/api/probe", initial, cookie), async (event) => {
     if (event.type === "run.start") conversationId = event.conversationId;
     const { update } = event;
-    if (event.type !== "model.stream" || update.kind !== "card_progress" || update.progress.person !== 2 || observedDraft) return;
+    if (event.type !== "model.stream" || update.kind !== "card_progress") return;
+    if (!observedWriting && update.progress.person === 1 && update.progress.field === "sections") {
+      assert.equal(update.paths?.[0].people[0].complete, false);
+      observedWriting = true;
+    }
+    if (update.progress.person !== 2 || observedDraft) return;
     observedDraft = true;
     const { progress } = update;
     assert.deepEqual([progress.group, progress.people, progress.field, progress.section], [1, 1, "sections", 1]);
     try {
+      assert.equal(update.paths[0].title, "接了外地工作，两城生活");
+      assert.equal(update.paths[0].people[0].nickname, "阿舟");
+      assert.equal(update.paths[0].people[0].complete, true);
+      assert.equal(update.paths[0].people[1].complete, false);
+      assert.ok(update.paths[0].people[0].sourceRef);
+      assert.ok(update.paths[0].people.every((person) => !("sections" in person)));
       const { conversation } = await (await request(origin, `/api/conversations?id=${conversationId}`, cookie)).json();
       assert.equal(conversation.experiences.items.length, 0);
       assert.ok(!conversation.turns[0].events.some(({ type, name }) => type === "tool.start" && name === "edit_experiences"));
@@ -233,6 +244,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
       calls.at(-1).releaseDraft();
     }
   });
+  assert.equal(observedWriting, streaming);
   assert.equal(observedDraft, streaming);
   const thoughts = events.filter(({ type, update }) => type === "model.stream" && update.kind === "reasoning");
   assert.equal(thoughts.length > 0, streaming);

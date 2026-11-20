@@ -1,7 +1,8 @@
 "use client";
 
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { experienceName, type Experience, type ExperienceBlockRef, type ExperienceCollection, type ExperienceGender, type ExperienceGroup } from "@/lib/experiences";
+import { experienceName, type Experience, type ExperienceBlockRef, type ExperienceCollection, type ExperienceDraftPath,
+  type ExperienceDraftPerson, type ExperienceGender, type ExperienceGroup } from "@/lib/experiences";
 import { CanvasExperimentCard, CanvasQuestionCard, type CanvasInteractionProps } from "./canvas-interactions";
 import { Icon } from "./icons";
 
@@ -14,12 +15,79 @@ export function experienceAvatar(sourceRef: string, gender?: ExperienceGender) {
 }
 
 function Portrait({ item, className }: { item: Experience; className: string }) {
-  return <img className={className} src={experienceAvatar(item.source.ref, item.gender)} alt="" aria-hidden="true"
+  return <PortraitImage sourceRef={item.source.ref} gender={item.gender} className={className} />;
+}
+
+function PortraitImage({ sourceRef, gender, className }: { sourceRef: string; gender?: ExperienceGender; className: string }) {
+  return <img className={className} src={experienceAvatar(sourceRef, gender)} alt="" aria-hidden="true"
     loading="lazy" decoding="async" draggable={false} width={128} height={128} />;
 }
 
-function GroupCard({ group, items, position, onOpen }: { group: ExperienceGroup; items: Experience[]; position: number; onOpen: () => void }) {
+type DraftPerson = ExperienceDraftPerson & { sourceRef: string; nickname: string };
+const noDraftPeople: DraftPerson[] = [];
+const draftKey = (title: string) => "draft-path:" + title;
+
+function canvasDrafts(collection: ExperienceCollection, paths: ExperienceDraftPath[] = []) {
+  const sources = new Set(collection.items.map(({ source }) => source.ref));
+  const byGroup = new Map<string, DraftPerson[]>();
+  const newGroups = new Map<string, ExperienceGroup>();
+  for (const { id, title, people } of paths) {
+    const group = collection.groups.find((group) => id === undefined ? group.title === title : group.id === id);
+    if (!group && (id !== undefined || !title)) continue;
+    const groupId = group?.id ?? draftKey(title!);
+    if (!group) newGroups.set(groupId, { id: groupId, title: title! });
+    const visible = byGroup.get(groupId) ?? [];
+    const remaining = 3 - collection.items.filter((item) => item.groupId === groupId).length;
+    for (const person of people) {
+      const { sourceRef, nickname } = person;
+      if (visible.length >= remaining) break;
+      if (!sourceRef || !nickname || sources.has(sourceRef)) continue;
+      sources.add(sourceRef);
+      visible.push({ ...person, sourceRef, nickname });
+    }
+    byGroup.set(groupId, visible);
+  }
+  return { byGroup, newGroups };
+}
+
+type PocketEntry = { person: DraftPerson; phase: "writing" | "filing" | "filed"; enter: boolean };
+
+function syncPocket(entries: PocketEntry[], items: Experience[], drafts: DraftPerson[], snapshot = false): PocketEntry[] {
+  const saved = new Set(items.map(({ source }) => source.ref));
+  const incoming = new Map(drafts.map((person) => [person.sourceRef, person]));
+  const next: PocketEntry[] = [];
+  for (const entry of entries) {
+    const { sourceRef } = entry.person;
+    const draft = incoming.get(sourceRef);
+    incoming.delete(sourceRef);
+    if (draft) {
+      const phase = draft.complete && entry.phase === "writing" ? "filing" : entry.phase;
+      next.push({ ...entry, person: draft, phase });
+    } else if (saved.has(sourceRef) && entry.phase !== "filed") {
+      next.push({ ...entry, phase: "filing" });
+    }
+  }
+  for (const person of incoming.values()) {
+    const phase = person.complete ? (snapshot ? "filed" : "filing") : "writing";
+    next.push({ person, phase, enter: !snapshot || next.some((entry) => entry.phase !== "filed") });
+  }
+  return next;
+}
+
+function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot, position, onOpen }: {
+  group: ExperienceGroup; items: Experience[]; draftPeople?: DraftPerson[]; snapshot?: boolean; position: number; onOpen?: () => void;
+}) {
   const previewId = useId();
+  const [pocket, setPocket] = useState(() => ({ items, draftPeople, entries: syncPocket([], items, draftPeople, snapshot) }));
+  if ((pocket.entries.length || draftPeople.length) && (pocket.items !== items || pocket.draftPeople !== draftPeople)) {
+    setPocket({ items, draftPeople, entries: syncPocket(pocket.entries, items, draftPeople) });
+  }
+  const papers = pocket.entries.filter(({ phase }) => phase !== "filed");
+  const [paper] = papers;
+  const awaitingPortrait = new Set(papers.map(({ person }) => person.sourceRef));
+  const savedPortraits = items.filter(({ source }) => !awaitingPortrait.has(source.ref));
+  const draftPortraits = pocket.entries.filter(({ phase }) => phase === "filed").map(({ person }) => person);
+  const drafting = !onOpen || draftPeople.length > 0 || papers.length > 0;
   const phrases = group.title.split(/(?<=[，；。！？])(?=[^，；。！？])/u);
   const previews = items.slice(0, 2).map(({ id, nickname, personLabel, tags, title, summary }) => ({
     id, nickname,
@@ -28,11 +96,36 @@ function GroupCard({ group, items, position, onOpen }: { group: ExperienceGroup;
   }));
   return <button className="postcard group-postcard" type="button" id={"category-" + group.id}
     data-paper={position % 3} data-tilt={position % 4 === 3 ? "left" : undefined}
-    aria-label={group.title + "，" + items.length + " 位"} aria-describedby={previews.length ? previewId : undefined} onClick={onOpen}>
+    data-drawing={drafting || undefined} data-draft-entry={!onOpen || undefined} disabled={!onOpen}
+    aria-label={onOpen ? group.title + "，" + items.length + " 位" : group.title + "，草稿"}
+    aria-describedby={previews.length ? previewId : undefined} onClick={onOpen}>
+    {paper && <span className="group-draft-pocket" aria-hidden="true">
+      <span className="group-draft-pocket-tab" />
+      <span key={paper.person.sourceRef} className="group-draft-paper"
+        data-slot={paper.person.index % 2} data-enter={paper.enter || undefined}>
+        <span className="group-draft-paper-body" data-filing={paper.phase === "filing" || undefined}
+          onAnimationEnd={(event) => {
+            if (event.animationName !== "group-paper-file") return;
+            const { sourceRef } = paper.person;
+            setPocket((current) => {
+              const saved = current.items.some(({ source }) => source.ref === sourceRef);
+              return { ...current, entries: current.entries.flatMap((entry) => entry.person.sourceRef !== sourceRef ? [entry]
+                : saved ? [] : [{ ...entry, phase: "filed" }]) };
+            });
+          }}>
+          <PortraitImage sourceRef={paper.person.sourceRef} gender={paper.person.gender} className="group-draft-portrait" />
+          <span className="group-draft-copy"><strong>{paper.person.nickname}</strong>
+            {paper.person.personLabel && <span>{paper.person.personLabel}</span>}</span>
+        </span>
+      </span>
+    </span>}
     <span className="group-card-body">
       <span className="group-card-preview-slot">
         <span className="group-card-portraits" aria-hidden="true">
-          {items.map((item) => <Portrait key={item.id} item={item} className="group-card-portrait" />)}
+          {[
+            ...savedPortraits.map(({ source, gender }) => <PortraitImage key={source.ref} sourceRef={source.ref} gender={gender} className="group-card-portrait" />),
+            ...draftPortraits.map(({ sourceRef, gender }) => <PortraitImage key={sourceRef} sourceRef={sourceRef} gender={gender} className="group-card-portrait" />),
+          ]}
         </span>
         {!!previews.length && <>
           <span className="group-card-preview" aria-hidden="true">
@@ -47,32 +140,35 @@ function GroupCard({ group, items, position, onOpen }: { group: ExperienceGroup;
       <span className="group-card-title">{phrases.map((phrase, index) => <span key={index}>{phrase}</span>)}</span>
     </span>
     <span className="postcard-footer">
-      <span className="group-card-count">{items.length} 位</span>
-      <span className="group-card-link">{items.length === 1 ? "Ta走过的路" : "Ta们走过的路"} <Icon name="arrow" size={17} /></span>
+      <span className="group-card-count">{savedPortraits.length + draftPortraits.length} 位</span>
+      {onOpen && <span className="group-card-link">{items.length === 1 ? "Ta走过的路" : "Ta们走过的路"} <Icon name="arrow" size={17} /></span>}
     </span>
   </button>;
 }
 
-function PersonCard({ item, onOpen }: { item: Experience; onOpen: () => void }) {
-  const name = experienceName(item);
-  return <button className="postcard person-postcard" type="button" id={"person-" + item.id}
-    aria-label={"阅读" + name + "的经历" + (item.personLabel ? "，" + item.personLabel : "")} onClick={onOpen}>
+function PersonCard({ item, onOpen }: { item: Experience | DraftPerson; onOpen?: () => void }) {
+  const saved = "source" in item ? item : undefined;
+  const name = saved ? experienceName(saved) : item.nickname;
+  const sourceRef = "source" in item ? item.source.ref : item.sourceRef;
+  return <button className="postcard person-postcard" type="button" id={saved ? "person-" + saved.id : undefined}
+    data-drawing={!saved || undefined} data-draft-entry={!saved || undefined} disabled={!saved}
+    aria-label={(saved ? "阅读" + name + "的经历" : name + "，草稿") + (item.personLabel ? "，" + item.personLabel : "")} onClick={onOpen}>
     <span className="person-postcard-content">
       <span className="person-postcard-front">
-        <Portrait item={item} className="person-postcard-avatar" />
+        <PortraitImage sourceRef={sourceRef} gender={item.gender} className="person-postcard-avatar" />
         <strong className="person-postcard-name">{name}</strong>
         {item.nickname && item.personLabel && <span className="person-postcard-label">{item.personLabel}</span>}
-        {!!item.tags?.length && <span className="person-postcard-tags">{item.tags.map((tag) => <span key={tag}>{tag}</span>)}</span>}
+        {!!saved?.tags?.length && <span className="person-postcard-tags">{saved.tags.map((tag) => <span key={tag}>{tag}</span>)}</span>}
       </span>
-      <span className="person-postcard-preview">
+      {saved && <span className="person-postcard-preview">
         <span className="person-preview-byline">
-          <Portrait item={item} className="person-preview-avatar" />
+          <Portrait item={saved} className="person-preview-avatar" />
           <span>{name}{item.nickname && item.personLabel && <small>{item.personLabel}</small>}</span>
         </span>
-        <span className="person-postcard-summary">{item.summary}</span>
-      </span>
+        <span className="person-postcard-summary">{saved.summary}</span>
+      </span>}
     </span>
-    <span className="postcard-footer">读这段经历 <Icon name="arrow" size={17} /></span>
+    <span className="postcard-footer">{saved ? <>读这段经历 <Icon name="arrow" size={17} /></> : "草稿"}</span>
   </button>;
 }
 
@@ -82,8 +178,8 @@ function BackButton({ onBack, children }: { onBack: () => void; children: React.
   </button>;
 }
 
-function GroupPage({ group, items, headingRef, onBack, onRead }: {
-  group: ExperienceGroup; items: Experience[]; headingRef: React.RefObject<HTMLHeadingElement | null>;
+function GroupPage({ group, items, draftPeople, headingRef, onBack, onRead }: {
+  group: ExperienceGroup; items: Experience[]; draftPeople?: DraftPerson[]; headingRef: React.RefObject<HTMLHeadingElement | null>;
   onBack: () => void; onRead: (id: string) => void;
 }) {
   return <div className="people-desk group-page">
@@ -94,7 +190,10 @@ function GroupPage({ group, items, headingRef, onBack, onRead }: {
       <span>昵称为代称，头像为插画</span>
     </div>
     <div className="postcard-grid">
-      {items.map((item) => <PersonCard key={item.id} item={item} onOpen={() => onRead(item.id)} />)}
+      {[
+        ...items.map((item) => <PersonCard key={item.source.ref} item={item} onOpen={() => onRead(item.id)} />),
+        ...(draftPeople ?? []).map((item) => <PersonCard key={item.sourceRef} item={item} />),
+      ]}
     </div>
   </div>;
 }
@@ -128,9 +227,10 @@ function ExperienceDetail({ item, onBack, headingRef }: {
 }
 
 export function ExperienceGallery({
-  collection, running, failed, canInteract, waitingQuestion, questionJump, activeInteraction, interactionError, submitting, onSubmit, onSkip,
+  collection, draftPaths, draftedTitles, snapshot, paused, running, failed, canInteract, waitingQuestion, questionJump, activeInteraction, interactionError, submitting, onSubmit, onSkip,
 }: {
   collection: ExperienceCollection; running: boolean; failed: boolean; canInteract: boolean;
+  draftPaths?: ExperienceDraftPath[]; draftedTitles?: Record<string, string>; snapshot?: boolean; paused?: boolean;
   waitingQuestion?: string; questionJump: number; activeInteraction?: string; interactionError: string; submitting: boolean;
   onSubmit: CanvasInteractionProps["onSubmit"]; onSkip: () => void;
 }) {
@@ -141,6 +241,7 @@ export function ExperienceGallery({
   const returnFocus = useRef<string | undefined>(undefined);
   const positions = useRef(new Map<string, number>());
   const groups = collection.groups ?? [];
+  const drafts = canvasDrafts(collection, draftPaths);
   const questions = collection.questions ?? [];
   const experiments = collection.experiments ?? [];
   const hasInteractions = questions.length > 0 || experiments.length > 0;
@@ -191,7 +292,9 @@ export function ExperienceGallery({
   }
   groups.forEach((category, index) => {
     const ref = `path:${category.id}` as const;
-    blocks.set(ref, <GroupCard key={ref} group={category} position={index}
+    const drawnTitle = draftedTitles?.[category.id];
+    blocks.set(ref, <GroupCard key={drawnTitle === category.title ? draftKey(drawnTitle) : ref} group={category} position={index} snapshot={snapshot}
+      draftPeople={drafts.byGroup.get(category.id)}
       items={collection.items.filter(({ groupId }) => groupId === category.id)}
       onOpen={() => {
         rememberPosition();
@@ -204,13 +307,14 @@ export function ExperienceGallery({
     const ref = `experiment:${experiment.id}` as const;
     blocks.set(ref, <CanvasExperimentCard key={ref + "/" + experiment.version} experiment={experiment} {...interactionProps(experiment.id)} />);
   }
-  const showSkeleton = running && !blocks.size;
+  const showSkeleton = running && !blocks.size && !drafts.newGroups.size;
 
-  return <section className="people-workspace" ref={scrollRef} aria-label="探索画布">
+  return <section className="people-workspace" ref={scrollRef} aria-label="探索画布" data-replay-paused={paused || undefined}>
     {person ? <ExperienceDetail item={person} headingRef={headingRef} onBack={() => {
       returnFocus.current = "person-" + person.id;
       setPersonId(undefined);
     }} /> : group ? <GroupPage group={group} items={collection.items.filter((item) => item.groupId === group.id)}
+      draftPeople={drafts.byGroup.get(group.id)}
       headingRef={headingRef} onBack={() => {
         returnFocus.current = "category-" + group.id;
         setGroupId(undefined);
@@ -224,15 +328,19 @@ export function ExperienceGallery({
         <h1 tabIndex={-1} ref={page === "categories" ? headingRef : undefined}>探索画布</h1>
         <details className="people-query"><summary><Icon name="search" size={15} />从你的问题出发</summary><p>{collection.query}</p></details>
       </header>
-      {(blocks.size > 0 || showSkeleton) && <div className="canvas-board">
+      {(blocks.size > 0 || drafts.newGroups.size > 0 || showSkeleton) && <div className="canvas-board">
         {showSkeleton && <p className="canvas-search-status" role="status"><span className="people-search-dot" />正在寻找</p>}
         <div className="postcard-grid canvas-card-grid">
-          {Array.from(collection.order ?? blocks.keys(), (entry) => {
-            if (typeof entry === "string") return blocks.get(entry);
-            return entry.section ? <h2 key={entry.id} className="canvas-section-break">{entry.section}</h2>
-              : <hr key={entry.id} className="canvas-section-break" />;
-          })}
-          {showSkeleton && [0, 1, 2].map((index) => <div className="group-placeholder" key={index} aria-hidden="true"><span /><span /></div>)}
+          {[
+            ...Array.from(collection.order ?? blocks.keys(), (entry) => {
+              if (typeof entry === "string") return blocks.get(entry);
+              return entry.section ? <h2 key={entry.id} className="canvas-section-break">{entry.section}</h2>
+                : <hr key={entry.id} className="canvas-section-break" />;
+            }),
+            ...Array.from(drafts.newGroups.values(), (group, index) => <GroupCard key={group.id} group={group}
+              position={groups.length + index} snapshot={snapshot} items={[]} draftPeople={drafts.byGroup.get(group.id)} />),
+            ...(showSkeleton ? [0, 1, 2].map((index) => <div className="group-placeholder" key={index} aria-hidden="true"><span /><span /></div>) : []),
+          ]}
         </div>
       </div>}
       {!hasInteractions && !running && !groups.length && <div className="people-empty"><Icon name="search" size={30} />

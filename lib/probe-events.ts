@@ -1,6 +1,6 @@
 import type { ModelSelection, ReasoningOption } from "./model-options";
 import type { SimulationView } from "./simulation";
-import type { ExperienceCollection } from "./experiences";
+import type { ExperienceCollection, ExperienceDraftPath } from "./experiences";
 import type { PendingQuestions, ResearchCanvas } from "./research-document";
 
 export type ProbeError = { code: string; message: string };
@@ -39,7 +39,7 @@ export type ModelStreamEvent = {
   update:
     | { kind: "reasoning"; text: string }
     | { kind: "phase"; phase: "answer" | "tool_arguments" | "finishing" }
-    | { kind: "card_progress"; index: number; progress: CardDraftProgress }
+    | { kind: "card_progress"; index: number; progress: CardDraftProgress; paths?: ExperienceDraftPath[] }
     | { kind: "question_draft"; index: number };
 };
 

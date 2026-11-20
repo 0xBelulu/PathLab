@@ -232,15 +232,25 @@ async function sendModelStream(response, call) {
       return detail + '"text":"'.length + 2;
     };
     const splits = message.tool_calls.map(splitAt);
+    const initialSplits = call.draftCheckpoint ? message.tool_calls.map(({ function: { arguments: args } }) => {
+      const detail = args.indexOf('"text":"');
+      assert.ok(detail >= 0, "the first checkpoint must be inside the first person's details");
+      return detail + '"text":"'.length + 2;
+    }) : splits;
     const draftGate = call.draftCheckpoint ? Promise.withResolvers() : undefined;
     if (draftGate) call.releaseDraft = draftGate.resolve;
     const argumentsTail = message.tool_calls.map(({ function: fn }, index) => {
       return { index, function: { arguments: fn.arguments.slice(splits[index]) } };
     });
     response.write(deltaFrame({ tool_calls: message.tool_calls.map((tool, index) => ({
-      ...tool, index, function: { name: tool.function.name, arguments: tool.function.arguments.slice(0, splits[index]) },
+      ...tool, index, function: { name: tool.function.name, arguments: tool.function.arguments.slice(0, initialSplits[index]) },
     })) }));
     if (draftGate) {
+      await Promise.race([once(response, "close"), delay(700, undefined, { ref: false })]);
+      if (response.destroyed) return;
+      response.write(deltaFrame({ tool_calls: message.tool_calls.map(({ function: fn }, index) => ({
+        index, function: { arguments: fn.arguments.slice(initialSplits[index], splits[index]) },
+      })) }));
       await Promise.race([draftGate.promise, once(response, "close"), delay(5000, undefined, { ref: false })]);
       if (response.destroyed) return;
     }

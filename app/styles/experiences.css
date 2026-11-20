@@ -22,7 +22,7 @@
 .people-query { max-width: 640px; margin-top: 20px; color: var(--ink-faint); font-size: 12px; }
 .people-query summary { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .people-query p { margin-top: 10px; padding-left: 23px; white-space: pre-wrap; }
-.canvas-board { margin-top: clamp(22px, 3cqw, 36px); }
+.canvas-board { margin-top: clamp(86px, 7.6cqw, 92px); }
 .canvas-card-grid { align-items: start; }
 .canvas-card-grid > :is(.canvas-experiment, .canvas-section-break) { grid-column: 1 / -1; }
 .canvas-section-break {
@@ -252,7 +252,15 @@ h2.canvas-section-break {
 .person-postcard:hover:not(:disabled), .person-postcard:focus-visible { transform: translateY(-3px) rotate(0); }
 .person-postcard:active:not(:disabled) { transform: translateY(0) rotate(0); }
 .postcard:focus-visible { outline-offset: 4px; }
-.group-postcard { min-height: clamp(192px, 23cqw, 236px); }
+.postcard[data-draft-entry] {
+  cursor: default;
+  opacity: 1;
+}
+.person-postcard[data-draft-entry] { animation: canvas-card-arrive .36s var(--ease-out) both; }
+@keyframes canvas-card-arrive {
+  from { opacity: 0; transform: translateY(9px) rotate(calc(var(--card-tilt) - .8deg)) scale(.98); }
+}
+.group-postcard { z-index: 0; min-height: clamp(192px, 23cqw, 236px); overflow: visible; }
 .group-postcard:active:not(:disabled) { transform: rotate(var(--card-tilt)); }
 .group-card-body {
   display: flex;
@@ -264,7 +272,7 @@ h2.canvas-section-break {
   min-width: 0;
   padding: clamp(20px, 2.8cqw, 28px) clamp(20px, 2.8cqw, 30px);
 }
-.group-card-preview-slot { display: grid; align-items: center; width: 100%; }
+.group-card-preview-slot { display: grid; align-items: center; width: 100%; min-height: clamp(36px, 4cqw, 46px); }
 .group-card-portraits, .group-card-preview {
   grid-area: 1 / 1;
   min-width: 0;
@@ -283,6 +291,69 @@ h2.canvas-section-break {
   object-fit: contain;
 }
 .group-card-portrait + .group-card-portrait { margin-left: -8px; }
+.group-draft-pocket {
+  position: absolute;
+  inset: auto 0 calc(100% + 1px);
+  height: 104px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.group-draft-pocket-tab {
+  position: absolute;
+  inset: auto auto 0 clamp(13px, 8%, 26px);
+  width: min(28%, 76px);
+  height: 11px;
+  border: 1px solid var(--card-edge);
+  border-bottom: 0;
+  border-radius: 5px 5px 0 0;
+  background: color-mix(in srgb, var(--card-paper) 74%, var(--card-edge));
+}
+.group-draft-paper {
+  --paper-angle: -3.5deg;
+  --paper-entry-x: -19px;
+  --paper-exit-x: 22px;
+  position: absolute;
+  inset-block-start: 29px;
+  inset-inline-start: 50%;
+  width: min(80%, 246px);
+  translate: -50% 0;
+}
+.group-draft-paper[data-slot="1"] { --paper-angle: 3.5deg; --paper-entry-x: 19px; --paper-exit-x: -22px; }
+.group-draft-paper[data-enter] { animation: group-paper-arrive .32s var(--ease-out) both; }
+.group-draft-paper-body {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 53px;
+  padding: 7px 11px;
+  border: 1px solid color-mix(in srgb, var(--card-edge), var(--card-ink) 19%);
+  border-radius: 5px;
+  background: linear-gradient(155deg, #fffdf8, color-mix(in srgb, #fffdf8 73%, var(--card-paper)));
+  box-shadow: 0 2px 4px #3f352a20, 0 11px 18px -6px #3f352a52;
+  transform: rotate(var(--paper-angle));
+}
+.group-draft-paper-body[data-filing] { animation: group-paper-file .46s cubic-bezier(.57, .15, .36, .98) both; }
+.group-draft-portrait {
+  width: 35px;
+  height: 35px;
+  flex: 0 0 35px;
+  border: 1px solid var(--card-edge);
+  border-radius: 50%;
+  object-fit: contain;
+}
+.group-draft-copy { display: grid; min-width: 0; gap: 1px; line-height: 1.2; }
+.group-draft-copy > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-draft-copy > strong { color: var(--ink); font-size: 15px; font-weight: 600; }
+.group-draft-copy > span { color: var(--card-ink); font-size: 12px; }
+@keyframes group-paper-arrive {
+  0%, 24% { opacity: 0; transform: translate(var(--paper-entry-x), 15px) scale(.92); }
+  75% { opacity: 1; transform: translateY(-2px); }
+}
+@keyframes group-paper-file {
+  30% { transform: translate(5px, -3px) rotate(calc(var(--paper-angle) * 1.35)); }
+  to { transform: translate(var(--paper-exit-x), 88px) rotate(calc(var(--paper-angle) * -1.65)) scale(.76); }
+}
+.people-workspace[data-replay-paused] :is(.group-draft-paper, .group-draft-paper-body) { animation-play-state: paused; }
 .group-card-preview {
   display: grid;
   gap: 4px;
@@ -295,11 +366,11 @@ h2.canvas-section-break {
 .group-card-preview-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .group-card-preview-row > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .group-card-preview-row > strong { flex: none; max-width: 40%; color: var(--card-ink); font-weight: 600; }
-.group-postcard:focus-visible .group-card-portraits { visibility: hidden; opacity: 0; }
-.group-postcard:focus-visible .group-card-preview { visibility: visible; opacity: 1; }
+.group-postcard:not([data-drawing]):focus-visible .group-card-portraits { visibility: hidden; opacity: 0; }
+.group-postcard:not([data-drawing]):focus-visible .group-card-preview { visibility: visible; opacity: 1; }
 @media (hover: hover) {
-  .group-postcard:hover .group-card-portraits { visibility: hidden; opacity: 0; }
-  .group-postcard:hover .group-card-preview { visibility: visible; opacity: 1; }
+  .group-postcard:not([data-drawing]):hover .group-card-portraits { visibility: hidden; opacity: 0; }
+  .group-postcard:not([data-drawing]):hover .group-card-preview { visibility: visible; opacity: 1; }
 }
 .group-card-title {
   max-width: 100%;
@@ -486,7 +557,9 @@ h2.canvas-section-break {
   .canvas-experiment-meter > span { transition: transform var(--dur-1) var(--ease-out); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .postcard, .person-postcard .postcard-footer svg, .group-card-portraits, .group-card-preview,
+  .postcard, .postcard[data-draft-entry], .group-draft-paper[data-enter],
+  .person-postcard .postcard-footer svg, .group-card-portraits, .group-card-preview,
   .person-postcard-front, .person-postcard-preview,
   .group-page, .group-placeholder span, .people-search-dot, .experience-letter { animation: none; transition: none; }
+  .group-draft-paper-body[data-filing] { visibility: hidden; animation-duration: 1ms; }
 }

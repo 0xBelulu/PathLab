@@ -1,14 +1,64 @@
 import type { ProbeReplay, ReplayFrame } from "@/lib/probe-replay";
+import { CardDraftTracker } from "@/lib/card-draft-progress";
+import { record, responseMessage } from "./call-utils";
 
 export type ReplayStep = { at: number; turnId: number; message: string; frame: ReplayFrame };
 export type PlaybackStatus = "playing" | "paused" | "finished";
+
+// Older tapes recorded the prefix length and the final raw arguments. Use those same prefixes at their original times.
+function restoreDraftPaths(frames: ReplayFrame[]): ReplayFrame[] {
+  const calls = new Map<string, { chars: string[]; offset: number; tracker: CardDraftTracker }>();
+  const key = (id: string, index: number) => `${id}:${index}`;
+  const candidates = new Set<string>();
+  const nativePreviews = new Set<string>();
+  for (const frame of frames) {
+    if (frame.type !== "event") continue;
+    const { event } = frame;
+    if (event.type === "model.stream" && event.update.kind === "card_progress") {
+      const id = key(event.id, event.update.index);
+      const paths = event.update.paths;
+      candidates.add(id);
+      if (paths && (!paths.length || paths.some(({ people }) => people.some(({ complete }) => complete !== undefined)))) {
+        nativePreviews.add(id);
+      }
+    }
+  }
+  for (const frame of frames) {
+    if (frame.type !== "event" || frame.event.type !== "model.finish" || frame.event.error) continue;
+    const { event } = frame;
+    const tools = responseMessage(event.output)?.tool_calls;
+    if (!Array.isArray(tools)) continue;
+    tools.forEach((tool, index) => {
+      const id = key(event.id, index);
+      const fn = record(record(tool)?.function);
+      if (candidates.has(id) && !nativePreviews.has(id) && fn?.name === "edit_experiences" && typeof fn.arguments === "string") {
+        calls.set(id, { chars: Array.from(fn.arguments), offset: 0, tracker: new CardDraftTracker() });
+      }
+    });
+  }
+  if (!calls.size) return frames;
+  return frames.map((frame) => {
+    if (frame.type !== "event" || frame.event.type !== "model.stream") return frame;
+    const { event } = frame;
+    const { update } = event;
+    if (update.kind !== "card_progress") return frame;
+    const call = calls.get(key(event.id, update.index));
+    const end = update.progress.argumentChars;
+    if (!call || end <= call.offset || end > call.chars.length) return frame;
+    const previous = call.tracker.preview;
+    call.tracker.append(call.chars.slice(call.offset, end).join(""));
+    call.offset = end;
+    const paths = call.tracker.preview;
+    return !paths || (paths === previous && !update.paths) ? frame : { ...frame, event: { ...event, update: { ...update, paths } } };
+  });
+}
 
 export function replayTimeline({ runs }: ProbeReplay): ReplayStep[] {
   let start = 0;
   let previousEnd: number | undefined;
   return runs.flatMap(({ startedAt, turnIndex, message, frames }) => {
     if (previousEnd !== undefined) start += Math.min(600, Math.max(0, startedAt - previousEnd));
-    const steps = frames.map((frame) => ({ at: start + frame.at, turnId: turnIndex + 1, message, frame }));
+    const steps = restoreDraftPaths(frames).map((frame) => ({ at: start + frame.at, turnId: turnIndex + 1, message, frame }));
     const duration = frames.at(-1)?.at ?? 0;
     start += duration;
     previousEnd = startedAt + duration;

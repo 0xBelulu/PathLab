@@ -1,11 +1,12 @@
 import type { CardDraftProgress, ModelStreamEvent } from "@/lib/probe-events";
+import { CardDraftTracker } from "@/lib/card-draft-progress";
+import type { ExperienceDraftPath } from "@/lib/experiences";
 import type { ChatStreamDelta } from "../llm-stream";
-import { CardDraftTracker } from "./card-draft-progress";
 
 export type PublishModelStream = (event: ModelStreamEvent) => void;
 
 export function modelStream(id: string, publish: PublishModelStream, experienceMode: boolean) {
-  const tools = new Map<number, { tracker: CardDraftTracker; offset: number }>();
+  const tools = new Map<number, { tracker: CardDraftTracker; offset: number; published?: ExperienceDraftPath[] }>();
   const questions = new Set<number>();
   const pendingTools = new Map<number, CardDraftProgress>();
   let pendingReasoning = "";
@@ -24,7 +25,12 @@ export function modelStream(id: string, publish: PublishModelStream, experienceM
       send({ kind: "reasoning", text: pendingReasoning });
       pendingReasoning = "";
     }
-    for (const [index, progress] of pendingTools) send({ kind: "card_progress", index, progress });
+    for (const [index, progress] of pendingTools) {
+      const tool = tools.get(index)!;
+      const paths = tool.tracker.preview;
+      send({ kind: "card_progress", index, progress, ...(paths !== tool.published && { paths }) });
+      tool.published = paths;
+    }
     pendingTools.clear();
   }
 
