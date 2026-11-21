@@ -1,8 +1,5 @@
 import type { SearchScope } from "./search-types";
 
-export const blockKinds = ["insight", "evidence", "hypothesis", "open_question", "next_step"] as const;
-export type BlockKind = (typeof blockKinds)[number];
-
 export type ResearchSource = {
   title: string;
   author: string;
@@ -10,16 +7,6 @@ export type ResearchSource = {
   scope: SearchScope;
   excerpt?: string;
 };
-
-export type ResearchBlock = {
-  id: string;
-  kind: BlockKind;
-  title: string;
-  body: string;
-  sources: ResearchSource[];
-};
-
-export type ResearchDocument = { idea: string; blocks: ResearchBlock[] };
 
 export const canvasRootId = "root";
 

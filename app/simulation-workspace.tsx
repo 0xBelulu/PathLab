@@ -2,6 +2,7 @@
 
 import type { CSSProperties } from "react";
 import type { SimulationChoice, SimulationExperience, SimulationNode, SimulationView } from "@/lib/simulation";
+import { safeLink } from "./research-workspace";
 import { Icon } from "./icons";
 
 type Selection = { nodeId: string; experienceId: string };
@@ -74,14 +75,17 @@ function Scene({ node, nodes, actions, depth, profile }: {
           {node.search === "ready" && !node.experiences.length && <p className="path-source-status">这一步暂时没有找到相关经历。</p>}
           {node.experiences.length > 0 && <details className="path-matches">
             <summary>相似经历 · {node.experiences.length}</summary>
-            <ul>{node.experiences.map((experience) => <li key={experience.id}>
-              <button className="path-link" type="button" onClick={() => actions.onExperience({ nodeId: node.id, experienceId: experience.id })}>
-                {experience.title}
-              </button>
-              <span className="path-match-credit">{experience.author || "知乎"}{" · "}
-                <a href={experience.url} target="_blank" rel="noreferrer">原文 ↗</a>
-              </span>
-            </li>)}</ul>
+            <ul>{node.experiences.map((experience) => {
+              const href = safeLink(experience.url);
+              return <li key={experience.id}>
+                <button className="path-link" type="button" onClick={() => actions.onExperience({ nodeId: node.id, experienceId: experience.id })}>
+                  {experience.title}
+                </button>
+                <span className="path-match-credit">{experience.author || "知乎"}{" · "}
+                  {href ? <a href={href} target="_blank" rel="noreferrer">原文 ↗</a> : <span>原文链接不可用</span>}
+                </span>
+              </li>;
+            })}</ul>
           </details>}
         </div>
         {depth === 0 && <aside className="path-profile" aria-label="用户画像">
@@ -148,11 +152,13 @@ export function SimulationCanvas({ simulation, waiting, ...actions }: Actions & 
 export function ExperiencePanel({ experience, pending, error, onRetry }: {
   experience: SimulationExperience; pending: boolean; error?: string; onRetry: () => void;
 }) {
+  const sourceHref = safeLink(experience.url);
   return <div className="path-experience">
-    <p className="path-experience-kicker">A similar experience</p>
+    <p className="path-experience-kicker">一段相似经历</p>
     <p className="path-experience-credit">{experience.author ? `知乎 · ${experience.author}` : "知乎相似经历"}</p>
     <h2>{experience.title}</h2>
-    <a href={experience.url} target="_blank" rel="noreferrer">看原文 <Icon name="external" size={12} /></a>
+    {sourceHref ? <a href={sourceHref} target="_blank" rel="noreferrer">看原文 <Icon name="external" size={12} /></a>
+      : <span>原文链接不可用</span>}
     {experience.comparison && <dl>
       <dt>可参考</dt><dd>{experience.comparison.transferable || "这部分对比尚未生成。"}</dd>
       <dt>不可照搬</dt><dd>{experience.comparison.limit || "这部分对比尚未生成。"}</dd>

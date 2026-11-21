@@ -5,6 +5,7 @@ import { experienceName, experiencePersonKey, type Experience, type ExperienceBl
   type ExperienceDraftPerson, type ExperienceGender, type ExperienceGroup } from "@/lib/experiences";
 import type { CanvasQuestion, QuestionDraft } from "@/lib/canvas-interactions";
 import { CanvasExperimentCard, CanvasQuestionCard, type CanvasInteractionProps } from "./canvas-interactions";
+import { safeLink } from "./research-workspace";
 import { Icon } from "./icons";
 
 export function experienceAvatar(sourceRef: string, gender?: ExperienceGender) {
@@ -207,9 +208,12 @@ function GroupPage({ group, items, draftPeople, headingRef, onBack, onRead }: {
 function ExperienceDetail({ item, onBack, headingRef }: {
   item: Experience; onBack: () => void; headingRef: React.RefObject<HTMLHeadingElement | null>;
 }) {
+  // 与搜索预览一致过滤非 http(s)/带凭证的链接；离线本机记录可被改写。
+  const sourceHref = safeLink(item.source.url);
   return <article className="experience-letter">
     <nav className="letter-nav"><BackButton onBack={onBack}>返回人物卡片</BackButton>
-      <a href={item.source.url} target="_blank" rel="noreferrer">知乎原文 <Icon name="external" size={13} /></a></nav>
+      {sourceHref ? <a href={sourceHref} target="_blank" rel="noreferrer">知乎原文 <Icon name="external" size={13} /></a>
+        : <span>知乎原文链接不可用</span>}</nav>
     <header className="letter-heading">
       <div className="letter-person"><Portrait item={item} className="letter-avatar" />
         <div>{item.nickname && <p className="letter-nickname">{item.nickname}<span>阅读昵称</span></p>}
@@ -226,7 +230,8 @@ function ExperienceDetail({ item, onBack, headingRef }: {
     </section>)}</div>
     <footer className="letter-source">
       <p>整理自知乎分享，内容以来源实际交代的经历为限。</p>
-      <a href={item.source.url} target="_blank" rel="noreferrer">{item.source.title} <Icon name="external" size={13} /></a>
+      {sourceHref ? <a href={sourceHref} target="_blank" rel="noreferrer">{item.source.title} <Icon name="external" size={13} /></a>
+        : <span>{item.source.title}</span>}
       <details><summary>查看来源摘录</summary><p>{item.source.excerpt}</p></details>
     </footer>
   </article>;
@@ -319,6 +324,23 @@ export function ExperienceGallery({
     blocks.set(ref, <CanvasExperimentCard key={ref + "/" + experiment.version} experiment={experiment} {...interactionProps(experiment.id)} />);
   }
   const showSkeleton = running && !blocks.size && !drafts.newGroups.size;
+  // 旧记录的 order 可能缺后来新增的块类型（问题/实验）；未列出的块追加到末尾，保证旧历史可见。
+  const orderedBlocks: ReactNode[] = [];
+  {
+    const seen = new Set<string>();
+    for (const entry of collection.order ?? blocks.keys()) {
+      if (typeof entry === "string") {
+        const node = blocks.get(entry);
+        if (node) { seen.add(entry); orderedBlocks.push(node); }
+        continue;
+      }
+      seen.add(entry.id);
+      orderedBlocks.push(entry.section
+        ? <h2 key={entry.id} className="canvas-section-break">{entry.section}</h2>
+        : <hr key={entry.id} className="canvas-section-break" />);
+    }
+    for (const [id, node] of blocks) if (!seen.has(id)) orderedBlocks.push(node);
+  }
 
   return <section className="people-workspace" ref={scrollRef} aria-label="探索画布" data-replay-paused={paused || undefined}>
     {person ? <ExperienceDetail item={person} headingRef={headingRef} onBack={() => {
@@ -343,11 +365,7 @@ export function ExperienceGallery({
         {showSkeleton && <p className="canvas-search-status" role="status"><span className="people-search-dot" />正在寻找</p>}
         <div className="postcard-grid canvas-card-grid">
           {[
-            ...Array.from(collection.order ?? blocks.keys(), (entry) => {
-              if (typeof entry === "string") return blocks.get(entry);
-              return entry.section ? <h2 key={entry.id} className="canvas-section-break">{entry.section}</h2>
-                : <hr key={entry.id} className="canvas-section-break" />;
-            }),
+            ...orderedBlocks,
             ...Array.from(drafts.newGroups.values(), (group, index) => <GroupCard key={group.id} group={group}
               position={groups.length + index} snapshot={snapshot} items={[]} draftPeople={drafts.byGroup.get(group.id)} />),
             ...(showSkeleton ? [0, 1, 2].map((index) => <div className="group-placeholder" key={index} aria-hidden="true"><span /><span /></div>) : []),

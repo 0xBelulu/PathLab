@@ -120,7 +120,9 @@ export async function saveManifest(account: string, manifest: HistoryManifest) {
     const removed = (previous?.conversations ?? []).map(({ id }) => id).filter((id) => !ids.has(id));
     const excluded = new Set([...(previous?.removed ?? []), ...removed, ...(previous?.pendingDeletes ?? [])]);
     current = { ...manifest, conversations: manifest.conversations.filter(({ id }) => !excluded.has(id)),
-      removed: [...excluded], pendingDeletes: previous?.pendingDeletes ?? [],
+      // removed 只增不减会让高频删除的账号 manifest 无界膨胀；封顶即可，
+      // 被裁掉的旧 id 不再出现在服务端 manifest 中，最多留下无引用的本地详情缓存。
+      removed: [...excluded].slice(-200), pendingDeletes: previous?.pendingDeletes ?? [],
     };
     summaries.put(current, account);
     const details = transaction.objectStore("details");

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { ContextBytes, ProbeError } from "@/lib/probe-events";
 import { callState, formatDuration, record, responseMessage, statusText, thinkingText, toolLabel, toolQuery, type AssistantText, type Call, type ModelCall } from "./call-utils";
 import { Icon } from "./icons";
@@ -23,9 +23,10 @@ function Status({ call, ended }: { call: Call; ended: boolean }) {
   );
 }
 
-export function DataBlock({ label, value }: { label: string; value: unknown }) {
+// memo 避免流式事件频繁重渲染时反复序列化大对象（Agent 面板始终挂载）。
+export const DataBlock = memo(function DataBlock({ label, value }: { label: string; value: unknown }) {
   const [copyState, setCopyState] = useState<"" | "ok" | "fail">("");
-  const content = typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? "");
+  const content = useMemo(() => typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? ""), [value]);
 
   useEffect(() => {
     if (!copyState) return;
@@ -57,7 +58,7 @@ export function DataBlock({ label, value }: { label: string; value: unknown }) {
       <pre>{content}</pre>
     </div>
   );
-}
+});
 
 const roles: Record<string, string> = {
   system: "系统提示词",
@@ -195,7 +196,7 @@ export function AgentStatus({ turns, onShowQuestion }: { turns: TraceTurn[]; onS
             setInspectedCallId(null);
           }}>
             <option value="latest">最新一轮</option>
-            {turns.map((item, index) => <option key={item.id} value={item.id}>第 {index + 1} 轮 · {item.message.slice(0, 40)}</option>)}
+            {turns.map((item, index) => <option key={item.id} value={item.id}>第 {index + 1} 轮 · {Array.from(item.message).slice(0, 40).join("")}</option>)}
           </select>
         </label>
       )}

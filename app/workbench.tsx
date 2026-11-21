@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useReducer, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from "react";
+import { memo, useEffect, useMemo, useReducer, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ConversationDetail, ConversationSummary, ProbeError, ProbeEvent } from "@/lib/probe-events";
@@ -269,6 +269,7 @@ function AnsweredQuestions({ call }: { call: ToolCall }) {
   </dl>;
 }
 
+// 导出供 tests 直接渲染（agent-resilience.test.mjs）。
 export function InlineCall({ call, ended, live = false, children, ref }: {
   call: Call; ended: boolean; live?: boolean; children?: ReactNode; ref?: Ref<HTMLDivElement>;
 }) {
@@ -322,7 +323,8 @@ function ConversationProcess({ showSummary, elapsedMs, children }: { showSummary
   </div>;
 }
 
-function AssistantMessage({ text, streaming }: { text: string; streaming?: boolean }) {
+// memo 避免工具/思考等事件触发时重解析整段 Markdown；流式正文变化时仍会重渲染。
+const AssistantMessage = memo(function AssistantMessage({ text, streaming }: { text: string; streaming?: boolean }) {
   return (
     <div className={streaming ? "assistant-message is-streaming" : "assistant-message"}>
       <Markdown remarkPlugins={[remarkGfm]} disallowedElements={["img"]}
@@ -334,7 +336,7 @@ function AssistantMessage({ text, streaming }: { text: string; streaming?: boole
       </Markdown>
     </div>
   );
-}
+});
 
 const examples = [
   {
@@ -617,6 +619,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const modelActivity = liveDrafts ? modelDraftActivity(liveDrafts)
     : preparingTool ? "正在准备工具调用" : isThinking ? "正在思考" : undefined;
   const pending = visibleStreaming || (!replayView && remoteRunning);
+  // 缓存派生草稿路径，侧栏等无关状态变化时不重算；流事件仍会触发（chat 引用变化）。
+  const draftPaths = useMemo(() => (pending ? visibleDraftPaths(chat) : undefined), [pending, chat]);
   const simulation = chat.simulation;
   const experiences = chat.experiences;
   const cardResearch = Boolean(replayView || experiences || (latest && !chat.canvas && !simulation));
@@ -649,10 +653,12 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const composerNotice = readOnly ? "" : sendBlockedReason || connectionError;
   const runState = waiting ? "waiting" : pending || simulationOpening ? "running" : undefined;
   const historyConversationId = liveChat.conversationId ?? localRun.current?.conversationId;
+  // 渲染期间直接取 Date.now() 会让每次渲染产生不同时间；改为按会话切换缓存一次。
+  const liveHistoryStamp = useMemo(() => Date.now(), [historyConversationId]);
   const historyView = historyConversationId && liveChat.turns.length > 0 && !deletedConversations.current.has(historyConversationId) &&
     !historyItems.some(({ id }) => id === historyConversationId)
     ? [{ id: historyConversationId, title: defaultResearchTitle(liveChat.turns[0]?.message ?? "新的寻找"),
-      updatedAt: Date.now(), revision: 0, status: streaming || remoteRunning ? "running" as const
+      updatedAt: liveHistoryStamp, revision: 0, status: streaming || remoteRunning ? "running" as const
         : liveChat.turns.at(-1)?.waiting ? "waiting" as const : "ready" as const }, ...historyItems]
     : historyItems;
 
@@ -1289,7 +1295,13 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   }
 
   function updateQuestionDraft(question: CanvasQuestion, next: QuestionDraft) {
-    setQuestionDrafts((previous) => ({ ...previous, [questionDraftKey(question)]: next }));
+    setQuestionDrafts((previous) => {
+      const key = questionDraftKey(question);
+      const entries = Object.entries(previous).filter(([existing]) => existing !== key);
+      entries.push([key, next]);
+      // 草稿只增不减会随长会话累积，仅保留最近的草稿。
+      return Object.fromEntries(entries.slice(-50));
+    });
   }
 
   function startOver(focus = true) {
@@ -1384,7 +1396,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           {cardResearch && <div className="experience-pane">
             <ExperienceGallery key={replayView ? "replay-" + replayView.pass : chat.conversationId ?? "new"}
               collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [], order: [] }}
-              draftPaths={pending ? visibleDraftPaths(chat) : undefined}
+              draftPaths={draftPaths}
               draftedTitles={chat.draftedTitles}
               snapshot={replayView?.seekSnapshot} paused={replayView?.status === "paused"}
               running={pending} failed={latest?.status === "error" || latest?.status === "stopped"}

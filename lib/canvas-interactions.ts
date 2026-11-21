@@ -48,9 +48,10 @@ export function answerFromDraft(question: UserQuestion, draft: QuestionDraft): Q
   return choices.length ? choices : undefined;
 }
 
-export function formatQuestionAnswer(answer: NonNullable<QuestionAnswer>) {
-  if (typeof answer === "string") return answer;
-  return (Array.isArray(answer) ? answer : [...answer.choices, answer.custom]).join("、");
+export function formatQuestionAnswer(answer: QuestionAnswer | undefined) {
+  // 展示函数对旧记录的空值保持容错：custom 可能为空串，整体可能缺失。
+  if (answer == null || typeof answer === "string") return typeof answer === "string" ? answer : "";
+  return (Array.isArray(answer) ? answer : [...answer.choices, answer.custom]).filter(Boolean).join("、");
 }
 
 export function initialExperimentValues(experiment: CanvasExperiment) {

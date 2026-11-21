@@ -524,6 +524,11 @@ button.conversation-question-head:hover { background: var(--paper-sunken); }
   .group-postcard:not([data-drawing]):hover .group-card-portraits { visibility: hidden; opacity: 0; }
   .group-postcard:not([data-drawing]):hover .group-card-preview { visibility: visible; opacity: 1; }
 }
+/* 触屏设备没有 hover：按住卡片时先预览，松开后的点按再打开分类。 */
+@media (hover: none) {
+  .group-postcard:not([data-drawing]):active .group-card-portraits { visibility: hidden; opacity: 0; }
+  .group-postcard:not([data-drawing]):active .group-card-preview { visibility: visible; opacity: 1; }
+}
 .group-card-title {
   max-width: 100%;
   color: #343e35;
@@ -622,6 +627,11 @@ button.conversation-question-head:hover { background: var(--paper-sunken); }
 @media (hover: hover) {
   .person-postcard:hover .person-postcard-front { visibility: hidden; opacity: 0; }
   .person-postcard:hover .person-postcard-preview { visibility: visible; opacity: 1; }
+}
+/* 触屏设备没有 hover：按住卡片时先预览，松开后的点按再进入详情。 */
+@media (hover: none) {
+  .person-postcard:active .person-postcard-front { visibility: hidden; opacity: 0; }
+  .person-postcard:active .person-postcard-preview { visibility: visible; opacity: 1; }
 }
 .group-placeholder {
   display: flex;

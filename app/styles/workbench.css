@@ -247,7 +247,6 @@
 .text-button > svg { transition: transform var(--dur-2) var(--ease-out); }
 .text-button:hover > svg { transform: translateX(2px); }
 .sign-out { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.sign-out .error { max-width: 150px; overflow-wrap: anywhere; }
 .sign-out-button { border-color: transparent; background: transparent; color: var(--ink-faint); }
 .sign-out-button:hover:not(:disabled) { background: var(--paper-sunken); color: var(--ink); }
 .destructive { background: var(--error); }
@@ -762,7 +761,6 @@ details[open] > summary > .expand-icon,
   .is-empty .reasoning-popover { top: calc(100% + 10px); bottom: auto; }
 }
 .reasoning-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 14px; font-size: .84rem; }
-.reasoning-heading .text-button { margin: 0; font-size: .74rem; }
 .reasoning-value { display: inline-block; animation: reasoning-value-pop var(--dur-2) var(--ease-spring); }
 @keyframes reasoning-value-pop {
   from { opacity: .3; transform: translateY(3px) scale(.9); }

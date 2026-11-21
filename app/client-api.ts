@@ -107,7 +107,8 @@ export async function readProbe(
     let buffer = "";
 
     function emit(line: string) {
-      if (!line.trim()) return false;
+      // 空行是服务端保活帧，也证明连接健在，同样要清掉连接超时。
+      if (!line.trim()) { clearTimeout(connectTimer); return false; }
       const event = JSON.parse(line) as ProbeEvent;
       clearTimeout(connectTimer);
       onEvent(event);
