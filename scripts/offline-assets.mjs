@@ -18,7 +18,7 @@ const name = "pathlab-shell-${hash}";
 const assets = ${JSON.stringify(assets)};
 const cachedAssets = new Set(assets);
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(name).then((cache) => cache.addAll(assets)));
+  event.waitUntil(caches.open(name).then((cache) => cache.addAll(assets)).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (event) => {
   event.waitUntil(caches.keys().then((keys) => Promise.all(keys

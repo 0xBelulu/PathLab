@@ -1,0 +1,9 @@
+# Cloudflare Pages 静态资产响应头。/_next/static 内容按构建 hash 命名，可永久缓存。
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# 基础安全头。
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY

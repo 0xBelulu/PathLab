@@ -3,8 +3,20 @@ pages_build_output_dir = "./out"
 compatibility_date = "2026-01-01"
 compatibility_flags = ["nodejs_compat", "enable_request_signal"]
 
+# 顶层配置为生产环境。部署前运行 `npm run deploy:check` 自检。
+# 先 `wrangler d1 create pathlab`，把返回的 database_id 替换下面的占位符，
+# 再执行 `wrangler d1 migrations apply DB --remote` 初始化生产库。
 [[d1_databases]]
 binding = "DB"
 database_name = "pathlab"
 database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+# 预览环境使用独立的 D1，务必与生产区分（预览分支部署用）。
+# 先 `wrangler d1 create pathlab-preview` 替换占位符，
+# 再执行 `wrangler d1 migrations apply DB --remote --env preview` 初始化预览库。
+[[env.preview.d1_databases]]
+binding = "DB"
+database_name = "pathlab-preview"
+database_id = "11111111-1111-1111-1111-111111111111"
 migrations_dir = "migrations"
