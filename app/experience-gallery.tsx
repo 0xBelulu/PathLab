@@ -283,6 +283,9 @@ function CanvasWaiting({ activity, paused }: { activity: string; paused?: boolea
       </p>
     </div>
     <span className="canvas-wait-track" aria-hidden="true" />
+    <div className="canvas-wait-expect">
+      <p className="canvas-wait-expect-lead">稍后，画布上会铺开这些</p>
+    </div>
     <ul className="postcard-grid canvas-preview-carousel" aria-hidden="true">
       {previewSlots.map((slot) => {
         // Keep the latest three previews in place and replace the oldest slot on each tick.

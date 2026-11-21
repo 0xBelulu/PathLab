@@ -108,6 +108,12 @@ h2.canvas-section-break {
   background: linear-gradient(90deg, #5c6a5900, var(--sage) 42%, var(--paper-pencil) 60%, #5c6a5900);
   animation: indeterminate 2.1s var(--ease-in-out) infinite;
 }
+.canvas-wait-expect { margin-bottom: clamp(18px, 2.2cqw, 24px); }
+.canvas-wait-expect-lead {
+  color: var(--paper-ink);
+  font: 500 clamp(1.02rem, 1.8cqw, 1.16rem)/1.5 var(--font-serif-cn);
+  letter-spacing: .01em;
+}
 .canvas-exhibit {
   min-width: 0;
   padding: clamp(16px, 2.3cqw, 27px);
