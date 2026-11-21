@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useMemo, useReducer, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ConversationDetail, ConversationSummary, ProbeError, ProbeEvent } from "@/lib/probe-events";
@@ -563,6 +563,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const chat = replayView?.chat ?? liveChat;
   const readOnly = Boolean(replayView || replayLoading);
   const [draft, setDraft] = useState("");
+  const [letterEntering, setLetterEntering] = useState(false);
   const [exampleIndex, setExampleIndex] = useState(0);
   const [selection, setSelection] = useState(() => configuredModel ? configuredSelection(configuredModel) : undefined);
   const [preferencesReady, setPreferencesReady] = useState(false);
@@ -663,6 +664,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       updatedAt: liveHistoryStamp, revision: 0, status: streaming || remoteRunning ? "running" as const
         : liveChat.turns.at(-1)?.waiting ? "waiting" as const : "ready" as const }, ...historyItems]
     : historyItems;
+
+  useLayoutEffect(() => {
+    if (!new URLSearchParams(window.location.search).has("conversation") &&
+        window.matchMedia("(prefers-reduced-motion: no-preference)").matches) setLetterEntering(true);
+  }, []);
 
   useEffect(() => {
     const saved = preferredModel();
@@ -1333,6 +1339,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     setActiveInteraction(undefined);
     setSidebarView("conversation");
     setDraft("");
+    setLetterEntering(false);
     nextTurn.current = 0;
     follow.current = true;
     if (focus) inputRef.current?.focus();
@@ -1384,6 +1391,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           <button className="toolbar-button agent-status-toggle" type="button" ref={agentStatusToggle} aria-expanded={agentStatusOpen}
             aria-controls="agent-status-panel" aria-label="Agent 状态" title="Agent 状态"
             onClick={() => {
+              setLetterEntering(false);
               if (agentStatusOpen) setSidebarView("conversation");
               else {
                 setSidebarView("agent");
@@ -1531,39 +1539,51 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
               onClick={() => { void reconcile(chat.conversationId!); }}>重新同步进度</button>}
             {!inResearch && !opening && <div className="empty-intro">
               <h1>最近，有什么事想弄明白？</h1>
-              <p className="empty-sub">从一个念头开始，换个角度想想，看看别人的经历，或试试另一种可能。</p>
+              <p className="empty-sub">写下一个问题，看看别人是怎么走过来的。</p>
             </div>}
-            {!(!inResearch && opening) && <form className={modelCatalog.models.length ? "composer with-model" : "composer"} onSubmit={submit}>
-              <label className="visually-hidden" htmlFor="idea-message">你的消息</label>
-              <textarea id="idea-message" ref={inputRef} value={replayView ? "" : draft} maxLength={2000} rows={2} required disabled={opening || readOnly}
-                onChange={(event) => setDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
-                    event.preventDefault();
-                    event.currentTarget.form?.requestSubmit();
-                  }
-                }}
-                placeholder={inResearch ? cardResearch ? "补充一个条件，或说说想往哪儿探索…" : "继续聊，或者补充你刚想起的情况…" : "写下你正在想的事…"} />
-              {modelCatalog.models.length > 0 && <div className="composer-options" data-preferences-ready={preferencesReady}>
-                <ModelPicker models={modelCatalog.models} value={selection?.modelId} disabled={selectionLocked}
-                  onChange={(id) => {
-                    const next = modelCatalog.models.find((model) => model.id === id);
-                    if (next) changeSelection(preferredForModel(next));
-                  }} />
-                {reasoningOptions && <ReasoningPicker key={reasoningOptions.id} options={reasoningOptions}
-                  value={reasoningLevel} disabled={selectionLocked}
-                  onChange={(level) => changeSelection({ modelId: reasoningOptions.id, reasoningLevel: level })} />}
-                {model && !reasoningOptions && invalidReasoning && <button className="secondary" type="button" disabled={selectionLocked}
-                  onClick={() => changeSelection(configuredSelection(model))}>使用当前配置</button>}
+            {(inResearch || !opening) && <div className={inResearch ? undefined : "home-letter"}
+              data-letter-entering={!inResearch && letterEntering ? "true" : undefined}
+              onFocusCapture={letterEntering ? () => setLetterEntering(false) : undefined}
+              onPointerDownCapture={letterEntering ? () => setLetterEntering(false) : undefined}>
+              {!inResearch && <div className="home-envelope" aria-hidden="true">
+                <div className="home-envelope-flap" />
+                <div className="home-envelope-pocket" />
               </div>}
-              {canStop ? <button className="send-button stop-button" type="button" onClick={() => { void stopRun(); }}
-                disabled={visibleStopping || readOnly} aria-label={visibleStopping ? "正在停止" : "停止本轮"} title={visibleStopping ? "正在停止" : "停止本轮"}>
-                <Icon name="stop" size={18} />
-              </button> : <button className="primary send-button" type="submit" disabled={busy || !canSend || !draft.trim()} aria-label="发送消息"
-                aria-describedby={sendBlockedReason ? "message-send-status" : undefined} title={sendBlockedReason || (!draft.trim() ? "请输入消息" : "发送消息")}>
-                <Icon name="send" size={19} />
-              </button>}
-            </form>}
+              <form className={modelCatalog.models.length ? "composer with-model" : "composer"} onSubmit={submit}
+                onAnimationEnd={letterEntering ? (event) => {
+                  if (event.target === event.currentTarget) setLetterEntering(false);
+                } : undefined}>
+                <label className="visually-hidden" htmlFor="idea-message">你的消息</label>
+                <textarea id="idea-message" ref={inputRef} value={replayView ? "" : draft} maxLength={2000} rows={2} required disabled={opening || readOnly}
+                  onChange={(event) => setDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                      event.preventDefault();
+                      event.currentTarget.form?.requestSubmit();
+                    }
+                  }}
+                  placeholder={inResearch ? cardResearch ? "补充一个条件，或说说想往哪儿探索…" : "继续聊，或者补充你刚想起的情况…" : "写下你正在想的事…"} />
+                {modelCatalog.models.length > 0 && <div className="composer-options" data-preferences-ready={preferencesReady}>
+                  <ModelPicker models={modelCatalog.models} value={selection?.modelId} disabled={selectionLocked}
+                    onChange={(id) => {
+                      const next = modelCatalog.models.find((model) => model.id === id);
+                      if (next) changeSelection(preferredForModel(next));
+                    }} />
+                  {reasoningOptions && <ReasoningPicker key={reasoningOptions.id} options={reasoningOptions}
+                    value={reasoningLevel} disabled={selectionLocked}
+                    onChange={(level) => changeSelection({ modelId: reasoningOptions.id, reasoningLevel: level })} />}
+                  {model && !reasoningOptions && invalidReasoning && <button className="secondary" type="button" disabled={selectionLocked}
+                    onClick={() => changeSelection(configuredSelection(model))}>使用当前配置</button>}
+                </div>}
+                {canStop ? <button className="send-button stop-button" type="button" onClick={() => { void stopRun(); }}
+                  disabled={visibleStopping || readOnly} aria-label={visibleStopping ? "正在停止" : "停止本轮"} title={visibleStopping ? "正在停止" : "停止本轮"}>
+                  <Icon name="stop" size={18} />
+                </button> : <button className="primary send-button" type="submit" disabled={busy || !canSend || !draft.trim()} aria-label="发送消息"
+                  aria-describedby={sendBlockedReason ? "message-send-status" : undefined} title={sendBlockedReason || (!draft.trim() ? "请输入消息" : "发送消息")}>
+                  <Icon name="send" size={19} />
+                </button>}
+              </form>
+            </div>}
             {!readOnly && !(!inResearch && opening) && <div className="composer-hint">
               <span className="keyboard-hint">Enter 发送 · Shift + Enter 换行</span>
               {!readOnly && draft.length > 1600 && <span className="count">{draft.length} / 2000</span>}
