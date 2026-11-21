@@ -3,22 +3,28 @@ import { Icon } from "./icons";
 import type { PlaybackStatus, replayPlayer } from "./replay-player";
 
 type Point = { x: number; y: number };
+type Placement = Point & { anchor: "left" | "right" };
+const followZone = 160;
 const keyboardMoves: Record<string, Point> = {
   ArrowUp: { x: 0, y: -16 }, ArrowDown: { x: 0, y: 16 },
   ArrowLeft: { x: -16, y: 0 }, ArrowRight: { x: 16, y: 0 },
 };
 
-function dockPosition(panel: HTMLElement): Point {
-  return { x: panel.parentElement!.clientWidth - panel.offsetLeft - panel.offsetWidth, y: panel.offsetTop };
+function placed(container: HTMLElement, left: number, top: number, width: number): Placement {
+  return container.clientWidth - (left + width) <= followZone
+    ? { anchor: "right", x: container.clientWidth - width - left, y: top }
+    : { anchor: "left", x: left, y: top };
 }
 
-function keepInCanvas(panel: HTMLElement, { x, y }: Point): Point {
+function clampPlacement(panel: HTMLElement, placement: Placement): Placement {
   const container = panel.parentElement!;
   const clamp = (value: number, space: number) => {
     const margin = Math.min(12, Math.max(0, space / 2));
     return Math.max(margin, Math.min(value, space - margin));
   };
-  return { x: clamp(x, container.clientWidth - panel.offsetWidth), y: clamp(y, container.clientHeight - panel.offsetHeight) };
+  return { ...placement,
+    x: clamp(placement.x, container.clientWidth - panel.offsetWidth),
+    y: clamp(placement.y, container.clientHeight - panel.offsetHeight) };
 }
 
 function timeLabel(ms: number, tenths: boolean) {
@@ -36,7 +42,7 @@ export function ReplayControls({ session, entryRef, playButtonRef, loading, disa
   const drag = useRef<{ id: number; start: Point; origin: Point; moved: boolean }>(undefined);
   const scrub = useRef<{ id: number; at: number; resume: boolean }>(undefined);
   const [collapsed, setCollapsed] = useState(false);
-  const [offset, setOffset] = useState<Point>();
+  const [offset, setOffset] = useState<Placement>();
   const [position, setPosition] = useState(0);
   const { player, status } = session ?? {};
   const expanded = Boolean(player && !collapsed);
@@ -64,7 +70,7 @@ export function ReplayControls({ session, entryRef, playButtonRef, loading, disa
     const resize = new ResizeObserver(() => {
       setOffset((previous) => {
         if (!previous) return previous;
-        const next = keepInCanvas(element, previous);
+        const next = clampPlacement(element, previous);
         return next.x === previous.x && next.y === previous.y ? previous : next;
       });
     });
@@ -110,7 +116,7 @@ export function ReplayControls({ session, entryRef, playButtonRef, loading, disa
     onPointerDown(event: PointerEvent<HTMLButtonElement>) {
       if (event.button !== 0 || drag.current || !widget.current) return;
       drag.current = { id: event.pointerId, start: { x: event.clientX, y: event.clientY },
-        origin: dockPosition(widget.current), moved: false };
+        origin: { x: widget.current.offsetLeft, y: widget.current.offsetTop }, moved: false };
       event.currentTarget.setPointerCapture(event.pointerId);
     },
     onPointerMove(event: PointerEvent<HTMLButtonElement>) {
@@ -120,7 +126,9 @@ export function ReplayControls({ session, entryRef, playButtonRef, loading, disa
       const dy = event.clientY - grip.start.y;
       if (!grip.moved && dx * dx + dy * dy < 25) return;
       grip.moved = true;
-      setOffset(keepInCanvas(widget.current, { x: grip.origin.x - dx, y: grip.origin.y + dy }));
+      const panel = widget.current;
+      setOffset(clampPlacement(panel,
+        placed(panel.parentElement!, grip.origin.x + dx, grip.origin.y + dy, panel.offsetWidth)));
     },
     onPointerUp(event: PointerEvent<HTMLButtonElement>) {
       const grip = drag.current;
@@ -133,8 +141,9 @@ export function ReplayControls({ session, entryRef, playButtonRef, loading, disa
       const move = keyboardMoves[event.key];
       if (!move || !widget.current) return;
       event.preventDefault();
-      const origin = dockPosition(widget.current);
-      setOffset(keepInCanvas(widget.current, { x: origin.x - move.x, y: origin.y + move.y }));
+      const panel = widget.current;
+      setOffset(clampPlacement(panel,
+        placed(panel.parentElement!, panel.offsetLeft + move.x, panel.offsetTop + move.y, panel.offsetWidth)));
     },
   };
 
@@ -143,7 +152,9 @@ export function ReplayControls({ session, entryRef, playButtonRef, loading, disa
   const elapsed = timeLabel(position, duration < 10_000);
   const total = timeLabel(duration, duration < 10_000);
   return <section className="replay-widget" aria-label="任务回放" ref={widget}
-    style={offset && { right: offset.x, top: offset.y }}>
+    style={offset && (offset.anchor === "left"
+      ? { left: offset.x, right: "auto", top: offset.y }
+      : { right: offset.x, left: "auto", top: offset.y })}>
     {expanded && player ? <div className="replay-player">
       <div className="replay-heading">
         <button className="replay-handle" type="button" aria-label="移动回放控件" title="拖动或使用方向键移动回放控件" {...handle}>
