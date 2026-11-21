@@ -5,7 +5,7 @@ import { ApiError, asRecord, requiredText } from "../http";
 import { checkCompletionError, type llmSettings } from "../llm";
 import { isEventStream, readChatStream } from "../llm-stream";
 import { limit } from "../rate-limit";
-import { invalidUpstream, upstreamStatus } from "../upstream";
+import { invalidUpstream, upstreamDetail, upstreamStatus } from "../upstream";
 import { search } from "../zhihu";
 import type { ActiveRun, Conversation, ModelMessage, ToolCall } from "./conversations";
 import { conversationHistory } from "./conversation-history";
@@ -157,7 +157,8 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
     });
     httpStatus = response.status;
     if (!response.ok) {
-      await response.body?.cancel().catch(() => {});
+      const detail = await upstreamDetail(response);
+      if (detail) console.error(`LLM responded ${response.status}: ${detail}`);
       throw upstreamStatus("LLM", response.status);
     }
     if (input.stream && isEventStream(response)) {

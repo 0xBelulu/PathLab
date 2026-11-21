@@ -18,7 +18,7 @@ const routes = new Map<string, Record<string, Handler>>([
 export function onRequest({ request, env, waitUntil }: {
   request: Request; env: ServerEnvironment; waitUntil: (task: Promise<void>) => void;
 }) {
-  const route = routes.get(new URL(request.url).pathname.replace(/\/$/, ""));
+  const route = routes.get(new URL(request.url).pathname.replace(/\/+$/, ""));
   if (!route) return json({ error: { code: "not_found", message: "找不到接口。" } }, 404);
   const handler = route[request.method];
   return handler ? environment.run(env, () => handler(request, waitUntil))

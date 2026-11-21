@@ -27,10 +27,6 @@ export function newSimulation(seed: string): Simulation {
   };
 }
 
-export function simulationBusy(simulation?: Simulation) {
-  return Boolean(simulation && (simulation.expansions.size || simulation.searches.size || simulation.comparing.size));
-}
-
 export function touch(simulation: Simulation) {
   simulation.revision += 1;
 }

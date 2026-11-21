@@ -8,7 +8,7 @@ import { selectedReasoning } from "@/lib/server/llm-profiles";
 import { requireSession } from "@/lib/server/session";
 import type { ProbeEvent } from "@/lib/probe-events";
 
-export async function POST(request: Request) {
+export async function POST(request: Request, waitUntil?: (task: Promise<void>) => void) {
   try {
     const session = await requireSession(request);
     const input = await readJson(request);
@@ -24,7 +24,7 @@ export async function POST(request: Request) {
       if (retry) return { scene: Promise.resolve(), done: retrySearch(conversation, nodeId) };
       const settings = llmSettings(input.modelId ?? conversation.modelSelection?.modelId);
       return expandChoice(conversation, nodeId, requiredText(input.choiceId, 64, "选择 ID"),
-        settings, selectedReasoning(settings.profile, input.reasoningLevel), () => store.active(conversation.id));
+        settings, selectedReasoning(settings.profile, input.reasoningLevel), () => store.active(conversation.id, true));
     };
     let job;
     try {
@@ -40,24 +40,30 @@ export async function POST(request: Request) {
         const send = (event: ProbeEvent) => {
           if (!closed && !request.signal.aborted) controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
         };
-        try {
-          send({ type: "simulation.update", simulation: snapshot(simulation) });
-          await job.scene;
-          await store.save(conversation, conversation.run, false);
-          send({ type: "simulation.update", simulation: snapshot(simulation) });
-          await job.done;
-          await store.save(conversation, conversation.run, true);
-          send({ type: "simulation.update", simulation: snapshot(simulation) });
-          send({ type: "run.end" });
-        } catch (error) {
-          const saved = await store.save(conversation, conversation.run, true).then(() => true, () => false);
-          if (saved) send({ type: "simulation.update", simulation: snapshot(simulation) });
-          send({ type: "run.error", error: error instanceof ApiError
-            ? { code: error.code, message: error.message }
-            : { code: "expand_failed", message: "展开尚未完成，请重试。" } });
-        } finally {
-          if (!closed) controller.close();
-        }
+        const work = async () => {
+          try {
+            send({ type: "simulation.update", simulation: snapshot(simulation) });
+            await job.scene;
+            await store.save(conversation, conversation.run, false);
+            send({ type: "simulation.update", simulation: snapshot(simulation) });
+            await job.done;
+            await store.save(conversation, conversation.run, true);
+            send({ type: "simulation.update", simulation: snapshot(simulation) });
+            send({ type: "run.end" });
+          } catch (error) {
+            const saved = await store.save(conversation, conversation.run, true).then(() => true, () => false);
+            if (saved) send({ type: "simulation.update", simulation: snapshot(simulation) });
+            send({ type: "run.error", error: error instanceof ApiError
+              ? { code: error.code, message: error.message }
+              : { code: "expand_failed", message: "展开尚未完成，请重试。" } });
+          } finally {
+            if (!closed) controller.close();
+          }
+        };
+        const task = work();
+        // 客户端断开后也要保证保存完成，否则展开结果会随租约过期丢弃。
+        waitUntil?.(task.catch(() => {}));
+        return task;
       },
       cancel() { closed = true; },
     });

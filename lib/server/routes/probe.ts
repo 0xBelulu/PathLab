@@ -143,7 +143,12 @@ export async function POST(request: Request, waitUntil?: (task: Promise<void>) =
             const batch = pending;
             pending = [];
             const saved = saves.then(async () => {
-              await store.save(conversation, run, false);
+              try {
+                await store.save(conversation, run, false);
+              } catch (error) {
+                // 保存失败不阻塞直播：事件照常下发，归档由下一轮 flush 或末尾保存兜底。
+                console.error("probe state save failed", error);
+              }
               for (const event of batch) send(event);
               lastFlush = performance.now();
             });
@@ -169,7 +174,11 @@ export async function POST(request: Request, waitUntil?: (task: Promise<void>) =
           const heartbeat = setInterval(() => {
             if (checking) return;
             checking = true;
-            void store.active(conversation.id, true).catch(() => stop.abort()).finally(() => { checking = false; });
+            void store.active(conversation.id, true).catch((error) => {
+              // 只有确认停机（人工停止或租约失效）才中止；D1 瞬时错误跳过本次心跳。
+              if (error instanceof ApiError && error.code === "operation_interrupted") stop.abort();
+              else console.error("probe heartbeat failed", error);
+            }).finally(() => { checking = false; });
           }, 1000);
           // Keep the browser connection alive even when the upstream has no output.
           const connectionHeartbeat = setInterval(() => write(keepalive), 15_000);

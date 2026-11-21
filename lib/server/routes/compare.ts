@@ -19,12 +19,17 @@ export async function POST(request: Request) {
     request.signal.throwIfAborted();
     const operationId = input.operationId === undefined ? crypto.randomUUID() : requiredText(input.operationId, 64, "操作 ID");
     await store.claim(conversation, operationId);
+    let failure: unknown;
     try {
       await compareExperience(conversation, nodeId, experienceId, settings, selectedReasoning(settings.profile, input.reasoningLevel),
-        () => store.active(conversation.id));
-    } finally {
-      await store.save(conversation, conversation.run, true);
+        () => store.active(conversation.id, true));
+    } catch (error) {
+      failure = error;
     }
+    // 保存失败不能吞掉原始业务错误：仅在没有前置错误时才让保存错误上抛。
+    if (failure === undefined) await store.save(conversation, conversation.run, true);
+    else await store.save(conversation, conversation.run, true).catch(() => {});
+    if (failure !== undefined) throw failure;
     return json({ simulation: snapshot(requireSimulation(conversation)) });
   } catch (error) {
     return errorResponse(error);

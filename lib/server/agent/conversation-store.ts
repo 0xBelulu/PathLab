@@ -244,7 +244,7 @@ export class ConversationStore {
   }
 
   async save(conversation: Conversation, waiting: ActiveRun | undefined, finished: boolean) {
-    if (!this.lease) throw new Error("Missing conversation lease");
+    if (!this.lease) throw new ApiError(409, "operation_interrupted", "操作已停止或超时。");
     const { id, history, turns } = conversation;
     const next = new Map<string, string>();
     next.set("state:0", serializeState(conversation, waiting));
@@ -309,8 +309,11 @@ export class ConversationStore {
     await this.mutate(conversation, this.db.prepare(`UPDATE conversations SET title = ?, updated_at = ?, revision = revision + 1
       WHERE id = ? AND owner = ? AND revision = ? AND (active_run IS NULL OR lease_until <= ?)`)
       .bind(title, Date.now(), conversation.id, this.owner, conversation.revision, Date.now()));
-    return summary(this.row = (await this.db.prepare(`SELECT ${columns} FROM conversations WHERE id = ? AND owner = ?`)
-      .bind(conversation.id, this.owner).first<Row>())!);
+    const row = await this.db.prepare(`SELECT ${columns} FROM conversations WHERE id = ? AND owner = ?`)
+      .bind(conversation.id, this.owner).first<Row>();
+    // mutate 与重查之间对话可能被并发删除，此时不能再假定行存在。
+    if (!row) throw new ApiError(404, "conversation_missing", "找不到这条研究记录。");
+    return summary(this.row = row);
   }
 
   async delete(id: unknown) {

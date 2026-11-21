@@ -29,6 +29,8 @@ export function errorResponse(error: unknown) {
     const headers = error.retryAfter ? { "Retry-After": String(error.retryAfter) } : undefined;
     return json({ error: { code: error.code, message: error.message } }, error.status, headers);
   }
+  // 未预期的错误只给用户笼统文案，完整堆栈进 Workers 日志便于排障。
+  console.error("unhandled api error", error);
   return json({ error: { code: "internal_error", message: "服务暂时不可用，请稍后重试。" } }, 500);
 }
 

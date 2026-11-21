@@ -115,7 +115,8 @@ export async function search(scope: SearchScope, query: string, count: number,
   if (hit && hit.expiresAt <= Date.now()) cache.delete(key);
   else if (hit && !fresh) return hit.result;
 
-  const flight = pending.get(key) ?? startSearch(scope, query, count, secret, key);
+  // fresh（no-cache）既绕过缓存，也不并入旧查询的在途请求，确保拿到新结果。
+  const flight = (fresh ? undefined : pending.get(key)) ?? startSearch(scope, query, count, secret, key);
   flight.waiters += 1;
   const canceled = Promise.withResolvers<never>();
   const onAbort = () => canceled.reject(signal?.reason);
