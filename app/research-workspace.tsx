@@ -217,7 +217,7 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, readOn
                 {actionError && <p className="call-error" role="alert">{actionError}</p>}
                 <div className="history-actions">
                   <button className="secondary" type="button" disabled={working} onClick={() => setEditing(undefined)}>取消</button>
-                  <button type="submit" className={editing.mode === "delete" ? "destructive" : ""}
+                  <button type="submit" className={editing.mode === "delete" ? "destructive" : "primary"}
                     disabled={working || (editing.mode === "rename" && (readOnly || !title.trim()))}>{editing.mode === "rename" ? "保存" : "确认删除"}</button>
                 </div>
               </form>

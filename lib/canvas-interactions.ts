@@ -2,6 +2,37 @@ import type { QuestionAnswer, UserQuestion } from "./research-document";
 
 export type CanvasQuestion = UserQuestion & { version: number; answer?: NonNullable<QuestionAnswer> };
 
+export type ThoughtBranch = { id: string; label: string } & (
+  | { question: string; children: ThoughtBranch[] }
+  | { question?: never; children?: never }
+);
+
+export const thoughtNoteLimit = 500;
+export type ThoughtResponse = { choices: string[]; note?: string };
+export type CanvasThought = {
+  id: string;
+  version: number;
+  title: string;
+  intro: string;
+  branches: ThoughtBranch[];
+  response?: ThoughtResponse;
+};
+
+export function thoughtSelection(branches: ThoughtBranch[], selected: ReadonlySet<string>) {
+  const choices: string[] = [];
+  const paths: string[][] = [];
+  function visit(branch: ThoughtBranch, parent: string[]) {
+    if (!selected.has(branch.id)) return;
+    choices.push(branch.id);
+    const path = [...parent, branch.label];
+    const children = branch.children?.filter(({ id }) => selected.has(id));
+    if (children?.length) for (const child of children) visit(child, path);
+    else paths.push(path);
+  }
+  for (const branch of branches) visit(branch, []);
+  return { choices, paths };
+}
+
 export type ExperimentInput = { id: string; label: string; initial: number } & (
   | { kind: "range"; min: number; max: number; step: number | "any"; unit?: string }
   | { kind: "choice"; options: { label: string; value: number }[] }
@@ -29,6 +60,7 @@ export type CanvasExperiment = {
 
 export type CanvasAction = { id: string; version: number } & (
   | { type: "answer"; answer: QuestionAnswer }
+  | ({ type: "respond_thought" } & ThoughtResponse)
   | { type: "share_experiment"; values: Record<string, number> }
 );
 

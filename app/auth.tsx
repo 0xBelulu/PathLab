@@ -40,7 +40,7 @@ export function AccessForm({ login }: { login: (key: FormDataEntryValue | null) 
           <Icon name={visible ? "eyeOff" : "eye"} size={16} />
         </button>
       </div>
-      <button className="access-submit" type="submit" disabled={pending}>
+      <button className="primary access-submit" type="submit" disabled={pending}>
         {pending ? <><span className="spinner" aria-hidden="true" />验证中…</> : <>登录 <Icon name="arrow" size={15} /></>}
       </button>
       {error && <p className="error access-error" role="alert">{error}</p>}

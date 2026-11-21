@@ -5,6 +5,7 @@ import { experienceName, experiencePersonKey, type Experience, type ExperienceBl
   type ExperienceDraftPerson, type ExperienceGender, type ExperienceGroup } from "@/lib/experiences";
 import type { CanvasQuestion, QuestionDraft } from "@/lib/canvas-interactions";
 import { CanvasExperimentCard, CanvasQuestionCard, type CanvasInteractionProps } from "./canvas-interactions";
+import { CanvasThoughtCard } from "./canvas-thought";
 import { safeLink } from "./research-workspace";
 import { Icon } from "./icons";
 
@@ -258,7 +259,8 @@ export function ExperienceGallery({
   const drafts = canvasDrafts(collection, draftPaths);
   const questions = collection.questions ?? [];
   const experiments = collection.experiments ?? [];
-  const hasInteractions = questions.length > 0 || experiments.length > 0;
+  const thoughts = collection.thoughts ?? [];
+  const hasInteractions = questions.length > 0 || experiments.length > 0 || thoughts.length > 0;
   const group = groups.find(({ id }) => id === groupId);
   const person = collection.items.find((item) => item.id === personId && item.groupId === group?.id);
   const page = person ? "person-" + person.id : group ? "category-" + group.id : "categories";
@@ -323,24 +325,42 @@ export function ExperienceGallery({
     const ref = `experiment:${experiment.id}` as const;
     blocks.set(ref, <CanvasExperimentCard key={ref + "/" + experiment.version} experiment={experiment} {...interactionProps(experiment.id)} />);
   }
-  const showSkeleton = running && !blocks.size && !drafts.newGroups.size;
-  // 旧记录的 order 可能缺后来新增的块类型（问题/实验）；未列出的块追加到末尾，保证旧历史可见。
-  const orderedBlocks: ReactNode[] = [];
-  {
-    const seen = new Set<string>();
-    for (const entry of collection.order ?? blocks.keys()) {
-      if (typeof entry === "string") {
-        const node = blocks.get(entry);
-        if (node) { seen.add(entry); orderedBlocks.push(node); }
-        continue;
-      }
-      seen.add(entry.id);
-      orderedBlocks.push(entry.section
-        ? <h2 key={entry.id} className="canvas-section-break">{entry.section}</h2>
-        : <hr key={entry.id} className="canvas-section-break" />);
-    }
-    for (const [id, node] of blocks) if (!seen.has(id)) orderedBlocks.push(node);
+  for (const thought of thoughts) {
+    const ref = `thought:${thought.id}` as const;
+    blocks.set(ref, <CanvasThoughtCard key={ref + "/" + thought.version} thought={thought} {...interactionProps(thought.id)} />);
   }
+  const showSkeleton = running && !blocks.size && !drafts.newGroups.size;
+  // 旧记录中未列出的卡片仍追加到末尾。
+  const orderedBlocks: ReactNode[] = [];
+  const seen = new Set<ExperienceBlockRef>();
+  let previous: "card" | "thought" | "section" | undefined;
+  function appendCard(ref: ExperienceBlockRef, node: ReactNode) {
+    const kind = ref.startsWith("thought:") ? "thought" : "card";
+    if (previous && previous !== "section" && (previous === "thought" || kind === "thought")) {
+      orderedBlocks.push(<hr key={"thought-section-before-" + ref} className="canvas-section-break" />);
+    }
+    orderedBlocks.push(node);
+    previous = kind;
+  }
+  for (const entry of collection.order ?? blocks.keys()) {
+    if (typeof entry === "string") {
+      const node = blocks.get(entry);
+      if (node && !seen.has(entry)) {
+        seen.add(entry);
+        appendCard(entry, node);
+      }
+      continue;
+    }
+    orderedBlocks.push(entry.section
+      ? <h2 key={entry.id} className="canvas-section-break">{entry.section}</h2>
+      : <hr key={entry.id} className="canvas-section-break" />);
+    previous = "section";
+  }
+  for (const [ref, node] of blocks) if (!seen.has(ref)) appendCard(ref, node);
+  Array.from(drafts.newGroups.values()).forEach((group, index) => {
+    appendCard(`path:${group.id}`, <GroupCard key={group.id} group={group} position={groups.length + index}
+      snapshot={snapshot} items={[]} draftPeople={drafts.byGroup.get(group.id)} />);
+  });
 
   return <section className="people-workspace" ref={scrollRef} aria-label="探索画布" data-replay-paused={paused || undefined}>
     {person ? <ExperienceDetail item={person} headingRef={headingRef} onBack={() => {
@@ -364,12 +384,8 @@ export function ExperienceGallery({
       {(blocks.size > 0 || drafts.newGroups.size > 0 || showSkeleton) && <div className="canvas-board">
         {showSkeleton && <p className="canvas-search-status" role="status"><span className="people-search-dot" />正在寻找</p>}
         <div className="postcard-grid canvas-card-grid">
-          {[
-            ...orderedBlocks,
-            ...Array.from(drafts.newGroups.values(), (group, index) => <GroupCard key={group.id} group={group}
-              position={groups.length + index} snapshot={snapshot} items={[]} draftPeople={drafts.byGroup.get(group.id)} />),
-            ...(showSkeleton ? [0, 1, 2].map((index) => <div className="group-placeholder" key={index} aria-hidden="true"><span /><span /></div>) : []),
-          ]}
+          {orderedBlocks}
+          {showSkeleton && [0, 1, 2].map((index) => <div className="group-placeholder" key={index} aria-hidden="true"><span /><span /></div>)}
         </div>
       </div>}
       {!hasInteractions && !running && !groups.length && <div className="people-empty"><Icon name="search" size={30} />

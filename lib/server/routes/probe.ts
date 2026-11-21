@@ -24,13 +24,18 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
   const { message, conversationId, modelId, reasoningLevel, questionId, answers, nodeId, mode, canvasAction } = payload;
   const existing = conversationId === undefined ? undefined : await store.load(conversationId);
   if (canvasAction !== undefined && [message, questionId, answers, nodeId].some((value) => value !== undefined)) {
-    throw new ApiError(400, "invalid_canvas_action", "请单独提交画布上的回答或实验结果。");
+    throw new ApiError(400, "invalid_canvas_action", "请单独提交画布上的回答、想法或实验结果。");
   }
   if (existing && canvasAction !== undefined) assertIdle(existing);
   const submission = canvasAction === undefined ? undefined : resolveCanvasAction(existing?.experiences, canvasAction);
-  function recordAnswer() {
-    if (existing?.experiences && submission?.question && submission.answer !== undefined) {
-      submission.question.answer = submission.answer;
+  const questionSubmission = submission && "question" in submission && submission.question ? submission : undefined;
+  function recordSubmission() {
+    if (!existing?.experiences) return;
+    if (questionSubmission) {
+      questionSubmission.question.answer = questionSubmission.answer;
+      existing.experiences.revision += 1;
+    } else if (submission && "thought" in submission) {
+      submission.thought.response = submission.thoughtResponse;
       existing.experiences.revision += 1;
     }
   }
@@ -44,10 +49,10 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
     }
     const pending = run.waiting.pending;
     // Resume canvas runs already saved by the earlier preview. New canvas questions finish as ordinary tool calls.
-    if (submission && (!pending.canvasQuestionId || submission.question?.id !== pending.canvasQuestionId)) {
+    if (submission && (!pending.canvasQuestionId || questionSubmission?.question.id !== pending.canvasQuestionId)) {
       throw new ApiError(409, "question_waiting", "请先回答或跳过当前等待的问题。");
     }
-    const validated = submission?.question ? { [submission.question.id]: submission.answer }
+    const validated = questionSubmission ? { [questionSubmission.question.id]: questionSubmission.answer }
       : validateQuestionAnswers(answers ?? {}, pending.questions);
     if (pending.canvasQuestionId && !submission && Object.values(validated).some((answer) => answer !== null)) {
       throw new ApiError(400, "invalid_canvas_action", "请从画布提交这个问题的答案。");
@@ -56,7 +61,7 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
     const settings = llmSettings(run.modelId);
     run.reasoning ??= selectedReasoning(settings.profile, undefined);
     conversation.modelSelection = { modelId: settings.id, reasoningLevel: run.reasoning?.id ?? null };
-    recordAnswer();
+    recordSubmission();
     run.waiting.answers = validated;
     run.waiting.message = followup;
     run.focusNodeId = run.waiting.pending.nodeId ?? run.focusNodeId;
@@ -75,7 +80,7 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
   const conversation = existing ?? createConversation(session, operationId, input,
     mode === "simulation" || mode === "experiences" ? mode : undefined);
   const focusId = typeof nodeId === "string" ? nodeId : undefined;
-  recordAnswer();
+  recordSubmission();
   const context = conversation.experiences ? experienceContext(conversation.experiences)
     : conversation.simulation ? mainContext(conversation.simulation, focusId) : "";
   const modelText = context ? input + "\n\n本轮工作台状态\n" + context : input;

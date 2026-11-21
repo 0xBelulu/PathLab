@@ -249,7 +249,7 @@
 .sign-out { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .sign-out-button { border-color: transparent; background: transparent; color: var(--ink-faint); }
 .sign-out-button:hover:not(:disabled) { background: var(--paper-sunken); color: var(--ink); }
-.destructive { background: var(--error); }
+.destructive { background: var(--error); color: #fff; }
 .destructive:hover:not(:disabled) { background: #7c2c1f; }
 
 .workbench-layout { position: relative; display: flex; flex: 1; min-height: 0; }
@@ -849,14 +849,13 @@ details[open] > summary > .expand-icon,
   height: 38px;
   padding: 0;
   border-radius: 50%;
-  background: var(--accent);
   box-shadow: var(--shadow-accent);
   transition: transform var(--dur-2) var(--ease-spring), background var(--dur-1), box-shadow var(--dur-2);
 }
-.send-button:hover:not(:disabled) { background: var(--accent-deep); transform: translateY(-1px) scale(1.03); }
+.send-button:hover:not(:disabled) { transform: translateY(-1px) scale(1.03); }
 .send-button:active:not(:disabled) { transform: scale(.95); }
 .send-button:disabled { background: var(--paper-deep); color: var(--ink-ghost); box-shadow: none; opacity: 1; }
-.stop-button { background: var(--ink); box-shadow: var(--shadow-sm); }
+.stop-button { background: var(--ink); color: #fff; box-shadow: var(--shadow-sm); }
 .stop-button:hover:not(:disabled) { background: #000; }
 .composer-hint {
   display: flex;
@@ -1130,6 +1129,7 @@ details[open] > summary > .expand-icon,
   min-width: 0;
 }
 .questions-form > button { justify-self: start; border-radius: var(--radius-sm); background: var(--sage); font-size: .85rem; }
+.questions-form > button[type="submit"] { color: #fff; }
 .questions-form > button:hover:not(:disabled) { background: #464f43; }
 .questions-form :focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
 .research-question { min-width: 0; margin: 0; padding: 0; border: 0; }

@@ -246,7 +246,7 @@ export function CanvasDetail({ canvas, selected, busy, onClose, onSelect, onFoll
         {href && <a className="idea-source-link" href={href} target="_blank" rel="noreferrer" title={firstSource.title}>
           查看原文 <Icon name="external" size={13} />
         </a>}
-        <button type="button" disabled={busy} onClick={() => onFollow(selected, title)}>
+        <button className="primary" type="button" disabled={busy} onClick={() => onFollow(selected, title)}>
           沿这条继续 <Icon name="arrow" size={14} />
         </button>
       </div>

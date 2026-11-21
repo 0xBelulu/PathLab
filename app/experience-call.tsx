@@ -7,8 +7,9 @@ const fieldNames: Record<string, string> = {
   title: "故事标题", nickname: "昵称", personLabel: "处境说明", gender: "性别标记", tags: "标签", identity: "人物背景",
   summary: "摘要", relevance: "关联说明", sections: "经历详情", groupId: "所属类别",
   description: "玩法说明", inputs: "输入", outputs: "反馈", question: "题干", type: "作答方式", options: "选项", order: "阅读顺序",
+  intro: "引子", branches: "思想分支",
 };
-const kindNames = { group: "类别", question: "问题", experiment: "实验", section: "分段", layout: "布局" };
+const kindNames = { group: "类别", question: "问题", experiment: "实验", thought: "Thought", section: "分段", layout: "布局" };
 type ChangeRow = Omit<ExperienceChange, "status"> & {
   status: ExperienceChange["status"] | "pending" | "unknown" | "failed";
   count?: number;
@@ -69,8 +70,12 @@ function changeRows(call: ToolCall, ended: boolean): ChangeRow[] {
     const value = record(raw);
     return { kind: "experiment", operation: value?.id ? "update" : "add", status, label: text(value?.title) || "实验" };
   });
+  const thoughts: ChangeRow[] = list(input?.thoughts).map((raw) => {
+    const value = record(raw);
+    return { kind: "thought", operation: value?.id ? "update" : "add", status, label: text(value?.title) || "Thought" };
+  });
   const layout: ChangeRow[] = input?.layout === undefined ? [] : [{ kind: "layout", operation: "update", status, label: "画布编排" }];
-  return groups.concat(questions, experiments, layout, (["add", "update", "remove"] as const).flatMap((operation) => list(input?.[operation]).map((raw, index) => {
+  return groups.concat(questions, experiments, thoughts, layout, (["add", "update", "remove"] as const).flatMap((operation) => list(input?.[operation]).map((raw, index) => {
     const value = record(raw);
     return { operation, status, label: text(value?.nickname) || text(value?.personLabel) || text(value?.title) ||
       (operation === "remove" ? "待删除的内容" : `第 ${index + 1} 张待${actions[operation]}卡片`) };
@@ -85,13 +90,15 @@ export function ExperienceToolPreview({ call, ended }: { call: ToolCall; ended: 
     const groups = list(output?.groups).map(record).filter((group) => group !== undefined);
     const questions = list(output?.questions).map(record).filter((question) => question !== undefined);
     const experiments = list(output?.experiments).map(record).filter((experiment) => experiment !== undefined);
+    const thoughts = list(output?.thoughts).map(record).filter((thought) => thought !== undefined);
     const missing = list(output?.missing).length;
-    const hasInteractions = questions.length > 0 || experiments.length > 0;
+    const hasInteractions = questions.length > 0 || experiments.length > 0 || thoughts.length > 0;
     const readSummary = [
       ...(groups.length ? [`${groups.length} 组`] : []),
       ...(items.length || !hasInteractions ? [`${items.length} 张人物卡片`] : []),
       ...(questions.length ? [`${questions.length} 个问题`] : []),
       ...(experiments.length ? [`${experiments.length} 个实验`] : []),
+      ...(thoughts.length ? [`${thoughts.length} 张 Thought`] : []),
     ].join(" · ");
     return <div className="experience-tool-preview">
       <p className="experience-change-summary">{output ? "已读取 " + readSummary : call.error ? "未能读取画布" : waiting ? "正在读取画布…" : "未收到读取结果"}</p>
@@ -104,6 +111,7 @@ export function ExperienceToolPreview({ call, ended }: { call: ToolCall; ended: 
       {hasInteractions && <ul className="experience-read-list">
         {questions.map((item, index) => <li key={"question-" + index}><strong>问题 · {text(item.question)}</strong></li>)}
         {experiments.map((item, index) => <li key={"experiment-" + index}><strong>实验 · {text(item.title)}</strong></li>)}
+        {thoughts.map((item, index) => <li key={"thought-" + index}><strong>Thought · {text(item.title)}</strong></li>)}
       </ul>}
       {missing > 0 && <p className="experience-change-warning">{missing}{hasInteractions ? " 项指定内容未找到" : " 张指定卡片未找到"}</p>}
     </div>;

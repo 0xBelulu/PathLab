@@ -15,10 +15,11 @@ const experimentFieldLabels = { title: "写实验标题", description: "写玩�
 const number = new Intl.NumberFormat("zh-CN");
 
 function draftActivity({ operation, groups, people, group, person, field, section, experiments, experiment, experimentField,
-  questions, question }: CardDraftProgress) {
+  questions, question, thoughts }: CardDraftProgress) {
   if (operation === "update") return "正在生成修改参数";
   if (operation === "remove") return "正在生成删除参数";
   if (operation === "layout") return "正在编排画布";
+  if (operation === "thoughts" || (!operation && thoughts && !experiments && !questions && !groups && !people)) return "正在写 Thought";
   if (operation === "questions" || (!operation && questions && !experiments && !groups && !people)) {
     return question && question > 1 ? `第 ${question} 个问题 · 正在写提问` : "正在写问题";
   }
@@ -36,8 +37,11 @@ export function modelDraftActivity(drafts: NonNullable<ModelCall["drafts"]>) {
   const [draft, ...others] = Object.values(drafts);
   if (others.length || !draft) return "正在生成画布内容";
   if (draft.kind === "question") return "正在写问题";
-  const { operation, experiments, groups, people, questions } = draft.progress;
-  if (operation === "update" || operation === "remove" || operation === "layout" || operation === "questions") return draftActivity(draft.progress);
+  const { operation, experiments, groups, people, questions, thoughts } = draft.progress;
+  if (operation === "update" || operation === "remove" || operation === "layout" || operation === "questions" || operation === "thoughts") {
+    return draftActivity(draft.progress);
+  }
+  if (!operation && thoughts && !experiments && !questions && !groups && !people) return "正在写 Thought";
   if (!operation && questions && !experiments && !groups && !people) return "正在写问题";
   if (operation === "experiments" || (!operation && experiments)) return "正在配置实验";
   if (operation === "groups" || groups || people) return "正在撰写卡片";
@@ -71,6 +75,7 @@ export function ModelDraftRows({ drafts }: { drafts?: ModelCall["drafts"] }) {
             {progress.people > 0 && <span>已写完 {progress.people} 份人物草稿</span>}
             {!!progress.questions && <span>已写完 {progress.questions} 个问题草稿</span>}
             {!!progress.experiments && <span>已写完 {progress.experiments} 个实验草稿</span>}
+            {!!progress.thoughts && <span>已写完 {progress.thoughts} 张 Thought 草稿</span>}
             <span>参数已生成 {number.format(progress.argumentChars)} 字符</span>
           </p>}
         </div>

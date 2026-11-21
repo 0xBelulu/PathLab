@@ -7,6 +7,7 @@ import type { ExperienceCollection } from "@/lib/experiences";
 import { ApiError, asRecord, requiredText } from "../http";
 import { layoutRefSchema } from "./experience-layout";
 import { parseQuestions, validateQuestionAnswers } from "./tools";
+import { resolveThoughtResponse } from "./thoughts";
 
 const string = { type: "string" };
 const number = { type: "number" };
@@ -192,7 +193,7 @@ export function parseExperiment(value: Record<string, unknown>, existing?: Canva
 export function resolveCanvasAction(collection: ExperienceCollection | undefined, raw: unknown) {
   const action = asRecord(raw);
   if (!collection || !action || typeof action.id !== "string" || !Number.isInteger(action.version)) {
-    throw new ApiError(400, "invalid_canvas_action", "请在当前画布上提交答案或实验结果。");
+    throw new ApiError(400, "invalid_canvas_action", "请在当前画布上提交回答、想法或实验结果。");
   }
   if (action.type === "answer") {
     const question = collection.questions?.find(({ id }) => id === action.id);
@@ -203,6 +204,7 @@ export function resolveCanvasAction(collection: ExperienceCollection | undefined
     if (answer == null) throw new ApiError(400, "invalid_answers", "请先填写答案再提交。");
     return { question, answer, message: `画布问答｜${question.question}\n我的回答：${formatQuestionAnswer(answer)}` };
   }
+  if (action.type === "respond_thought") return resolveThoughtResponse(collection, action);
   if (action.type !== "share_experiment") throw new ApiError(400, "invalid_canvas_action", "无法识别画布操作。");
   const experiment = collection.experiments?.find(({ id }) => id === action.id);
   if (!experiment || experiment.version !== action.version) {

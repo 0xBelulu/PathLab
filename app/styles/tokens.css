@@ -121,6 +121,7 @@ img, svg { max-width: 100%; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 input:focus-visible, textarea:focus-visible, select:focus-visible { outline: none; }
 
+/* Base button styles also apply to inline choices. Filled actions opt in with .primary or their own palette. */
 button {
   display: inline-flex;
   align-items: center;
@@ -130,8 +131,7 @@ button {
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
   padding: 9px 16px;
-  background: var(--accent);
-  color: #fff;
+  background: transparent;
   font-weight: 560;
   line-height: 1.2;
   text-align: center;
@@ -143,7 +143,8 @@ button {
     box-shadow var(--dur-2) var(--ease-out),
     opacity var(--dur-2) var(--ease-out);
 }
-button:hover:not(:disabled) { background: var(--accent-deep); }
+.primary { background: var(--accent); color: #fff; }
+.primary:hover:not(:disabled) { background: var(--accent-deep); }
 button:active:not(:disabled) { transform: translateY(1px); }
 button:disabled { opacity: .45; cursor: not-allowed; }
 

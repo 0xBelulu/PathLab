@@ -1,4 +1,4 @@
-import type { CanvasExperiment, CanvasQuestion } from "./canvas-interactions";
+import type { CanvasExperiment, CanvasQuestion, CanvasThought } from "./canvas-interactions";
 
 export type ExperienceSection = { heading: string; text: string };
 export type ExperienceGender = "male" | "female" | "unknown";
@@ -55,7 +55,7 @@ export function experienceGender(value: unknown): ExperienceGender {
   return "unknown";
 }
 
-export type ExperienceBlockKind = "question" | "path" | "experiment";
+export type ExperienceBlockKind = "question" | "path" | "experiment" | "thought";
 export type ExperienceBlockRef = `${ExperienceBlockKind}:${string}`;
 export type ExperienceCanvasSection = { id: string; section: string };
 export type ExperienceCanvasEntry = ExperienceBlockRef | ExperienceCanvasSection;
@@ -67,6 +67,7 @@ export type ExperienceCollection = {
   items: Experience[];
   questions?: CanvasQuestion[];
   experiments?: CanvasExperiment[];
+  thoughts?: CanvasThought[];
   order: ExperienceCanvasEntry[];
 };
 
@@ -75,7 +76,7 @@ export function experienceName(item: Pick<Experience, "nickname" | "personLabel"
 }
 
 export type ExperienceChange = {
-  kind?: "group" | "question" | "experiment" | "section" | "layout";
+  kind?: "group" | "question" | "experiment" | "thought" | "section" | "layout";
   operation: "add" | "update" | "remove";
   status: "success" | "skipped";
   id?: string;

@@ -471,7 +471,7 @@ test("card edits show named actions and confirmed outcomes instead of raw JSON",
   assert.doesNotMatch(legacy, /saved-card|<pre>/);
 });
 
-test("canvas keeps the saved order and starts a new section only at an explicit break", () => {
+test("ordinary cards keep the saved order and start a new section at an explicit break", () => {
   const conversation = createConversation("owner", "layout", "怎么调整一周的安排？", "experiences");
   const saved = callExperienceTool("edit_experiences", conversation, {
     questions: [
@@ -509,6 +509,30 @@ test("canvas keeps the saved order and starts a new section only at an explicit 
   callExperienceTool("edit_experiences", conversation, { layout: { after: spareRef, place: [{ section: "" }] } });
   const divided = renderToStaticMarkup(React.createElement(ExperienceGallery, { collection: conversation.experiences }));
   assert.match(divided, /<hr class="canvas-section-break"\/>/);
+});
+
+test("Thought has its own section between saved cards and streamed drafts", () => {
+  const thought = { id: "focus", version: 1, title: "热爱能有几种样子？", intro: "从一个生活片段想起。", branches: [] };
+  const first = { id: "before", version: 1, type: "text", question: "这周有多少空闲时间？" };
+  const second = { id: "after", version: 1, type: "text", question: "哪段时间可以腾出来？" };
+  const collection = { query: "生活", revision: 1, groups: [], items: [], thoughts: [thought] };
+  const render = (order, questions = [], draftPaths = []) => renderToStaticMarkup(React.createElement(ExperienceGallery, {
+    collection: { ...collection, questions, order }, draftPaths,
+  }));
+  const rule = '<hr class="canvas-section-break"/>';
+  assert.doesNotMatch(render(["thought:focus"]), /canvas-section-break/);
+  const between = render(["question:before", "thought:focus", "question:after"], [first, second]).split(rule);
+  assert.equal(between.length, 3);
+  assert.match(between[0], /id="canvas-question-before"/);
+  assert.match(between[1], /class="canvas-exhibit canvas-thought"/);
+  assert.match(between[2], /id="canvas-question-after"/);
+  const labeled = render(["thought:focus", { id: "section", section: "接下来试试安排" }, "question:after"], [second]);
+  assert.equal(labeled.match(/canvas-section-break/g).length, 1);
+  assert.match(labeled, /class="canvas-section-break">接下来试试安排/);
+  const drafted = render(["thought:focus"], [], [{ index: 0, title: "在周末给自己留一点时间", people: [] }]).split(rule);
+  assert.equal(drafted.length, 2);
+  assert.match(drafted[0], /class="canvas-exhibit canvas-thought"/);
+  assert.match(drafted[1], /class="postcard group-postcard"/);
 });
 
 test("conversation shows successful question writes and reads archived question receipts", () => {

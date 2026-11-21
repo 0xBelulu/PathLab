@@ -4,13 +4,13 @@ import { ApiError, asRecord } from "../http";
 
 const blockIdPattern = "[a-zA-Z0-9_-]{1,80}";
 const blockId = new RegExp(`^${blockIdPattern}$`);
-const blockRefPattern = `^(question|path|experiment):${blockIdPattern}$`;
+const blockRefPattern = `^(question|path|experiment|thought):${blockIdPattern}$`;
 const blockRef = new RegExp(blockRefPattern);
 const maxSectionTitleLength = 40;
 
 export const layoutRefSchema = {
   type: "string", pattern: blockId.source,
-  description: "可选。本次调用内给卡片起的简称。若填 care，layout.place 按卡片类型写 question:care、path:care 或 experiment:care。正式 ID 由服务端分配。",
+  description: "可选。本次调用内给卡片起的简称。layout.place 用卡片类型和该简称引用，如 thought:care。正式 ID 由服务端分配。",
 };
 
 export const experienceLayoutSchema = {
@@ -19,7 +19,7 @@ export const experienceLayoutSchema = {
   properties: {
     place: { type: "array", minItems: 1, items: { anyOf: [
       { type: "string", pattern: blockRefPattern,
-        description: "用 question:<id>、path:<id> 或 experiment:<id> 引用卡片。id 可以是本次写入的 ref。" },
+        description: "用 question:<id>、path:<id>、experiment:<id> 或 thought:<id> 引用卡片。id 可以是本次写入的 ref。" },
       { type: "object", required: ["section"], additionalProperties: false, properties: {
         section: { type: "string", maxLength: maxSectionTitleLength,
           description: "在两张卡之间另起一段。留空字符串只留分隔；有必要时写短标题。" },
@@ -57,6 +57,7 @@ export function syncExperienceOrder(collection: ExperienceCollection, entries: E
     ...collection.groups.map(({ id }) => `path:${id}` as const),
     ...(collection.questions ?? []).map(({ id }) => `question:${id}` as const),
     ...(collection.experiments ?? []).map(({ id }) => `experiment:${id}` as const),
+    ...(collection.thoughts ?? []).map(({ id }) => `thought:${id}` as const),
   ]);
   const order = pruneEmptySections(entries.filter((entry) => typeof entry !== "string" || available.delete(entry)));
   return [...order, ...available];

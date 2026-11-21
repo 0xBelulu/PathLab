@@ -1,10 +1,10 @@
 # PathLab｜路径实验室
 
-## Someone has been here before.
+## An open-ended laboratory for exploring life.
 
-找到走过相似处境的人，读读他们真实的选择和经历。
+从一个念头开始，换个角度想想，看看别人的经历，或试试另一种可能。
 
-PathLab 由 Next.js 静态前端、Cloudflare Pages Functions 和 D1 组成。用个人 key 登录后，带上一个生活里的问题，或从示例开始。Agent 在画布上整理可追溯的真实经历、提出关键问题，也可以按这次探索组合互动实验。画布随历史恢复，用户可以在侧栏继续探索。旧版预演和导图历史仍可打开。
+PathLab 由 Next.js 静态前端、Cloudflare Pages Functions 和 D1 组成。用个人 key 登录后，可以写下实际的困惑、一个好奇的问题，或从示例开始。Agent 根据主题写 Thought、整理可追溯的真实经历、提出关键问题，或组合一个可以亲手试的实验。画布随历史恢复，用户可以在侧栏继续探索。旧版预演和导图历史仍可打开。
 
 ## 本地启动
 
@@ -47,7 +47,9 @@ npm.cmd run dev -- --ip 127.0.0.1
 
 新探索由一个 Agent 完成，使用 `search_zhihu`、`read_experiences` 和 `edit_experiences`。经历模式每轮最多发起 20 次模型调用，第 20 次只收尾。单次调用采用模型供应商的默认生成预算。供应商返回长度截断时，本轮结束并保留已写入画布的内容和已输出的正文，用户可以从侧栏继续。
 
-一次模型调用可以发起多条并行搜索，每条最多取 8 条。DeepSeek 和星火的流式调用在连续 60 秒没有模型输出时中止，思考、正文或工具参数继续到达时重新计时。主 Agent 可以持续运行到本轮结束。Agent 先阅读一批候选亲历，再从实际材料中选出明显不同的类别。首屏以 3–5 类为目标，材料少时少展示。每类有 1–3 位当事人，优先保留有补充细节或不同后续的人；每段经历只出现在一个类别。
+Agent 按用户的意图选择探索方式。开放性话题可以先写一张 Thought 观点专栏，由用户决定往哪里聊。亲历能提供新视角时可以检索。画布问题用来核实会改变方向的事实、限制或偏好，实验用来亲手试一种设定。展开分支、勾选和试调参数留在本地，侧栏消息和明确提交的内容才进入 Agent 上下文。
+
+选择查找亲历时，一次模型调用可以发起多条并行搜索，每条最多取 8 条。DeepSeek 和星火的流式调用在连续 60 秒没有模型输出时中止，思考、正文或工具参数继续到达时重新计时。主 Agent 可以持续运行到本轮结束。Agent 先阅读一批候选亲历，再从实际材料中选出明显不同的类别。首屏以 3–5 类为目标，材料少时少展示。每类有 1–3 位当事人，优先保留有补充细节或不同后续的人；每段经历只出现在一个类别。
 
 经历类别直接作为明信片排在探索画布里。每张是一句日常话、人数和本组人物的线描小头像，例如「去了外地，但每周见面」。卡片底部的入口随人数显示「Ta走过的路」或「Ta们走过的路」。鼠标悬停或键盘聚焦类别卡时，卡片轻抬、底部箭头微移，头像区原位显示最多两条人物线索；触屏按住类别卡也会先显示线索，松开后的点按进入分类页。选择类别会在工作台主区进入独立的分类页，陈列该类的人物明信片。
 
@@ -57,7 +59,7 @@ npm.cmd run dev -- --ip 127.0.0.1
 
 打开探索记录时先显示已保存的结果。有录制的探索可从画布右上角进入「任务回放」，按顺序查看消息、已提交的问答和实验分享、Agent 响应、画布状态更新及主动停止。每轮按原节奏播放，轮次之间最多等待 600 毫秒。展开时拖动标题，收起时拖动回放按钮，均可移动控件。拖动进度条并松开即可跳转。收起控件会保留播放状态，退出后返回保存的结果。首次联网读取后，可在同一浏览器离线回放。
 
-`read_experiences({})` 返回类别列表、人物大纲、问答、实验标题、已保存的阅读顺序 `order` 和画布版本。人物的 `groupId` 指向所属类别，每项画布内容都有稳定 ID。传 `ids` 可读取指定人物详情和来源材料、问答或实验配置，未命中项通过 `missing` 返回。后续对话会附上画布大纲。
+`read_experiences({})` 返回类别列表、人物大纲、问答、Thought 标题及已提交的回应、实验标题、已保存的阅读顺序 `order` 和画布版本。人物的 `groupId` 指向所属类别，每项画布内容都有稳定 ID。传 `ids` 可读取指定人物详情和来源材料、问答、完整 Thought 或实验配置，未命中项通过 `missing` 返回。后续对话会附上画布大纲。
 
 `edit_experiences` 支持一起提交多种改动。
 
@@ -65,17 +67,20 @@ npm.cmd run dev -- --ip 127.0.0.1
 - 新人物对象包含 `sourceRef`、`title`、`nickname`、`personLabel`、`tags`、`summary`、`relevance` 和非空的 `sections:[{heading,text}]`。可选字段有 `gender` 和 `identity`。标签最多三个，未知性别归一为 `unknown`。同一篇材料明确写了多位当事人时，额外的人可以用同一 `sourceRef` 和不同的 `personRef` 分别保存。`personRef` 是最多 80 字的来源内标记，同一类别重试沿用原标记（或继续省略）会保留原人物 ID。
 - `update` 按人物 `id` 局部修改。给出目标类别的 `groupId` 可以移动人物，每类最多三人。
 - `questions` 放置问题，每项填写 `question`、`type`，选择题另填 `options`。新建时省略 `id`。修改未答的问题时传原 `id` 和完整题目。
+- `thoughts` 放置观点专栏，每项填写 `title` 和 `intro`，可选 `branches`。分支含卡内唯一的 `id` 和 `label`，可同时提供 `question` 和 `children` 来挂载追问，每层最多三个选项，总共最多三层。修改未提交的 Thought 时传正式 `id` 和完整内容。新建时可用 `ref` 参与编排。
 - `experiments` 添加或修改实验。新建时省略 `id`，修改时传原 `id` 和变化的字段。传入新的 `inputs` 或 `outputs` 会替换对应列表。
 - `layout` 按顺序放置指定的卡片和分段。可以与新内容在同一次调用里提交。
-- `remove` 接受人物、类别、未答问题、实验或分段的 ID。删除类别会一并删除其中的人物，移走或删除最后一人后也会自动移除空类别。删除分段会接起前后的卡片。
+- `remove` 接受人物、类别、未答问题、未提交的 Thought、实验或分段的 ID。删除类别会一并删除其中的人物，移走或删除最后一人后也会自动移除空类别。删除分段会接起前后的卡片。
 
-来源必须来自实际知乎检索，作者、链接和摘录由服务端绑定。返回的 `changes` 记录实际操作、名称、成功或跳过状态、变更字段或失败原因。类别、问题、实验、分段与编排记录分别带 `kind:"group"`、`"question"`、`"experiment"`、`"section"` 与 `"layout"`。无效项会逐项跳过，有效项继续保存。知乎返回的 `ContentText` 完整保留，可能是原文的一部分。画布内容、来源和调用轨迹随 D1 历史及本机缓存恢复。
+来源必须来自实际知乎检索，作者、链接和摘录由服务端绑定。返回的 `changes` 记录实际操作、名称、成功或跳过状态、变更字段或失败原因。类别、问题、Thought、实验、分段与编排记录分别带 `kind:"group"`、`"question"`、`"thought"`、`"experiment"`、`"section"` 与 `"layout"`。无效项会逐项跳过，有效项继续保存。知乎返回的 `ContentText` 完整保留，可能是原文的一部分。画布内容、来源和调用轨迹随 D1 历史及本机缓存恢复。
 
 如果新问题或实验误把本次编排的简称填进 `id`，服务端可将未匹配到已有卡片的非 UUID 简称当作 `ref`，前提是 `ref` 省略或与简称一致。回执返回新分配的正式 ID。
 
-## 画布问题与实验
+## 画布问题、Thought 与实验
 
 「整理画布」成功写入的提问会出现在本轮回复末尾，而不是夹在正文中间。收起时只显示问题，展开后可以选选项或补充自己的回答；对话里的选择与画布上的问答卡共用同一份草稿，提交前两边同步。问题支持 `text`、`single_choice` 和 `multiple_choice`。缺少关键前提时，Agent 可以只放问题就结束本轮，也可以在一次调用里把问题和其他有用的内容一起写好。问题不会阻塞本轮，暂时不答也可以直接在侧栏继续聊。明确提交答案后，问答在画布上显示为只读，并带着这条答案开启新一轮。
+
+Thought 展示一个开放性观点，可附多条思想分支。用户可以在多个方向上展开追问、并行勾选，也可以在任一层停下或只写文字。提交后，选中的完整路径和文字留在原卡上，并作为一条用户消息开启新一轮。已提交的内容不可修改或删除，可以在侧栏补充新的看法。
 
 实验配置由 Agent 按当前主题组合。例如用 `range` 调整每周陪伴时长，用带数值的 `choice` 切换往返方式，再用两个输出分别计算已用时间和剩余时间。新增实验要有 `title`、`inputs` 和 `outputs`，可提供 `description` 说明玩法和数字假设。
 
@@ -86,9 +91,9 @@ npm.cmd run dev -- --ip 127.0.0.1
 
 ### 画布编排
 
-问题和经历类别按保存的阅读顺序从左到右、逐行排在同一个网格。宽屏最多三列，画布变窄时自动减列，实验在自己的阅读位置通栏展示。默认连续排卡，显式分段才另起一组。问题内容太长时，卡片正文可以纵向滚动，提交按钮留在底部。
+问题、经历类别和 Thought 按保存的阅读顺序从左到右、逐行排在同一个网格。宽屏最多三列，画布变窄时自动减列。Thought 自成一段，纸面通栏。空间足够时，引子与分支并排，窄屏则上下排。卡片高度随内容变化，展开时下方的行顺延。画布在 Thought 与相邻卡片之间补无标题分隔，已有的分段直接沿用，后续追加的经历卡从新段开始排。实验在自己的阅读位置通栏展示。其他卡片默认连续排放。问题内容太长时，卡片正文可以纵向滚动，提交按钮留在底部。
 
-省略 `layout` 时，已有卡片保持相对顺序，新卡追加到末尾。同一次调用默认依次追加类别、问题和实验，每种内容保留请求中的顺序。需要跨类型安排先后时，用 `layout.place` 列出要放置的卡片。引用格式为 `question:<id>`、`path:<id>` 和 `experiment:<id>`，同一次调用的新卡可以用其 `ref` 替代 ID。
+省略 `layout` 时，已有卡片保持相对顺序，新卡追加到末尾。同一次调用默认依次追加类别、问题、实验和 Thought，每种内容保留请求中的顺序。需要跨类型安排先后时，用 `layout.place` 列出要放置的卡片。引用格式为 `question:<id>`、`path:<id>`、`experiment:<id>` 和 `thought:<id>`，同一次调用的新卡可以用其 `ref` 替代 ID。
 
 例如 `{"layout":{"after":"path:category-id","place":["question:care",{"section":"试排一周的时间"},"experiment:week"]}}` 会在该类别后放置问题和实验，并在两者之间另起一段。省略 `after` 会把所列内容放到末尾，`after:null` 插到开头。用 `{"section":""}` 可以只放分隔线。分段需要在两张卡之间，删除卡片后产生的空段会自动收起。编排会跳过不存在或重复的卡片引用，继续放置能定位的卡片；`after` 的锚点无效时，保留默认顺序和已写入的内容。旧版 `rows` 也可转换成阅读顺序，其中 `paths` 代表尚未单独列出的类别。编排回执和画布大纲里的 `order` 使用正式卡片 ID，分段则保存为 `{id,section}`。
 
@@ -177,6 +182,7 @@ npm.cmd run smoke
 | `/api/search` | `POST {"scope":"zhihu","query":"…","count":5}`，`scope` 可填 `zhihu` 或 `web`。站内最多 10 条，全网最多 20 条，默认 5 条。每账号每分钟 20 次。请求头带 `Cache-Control: no-cache` 可绕过缓存，且不并入进行中的相同查询。 |
 | `/api/probe` | `POST {"message":"…","conversationId":"…","modelId":"spark","reasoningLevel":"…"}`。新探索传 `mode:"experiences"` 并省略 `conversationId`。返回 NDJSON 调用事件流，画布通过 `experiences.update` 推送。兼容 `mode:"simulation"` 的旧预演。省略 mode 创建旧导图研究，旧导图沿节点追问时可传 `nodeId`。 |
 | `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"answer","id":"问题 ID","version":1,"answer":"回答"}}` 提交画布回答。多选及自定义回答沿用下面的答案格式。服务端验证问题及版本后保存回答，开启一轮新的对话，`run.start.message` 带问题与回答。 |
+| `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"respond_thought","id":"Thought ID","version":1,"choices":["方向 ID","子选项 ID"],"note":"补充想法"}}` 提交 Thought。子选项要带齐上级 ID，只写文字时传 `choices:[]`，可省略 `note`。版本变化或已提交时返回 409。服务端保存回应后开启新轮，`run.start.message` 带选中的完整路径和文字。 |
 | `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"share_experiment","id":"实验 ID","version":1,"values":{"输入 ID":4}}}` 分享实验。按控件 ID 提交全部当前数值，新轮的 `run.start.message` 带服务端生成的消息。版本变化或问题已回答时返回 409。 |
 | `/api/probe` | 旧版导图和预演在 `run.waiting` 后提交 `POST {"conversationId":"…","questionId":"…","answers":{"问题 ID":"回答"}}` 继续当前轮次。多选答案使用字符串数组。含自定义回答时使用 `{"choices":[],"custom":"自己的回答"}`，多选可同时勾选。传 `answers:{}` 可以跳过等待，此时 `questionId` 对应 `run.waiting.id`。待答时直接发送 `{"conversationId":"…","message":"补充消息"}` 也会继续原轮次。 |
 | `/api/probe` | `DELETE {"conversationId":"…","runId":"…"}` 停止 `run.start` 对应的请求。结束后会收到 `run.stopped`。 |
@@ -189,7 +195,7 @@ npm.cmd run smoke
 
 主流程的 `model.start` 事件包含实际发送给模型的请求正文 `input` 和可选的 `contextBytes`。后者记录 `system`、`history`、`user`、`workbench`、`exchange` 和 `tools` 各段的 JSON 字节数。两者随调用事件一同归档。
 
-流式模型支持在 `POST /api/probe` 请求中传 `streamDetails: true`。连接会收到 `model.stream`，其中 `id` 对应 `model.start`。`update.kind` 可为 `reasoning`（`text` 增量）、`phase`（`phase` 为 `answer`、`tool_arguments` 或 `finishing`），或 `card_progress`（工具 `index` 和 `progress` 快照）。快照含 `argumentChars`、`groups`、`people` 及可选的 `operation`、`group`、`person`、`section`、`field`。写问题时 `operation` 为 `questions`，可带当前 `question` 序号和问题草稿数 `questions`。写实验时 `operation` 为 `experiments`，可带 `experiment`、`experimentField` 和实验草稿数 `experiments`。写编排时 `operation` 为 `layout`。序号从 1 开始。普通历史从 `model.finish` 读取完整思考，人物卡录制另外保存实际发布的流式事件。草稿进度统计模型输出，工具执行仍使用完整参数。
+流式模型支持在 `POST /api/probe` 请求中传 `streamDetails: true`。连接会收到 `model.stream`，其中 `id` 对应 `model.start`。`update.kind` 可为 `reasoning`（`text` 增量）、`phase`（`phase` 为 `answer`、`tool_arguments` 或 `finishing`），或 `card_progress`（工具 `index` 和 `progress` 快照）。快照含 `argumentChars`、`groups`、`people` 及可选的 `operation`、`group`、`person`、`section`、`field`。写问题时 `operation` 为 `questions`，可带当前 `question` 序号和问题草稿数 `questions`。写 Thought 时 `operation` 为 `thoughts`，可带草稿数 `thoughts`。写实验时 `operation` 为 `experiments`，可带 `experiment`、`experimentField` 和实验草稿数 `experiments`。写编排时 `operation` 为 `layout`。序号从 1 开始。普通历史从 `model.finish` 读取完整思考，人物卡录制另外保存实际发布的流式事件。草稿进度统计模型输出，工具执行仍使用完整参数。
 
 回放接口返回 `{version:1,runs:[{runId,startedAt,turnIndex,message,frames}]}`。`startedAt` 是请求开始的 Unix 毫秒时间，`turnIndex` 是历史轮次的零基序号。每个帧的 `at` 是从该次请求开始算起的毫秒数。帧类型为 `request`（`body` 为接受的任务参数）、`event`（`event` 为发布的探查事件）或 `stop`（`runId` 为已停止的请求）。录制覆盖新版接受的人物卡请求，每轮最多 4 MiB。超限、写入失败或进程在写入前退出的轮次会缺少录制，已保存的结果仍可从普通历史打开。
 

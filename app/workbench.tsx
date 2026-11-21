@@ -340,20 +340,20 @@ const AssistantMessage = memo(function AssistantMessage({ text, streaming }: { t
 
 const examples = [
   {
-    label: "去外地工作，还是留在爱的人身边",
+    label: "人一定要找到自己热爱的事吗？",
+    draft: "有些事我做着很开心，却从没想过要把它变成一件大事。我想聊聊，热爱在生活里可以是什么样子。",
+  },
+  {
+    label: "去外地工作，还是留在伴侣身边？",
     draft: "我拿到了很想要的外地工作，周五前得答复。伴侣刚在现在的城市找到一份喜欢的工作。如果我接下，至少一年只能异地。",
   },
   {
-    label: "三十岁，要不要辞职去读研",
-    draft: "我二十九岁，做运营七年，升不上去也走不掉。想辞职读全日制研究生，又怕毕业时年纪更大、工作更难找。存款大概够撑三年。",
+    label: "为什么总会想起没走的那条路？",
+    draft: "我挺喜欢现在的生活，但有时还是会想，如果当初留在那座城，会过得怎么样。我想聊聊，为什么我们会惦记那些本来可能发生的事。",
   },
   {
-    label: "留在大城市，还是回老家",
-    draft: "在北京工作六年，房租每年都涨，父母年纪大了希望我回去。老家有现成的工作机会，但收入要打对折，也怕回去就再也出不来了。",
-  },
-  {
-    label: "做了五年本行，要不要转行",
-    draft: "我做行政五年，工资一直没什么变化，最近在自学设计。想辞职转行，又担心作品集不够、投出去没人要，也不确定该不该先考证。",
+    label: "如果每周多出三个小时，我会怎么用？",
+    draft: "假如每周能多出三个小时，我想试着把它们分给独处、见朋友和做一件一直搁着的事。让我动手试几种分法，看看每种安排会留下什么。",
   },
 ];
 
@@ -1524,7 +1524,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
               onClick={() => { void reconcile(chat.conversationId!); }}>重新同步进度</button>}
             {!inResearch && !opening && <div className="empty-intro">
               <h1>最近，有什么事想弄明白？</h1>
-              <p className="empty-sub">带上一个生活里的问题，看看别人怎么走过，也试试自己的走法。</p>
+              <p className="empty-sub">从一个念头开始，换个角度想想，看看别人的经历，或试试另一种可能。</p>
             </div>}
             {!(!inResearch && opening) && <form className={modelCatalog.models.length ? "composer with-model" : "composer"} onSubmit={submit}>
               <label className="visually-hidden" htmlFor="idea-message">你的消息</label>
@@ -1552,7 +1552,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
               {canStop ? <button className="send-button stop-button" type="button" onClick={() => { void stopRun(); }}
                 disabled={visibleStopping || readOnly} aria-label={visibleStopping ? "正在停止" : "停止本轮"} title={visibleStopping ? "正在停止" : "停止本轮"}>
                 <Icon name="stop" size={18} />
-              </button> : <button className="send-button" type="submit" disabled={busy || !canSend || !draft.trim()} aria-label="发送消息"
+              </button> : <button className="primary send-button" type="submit" disabled={busy || !canSend || !draft.trim()} aria-label="发送消息"
                 aria-describedby={sendBlockedReason ? "message-send-status" : undefined} title={sendBlockedReason || (!draft.trim() ? "请输入消息" : "发送消息")}>
                 <Icon name="send" size={19} />
               </button>}
