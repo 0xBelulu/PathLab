@@ -22,6 +22,7 @@ notepad .dev.vars
 | `LLM_DEEPSEEK_API_KEY` | DeepSeek API Key 原文。 |
 | `LLM_SPARK_API_KEY` | 讯飞星火 MaaS API Key 原文。 |
 | `ZHIHU_ACCESS_SECRET` | 在知乎开放平台个人中心申请的 Access Secret，填写凭证原文。后端会补齐 Bearer 前缀并生成秒级时间戳。 |
+| `ZHIHU_BASE_URL` | 可选。知乎开放平台 API 根地址覆盖（网关/代理场景），冒烟测试依赖此项指向模拟服务。 |
 
 [知乎开放平台个人中心](https://developer.zhihu.com/profile) · [知乎开放平台文档](https://developer.zhihu.com/docs) · [OpenAI Chat Completions 参考](https://developers.openai.com/api/reference/resources/chat)
 
@@ -48,9 +49,9 @@ npm.cmd run dev -- --ip 127.0.0.1
 
 一次模型调用可以发起多条并行搜索，每条最多取 8 条。DeepSeek 和星火的流式调用在连续 60 秒没有模型输出时中止，思考、正文或工具参数继续到达时重新计时。主 Agent 可以持续运行到本轮结束。Agent 先阅读一批候选亲历，再从实际材料中选出明显不同的类别。首屏以 3–5 类为目标，材料少时少展示。每类有 1–3 位当事人，优先保留有补充细节或不同后续的人；每段经历只出现在一个类别。
 
-经历类别直接作为明信片排在探索画布里。每张是一句日常话、人数和本组人物的线描小头像，例如「去了外地，但每周见面」。卡片底部的入口随人数显示「Ta走过的路」或「Ta们走过的路」。鼠标悬停或键盘聚焦类别卡时，卡片轻抬、底部箭头微移，头像区原位显示最多两条人物线索。选择类别会在工作台主区进入独立的分类页，陈列该类的人物明信片，手机轻点一次即可进入。
+经历类别直接作为明信片排在探索画布里。每张是一句日常话、人数和本组人物的线描小头像，例如「去了外地，但每周见面」。卡片底部的入口随人数显示「Ta走过的路」或「Ta们走过的路」。鼠标悬停或键盘聚焦类别卡时，卡片轻抬、底部箭头微移，头像区原位显示最多两条人物线索；触屏按住类别卡也会先显示线索，松开后的点按进入分类页。选择类别会在工作台主区进入独立的分类页，陈列该类的人物明信片。
 
-人物卡面显示线描头像、阅读昵称、处境说明和事实标签；鼠标悬停或键盘聚焦时可读短摘要。选择人物后阅读保存的完整经历和知乎出处。逐级返回时恢复各页的位置和焦点。阅读昵称是代称，原网名在详情页署名。头像是预先准备的虚拟线描素材，按来源和可选的性别标记匹配，未知时使用中性头像。浏览直接读取已保存的数据。
+人物卡面显示线描头像、阅读昵称、处境说明和事实标签；鼠标悬停或键盘聚焦时可读短摘要，触屏按住卡片也会先显示摘要。选择人物后阅读保存的完整经历和知乎出处。逐级返回时恢复各页的位置和焦点。阅读昵称是代称，原网名在详情页署名。头像是预先准备的虚拟线描素材，按来源和可选的性别标记匹配，未知时使用中性头像。浏览直接读取已保存的数据。
 
 流式写卡时，类别标题先出现在画布上，类别卡保持显示。已写出昵称并有检索来源的人物以纸片形式悬停在类别卡上方，写完整份人物草稿后从上沿滑入，留下头像。同一类别内，上一张收好后，下一张隔一小拍再浮现。类别校验并保存后即可打开，问答、实验和阅读顺序随保存结果更新。任务回放重现同样的过程。旧录制如果保留了写卡进度和完整工具参数，也能还原入袋时刻。
 
@@ -148,11 +149,11 @@ npm.cmd run dev -- --ip 127.0.0.1
 - `npm.cmd run test:server`（包含在 `test:agent` 中）：服务端纯函数——HTTP 请求校验与 CSRF、上游状态映射与超时、会话签名与 Cookie、限流窗口、模型档位与请求参数。
 - `npm.cmd run test:routes`（包含在 `test:agent` 中）：路由层的鉴权、参数校验、成功/失败响应与 NDJSON 流式输出，外部服务通过依赖注入替换为测试替身。
 
-`npm.cmd run test` 聚合以上全部单元测试。`npm.cmd run check` 依次执行 `typecheck` 与 `test`，是提交前的完整本地门禁；GitHub Actions（`.github/workflows/test.yml`）在推送和 PR 上运行同一套检查，并额外依次执行三种 `smoke:probe` 组合。
+`npm.cmd run test` 聚合以上全部单元测试。`npm.cmd run check` 依次执行 `typecheck` 与 `test`，是提交前的完整本地门禁；GitHub Actions（`.github/workflows/test.yml`）在 main 分支推送和所有 PR 上运行：`check` 任务额外执行一次真实的前端构建（`npm run build`），`smoke` 任务在 Ubuntu 和 Windows 双平台依次执行三种 `smoke:probe` 组合。
 
 `npm.cmd run test:smoke` 一次执行三种本地冒烟组合（旧版研究流程、人物卡 `--experiences --multi`、模拟推演 `--simulation --multi`），全部使用本地 Pages、临时 D1 和模拟供应商，不消耗真实额度。单个组合可直接用上面的 `smoke:probe` 命令运行。
 
-运行 `npm.cmd run coverage` 用 c8 收集上述单元测试的覆盖率：终端输出摘要，并在 `coverage/` 下生成 HTML 与 lcov 报告（该目录已被 Git 忽略）。c8 的包含范围与报告格式在 `package.json` 的 `c8` 字段配置；测试以真实文件路径编译加载，覆盖率行号可回溯到 `.ts`/`.tsx` 源码。当前基线约 57.6% 行覆盖：`lib/` 97.4%、`lib/server/` 92.5%、`lib/server/routes/` 99.3%，`app/` 组件约 38.8%（尚未铺开 UI 组件测试）。预演冒烟同时覆盖对应的完整接口流程。构建会清理 `.next`，请在构建完成后运行冒烟测试。
+运行 `npm.cmd run coverage` 用 c8 收集上述单元测试的覆盖率：终端输出摘要，并在 `coverage/` 下生成 HTML 与 lcov 报告（该目录已被 Git 忽略）。c8 的包含范围与报告格式在 `package.json` 的 `c8` 字段配置；测试以真实文件路径编译加载，覆盖率行号可回溯到 `.ts`/`.tsx` 源码。整体与各目录的当前行覆盖率以 `npm.cmd run coverage` 的输出为准（手写数字会随代码演化失真）。预演冒烟同时覆盖对应的完整接口流程。构建会清理 `.next`，请在构建完成后运行冒烟测试。
 
 保持应用运行，在项目目录的另一个终端执行：
 
@@ -171,9 +172,9 @@ npm.cmd run smoke
 | 路径 | 调用方式 |
 | --- | --- |
 | `/api/session` | `POST {"key":"…"}` 登录并签发 Cookie。 `GET` 返回当前账号摘要、模型配置和知乎可用状态。 `DELETE {}` 退出。 |
-| `/api/llm` | `POST {"prompt":"…","modelId":"spark"}`，省略 `modelId` 使用默认模型。返回模型名和文本。 |
+| `/api/llm` | `POST {"prompt":"…","modelId":"spark"}`，省略 `modelId` 使用默认模型。提示词最多 1500 字，每账号每分钟 8 次、全实例每小时 120 次。返回模型名和文本。 |
 | `/api/llm` | 请求体加 `"stream":true` 可读取 NDJSON。将各行 `assistant.delta` 的 `text` 依次拼接，成功时以包含 `model` 的 `llm.end` 结束，模型请求失败时以包含 `error` 的 `llm.error` 结束。 |
-| `/api/search` | `POST {"scope":"zhihu","query":"…","count":5}`，`scope` 可填 `zhihu` 或 `web`。站内最多 10 条，全网最多 20 条，默认 5 条。 |
+| `/api/search` | `POST {"scope":"zhihu","query":"…","count":5}`，`scope` 可填 `zhihu` 或 `web`。站内最多 10 条，全网最多 20 条，默认 5 条。每账号每分钟 20 次。请求头带 `Cache-Control: no-cache` 可绕过缓存，且不并入进行中的相同查询。 |
 | `/api/probe` | `POST {"message":"…","conversationId":"…","modelId":"spark","reasoningLevel":"…"}`。新探索传 `mode:"experiences"` 并省略 `conversationId`。返回 NDJSON 调用事件流，画布通过 `experiences.update` 推送。兼容 `mode:"simulation"` 的旧预演。省略 mode 创建旧导图研究，旧导图沿节点追问时可传 `nodeId`。 |
 | `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"answer","id":"问题 ID","version":1,"answer":"回答"}}` 提交画布回答。多选及自定义回答沿用下面的答案格式。服务端验证问题及版本后保存回答，开启一轮新的对话，`run.start.message` 带问题与回答。 |
 | `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"share_experiment","id":"实验 ID","version":1,"values":{"输入 ID":4}}}` 分享实验。按控件 ID 提交全部当前数值，新轮的 `run.start.message` 带服务端生成的消息。版本变化或问题已回答时返回 409。 |
@@ -196,13 +197,13 @@ npm.cmd run smoke
 
 经历模式返回 `experiences.update`，其 `experiences` 为 `{query,revision,groups,items,questions?,experiments?,order}`。`groups` 的每项为 `{id,title}`，`items` 的每项含稳定 `id`、所属 `groupId`、`title`、`nickname`、`personLabel`、`gender`、`tags`、`identity`、`summary`、`relevance`、`sections`、可选 `personRef` 和服务端绑定的 `source:{ref,title,author,url,excerpt}`。问题和实验都带 `id` 与配置 `version`。提交后的问题也带 `answer`。`GET /api/conversations?id=…` 恢复同一份 `experiences`。画布更新独立保存在状态中，调用事件归档模型和工具的实际输入输出。
 
-同一个 Pages 实例内，发往知乎的站内和全网搜索请求共用 400 毫秒的发送间隔。上一条请求还在等待响应时，下一条到点就可以发出。缓存命中直接返回，相同的进行中请求合并，已经取消的请求会退出等待。
+同一个 Pages 实例内，发往知乎的站内和全网搜索请求共用 400 毫秒的发送间隔。上一条请求还在等待响应时，下一条到点就可以发出。缓存命中直接返回，相同的进行中请求合并，已经取消的请求会退出等待；带 `Cache-Control: no-cache` 的刷新既绕过缓存，也不并入进行中的查询。
 
 ## 部署给评委
 
-1. 创建 Pages 项目和两份 D1 数据库。在 `wrangler.toml` 填写生产环境的数据库 ID，并用 `[[env.preview.d1_databases]]` 将预览数据库分别绑定为 `DB`。两套环境各自配置 `SESSION_SECRET` 和供应商凭证。
+1. 创建 Pages 项目和两份 D1 数据库（生产 + 预览）。先 `npm.cmd exec -- wrangler d1 create pathlab`、`npm.cmd exec -- wrangler d1 create pathlab-preview`，把返回的 database_id 分别填入 `wrangler.toml` 顶层（生产）和 `[[env.preview.d1_databases]]`（预览）。两套环境各自配置 `SESSION_SECRET`（≥ 32 字符且两套不同）和供应商凭证，完整清单见 `.env.example` 与 `npm.cmd run deploy:check` 的输出。填完后运行 `npm.cmd run deploy:check` 自检，确认没有残留占位符。
 2. 用 `npm.cmd exec -- wrangler d1 migrations apply DB --remote --env preview` 初始化预览库，用 `npm.cmd run account -- create "预览账号" --remote --preview` 发放预览 key。
-3. 用 `npm.cmd run build` 生成 `out`，从仓库根目录运行 `npm.cmd exec -- wrangler pages deploy out --project-name pathlab --branch local-first-preview`。在目标用户网络验证页面、登录和长流式请求，再为正式环境执行迁移并部署。静态页面和 API 使用同一个 HTTPS Pages 域名。
+3. 用 `npm.cmd run build` 生成 `out`，从仓库根目录运行 `npm.cmd exec -- wrangler pages deploy out --project-name pathlab --branch local-first-preview`。wrangler 4.x 的 `pages deploy` 会委派到新版 Workers 平台，如遇兼容问题可按提示加 `--force` 回退旧直传，部署前先在预览分支实跑一遍。在目标用户网络验证页面、登录和长流式请求，再为正式环境执行迁移并部署。静态页面和 API 使用同一个 HTTPS Pages 域名。
 4. 用 `npm.cmd run account -- create "评委名称" --remote` 发放正式 key。用 `rotate <账号 ID>` 轮换，用 `disable <账号 ID>` 停用，环境参数与创建命令一致。旧共享访问码和内存历史在切换时退役。
 
-登录会话有效期为 8 小时。D1 历史使用稳定账号 ID，换 key 或重新登录后仍可访问。搜索缓存和限流属于 Pages 实例的临时状态。Cloudflare 免费额度和供应商用量分别计算。 [Pages Functions 额度](https://developers.cloudflare.com/pages/functions/pricing/) · [D1 限额](https://developers.cloudflare.com/d1/platform/limits/)
+登录会话有效期为 8 小时。D1 历史使用稳定账号 ID，换 key 或重新登录后仍可访问。搜索缓存和限流属于 Pages 实例的临时状态（限流按 isolate 计数，多实例并发时上限会相应放大）。service worker 缓存公共 shell：重新部署后新访客立即拿到新版本，已打开的页面在下次导航时通过 `skipWaiting` 接管新缓存。`/_next/static/*` 的长缓存与基础安全头由 `public/_headers` 配置。Cloudflare 免费额度和供应商用量分别计算。 [Pages Functions 额度](https://developers.cloudflare.com/pages/functions/pricing/) · [D1 限额](https://developers.cloudflare.com/d1/platform/limits/)

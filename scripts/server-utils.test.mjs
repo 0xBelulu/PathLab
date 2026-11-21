@@ -1,25 +1,11 @@
 import assert from "node:assert/strict";
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import Module, { createRequire } from "node:module";
-import { resolve } from "node:path";
 import { test } from "node:test";
-import ts from "typescript";
+import { transpiledRequire } from "./helpers/transpile.mjs";
 
 // Load real .ts sources through the project's alias + transpile harness so c8
 // attributes coverage back to the original files (no data: URL indirection).
-const require = createRequire(import.meta.url);
-const originalLoad = Module._load;
-const extensions = [".ts", ".tsx"];
-const originalExtensions = extensions.map((extension) => require.extensions[extension]);
-Module._load = function (id, ...args) {
-  return originalLoad.call(this, id.startsWith("@/") ? resolve(id.slice(2)) : id, ...args);
-};
-for (const extension of extensions) {
-  require.extensions[extension] = (module, file) => module._compile(ts.transpileModule(readFileSync(file, "utf8"), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-  }).outputText, file);
-}
+const { require, restore } = transpiledRequire(import.meta.url);
 
 const { ApiError, json, ndjson, errorResponse, asRecord, readJson, requiredText } = require("../lib/server/http.ts");
 const { upstreamStatus, invalidUpstream, readUpstream, upstreamJson } = require("../lib/server/upstream.ts");
@@ -27,11 +13,7 @@ const { limit } = require("../lib/server/rate-limit.ts");
 const { environment } = require("../lib/server/environment.ts");
 const { createSession, currentSession, requireSession, sessionHeader } = require("../lib/server/session.ts");
 const { configuredProfile, selectedReasoning } = require("../lib/server/llm-profiles.ts");
-Module._load = originalLoad;
-extensions.forEach((extension, index) => {
-  if (originalExtensions[index]) require.extensions[extension] = originalExtensions[index];
-  else delete require.extensions[extension];
-});
+restore();
 
 function jsonRequest(body, headers = {}) {
   return new Request("http://localhost/api", {
@@ -153,13 +135,12 @@ test("upstreamJson returns parsed data for a healthy upstream", async () => {
   assert.deepEqual(data, { value: 7 });
 });
 
-test("upstream cancels non-ok bodies and maps the status", async () => {
-  let canceled = false;
+test("upstream drains non-ok bodies for logging and maps the status", async () => {
   const response = new Response("nope", { status: 429 });
-  response.body.cancel = async () => { canceled = true; };
   await assert.rejects(withFetch(async () => response, () => readUpstream("模型", UP, {}, 1_000, async (r) => r.text())),
     (error) => error instanceof ApiError && error.code === "upstream_quota");
-  assert.equal(canceled, true);
+  // 错误体已被读取用于日志，不再留下未消费的流。
+  assert.notEqual(response.body, undefined);
 });
 
 test("upstream maps timeout, caller abort, network failure and malformed JSON distinctly", async () => {

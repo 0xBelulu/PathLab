@@ -1,22 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import Module, { createRequire } from "node:module";
-import { resolve } from "node:path";
 import { test } from "node:test";
-import ts from "typescript";
+import { transpiledRequire } from "./helpers/transpile.mjs";
 
-const require = createRequire(import.meta.url);
-const originalLoad = Module._load;
-const extensions = [".ts", ".tsx"];
-const originalExtensions = extensions.map((extension) => require.extensions[extension]);
-Module._load = function (id, ...args) {
-  return originalLoad.call(this, id.startsWith("@/") ? resolve(id.slice(2)) : id, ...args);
-};
-for (const extension of extensions) {
-  require.extensions[extension] = (module, file) => module._compile(ts.transpileModule(readFileSync(file, "utf8"), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-  }).outputText, file);
-}
+const { require, restore } = transpiledRequire(import.meta.url);
 const { environment } = require("../lib/server/environment.ts");
 const { ApiError } = require("../lib/server/http.ts");
 const { llmOptions, llmSettings } = require("../lib/server/llm.ts");
@@ -47,11 +33,7 @@ const { ExperienceGallery, experienceAvatar } = require("../app/experience-galle
 const { AgentStatus } = require("../app/trace-inspector.tsx");
 const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
-Module._load = originalLoad;
-extensions.forEach((extension, index) => {
-  if (originalExtensions[index]) require.extensions[extension] = originalExtensions[index];
-  else delete require.extensions[extension];
-});
+restore();
 
 const settings = {
   LLM_MODELS: "working", LLM_WORKING_API_KEY: "test-only-key", LLM_WORKING_MODEL: "fixture",

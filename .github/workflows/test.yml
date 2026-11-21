@@ -5,9 +5,14 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -15,10 +20,18 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Real frontend build (static export + service worker/offline assets):
+      # smoke uses a fixture out/ on its own, so a broken page must fail here.
+      - run: npm run build
       - run: npm run check
 
   smoke:
-    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        # Primary dev platform is Windows; keep its cleanup paths covered.
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

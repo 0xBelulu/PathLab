@@ -1,42 +1,26 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import Module, { createRequire } from "node:module";
-import { dirname, resolve } from "node:path";
+import Module from "node:module";
+import { dirname } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { compilerOptions, pristineLoad, transpiledRequire } from "./helpers/transpile.mjs";
 
-const require = createRequire(import.meta.url);
-const originalLoad = Module._load;
-const extensions = [".ts", ".tsx"];
-const originalExtensions = extensions.map((extension) => require.extensions[extension]);
-Module._load = function (id, ...args) {
-  return originalLoad.call(this, id.startsWith("@/") ? resolve(id.slice(2)) : id, ...args);
-};
-for (const extension of extensions) {
-  require.extensions[extension] = (module, file) => module._compile(ts.transpileModule(readFileSync(file, "utf8"), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-  }).outputText, file);
-}
+const { require, restore } = transpiledRequire(import.meta.url);
 const http = require("../lib/server/http.ts");
 const { ApiError } = http;
 const { searchLimits } = require("../lib/search-types.ts");
-Module._load = originalLoad;
-extensions.forEach((extension, index) => {
-  if (originalExtensions[index]) require.extensions[extension] = originalExtensions[index];
-  else delete require.extensions[extension];
-});
+restore();
 
 // Load a route module with its direct imports replaced by test doubles. The
 // route itself is transpiled from the real source so c8 maps coverage back to it.
 function loadRoute(relativeFile, mocks) {
   const file = fileURLToPath(new URL(relativeFile, import.meta.url));
-  const source = ts.transpileModule(readFileSync(file, "utf8"), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-  }).outputText;
+  const source = ts.transpileModule(readFileSync(file, "utf8"), { compilerOptions }).outputText;
   Module._load = function (id, parent, ...args) {
     if (parent?.filename === file && Object.hasOwn(mocks, id)) return mocks[id];
-    return originalLoad.call(this, id, ...args);
+    return pristineLoad.call(this, id, ...args);
   };
   try {
     const loaded = new Module(file);
@@ -45,7 +29,7 @@ function loadRoute(relativeFile, mocks) {
     loaded._compile(source, file);
     return loaded.exports;
   } finally {
-    Module._load = originalLoad;
+    Module._load = pristineLoad;
   }
 }
 
@@ -120,6 +104,7 @@ function searchRoute({ requireSession = async () => "acct", search } = {}) {
   const route = loadRoute("../lib/server/routes/search.ts", {
     "@/lib/search-types": { searchLimits },
     "@/lib/server/http": http,
+    "@/lib/server/rate-limit": { limit: () => {} },
     "@/lib/server/session": { requireSession },
     "@/lib/server/zhihu": { search: async (...args) => { lastCall = args; return search ? search(...args) : { scope: args[0], items: [], hasMore: false }; } },
   });
