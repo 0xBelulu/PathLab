@@ -332,14 +332,17 @@
   flex: none;
   padding-block: 22px max(clamp(40px, 11vh, 110px), env(safe-area-inset-bottom));
 }
-.empty-intro { margin: 0 auto calc(var(--envelope-flap-rise) + 17px); text-align: center; }
+.empty-intro {
+  margin: 0 auto calc(var(--envelope-flap-rise) + clamp(30px, 4.8dvh, 46px));
+  text-align: center;
+}
 .empty-intro h1 {
   color: #343e35;
   font: 600 clamp(1.85rem, 4.1vw, 3.45rem)/1.28 var(--font-serif-cn);
   letter-spacing: .005em;
   text-wrap: balance;
 }
-.empty-sub { margin: 12px auto 0; color: var(--ink-faint); font-size: clamp(.88rem, 1.6vw, 1.08rem); line-height: 1.75; }
+.empty-sub { margin: 7px auto 0; color: var(--ink-faint); font-size: clamp(.88rem, 1.6vw, 1.08rem); line-height: 1.75; }
 .home-letter {
   --envelope-lip: clamp(18px, 2.7vw, 36px);
   --envelope-fold: clamp(9px, 1.3vw, 17px);
@@ -397,7 +400,12 @@
     calc(100% - 2px) 100%, calc(91% - 2px) var(--envelope-fold), 91% var(--envelope-fold), 100% 100%);
 }
 .is-empty .composer-hint { margin-inline: var(--envelope-inset); }
-.is-empty .example-bar { width: auto; margin-inline: clamp(4px, 3.4vw, 46px); }
+
+@media (min-width: 1100px) {
+  .is-empty .compose-area { padding-block-end: max(clamp(40px, 7.5dvh, 84px), env(safe-area-inset-bottom)); }
+  .empty-intro h1 { font-size: clamp(2.75rem, 3.2vw, 3rem); }
+  .home-letter > .composer textarea { min-height: clamp(64px, 8.5dvh, 86px); }
+}
 
 @media (prefers-reduced-motion: no-preference) {
   .home-letter > .composer {
@@ -952,25 +960,26 @@ details[open] > summary > .expand-icon,
 .example-bar {
   display: flex;
   align-items: stretch;
-  width: 100%;
-  margin: 15px 0 0;
-  border: 1px dashed var(--line-strong);
-  border-radius: 14px;
+  width: min(calc(100% - 2 * var(--envelope-inset)), clamp(26rem, 68%, 36rem));
+  margin: 16px auto 0;
+  border: 1px solid #e2d8c8;
+  border-radius: var(--radius-md);
+  background: #faf5eb;
   transition: border-color var(--dur-2) var(--ease-out), background-color var(--dur-2) var(--ease-out);
 }
 .example-bar:hover {
-  border-color: var(--accent);
+  border-color: var(--line-strong);
   background: var(--paper-raised);
 }
 .example-button {
   flex: 1;
   min-width: 0;
-  padding: 12px 16px;
+  padding: 11px 14px;
   border: 0;
-  border-radius: 14px 0 0 14px;
+  border-radius: 11px 0 0 11px;
   background: transparent;
-  color: var(--ink-soft);
-  font-size: .84rem;
+  color: #3f483d;
+  font-size: .9rem;
   text-align: start;
 }
 .example-button:hover:not(:disabled) {
@@ -979,22 +988,22 @@ details[open] > summary > .expand-icon,
 }
 .example-shuffle {
   flex: none;
-  padding: 0 14px;
+  padding: 0 13px;
   border: 0;
   border-inline-start: 1px solid var(--line);
-  border-radius: 0 13px 13px 0;
+  border-radius: 0 11px 11px 0;
   background: transparent;
   color: var(--ink-faint);
   font-family: var(--font-mono);
-  font-size: .61rem;
-  letter-spacing: .08em;
+  font-size: .7rem;
+  letter-spacing: .04em;
   transition: color var(--dur-2) var(--ease-out), background-color var(--dur-2) var(--ease-out);
 }
 .example-shuffle:hover:not(:disabled) {
   background: var(--paper-sunken);
   color: var(--ink);
 }
-.example-label { flex: none; color: var(--accent); font-family: var(--font-mono); font-size: .61rem; letter-spacing: .12em; text-transform: uppercase; }
+.example-label { flex: none; color: #82604e; font-family: var(--font-mono); font-size: .66rem; letter-spacing: .06em; }
 .example-text { flex: 1; min-width: 0; text-align: start; }
 .example-button > svg { flex: none; transition: transform var(--dur-2) var(--ease-out); }
 .example-button:hover > svg { transform: translateX(3px); }
@@ -1289,8 +1298,8 @@ details[open] > summary > .expand-icon,
   .composer-options { justify-content: flex-start; }
   .model-picker { max-width: 150px; }
   .reasoning-trigger { min-width: 10.5em; }
-  .example-button { padding: 11px 13px; }
-  .example-shuffle { padding: 0 11px; }
+  .example-button { gap: 5px; padding-inline: 12px; }
+  .example-shuffle { padding-inline: 10px; }
   .example-label { display: none; }
   .history-panel { width: min(340px, 96vw); }
 }
