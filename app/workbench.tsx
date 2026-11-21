@@ -321,10 +321,13 @@ export function InlineCall({ call, ended, live = false, children, ref }: {
   );
 }
 
-function ConversationProcess({ showSummary, elapsedMs, children }: { showSummary: boolean; elapsedMs?: number; children: ReactNode }) {
+function ConversationProcess({ showSummary, hasReply, elapsedMs, children }: {
+  showSummary: boolean; hasReply: boolean; elapsedMs?: number; children: ReactNode;
+}) {
+  const [openOverride, setOpenOverride] = useState<boolean>();
   const label = showSummary ? (elapsedMs === undefined ? "研究过程" : `已工作 ${elapsedLabel(elapsedMs)}`) : undefined;
   return <div className="conversation-process">
-    <Disclosure label={label} toggleClassName="conversation-process-toggle" defaultOpen>
+    <Disclosure label={label} toggleClassName="conversation-process-toggle" open={openOverride ?? !hasReply} onOpenChange={setOpenOverride}>
       <div className="response-flow conversation-process-entries">{children}</div>
     </Disclosure>
   </div>;
@@ -1510,7 +1513,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                     {turn.canvasSubmission ? <CanvasSubmissionCard submission={turn.canvasSubmission} />
                       : <p className="user-message">{turn.message}</p>}
                     <div className="response-flow">
-                      {entries.length > 0 && <ConversationProcess showSummary={showSummary} elapsedMs={turn.elapsedMs}>
+                      {entries.length > 0 && <ConversationProcess showSummary={showSummary} hasReply={reply !== undefined} elapsedMs={turn.elapsedMs}>
                         {entries}
                       </ConversationProcess>}
                       {reply && <AssistantMessage text={reply.text} />}
