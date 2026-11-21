@@ -21,6 +21,7 @@
   color: #313c33;
   font: 500 clamp(32px, 3.7vw, 52px)/1.28 var(--font-serif-cn);
   letter-spacing: -.045em;
+  overflow-wrap: anywhere;
 }
 .people-query { max-width: 640px; margin-top: 20px; color: var(--ink-faint); font-size: 12px; }
 .people-query summary { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }

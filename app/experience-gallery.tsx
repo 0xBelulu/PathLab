@@ -239,10 +239,10 @@ function ExperienceDetail({ item, onBack, headingRef }: {
 }
 
 export function ExperienceGallery({
-  collection, draftPaths, draftedTitles, snapshot, paused, running, failed, canInteract, waitingQuestion, questionJump, activeInteraction, interactionError, submitting, onSubmit, onSkip,
+  title, collection, draftPaths, draftedTitles, snapshot, paused, running, failed, canInteract, waitingQuestion, questionJump, activeInteraction, interactionError, submitting, onSubmit, onSkip,
   questionDraft, onQuestionDraft,
 }: {
-  collection: ExperienceCollection; running: boolean; failed: boolean; canInteract: boolean;
+  title: string; collection: ExperienceCollection; running: boolean; failed: boolean; canInteract: boolean;
   draftPaths?: ExperienceDraftPath[]; draftedTitles?: Record<string, string>; snapshot?: boolean; paused?: boolean;
   waitingQuestion?: string; questionJump: number; activeInteraction?: string; interactionError: string; submitting: boolean;
   onSubmit: CanvasInteractionProps["onSubmit"]; onSkip: () => void;
@@ -384,7 +384,7 @@ export function ExperienceGallery({
       }} /> : null}
     <div className="people-desk" hidden={page !== "categories"}>
       <header className="people-heading">
-        <h1 tabIndex={-1} ref={page === "categories" ? headingRef : undefined}>探索画布</h1>
+        <h1 tabIndex={-1} ref={page === "categories" ? headingRef : undefined}>{title}</h1>
         <details className="people-query"><summary><Icon name="search" size={15} />从你的问题出发</summary><p>{collection.query}</p></details>
       </header>
       {(blocks.size > 0 || drafts.newGroups.size > 0 || showSkeleton) && <div className="canvas-board">

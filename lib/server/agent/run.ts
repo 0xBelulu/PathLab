@@ -7,7 +7,7 @@ import { isEventStream, readChatStream } from "../llm-stream";
 import { limit } from "../rate-limit";
 import { invalidUpstream, upstreamDetail, upstreamStatus } from "../upstream";
 import { search } from "../zhihu";
-import type { ActiveRun, Conversation, ModelMessage, ToolCall } from "./conversations";
+import { summarize, type ActiveRun, type Conversation, type ModelMessage, type ToolCall } from "./conversations";
 import { conversationHistory } from "./conversation-history";
 import { parseModelJson } from "./model-json";
 import { modelStream, type PublishModelStream } from "./model-stream";
@@ -356,7 +356,7 @@ async function runToolBatch(calls: ToolCall[], batch: NonNullable<ActiveRun["too
     }
     if (experiences && experienceRevision !== experiences.revision) {
       await checkpoint();
-      await emit({ type: "experiences.update", experiences });
+      await emit({ type: "experiences.update", experiences, conversation: summarize(conversation) });
     }
   }
   run.messages.push(...batch.results);

@@ -5,6 +5,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ConversationDetail, ConversationSummary, ProbeError, ProbeEvent } from "@/lib/probe-events";
 import type { ProbeReplay } from "@/lib/probe-replay";
+import { newExplorationTitle } from "@/lib/experiences";
 import { concreteSelection, configuredSelection, type ModelCatalog, type ModelOptions, type ModelSelection } from "@/lib/model-options";
 import { canvasRootId, defaultResearchTitle, emptyCanvas, type PendingQuestions, type QuestionAnswers, type ResearchCanvas } from "@/lib/research-document";
 import { HistoryPanel, QuestionsForm, safeLink } from "./research-workspace";
@@ -50,11 +51,13 @@ type Turn = {
   entries: (Call | AssistantText)[];
 };
 type Chat = { turns: Turn[]; conversationId?: string; activeRunId?: string; canvas?: ResearchCanvas; simulation?: SimulationView; experiences?: ExperienceCollection; hasReplay?: boolean;
+  titleInfo?: Pick<ConversationSummary, "title" | "revision">;
   draftPaths?: Record<number, ExperienceDraftPath[]>; draftedTitles?: Record<string, string> };
 type Action =
   | { type: "submit"; id: number; message: string }
   | { type: "event"; id: number; event: ProbeEvent }
   | { type: "restore"; detail: ConversationDetail }
+  | { type: "rename"; conversation: ConversationSummary }
   | { type: "recover"; conversationId?: string }
   | { type: "simulation"; conversationId: string; simulation: SimulationView }
   | { type: "reset" };
@@ -169,13 +172,21 @@ function turnCanvasQuestions(entries: Turn["entries"]) {
 function reduceChat(chat: Chat, action: Action): Chat {
   if (action.type === "reset") return { turns: [] };
   if (action.type === "recover") return { ...chat, conversationId: action.conversationId };
+  if (action.type === "rename") {
+    const { id, title, revision } = action.conversation;
+    if (chat.conversationId !== id || (chat.titleInfo?.revision ?? -1) > revision) return chat;
+    return { ...chat, titleInfo: { title, revision } };
+  }
   if (action.type === "simulation") {
     if (chat.conversationId !== action.conversationId || (chat.simulation?.revision ?? -1) > action.simulation.revision) return chat;
     return { ...chat, simulation: action.simulation };
   }
   if (action.type === "restore") {
+    const { title, revision } = action.detail;
     return {
       conversationId: action.detail.id,
+      titleInfo: chat.conversationId === action.detail.id && chat.titleInfo && chat.titleInfo.revision > revision
+        ? chat.titleInfo : { title, revision },
       activeRunId: action.detail.activeRunId,
       hasReplay: action.detail.hasReplay,
       canvas: action.detail.canvas,
@@ -210,7 +221,9 @@ function reduceChat(chat: Chat, action: Action): Chat {
         draftedTitles = { ...draftedTitles, [id]: title };
       }
     }
-    return { ...chat, experiences: event.experiences, draftedTitles };
+    const titleInfo = event.conversation && event.conversation.revision >= (chat.titleInfo?.revision ?? -1)
+      ? event.conversation : chat.titleInfo;
+    return { ...chat, experiences: event.experiences, draftedTitles, titleInfo };
   }
 
   return {
@@ -666,14 +679,20 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const composerNotice = readOnly ? "" : sendBlockedReason || connectionError;
   const runState = waiting ? "waiting" : pending || simulationOpening ? "running" : undefined;
   const historyConversationId = liveChat.conversationId ?? localRun.current?.conversationId;
+  const historyItem = historyItems.find(({ id }) => id === historyConversationId);
+  const titleInfo = liveChat.titleInfo;
+  const explorationTitle = titleInfo && (!historyItem || titleInfo.revision >= historyItem.revision)
+    ? titleInfo.title : historyItem?.title ?? newExplorationTitle;
   // 渲染期间直接取 Date.now() 会让每次渲染产生不同时间；改为按会话切换缓存一次。
   const liveHistoryStamp = useMemo(() => Date.now(), [historyConversationId]);
-  const historyView = historyConversationId && liveChat.turns.length > 0 && !deletedConversations.current.has(historyConversationId) &&
-    !historyItems.some(({ id }) => id === historyConversationId)
-    ? [{ id: historyConversationId, title: defaultResearchTitle(liveChat.turns[0]?.message ?? "新的寻找"),
-      updatedAt: liveHistoryStamp, revision: 0, status: streaming || remoteRunning ? "running" as const
-        : liveChat.turns.at(-1)?.waiting ? "waiting" as const : "ready" as const }, ...historyItems]
-    : historyItems;
+  let historyView = historyItems;
+  if (historyItem && historyItem.title !== explorationTitle) {
+    historyView = historyItems.map((item) => item === historyItem ? { ...item, title: explorationTitle } : item);
+  } else if (!historyItem && historyConversationId && liveChat.turns.length > 0 && !deletedConversations.current.has(historyConversationId)) {
+    historyView = [{ id: historyConversationId, title: explorationTitle, updatedAt: liveHistoryStamp,
+      revision: titleInfo?.revision ?? 0, status: streaming || remoteRunning ? "running"
+        : liveChat.turns.at(-1)?.waiting ? "waiting" : "ready" }, ...historyItems];
+  }
 
   useLayoutEffect(() => {
     if (!new URLSearchParams(window.location.search).has("conversation") &&
@@ -1023,6 +1042,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
 
   async function renameConversation(id: string, newTitle: string) {
     const { conversation } = await accountApi<{ conversation: ConversationSummary }>("/api/conversations", { id, title: newTitle }, "PATCH");
+    dispatch({ type: "rename", conversation });
     setHistoryItems((items) => items.map((item) => item.id === id ? conversation : item)
       .sort((a, b) => b.updatedAt - a.updatedAt));
     await Promise.all([reconcile(id), refreshHistory()]);
@@ -1421,6 +1441,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           {cardResearch && <div className="experience-pane">
             <ExperienceGallery key={replayView ? "replay-" + replayView.pass : chat.conversationId ?? "new"}
               collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [], order: [] }}
+              title={replayView ? chat.titleInfo?.title ?? newExplorationTitle : explorationTitle}
               draftPaths={draftPaths}
               draftedTitles={chat.draftedTitles}
               snapshot={replayView?.seekSnapshot} paused={replayView?.status === "paused"}

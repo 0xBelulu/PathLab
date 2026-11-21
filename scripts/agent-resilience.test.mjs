@@ -274,7 +274,7 @@ test("one article can supply distinct people, a question and an experiment in on
   const draftPaths = drafted.preview;
   assert.equal(draftPaths[0].people[1].personRef, second.personRef);
   const markup = renderToStaticMarkup(React.createElement(ExperienceGallery, {
-    collection: { ...conversation.experiences, groups: [], items: [], order: [] }, running: true, snapshot: true, draftPaths,
+    title: "新探索", collection: { ...conversation.experiences, groups: [], items: [], order: [] }, running: true, snapshot: true, draftPaths,
   }));
   assert.equal([...markup.matchAll(/class="group-card-portrait"/g)].length, 2);
 });
@@ -363,7 +363,7 @@ test("reading nicknames and optional gender persist across edits, reads and sour
   assert.equal(conversation.experiences.items[0].nickname, "阿舟");
   assert.equal(conversation.experiences.items[0].gender, "male");
   assert.equal(conversation.experiences.items[0].source.author, "作者的原网名");
-  assert.match(experienceContext(conversation.experiences), /"nickname":"阿舟"/);
+  assert.match(experienceContext(conversation.experiences, conversation.title), /"nickname":"阿舟"/);
   const outline = callExperienceTool("read_experiences", conversation).items[0];
   assert.equal(outline.nickname, "阿舟");
   assert.equal(outline.gender, "male");
@@ -408,8 +408,12 @@ test("category cards include title, count, portraits and at most two person clue
       { ...base, id: "older", title: "只能周末往返" },
       { ...base, id: "third", nickname: "阿远", personLabel: "搬家后改坐高铁" },
     ] };
-  const render = (collection) => renderToStaticMarkup(React.createElement(ExperienceGallery, { collection, running: false, failed: false }));
+  const render = (collection) => renderToStaticMarkup(React.createElement(ExperienceGallery, {
+    title: "外地工作与两城生活", collection, running: false, failed: false,
+  }));
   const current = render(collection);
+  assert.match(current, /<h1[^>]*>外地工作与两城生活<\/h1>/);
+  assert.match(current, /<details class="people-query">.*<p>问题<\/p><\/details>/);
   assert.match(current, /aria-label="去了外地，但每周见面，3 位"/);
   assert.match(current, /class="group-card-count">3 位/);
   assert.match(current, /class="group-card-portrait" src="\/avatars\/line-bob\.png" alt="" aria-hidden="true"/);
@@ -431,7 +435,7 @@ test("category cards include title, count, portraits and at most two person clue
 test("a drafting person hovers until the whole object closes and seeking shows the settled avatar", () => {
   const collection = { query: "问题", revision: 0, groups: [], items: [], order: [] };
   const render = (complete, snapshot, queued = []) => renderToStaticMarkup(React.createElement(ExperienceGallery, {
-    collection, running: true, snapshot,
+    title: "工作几年再读研", collection, running: true, snapshot,
     draftPaths: [{ index: 0, title: "工作几年再读研", people: [{ index: 0, sourceRef: "source", nickname: "阿禾", complete }, ...queued] }],
   }));
   assert.match(render(false), /class="group-draft-paper-body"><img[^>]*>.*阿禾/);
@@ -486,7 +490,7 @@ test("ordinary cards keep the saved order and start a new section at an explicit
   const section = saved.order[1];
   assert.deepEqual(saved.order, [firstRef, { id: section.id, section: "接下来看看周日" }, secondRef, spareRef]);
   assert.equal(saved.changes.find(({ kind }) => kind === "section").id, section.id);
-  const markup = renderToStaticMarkup(React.createElement(ExperienceGallery, { collection: conversation.experiences }));
+  const markup = renderToStaticMarkup(React.createElement(ExperienceGallery, { title: "新探索", collection: conversation.experiences }));
   for (const question of [first, second, spare]) {
     assert.equal(markup.split(`id="canvas-question-${question.id}"`).length, 2, "every card renders exactly once");
   }
@@ -510,13 +514,15 @@ test("ordinary cards keep the saved order and start a new section at an explicit
     invitation: "要不要看看周末只留一段空档的人？", request: "找一些周末只留一段空档的人。",
   });
   assert.equal(conversation.experiences.order.at(-1), `continuation:${offer.id}`);
-  const withOffer = renderToStaticMarkup(React.createElement(ExperienceGallery, { collection: conversation.experiences, canInteract: true }));
+  const withOffer = renderToStaticMarkup(React.createElement(ExperienceGallery, {
+    title: "新探索", collection: conversation.experiences, canInteract: true,
+  }));
   assert.doesNotMatch(withOffer, /canvas-section-break/);
   assert.match(withOffer, /class="canvas-exhibit canvas-question canvas-continuation"/);
   assert.match(withOffer, /好，继续.*输入你的想法…/);
   callExperienceTool("edit_experiences", conversation, { layout: { after: spareRef, place: [{ section: "" }] } });
   assert.equal(conversation.experiences.order.at(-1), `continuation:${offer.id}`);
-  const divided = renderToStaticMarkup(React.createElement(ExperienceGallery, { collection: conversation.experiences }));
+  const divided = renderToStaticMarkup(React.createElement(ExperienceGallery, { title: "新探索", collection: conversation.experiences }));
   assert.match(divided, /<hr class="canvas-section-break"\/>/);
 });
 
@@ -526,7 +532,7 @@ test("Thought has its own section between saved cards and streamed drafts", () =
   const second = { id: "after", version: 1, type: "text", question: "哪段时间可以腾出来？" };
   const collection = { query: "生活", revision: 1, groups: [], items: [], thoughts: [thought] };
   const render = (order, questions = [], draftPaths = []) => renderToStaticMarkup(React.createElement(ExperienceGallery, {
-    collection: { ...collection, questions, order }, draftPaths,
+    title: "热爱在生活里的样子", collection: { ...collection, questions, order }, draftPaths,
   }));
   const rule = '<hr class="canvas-section-break"/>';
   assert.doesNotMatch(render(["thought:focus"]), /canvas-section-break/);

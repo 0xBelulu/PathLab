@@ -65,6 +65,8 @@ const weekendOffer = {
   request: "找一些只有周末才有空见面的人。",
 };
 const thoughtTitle = "人一定要找到自己热爱的事情吗？";
+const explorationTitle = "外地工作与两城生活";
+const renamedExplorationTitle = "工作机会与两城生活";
 const thoughtDraft = {
   ref: "love", title: thoughtTitle,
   intro: "有人靠一件热爱的事认出自己，也有人把喜欢放在每天的小事里。",
@@ -86,6 +88,7 @@ export function experiencesResponse(input, index, toolCall) {
   assert.deepEqual(input.tools.map(({ function: fn }) => fn.name).sort(), ["edit_experiences", "offer_continuation", "read_experiences", "search_zhihu"]);
   assert.deepEqual(input.tools.find(({ function: fn }) => fn.name === "offer_continuation").function.parameters.required, ["invitation", "request"]);
   const fields = input.tools.find(({ function: fn }) => fn.name === "edit_experiences").function.parameters.properties;
+  assert.deepEqual([fields.title.type, fields.title.maxLength], ["string", 20]);
   assert.ok(!Object.hasOwn(fields.questions.items.properties, "wait"));
   assert.deepEqual(fields.thoughts.items.required, ["title", "intro"]);
   assert.ok(fields.layout.properties.place && !Object.hasOwn(fields.layout.properties, "rows"));
@@ -236,6 +239,7 @@ export function experiencesResponse(input, index, toolCall) {
   } else if (last.role === "user") {
     if (last.content.startsWith("测试经历修改")) {
       assert.match(last.content, /"nickname":"阿舟"/, "the saved nickname must be in the follow-up context");
+      assert.ok(last.content.includes(`"title":"${renamedExplorationTitle}"`));
       tools = [toolCall("people-read", "read_experiences", {})];
     }
     else tools = [toolCall("people-search", "search_zhihu", { query: last.content.startsWith("测试经历空结果") ? "测试经历空结果" : "卡片样例 异地工作" })];
@@ -244,7 +248,7 @@ export function experiencesResponse(input, index, toolCall) {
     if (!items.length) content = "这次还没有找到材料足够的亲历，可以换个具体条件再找找。";
     else {
       content = "我先整理这批值得对照的亲历。";
-      tools = [toolCall("people-first", "edit_experiences", { groups: [
+      tools = [toolCall("people-first", "edit_experiences", { title: explorationTitle, groups: [
         { title: "接了外地工作，两城生活", people: [card(items[0], 0), { ...card(items[0], 0), sourceRef: "unretrieved" }] },
       ] })];
     }
@@ -252,13 +256,14 @@ export function experiencesResponse(input, index, toolCall) {
     assert.equal(JSON.parse(last.content).warnings.length, 1);
     const search = input.messages.findLast((message) => message.tool_call_id === "people-search");
     const { items } = JSON.parse(search.content);
-    const { changes: [group] } = JSON.parse(last.content);
+    const group = JSON.parse(last.content).changes.find(({ kind }) => kind === "group");
     tools = [toolCall("people-rest", "edit_experiences", { groups: [
       { id: group.id, people: [card(items[2], 2)] },
       { title: "留下来，在同城重新找", people: [card(items[1], 1)] },
     ] })];
   } else if (last.tool_call_id === "people-read") {
-    const { groups, items } = JSON.parse(last.content);
+    const { title, groups, items } = JSON.parse(last.content);
+    assert.equal(title, renamedExplorationTitle);
     assert.equal(groups.length, 2);
     assert.ok(items.every(({ groupId }) => groups.some(({ id }) => id === groupId)));
     assert.ok(items.every((item) => !item.sections && !item.source));
@@ -269,7 +274,9 @@ export function experiencesResponse(input, index, toolCall) {
     const { items: [item] } = JSON.parse(last.content);
     assert.ok(item.source.excerpt.length > 1600);
     const outline = JSON.parse(input.messages.findLast((message) => message.tool_call_id === "people-read").content);
-    tools = [toolCall("people-change", "edit_experiences", { update: [{ id: item.id, title: "更新后的周末安排", personLabel: "重新安排见面", tags: ["轮流安排见面"] }], remove: [outline.items.find((entry) => entry.nickname === "小禾").id] })];
+    tools = [toolCall("people-change", "edit_experiences", { title: "试图覆盖的标题",
+      update: [{ id: item.id, title: "更新后的周末安排", personLabel: "重新安排见面", tags: ["轮流安排见面"] }],
+      remove: [outline.items.find((entry) => entry.nickname === "小禾").id] })];
   } else content = "找到了几位处境值得对照的分享者。点开卡片，读读他们真实经历过的选择与转折。";
   const message = { role: "assistant", content, reasoning_content: "核对实际来源，再整理人物经历。", ...(tools.length && { tool_calls: tools }) };
   const draftCheckpoint = tools[0]?.id === "people-first" && input.messages[1]?.content?.startsWith("测试经历卡片：");
@@ -322,6 +329,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
       assert.ok(update.paths[0].people[0].sourceRef);
       assert.ok(update.paths[0].people.every((person) => !("sections" in person)));
       const { conversation } = await (await request(origin, `/api/conversations?id=${conversationId}`, cookie)).json();
+      assert.equal(conversation.title, "新探索");
       assert.equal(conversation.experiences.items.length, 0);
       assert.ok(!conversation.turns[0].events.some(({ type, name }) => type === "tool.start" && name === "edit_experiences"));
     } finally {
@@ -343,10 +351,12 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   assert.equal(events.at(-1).type, "run.end");
   checkTrace(events, calls.splice(0), true);
   const updates = events.filter(({ type }) => type === "experiences.update");
+  assert.deepEqual(updates.map(({ conversation }) => conversation.title), ["新探索", explorationTitle, explorationTitle]);
   assert.deepEqual(updates.map(({ experiences }) => experiences.items.length), [0, 1, 3]);
   assert.deepEqual(updates.map(({ experiences }) => experiences.groups.length), [0, 1, 2]);
   assert.ok(!events.some(({ type }) => type === "simulation.update" || type === "canvas.update" || type === "run.waiting"));
   const collection = updates.at(-1).experiences;
+  assert.equal(collection.query, initial.message);
   assert.deepEqual(collection.groups.map(({ id, title }) => [title, collection.items.filter(({ groupId }) => groupId === id).length]),
     [["接了外地工作，两城生活", 2], ["留下来，在同城重新找", 1]]);
   assert.equal(collection.items[0].source.excerpt, experienceSearchItems[0].ContentText);
@@ -357,15 +367,17 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   assert.deepEqual(collection.items[0].tags, ["伴侣留在原城", "计划每月见面"]);
   const changes = events.filter(({ type, output }) => type === "tool.finish" && output?.changes).flatMap(({ output }) => output.changes);
   assert.deepEqual(changes.map(({ kind, operation, status }) => [kind, operation, status]), [
-    ["group", "add", "success"], [undefined, "add", "success"], [undefined, "add", "skipped"],
+    ["title", "add", "success"], ["group", "add", "success"], [undefined, "add", "success"], [undefined, "add", "skipped"],
     [undefined, "add", "success"], ["group", "add", "success"], [undefined, "add", "success"],
   ]);
-  assert.equal(changes[1].label, collection.items[0].nickname);
+  assert.equal(changes[0].label, explorationTitle);
+  assert.equal(changes[2].label, collection.items[0].nickname);
   const id = events.find(({ type }) => type === "run.start").conversationId;
   assert.equal((await request(origin, `/api/conversations?id=${id}`, otherCookie)).status, 404);
   assert.equal((await request(origin, replayPath(id), otherCookie)).status, 404);
   assert.equal((await request(origin, replayPath(id))).status, 401);
   let detail = (await (await request(origin, `/api/conversations?id=${id}`, cookie)).json()).conversation;
+  assert.equal(detail.title, explorationTitle);
   assert.equal(detail.hasReplay, true);
   assert.deepEqual(detail.experiences, collection);
   assert.ok(detail.turns[0].events.some(({ type }) => type === "tool.start"));
@@ -375,15 +387,26 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   assert.equal(firstRecording.frames[0].body.message, initial.message);
   assert.equal(firstRecording.frames[0].body.streamDetails, true);
   detail = (await (await request(origin, `/api/conversations?id=${id}`, cookie)).json()).conversation;
+  assert.equal(detail.title, explorationTitle);
   assert.deepEqual(detail.experiences, collection, "cards and long source material survive a worker restart");
   assert.deepEqual(detail.turns[0].events.filter(({ type, output }) => type === "tool.finish" && output?.changes).flatMap(({ output }) => output.changes), changes,
     "readable receipts survive restart with their original names and outcomes");
+  const historyPath = "/api/conversations";
+  const historyTitle = async () => (await (await request(origin, historyPath, cookie)).json())
+    .conversations.find((item) => item.id === id).title;
+  assert.equal(await historyTitle(), explorationTitle);
+  const rename = await request(origin, historyPath, cookie, "PATCH", { id, title: renamedExplorationTitle });
+  assert.equal(rename.status, 200, await rename.clone().text());
+  assert.equal((await rename.json()).conversation.title, renamedExplorationTitle);
+  assert.equal(await historyTitle(), renamedExplorationTitle);
   const changed = await readEvents(await post(origin, "/api/probe", { conversationId: id, streamDetails: true,
     message: "测试经历修改：读一下阿舟的详情，修改他的标签并删除小禾。", ...(multi && { modelId: "spark", reasoningLevel: "auto" }) }, cookie));
   assert.equal(changed.at(-1).type, "run.end");
   await verifyReplay(cookie, [events, changed]);
   if (multi) assert.ok(changed.some(({ type, update }) => type === "model.stream" && update.kind === "reasoning"));
   checkTrace(changed, calls.splice(0), true);
+  assert.ok(changed.filter(({ type }) => type === "experiences.update")
+    .every(({ conversation }) => conversation.title === renamedExplorationTitle));
   const next = changed.findLast(({ type }) => type === "experiences.update").experiences;
   assert.equal(next.items.length, 2);
   assert.deepEqual(next.groups, [collection.groups[0]]);
@@ -395,10 +418,13 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   assert.deepEqual(next.items[0].tags, ["轮流安排见面"]);
   assert.deepEqual(next.items[0].sections, collection.items[0].sections);
   const changedReceipt = changed.find(({ type, output }) => type === "tool.finish" && output?.changes).output.changes;
-  assert.deepEqual(changedReceipt.map(({ operation, status, label }) => [operation, status, label]), [
+  assert.deepEqual(changedReceipt[0], { kind: "title", operation: "add", status: "skipped", label: "试图覆盖的标题",
+    message: "探索已有标题，可在探索记录中重命名。" });
+  assert.deepEqual(changedReceipt.slice(1).map(({ operation, status, label }) => [operation, status, label]), [
     ["update", "success", "阿舟"], ["remove", "success", "小禾"], ["remove", "success", "留下来，在同城重新找"],
   ]);
-  assert.deepEqual(changedReceipt[0].fields, ["title", "personLabel", "tags"]);
+  assert.deepEqual(changedReceipt[1].fields, ["title", "personLabel", "tags"]);
+  assert.equal(await historyTitle(), renamedExplorationTitle);
   const empty = await readEvents(await post(origin, "/api/probe", { mode: "experiences", message: "测试经历空结果" }, cookie));
   assert.ok(!empty.some(({ type }) => type === "model.stream"));
   assert.equal(empty.at(-1).type, "run.end");
@@ -409,7 +435,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   assert.equal(budget.filter(({ type }) => type === "model.start").length, 20);
   assert.equal(budget.findLast(({ type }) => type === "experiences.update").experiences.groups.length, 1);
   checkTrace(budget, calls.splice(0), true);
-  console.log("PASS  类别分批提交、人物归属与来源、空类别移除、历史恢复、账号隔离及 20 次模型调用");
+  console.log("PASS  探索标题生成、持久化与重命名、类别分批提交、人物归属与来源、历史恢复、账号隔离及 20 次模型调用");
   const truncated = await readEvents(await post(origin, "/api/probe", { mode: "experiences", message: "测试经历截断", streamDetails: true,
     ...(multi && { modelId: "deepseek", reasoningLevel: "off" }) }, cookie));
   assert.equal(truncated.at(-1).type, "run.error");

@@ -76,8 +76,10 @@ export function experienceName(item: Pick<Experience, "nickname" | "personLabel"
   return item.nickname || item.personLabel || item.title;
 }
 
+export const newExplorationTitle = "新探索";
+
 export type ExperienceChange = {
-  kind?: "group" | "question" | "experiment" | "thought" | "section" | "layout";
+  kind?: "title" | "group" | "question" | "experiment" | "thought" | "section" | "layout";
   operation: "add" | "update" | "remove";
   status: "success" | "skipped";
   id?: string;

@@ -11,6 +11,7 @@ import { saveCanvasThought, thoughtEditSchema } from "./thoughts";
 
 const string = { type: "string" };
 const maxPeoplePerGroup = 3;
+const maxExplorationTitleLength = 20;
 const fields = {
   sourceRef: { ...string, description: "search_zhihu 实际返回的文章或回答 ref。每张卡只写其中一位当事人。已有卡片的来源固定，更换来源请新增卡片。" },
   title: { ...string, description: "详情页的故事标题，概括真实经历，不写建议、虚构悬念或伪造的第一人称引语。" },
@@ -43,10 +44,11 @@ export const experienceTools = [
     type: "function" as const,
     function: {
       name: "edit_experiences",
-      description: "局部维护画布。同一次可用 groups 写路径亲历，update 改人物，questions 增改提问，thoughts 增改观点专栏，experiments 增改实验，layout 调整指定卡片顺序或添加分段，remove 按 ID 删除。已提交的问答和 Thought 只读。有效改动保留，跳过项返回 warnings。",
+      description: "局部维护画布。同一次可用 title 为探索起名，groups 写路径亲历，update 改人物，questions 增改提问，thoughts 增改观点专栏，experiments 增改实验，layout 调整指定卡片顺序或添加分段，remove 按 ID 删除。已提交的问答和 Thought 只读。有效改动保留，跳过项返回 warnings。",
       parameters: {
         type: "object",
         properties: {
+          title: { ...string, maxLength: maxExplorationTitleLength, description: "整条探索的标题。画布大纲的 title 为 null 时，首次写画布一并填写。用一行短话，通常 8–16 个字，概括用户在探索的问题或取舍。" },
           groups: {
             type: "array", items: {
               type: "object", additionalProperties: false,
@@ -77,6 +79,7 @@ export const experienceTools = [
 
 export const experiencesPrompt = [
   "你是 PathLab 的探索搭档。用户可以带来任何人生问题。根据用户想弄清什么，决定这一轮是聊想法、找亲历、核实前提，还是做一个可以试的实验。用户已经明确想怎么探索时，从那里开始。每轮可以只做一件事，也可以组合。",
+  "画布大纲的 title 为 null 时，在第一次 edit_experiences 中带上整条探索的 title。用简短自然的一句话概括用户在探索的问题或取舍，如「热爱在生活里的样子」「工作七年，要不要辞职读研」。已有标题时沿用。",
   "开放性的困惑或价值取舍，若一个新角度能打开讨论，可以先用 edit_experiences 的 thoughts 写一张 Thought。用标题和一个具体的日常处境，让用户看到几种感受为何可以并存。通常在探索开头出现一次，后续只有出现新的、值得停下来的张力时再写。可以只用对话继续；亲历能带来具体的新视角时再检索。Question 用于核实前提，Thought 用于打开思想方向。",
   "Thought 可以只有标题和引子。若分支有价值，给少量可以并行探索的方向。每个方向可以带自己的追问和子选项，只有能打开新视角才加一层。用户可以同时勾选多条分支、在任一层停下或只写自己的想法。用可并存的短语写选项，避免二选一、重复措辞、凑层数或暗示标准答案。",
   "用户提交的完整路径与文字会开启新一轮。路径表示希望继续探索的方向，用户的立场以其明确表达为准。已提交的 Thought 保留原卡和原回应。用户可以在侧栏补充新想法或说先跳过。依照新消息继续聊、查亲历或做实验。",
@@ -111,9 +114,9 @@ export function newExperiences(query: string): ExperienceCollection {
   return { query, revision: 0, groups: [], items: [], order: [] };
 }
 
-export function experienceOutline(collection: ExperienceCollection) {
+export function experienceOutline(collection: ExperienceCollection, title: string) {
   return {
-    query: collection.query, revision: collection.revision, groups: collection.groups,
+    title: title || null, query: collection.query, revision: collection.revision, groups: collection.groups,
     items: collection.items.map(({ id, groupId, title, nickname, personLabel, gender, tags, identity, summary, source, personRef }) => ({
       id, groupId, title, nickname, personLabel, gender: gender ?? "unknown", tags: tags ?? [], identity, summary, sourceRef: source.ref,
       ...(personRef && { personRef }),
@@ -128,8 +131,8 @@ export function experienceOutline(collection: ExperienceCollection) {
   };
 }
 
-export function experienceContext(collection: ExperienceCollection) {
-  return "当前画布（人物详情、来源、Thought 分支和实验配置按需 read_experiences）\n" + JSON.stringify(experienceOutline(collection));
+export function experienceContext(collection: ExperienceCollection, title: string) {
+  return "当前画布（人物详情、来源、Thought 分支和实验配置按需 read_experiences）\n" + JSON.stringify(experienceOutline(collection, title));
 }
 
 function text(value: unknown) { return typeof value === "string" ? value.trim() : ""; }
@@ -187,7 +190,7 @@ export function callExperienceTool(name: string, conversation: Conversation, inp
   if (!collection) throw new ApiError(400, "experiences_missing", "当前研究不是人物经历模式。");
   if (name === "offer_continuation") return offerContinuation(collection, input ?? {}, run);
   if (name === "read_experiences") {
-    if (input?.ids === undefined) return experienceOutline(collection);
+    if (input?.ids === undefined) return experienceOutline(collection, conversation.title);
     if (!Array.isArray(input.ids) || !input.ids.every((id) => typeof id === "string")) {
       throw new ApiError(400, "invalid_input", "ids 需要是画布卡片 ID 数组。");
     }
@@ -220,6 +223,20 @@ export function callExperienceTool(name: string, conversation: Conversation, inp
     const message = error instanceof ApiError ? error.message : "卡片格式无效。";
     warnings.push(change.label + "：" + message);
     changes.push({ ...change, status: "skipped", message });
+  }
+
+  if (input?.title !== undefined) {
+    const title = text(input.title);
+    if (!title || Array.from(title).length > maxExplorationTitleLength || /[\r\n\u2028\u2029]/.test(title)) {
+      skip({ kind: "title", operation: "add", label: "探索标题" },
+        new ApiError(400, "invalid_exploration_title", `标题需要是最多 ${maxExplorationTitleLength} 个字的一行短话。`));
+    } else if (!conversation.title) {
+      conversation.title = title;
+      changes.push({ kind: "title", operation: "add", status: "success", label: title });
+    } else if (title !== conversation.title) {
+      skip({ kind: "title", operation: "add", label: title },
+        new ApiError(409, "exploration_title_exists", "探索已有标题，可在探索记录中重命名。"));
+    }
   }
 
   function linkLayoutRef(kind: ExperienceBlockKind, ref: unknown, id: string) {

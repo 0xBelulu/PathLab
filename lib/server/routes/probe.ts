@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { runProbe } from "@/lib/server/agent/run";
 import {
-  assertIdle, createConversation, type ActiveRun,
+  assertIdle, createConversation, summarize, type ActiveRun,
 } from "@/lib/server/agent/conversations";
 import { ConversationStore } from "../agent/conversation-store";
 import { recordProbe } from "../agent/probe-recording";
@@ -85,7 +85,7 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
     mode === "simulation" || mode === "experiences" ? mode : undefined);
   const focusId = typeof nodeId === "string" ? nodeId : undefined;
   recordSubmission();
-  const context = conversation.experiences ? experienceContext(conversation.experiences)
+  const context = conversation.experiences ? experienceContext(conversation.experiences, conversation.title)
     : conversation.simulation ? mainContext(conversation.simulation, focusId) : "";
   const origin = continuation && input !== continuation.request ? "\n\n发起这条补充的画布邀请\n" + continuation.invitation : "";
   const modelText = context ? input + origin + "\n\n本轮工作台状态\n" + context : input;
@@ -195,7 +195,9 @@ export async function POST(request: Request, waitUntil?: (task: Promise<void>) =
           try {
             send(started);
             if (conversation.simulation) await emit({ type: "simulation.update", simulation: snapshot(conversation.simulation) });
-            if (conversation.experiences) await emit({ type: "experiences.update", experiences: conversation.experiences });
+            if (conversation.experiences) await emit({
+              type: "experiences.update", experiences: conversation.experiences, conversation: summarize(conversation),
+            });
             const status = await runProbe(conversation, run, settings, emit, signal,
               flush, () => store.active(conversation.id), emit, payload.streamDetails === true ? send : undefined);
             signal.throwIfAborted();

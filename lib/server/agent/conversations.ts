@@ -7,7 +7,7 @@ import {
 import { ApiError } from "../http";
 import { newSimulation, snapshot, type Simulation } from "./simulation";
 import { newExperiences } from "./experiences";
-import type { ExperienceCollection } from "@/lib/experiences";
+import { newExplorationTitle, type ExperienceCollection } from "@/lib/experiences";
 
 export type ToolCall = {
   id: string;
@@ -55,7 +55,7 @@ export function assertIdle(conversation: Conversation) {
 
 export function createConversation(session: string, id: string, idea: string, mode?: "simulation" | "experiences"): Conversation {
   return {
-    id, session, updatedAt: Date.now(), revision: 0, title: defaultResearchTitle(idea), busy: false,
+    id, session, updatedAt: Date.now(), revision: 0, title: mode === "experiences" ? "" : defaultResearchTitle(idea), busy: false,
     turns: [], history: [], canvas: emptyCanvas(idea), sources: new Map(),
     ...(mode === "simulation" && { simulation: newSimulation(idea) }),
     ...(mode === "experiences" && { experiences: newExperiences(idea) }),
@@ -64,7 +64,7 @@ export function createConversation(session: string, id: string, idea: string, mo
 
 export function summarize(conversation: Conversation): ConversationSummary {
   const { id, title, updatedAt, revision, busy, run } = conversation;
-  return { id, title, updatedAt, revision, status: busy ? "running" : run?.waiting ? "waiting" : "ready" };
+  return { id, title: title || newExplorationTitle, updatedAt, revision, status: busy ? "running" : run?.waiting ? "waiting" : "ready" };
 }
 
 export function conversationDetail(conversation: Conversation, activeRunId?: string): ConversationDetail {

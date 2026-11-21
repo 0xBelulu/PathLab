@@ -53,6 +53,8 @@ npm.cmd run dev -- --ip 127.0.0.1
 
 Agent 按用户的意图选择探索方式。开放性话题可以先写一张 Thought 观点专栏，由用户决定往哪里聊。亲历能提供新视角时可以检索。画布问题用来核实会改变方向的事实、限制或偏好，实验用来亲手试一种设定。展开分支、勾选和试调参数留在本地，侧栏消息和明确提交的内容才进入 Agent 上下文。
 
+Agent 第一次写画布时一并生成简短的探索标题，画布抬头和「探索记录」使用同一个名字。生成前显示「新探索」，原始问题可以在「从你的问题出发」展开查看。之后可在「探索记录」重命名，画布抬头同步更新。
+
 选择查找亲历时，一次模型调用可以发起多条并行搜索，每条最多取 8 条。DeepSeek 的流式调用在连续 60 秒没有模型输出时中止，思考、正文或工具参数继续到达时重新计时。主 Agent 可以持续运行到本轮结束。Agent 先阅读一批候选亲历，再从实际材料中选出明显不同的类别。首屏以 3–5 类为目标，材料少时少展示。每类有 1–3 位当事人，优先保留有补充细节或不同后续的人；每段经历只出现在一个类别。
 
 经历类别直接作为明信片排在探索画布里。每张是一句日常话、人数和本组人物的线描小头像，例如「去了外地，但每周见面」。卡片底部的入口随人数显示「Ta走过的路」或「Ta们走过的路」。鼠标悬停或键盘聚焦类别卡时，卡片轻抬、底部箭头微移，头像区原位显示最多两条人物线索；触屏按住类别卡也会先显示线索，松开后的点按进入分类页。选择类别会在工作台主区进入独立的分类页，陈列该类的人物明信片。
@@ -63,10 +65,11 @@ Agent 按用户的意图选择探索方式。开放性话题可以先写一张 T
 
 打开探索记录时先显示已保存的结果。有录制的探索可从画布右上角进入「任务回放」，按顺序查看消息、已提交的问答和实验分享、Agent 响应、画布状态更新及主动停止。每轮按原节奏播放，轮次之间最多等待 600 毫秒。展开时拖动标题，收起时拖动回放按钮，均可移动控件，松手后贴着右缘（约 160px 内）停靠的随侧栏开合移动，其余位置固定不动。拖动进度条并松开即可跳转。收起控件会保留播放状态，退出后返回保存的结果。首次联网读取后，可在同一浏览器离线回放。
 
-`read_experiences({})` 返回类别列表、人物大纲、问答、Thought 标题及已提交的回应、实验标题、继续邀请、已保存的阅读顺序 `order` 和画布版本。人物的 `groupId` 指向所属类别，每项画布内容都有稳定 ID。传 `ids` 可读取指定卡片的完整内容及人物来源材料，未命中项通过 `missing` 返回。后续对话会附上画布大纲。
+`read_experiences({})` 返回探索标题 `title`（未命名时为 `null`）、类别列表、人物大纲、问答、Thought 标题及已提交的回应、实验标题、继续邀请、已保存的阅读顺序 `order` 和画布版本。人物的 `groupId` 指向所属类别，每项画布内容都有稳定 ID。传 `ids` 可读取指定卡片的完整内容及人物来源材料，未命中项通过 `missing` 返回。后续对话会附上画布大纲。
 
 `edit_experiences` 支持一起提交多种改动。
 
+- `title` 为整条探索命名，填写一行不超过 20 字的短标题。Agent 只为未命名的探索设置标题。
 - `groups` 按类别提交人物。例如 `{"groups":[{"title":"去了外地，但每周见面","people":[人物对象]}]}`。新类别至少有一张成功写入的人物卡才会保存。对已有类别传 `id`，并按需传 `title` 改名、传 `people` 补人；同名提交复用已有类别。
 - 新人物对象包含 `sourceRef`、`title`、`nickname`、`personLabel`、`tags`、`summary`、`relevance` 和非空的 `sections:[{heading,text}]`。可选字段有 `gender` 和 `identity`。标签最多三个，未知性别归一为 `unknown`。同一篇材料明确写了多位当事人时，额外的人可以用同一 `sourceRef` 和不同的 `personRef` 分别保存。`personRef` 是最多 80 字的来源内标记，同一类别重试沿用原标记（或继续省略）会保留原人物 ID。
 - `update` 按人物 `id` 局部修改。给出目标类别的 `groupId` 可以移动人物，每类最多三人。
@@ -214,7 +217,7 @@ npm.cmd run smoke
 
 `card_progress` 在类别预览变化时可带 `paths`，按工具 `index` 替换该工具的画布草稿快照。类别包含零基 `index`、可选的 `id` 与 `title`，以及 `people`。人物草稿带零基 `index` 和已写完的 `sourceRef`、`personRef`、`nickname`、`personLabel`、`gender`。`complete` 在整个人物对象闭合时变为 `true`。空数组清除草稿，省略时保留原预览。画布仅将 `experiences.update` 视为已保存的结果。
 
-经历模式返回 `experiences.update`，其 `experiences` 为 `{query,revision,groups,items,questions?,experiments?,thoughts?,continuations?,order}`。`groups` 的每项为 `{id,title}`，`items` 的每项含稳定 `id`、所属 `groupId`、`title`、`nickname`、`personLabel`、`gender`、`tags`、`identity`、`summary`、`relevance`、`sections`、可选 `personRef` 和服务端绑定的 `source:{ref,title,author,url,excerpt}`。交互卡都带 `id` 与配置 `version`。提交后的问题带 `answer`，已继续的邀请带 `response`。`GET /api/conversations?id=…` 恢复同一份 `experiences`。画布更新独立保存在状态中，调用事件归档模型和工具的实际输入输出。
+经历模式返回 `experiences.update`，其中 `conversation` 是包含 `title` 和 `revision` 的会话摘要，`experiences` 为 `{query,revision,groups,items,questions?,experiments?,thoughts?,continuations?,order}`。`groups` 的每项为 `{id,title}`，`items` 的每项含稳定 `id`、所属 `groupId`、`title`、`nickname`、`personLabel`、`gender`、`tags`、`identity`、`summary`、`relevance`、`sections`、可选 `personRef` 和服务端绑定的 `source:{ref,title,author,url,excerpt}`。交互卡都带 `id` 与配置 `version`。提交后的问题带 `answer`，已继续的邀请带 `response`。`GET /api/conversations?id=…` 恢复同一份 `experiences`。画布更新独立保存在状态中，调用事件归档模型和工具的实际输入输出。
 
 同一个 Pages 实例内，发往知乎的站内和全网搜索请求共用 400 毫秒的发送间隔。上一条请求还在等待响应时，下一条到点就可以发出。缓存命中直接返回，相同的进行中请求合并，已经取消的请求会退出等待；带 `Cache-Control: no-cache` 的刷新既绕过缓存，也不并入进行中的查询。
 

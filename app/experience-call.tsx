@@ -9,7 +9,7 @@ const fieldNames: Record<string, string> = {
   description: "玩法说明", inputs: "输入", outputs: "反馈", question: "题干", type: "作答方式", options: "选项", order: "阅读顺序",
   intro: "引子", branches: "思想分支",
 };
-const kindNames = { group: "类别", question: "问题", experiment: "实验", thought: "Thought", section: "分段", layout: "布局" };
+const kindNames = { title: "探索标题", group: "类别", question: "问题", experiment: "实验", thought: "Thought", section: "分段", layout: "布局" };
 type ChangeRow = Omit<ExperienceChange, "status"> & {
   status: ExperienceChange["status"] | "pending" | "unknown" | "failed";
   count?: number;
@@ -54,6 +54,7 @@ function changeRows(call: ToolCall, ended: boolean): ChangeRow[] {
     });
   }
   const status = call.error ? "failed" : call.durationMs === undefined && !ended ? "pending" : "unknown";
+  const title: ChangeRow[] = typeof input?.title === "string" ? [{ kind: "title", operation: "add", status, label: input.title }] : [];
   const groups: ChangeRow[] = list(input?.groups).flatMap((raw) => {
     const group = record(raw);
     return [{ kind: "group" as const, operation: group?.id ? "update" as const : "add" as const, status, label: text(group?.title) || "类别卡" },
@@ -75,7 +76,7 @@ function changeRows(call: ToolCall, ended: boolean): ChangeRow[] {
     return { kind: "thought", operation: value?.id ? "update" : "add", status, label: text(value?.title) || "Thought" };
   });
   const layout: ChangeRow[] = input?.layout === undefined ? [] : [{ kind: "layout", operation: "update", status, label: "画布编排" }];
-  return groups.concat(questions, experiments, thoughts, layout, (["add", "update", "remove"] as const).flatMap((operation) => list(input?.[operation]).map((raw, index) => {
+  return title.concat(groups, questions, experiments, thoughts, layout, (["add", "update", "remove"] as const).flatMap((operation) => list(input?.[operation]).map((raw, index) => {
     const value = record(raw);
     return { operation, status, label: text(value?.nickname) || text(value?.personLabel) || text(value?.title) ||
       (operation === "remove" ? "待删除的内容" : `第 ${index + 1} 张待${actions[operation]}卡片`) };
@@ -127,7 +128,10 @@ export function ExperienceToolPreview({ call, ended }: { call: ToolCall; ended: 
     return [
       ...(Object.keys(kindNames) as (keyof typeof kindNames)[]).flatMap((kind) => {
         const total = completed.filter((row) => row.kind === kind).length;
-        return total ? [kind === "layout" ? "已调整排版" : `${actions[operation]} ${total} ${kindNames[kind]}`] : [];
+        if (!total) return [];
+        if (kind === "layout") return ["已调整排版"];
+        if (kind === "title") return ["已设置探索标题"];
+        return [`${actions[operation]} ${total} ${kindNames[kind]}`];
       }),
       ...(count ? [`${actions[operation]} ${count} 张`] : []),
     ];

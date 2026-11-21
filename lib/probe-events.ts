@@ -55,7 +55,7 @@ export type ProbeEvent =
   | { type: "tool.finish"; id: string; output?: unknown; error?: ProbeError; durationMs: number }
   | { type: "canvas.update"; canvas: ResearchCanvas }
   | { type: "simulation.update"; simulation: SimulationView }
-  | { type: "experiences.update"; experiences: ExperienceCollection }
+  | { type: "experiences.update"; experiences: ExperienceCollection; conversation?: ConversationSummary }
   | ({ type: "run.waiting"; elapsedMs?: number } & PendingQuestions)
   | { type: "run.end"; elapsedMs?: number }
   | { type: "run.stopped"; elapsedMs?: number }

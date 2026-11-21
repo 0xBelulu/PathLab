@@ -1,3 +1,4 @@
+import { newExplorationTitle } from "@/lib/experiences";
 import type { ConversationSummary, ProbeEvent } from "@/lib/probe-events";
 import type { ProbeReplay, RecordedProbe } from "@/lib/probe-replay";
 import type { Database, Statement } from "../environment";
@@ -54,7 +55,7 @@ function running(row: Row) {
 
 function summary(row: Row): ConversationSummary {
   return {
-    id: row.id, title: row.title, updatedAt: row.updated_at, revision: row.revision,
+    id: row.id, title: row.title || newExplorationTitle, updatedAt: row.updated_at, revision: row.revision,
     status: running(row) ? "running" : row.waiting ? "waiting" : "ready",
   };
 }
@@ -245,7 +246,7 @@ export class ConversationStore {
 
   async save(conversation: Conversation, waiting: ActiveRun | undefined, finished: boolean) {
     if (!this.lease) throw new ApiError(409, "operation_interrupted", "操作已停止或超时。");
-    const { id, history, turns } = conversation;
+    const { id, title, history, turns } = conversation;
     const next = new Map<string, string>();
     next.set("state:0", serializeState(conversation, waiting));
     history.forEach(({ message, events }, turnIndex) => {
@@ -262,9 +263,9 @@ export class ConversationStore {
     const now = Date.now();
     const guard = "EXISTS (SELECT 1 FROM conversations WHERE id = ? AND owner = ? AND commit_id = ?)";
     const changes = [this.db.prepare(`UPDATE conversations SET revision = revision + 1,
-      updated_at = ?, waiting = ?, active_run = ?, lease_until = ?, commit_id = ?
+      title = ?, updated_at = ?, waiting = ?, active_run = ?, lease_until = ?, commit_id = ?
       WHERE id = ? AND owner = ? AND active_run = ? AND lease_until > ?`)
-      .bind(now, waiting?.waiting && !waiting.waiting.answers ? 1 : 0, finished ? null : this.lease, finished ? null : now + leaseMs,
+      .bind(title, now, waiting?.waiting && !waiting.waiting.answers ? 1 : 0, finished ? null : this.lease, finished ? null : now + leaseMs,
         token, id, this.owner, this.lease, now)];
     for (const key of new Set([...this.parts.keys(), ...next.keys()])) {
       const body = next.get(key);
