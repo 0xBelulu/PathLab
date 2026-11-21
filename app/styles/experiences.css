@@ -57,10 +57,15 @@ h2.canvas-section-break {
   color: var(--paper-pencil);
   font-size: .76rem;
 }
+.canvas-question, .canvas-thought, .group-postcard {
+  background:
+    linear-gradient(color-mix(in srgb, var(--card-paper) 87.5%, transparent) 0 100%),
+    var(--paper-grain) var(--card-paper);
+}
 .canvas-question {
+  --card-paper: #fcf5e8;
   position: relative;
   scroll-margin: 16px;
-  background: linear-gradient(#fcf5e8df, #fcf5e8df), var(--paper-grain) #fcf5e8;
   box-shadow: var(--paper-shadow-rest);
 }
 .canvas-question::before {
@@ -125,13 +130,12 @@ h2.canvas-section-break {
 .canvas-question-message { padding-inline-start: 12px; border-inline-start: 2px solid #71836c; white-space: pre-wrap; }
 
 .canvas-thought {
+  --card-paper: #fbf1df;
   --thought-rust: #874a37;
   --thought-green: #47614b;
   --thought-muted: #6d5b4e;
   container: thought / inline-size;
   padding: clamp(17px, 2.7cqw, 31px);
-  border: 0;
-  background: linear-gradient(110deg, #fff8ebed, #f7eedee8 56%, #f1e5d2e8), var(--paper-grain) #fbf1df;
   box-shadow: var(--paper-shadow-rest);
 }
 .thought-layout { display: grid; align-items: start; gap: clamp(17px, 3cqw, 32px); }
@@ -573,7 +577,6 @@ button.conversation-question-head:hover { background: var(--paper-sunken); }
   padding: 0;
   border: 1px solid var(--card-edge);
   border-radius: 4px;
-  background: linear-gradient(145deg, var(--card-paper), color-mix(in srgb, var(--card-paper), #fff 38%));
   color: var(--ink);
   font-weight: 400;
   text-align: left;
@@ -594,7 +597,10 @@ button.conversation-question-head:hover { background: var(--paper-sunken); }
   --card-tilt: -.25deg;
 }
 .person-postcard:nth-child(4n), .group-postcard[data-tilt="left"] { --card-tilt: -.45deg; }
-.postcard::after {
+.person-postcard {
+  background: linear-gradient(145deg, var(--card-paper), color-mix(in srgb, var(--card-paper), #fff 38%));
+}
+.person-postcard::after {
   content: "";
   position: absolute;
   inset: 6px;
@@ -603,10 +609,12 @@ button.conversation-question-head:hover { background: var(--paper-sunken); }
   pointer-events: none;
 }
 .postcard:hover:not(:disabled), .postcard:focus-visible {
-  background: linear-gradient(145deg, color-mix(in srgb, var(--card-paper), #fff 18%), color-mix(in srgb, var(--card-paper), #fff 45%));
   box-shadow: var(--paper-shadow-lift);
 }
-.person-postcard:hover:not(:disabled), .person-postcard:focus-visible { transform: translateY(-3px) rotate(0); }
+.person-postcard:hover:not(:disabled), .person-postcard:focus-visible {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--card-paper), #fff 18%), color-mix(in srgb, var(--card-paper), #fff 45%));
+  transform: translateY(-3px) rotate(0);
+}
 .person-postcard:active:not(:disabled) { transform: translateY(0) rotate(0); }
 .postcard:focus-visible { outline-offset: 4px; }
 .postcard[data-draft-entry] {
@@ -617,7 +625,7 @@ button.conversation-question-head:hover { background: var(--paper-sunken); }
 @keyframes canvas-card-arrive {
   from { opacity: 0; transform: translateY(9px) rotate(calc(var(--card-tilt) - .8deg)) scale(.98); }
 }
-.group-postcard { z-index: 0; min-height: clamp(192px, 23cqw, 236px); overflow: visible; }
+.group-postcard { z-index: 0; min-height: clamp(192px, 23cqw, 236px); overflow: visible; border-radius: 2px; }
 .group-postcard:active:not(:disabled) { transform: rotate(var(--card-tilt)); }
 .group-card-body {
   display: flex;
@@ -750,11 +758,11 @@ button.conversation-question-head:hover { background: var(--paper-sunken); }
   min-height: 46px;
   padding: 8px clamp(16px, 2.5cqw, 24px);
   border-top: 1px solid var(--card-edge);
-  background: #ffffff24;
   color: var(--card-ink);
   font-size: 11px;
   font-weight: 500;
 }
+.person-postcard .postcard-footer { background: #ffffff24; }
 .person-postcard .postcard-footer svg { transition: transform .2s var(--ease-out); }
 .person-postcard:is(:hover, :focus-visible) .postcard-footer svg { transform: translateX(3px); }
 .group-card-count, .group-card-link { white-space: nowrap; }
