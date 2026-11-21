@@ -23,6 +23,7 @@ export type ThoughtBranch = { id: string; label: string } & (
 
 export const thoughtNoteLimit = 500;
 export type ThoughtResponse = { choices: string[]; note?: string };
+export type SubmittedThoughtBranch = { id: string; label: string; children?: SubmittedThoughtBranch[] };
 export type CanvasThought = {
   id: string;
   version: number;
@@ -35,16 +36,15 @@ export type CanvasThought = {
 export function thoughtSelection(branches: ThoughtBranch[], selected: ReadonlySet<string>) {
   const choices: string[] = [];
   const paths: string[][] = [];
-  function visit(branch: ThoughtBranch, parent: string[]) {
-    if (!selected.has(branch.id)) return;
+  function visit(branch: ThoughtBranch, parent: string[]): SubmittedThoughtBranch {
     choices.push(branch.id);
     const path = [...parent, branch.label];
-    const children = branch.children?.filter(({ id }) => selected.has(id));
-    if (children?.length) for (const child of children) visit(child, path);
-    else paths.push(path);
+    const children = branch.children?.filter(({ id }) => selected.has(id)).map((child) => visit(child, path));
+    if (!children?.length) paths.push(path);
+    return { id: branch.id, label: branch.label, ...(children?.length && { children }) };
   }
-  for (const branch of branches) visit(branch, []);
-  return { choices, paths };
+  const selectedBranches = branches.filter(({ id }) => selected.has(id)).map((branch) => visit(branch, []));
+  return { choices, paths, branches: selectedBranches };
 }
 
 export type ExperimentInput = { id: string; label: string; initial: number } & (
@@ -77,6 +77,18 @@ export type CanvasAction = { id: string; version: number } & (
   | { type: "continue_exploration"; text?: string }
   | ({ type: "respond_thought" } & ThoughtResponse)
   | { type: "share_experiment"; values: Record<string, number> }
+);
+
+export type CanvasSubmission = { id: string; version: number } & (
+  | { type: "thought"; title: string; branches: SubmittedThoughtBranch[]; note?: string }
+  | { type: "question"; question: string; questionType: CanvasQuestion["type"]; answer: NonNullable<QuestionAnswer> }
+  | { type: "continuation"; invitation: string; response: string; accepted: boolean }
+  | {
+    type: "experiment";
+    title: string;
+    settings: { id: string; label: string; value: string }[];
+    results: (Pick<ExperimentOutput, "id" | "label" | "unit" | "meterMax"> & { value: number | null; feedback?: string })[];
+  }
 );
 
 export type QuestionDraft = { choices: string[]; custom: string };

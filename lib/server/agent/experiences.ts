@@ -5,7 +5,7 @@ import { experienceGender, experienceName, type Experience, type ExperienceBlock
 import { ApiError, asRecord } from "../http";
 import { experimentEditSchema, parseExperiment, questionEditSchema, saveCanvasQuestion } from "./canvas-interactions";
 import { offerContinuation, offerContinuationTool } from "./continuations";
-import type { Conversation } from "./conversations";
+import type { ActiveRun, Conversation } from "./conversations";
 import { experienceLayoutSchema, layoutRefSchema, placeExperienceBlocks, syncExperienceOrder, validLayoutRef } from "./experience-layout";
 import { saveCanvasThought, thoughtEditSchema } from "./thoughts";
 
@@ -178,10 +178,10 @@ function parseExperience(conversation: Conversation, value: Record<string, unkno
   };
 }
 
-export function callExperienceTool(name: string, conversation: Conversation, input?: Record<string, unknown>) {
+export function callExperienceTool(name: string, conversation: Conversation, input?: Record<string, unknown>, run?: ActiveRun) {
   const collection = conversation.experiences;
   if (!collection) throw new ApiError(400, "experiences_missing", "当前研究不是人物经历模式。");
-  if (name === "offer_continuation") return offerContinuation(collection, input ?? {});
+  if (name === "offer_continuation") return offerContinuation(collection, input ?? {}, run);
   if (name === "read_experiences") {
     if (input?.ids === undefined) return experienceOutline(collection);
     if (!Array.isArray(input.ids) || !input.ids.every((id) => typeof id === "string")) {

@@ -451,6 +451,28 @@ button.conversation-question-head:hover { background: var(--paper-sunken); }
 .conversation-question .cq-sync[data-active="true"] { color: var(--sage); }
 .conversation-question .cq-sync[data-active="true"]::before { background: var(--sage); }
 .conversation-question .cq-answer { margin-top: 7px; color: var(--ink-soft); font-size: 12.5px; line-height: 1.7; white-space: pre-wrap; }
+.conversation-question-receipt {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper-raised);
+  color: var(--ink-soft);
+  font-size: .79rem;
+  overflow-wrap: anywhere;
+}
+.conversation-question-receipt span:last-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--sage);
+  white-space: nowrap;
+}
 .canvas-experiment {
   container-type: inline-size;
   background:

@@ -8,8 +8,9 @@ import {
 import { Reveal } from "./disclosure";
 import { Icon } from "./icons";
 
-export function ConversationQuestion({ question, draft, onDraftChange, submitting, disabled, error, onSubmit }: {
+export function ConversationQuestion({ question, answeredInConversation, draft, onDraftChange, submitting, disabled, error, onSubmit }: {
   question: CanvasQuestion;
+  answeredInConversation: boolean;
   draft: QuestionDraft;
   onDraftChange: (draft: QuestionDraft) => void;
   submitting: boolean;
@@ -26,6 +27,13 @@ export function ConversationQuestion({ question, draft, onDraftChange, submittin
     event.preventDefault();
     if (!canSubmit) return;
     onSubmit({ type: "answer", id: question.id, version: question.version, answer });
+  }
+
+  if (answeredInConversation) {
+    return <div className="conversation-question-receipt">
+      <span>{question.question}</span>
+      <span><Icon name="check" size={13} />已回答</span>
+    </div>;
   }
 
   if (question.answer !== undefined) {

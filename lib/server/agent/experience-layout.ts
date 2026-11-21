@@ -19,7 +19,7 @@ export const experienceLayoutSchema = {
   properties: {
     place: { type: "array", minItems: 1, items: { anyOf: [
       { type: "string", pattern: blockRefPattern,
-        description: "用 question:<id>、path:<id>、experiment:<id>、thought:<id> 或 continuation:<id> 引用卡片。id 可以是本次写入的 ref。待回应的继续卡排在最后。" },
+        description: "用 question:<id>、path:<id>、experiment:<id>、thought:<id> 或 continuation:<id> 引用卡片。id 可以是本次写入的 ref。" },
       { type: "object", required: ["section"], additionalProperties: false, properties: {
         section: { type: "string", maxLength: maxSectionTitleLength,
           description: "在两张卡之间另起一段。留空字符串只留分隔；有必要时写短标题。" },
@@ -60,11 +60,8 @@ export function syncExperienceOrder(collection: ExperienceCollection, entries: E
     ...(collection.thoughts ?? []).map(({ id }) => `thought:${id}` as const),
     ...(collection.continuations ?? []).map(({ id }) => `continuation:${id}` as const),
   ]);
-  const pending = collection.continuations?.find(({ response }) => response === undefined);
-  const tail = pending && (`continuation:${pending.id}` as const);
-  if (tail) available.delete(tail);
   const order = entries.filter((entry) => typeof entry !== "string" || available.delete(entry));
-  return [...pruneEmptySections(order), ...available, ...(tail ? [tail] : [])];
+  return [...pruneEmptySections(order), ...available];
 }
 
 const layoutHelp = "请用 layout.place 按顺序列出卡片，例如 [\"question:care\", \"path:nearby\"]。";

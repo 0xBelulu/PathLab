@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   evaluateExperiment, experimentOperations, formatExperimentValue, formatQuestionAnswer, initialExperimentValues,
-  validExperimentValue, type CanvasExperiment, type CanvasQuestion, type ExperimentInput, type ExperimentOutput,
+  validExperimentValue, type CanvasExperiment, type CanvasQuestion, type CanvasSubmission, type ExperimentInput, type ExperimentOutput,
 } from "@/lib/canvas-interactions";
 import type { ExperienceCollection } from "@/lib/experiences";
 import { ApiError, asRecord, requiredText } from "../http";
@@ -203,7 +203,11 @@ export function resolveCanvasAction(collection: ExperienceCollection | undefined
     }
     const answer = validateQuestionAnswers({ [question.id]: action.answer }, [question])[question.id];
     if (answer == null) throw new ApiError(400, "invalid_answers", "请先填写答案再提交。");
-    return { question, answer, message: `画布问答｜${question.question}\n我的回答：${formatQuestionAnswer(answer)}` };
+    const canvasSubmission = {
+      type: "question", id: question.id, version: question.version, question: question.question, questionType: question.type, answer,
+    } satisfies CanvasSubmission;
+    const message = `画布问答｜${question.question}\n我的回答：${formatQuestionAnswer(answer)}`;
+    return { question, answer, message, canvasSubmission };
   }
   if (action.type === "respond_thought") return resolveThoughtResponse(collection, action);
   if (action.type === "continue_exploration") return resolveContinuation(collection, action);
@@ -221,10 +225,18 @@ export function resolveCanvasAction(collection: ExperienceCollection | undefined
     if (!validExperimentValue(input, value)) throw new ApiError(400, "invalid_experiment_values", input.label + "的值不在可选范围内。");
     return [input, value] as const;
   });
-  const settings = validated.map(([input, value]) => input.label + "：" + (input.kind === "choice"
-    ? input.options.find((option) => option.value === value)?.label : formatExperimentValue(value, input.unit)));
+  const settings = validated.map(([input, value]) => ({
+    id: input.id, label: input.label, value: input.kind === "choice"
+      ? input.options.find((option) => option.value === value)!.label : formatExperimentValue(value, input.unit),
+  }));
   const results = evaluateExperiment(experiment, Object.fromEntries(validated.map(([input, value]) => [input.id, value])))
-    .map(({ output, value, feedback }) => output.label + "：" + (value === null ? "无法计算" : formatExperimentValue(value, output.unit)) +
-      (feedback ? "（" + feedback + "）" : ""));
-  return { message: [`分享实验｜${experiment.title}`, "我的设置：" + settings.join("；"), "实验结果：" + results.join("；")].join("\n") };
+    .map(({ output: { id, label, unit, meterMax }, value, feedback }) => ({ id, label, unit, meterMax, value, feedback }));
+  const canvasSubmission = {
+    type: "experiment", id: experiment.id, version: experiment.version, title: experiment.title, settings, results,
+  } satisfies CanvasSubmission;
+  const settingText = settings.map(({ label, value }) => `${label}：${value}`).join("；");
+  const resultText = results.map(({ label, value, unit, feedback }) =>
+    `${label}：${value === null ? "无法计算" : formatExperimentValue(value, unit)}${feedback ? `（${feedback}）` : ""}`).join("；");
+  const message = [`分享实验｜${experiment.title}`, "我的设置：" + settingText, "实验结果：" + resultText].join("\n");
+  return { message, canvasSubmission };
 }

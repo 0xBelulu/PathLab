@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { thoughtNoteLimit, thoughtSelection, type CanvasThought, type ThoughtBranch, type ThoughtResponse } from "@/lib/canvas-interactions";
+import {
+  thoughtNoteLimit, thoughtSelection, type CanvasSubmission, type CanvasThought, type ThoughtBranch, type ThoughtResponse,
+} from "@/lib/canvas-interactions";
 import type { ExperienceCollection } from "@/lib/experiences";
 import { ApiError, asRecord, requiredText } from "../http";
 import { layoutRefSchema } from "./experience-layout";
@@ -108,5 +110,9 @@ export function resolveThoughtResponse(collection: ExperienceCollection, action:
     ...(selection.paths.length ? ["我想继续聊：", ...selection.paths.map((path) => "· " + path.join(" → "))] : []),
     ...(text ? ["我的想法：" + text] : []),
   ].join("\n");
-  return { thought, thoughtResponse, message };
+  const canvasSubmission = {
+    type: "thought", id: thought.id, version: thought.version, title: thought.title,
+    branches: selection.branches, ...(text && { note: text }),
+  } satisfies CanvasSubmission;
+  return { thought, thoughtResponse, message, canvasSubmission };
 }

@@ -29,8 +29,11 @@ import { ModelDraftRows, ModelInlineCall, modelDraftActivity } from "./model-cal
 import { CallDisclosure, Disclosure } from "./disclosure";
 import { WorkspaceSidebar } from "./workspace-sidebar";
 import type { ExperienceCollection, ExperienceDraftPath } from "@/lib/experiences";
-import { confirmsContinuation, emptyQuestionDraft, questionDraftKey, type CanvasAction, type CanvasQuestion, type QuestionDraft } from "@/lib/canvas-interactions";
+import {
+  confirmsContinuation, emptyQuestionDraft, questionDraftKey, type CanvasAction, type CanvasQuestion, type CanvasSubmission, type QuestionDraft,
+} from "@/lib/canvas-interactions";
 import { ConversationQuestion } from "./conversation-question";
+import { CanvasSubmissionCard } from "./canvas-submission";
 
 const simulationRequestTimeoutMs = 210_000;
 
@@ -39,6 +42,7 @@ type SidebarView = "conversation" | "agent";
 type Turn = {
   id: number;
   message: string;
+  canvasSubmission?: CanvasSubmission;
   status: "running" | "waiting" | "done" | "stopped" | "error";
   elapsedMs?: number;
   error?: ProbeError;
@@ -58,7 +62,8 @@ type Action =
 function reduceTurn(turn: Turn, event: ProbeEvent): Turn {
   switch (event.type) {
     case "run.start":
-      return { ...turn, status: "running", waiting: undefined };
+      return { ...turn, status: "running", waiting: undefined,
+        ...(event.canvasSubmission && { canvasSubmission: event.canvasSubmission }) };
     case "run.error":
       return { ...turn, status: "error", elapsedMs: event.elapsedMs, waiting: undefined, error: event.error };
     case "run.end":
@@ -612,6 +617,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const localRun = useRef<{ controller: AbortController; conversationId?: string; runId?: string; stopRequested?: boolean; experiences: boolean } | null>(null);
   const follow = useRef(true);
   const latest = chat.turns.at(-1);
+  const answeredInConversation = useMemo(() => new Set(chat.turns.flatMap(({ canvasSubmission }) =>
+    canvasSubmission?.type === "question" ? [canvasSubmission.id] : [])), [chat.turns]);
   const visibleStreaming = replayView ? Boolean(replayView.streaming) : streaming;
   const activeModel = visibleStreaming && latest?.status === "running"
     ? latest.entries.findLast((entry): entry is ModelCall => entry.kind === "model" && entry.durationMs === undefined)
@@ -1196,7 +1203,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     const message = draft.trim();
     if (!message || !canSend || busy) return;
     setDraft("");
-    const continuation = !waiting && experiences?.continuations?.find(({ response }) => response === undefined);
+    const continuation = !waiting && experiences?.continuations?.findLast(({ response }) => response === undefined);
     if (continuation && confirmsContinuation(message)) {
       submitCanvasAction({ type: "continue_exploration", id: continuation.id, version: continuation.version });
       return;
@@ -1500,7 +1507,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                 return (
                   <section className="turn" key={turn.id} aria-label={`第 ${turnNumber} 轮对话`} aria-busy={turn.status === "running"}>
                     <span className="turn-index" aria-hidden="true">{String(turnNumber).padStart(2, "0")}</span>
-                    <p className="user-message">{turn.message}</p>
+                    {turn.canvasSubmission ? <CanvasSubmissionCard submission={turn.canvasSubmission} />
+                      : <p className="user-message">{turn.message}</p>}
                     <div className="response-flow">
                       {entries.length > 0 && <ConversationProcess showSummary={showSummary} elapsedMs={turn.elapsedMs}>
                         {entries}
@@ -1512,6 +1520,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                         if (!prompt) return <p key={key} className="assistant-message canvas-question-message">{question}</p>;
                         const submittedHere = !replayView && answerSubmitting && activeInteraction === prompt.id;
                         return <ConversationQuestion key={key} question={prompt}
+                          answeredInConversation={answeredInConversation.has(prompt.id)}
                           draft={questionDraftFor(prompt)} onDraftChange={(next) => updateQuestionDraft(prompt, next)}
                           submitting={submittedHere}
                           disabled={readOnly || !connected || busy}

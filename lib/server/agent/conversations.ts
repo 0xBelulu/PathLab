@@ -27,6 +27,7 @@ export type ActiveRun = Turn & {
   modelCalls: number;
   elapsedMs?: number;
   focusNodeId?: string;
+  offeredContinuationId?: string;
   toolBatch?: { modelId: string; results: ModelMessage[]; index: number; userMessages?: string[] };
   waiting?: { pending: PendingQuestions; callId: string; startedAt: number; answers?: QuestionAnswers; message?: string };
 };

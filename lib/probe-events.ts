@@ -1,3 +1,4 @@
+import type { CanvasSubmission } from "./canvas-interactions";
 import type { ModelSelection, ReasoningOption } from "./model-options";
 import type { SimulationView } from "./simulation";
 import type { ExperienceCollection, ExperienceDraftPath } from "./experiences";
@@ -45,7 +46,7 @@ export type ModelStreamEvent = {
 };
 
 export type ProbeEvent =
-  | { type: "run.start"; conversationId: string; runId?: string; message?: string }
+  | { type: "run.start"; conversationId: string; runId?: string; message?: string; canvasSubmission?: CanvasSubmission }
   | { type: "model.start"; id: string; model: string; input: unknown; reasoning?: ReasoningOption; role?: "main"; contextBytes?: ContextBytes }
   | { type: "model.finish"; id: string; output?: unknown; error?: ProbeError; durationMs: number; httpStatus?: number; finishReason?: string; cache?: { hit?: number; miss?: number } }
   | { type: "assistant.delta"; id: string; text: string }

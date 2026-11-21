@@ -276,7 +276,7 @@ async function callTool(call: ToolCall, modelId: string, conversation: Conversat
     const scope = simulation ? undefined : searchScope(name);
     let output: unknown;
     if (conversation.experiences && name !== "search_zhihu") {
-      output = callExperienceTool(name, conversation, fields);
+      output = callExperienceTool(name, conversation, fields, run);
     } else if (simulation && name !== "ask_user_questions") {
       output = callSimulationTool(name, simulation, fields);
     } else if (scope) {

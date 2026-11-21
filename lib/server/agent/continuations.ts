@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { confirmsContinuation, continuationTextLimit, type CanvasContinuation } from "@/lib/canvas-interactions";
+import { confirmsContinuation, continuationTextLimit, type CanvasContinuation, type CanvasSubmission } from "@/lib/canvas-interactions";
 import type { ExperienceCollection } from "@/lib/experiences";
 import { ApiError, requiredText } from "../http";
+import type { ActiveRun } from "./conversations";
 import { syncExperienceOrder } from "./experience-layout";
 
 const invitationLimit = 160;
@@ -21,18 +22,20 @@ export const offerContinuationTool = {
   },
 };
 
-export function offerContinuation(collection: ExperienceCollection, fields: Record<string, unknown>) {
+export function offerContinuation(collection: ExperienceCollection, fields: Record<string, unknown>,
+  run?: Pick<ActiveRun, "offeredContinuationId">) {
   const invitation = requiredText(fields.invitation, invitationLimit, "继续邀请");
   const request = requiredText(fields.request, continuationTextLimit, "继续请求");
-  const pending = collection.continuations?.find(({ response }) => response === undefined);
-  if (pending) {
-    if (pending.invitation === invitation && pending.request === request) return pending;
-    throw new ApiError(409, "continuation_already_offered", "本轮已留下继续邀请，请等待用户回应。");
+  if (run?.offeredContinuationId) {
+    const offered = collection.continuations?.find(({ id }) => id === run.offeredContinuationId);
+    if (offered?.invitation === invitation && offered.request === request) return offered;
+    throw new ApiError(409, "continuation_already_offered", "本轮已留下继续邀请。");
   }
   const continuation: CanvasContinuation = { id: randomUUID(), version: 1, invitation, request };
   (collection.continuations ??= []).push(continuation);
   collection.order = syncExperienceOrder(collection, collection.order ?? []);
   collection.revision += 1;
+  if (run) run.offeredContinuationId = continuation.id;
   return continuation;
 }
 
@@ -42,13 +45,11 @@ export function resolveContinuation(collection: ExperienceCollection, action: Re
     throw new ApiError(409, "continuation_stale", "这个继续邀请已处理或失效，请刷新画布。");
   }
   const custom = action.text === undefined ? undefined : requiredText(action.text, continuationTextLimit, "你的想法");
-  return { continuation, message: custom && !confirmsContinuation(custom) ? custom : continuation.request };
-}
-
-export function retirePendingContinuation(collection: ExperienceCollection) {
-  const remaining = collection.continuations?.filter(({ response }) => response !== undefined);
-  if (!remaining || remaining.length === collection.continuations?.length) return;
-  collection.continuations = remaining.length ? remaining : undefined;
-  collection.order = syncExperienceOrder(collection, collection.order ?? []);
-  collection.revision += 1;
+  const accepted = custom === undefined || confirmsContinuation(custom);
+  const message = accepted ? continuation.request : custom;
+  const canvasSubmission = {
+    type: "continuation", id: continuation.id, version: continuation.version, invitation: continuation.invitation,
+    response: message, accepted,
+  } satisfies CanvasSubmission;
+  return { continuation, message, canvasSubmission };
 }

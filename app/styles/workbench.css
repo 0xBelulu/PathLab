@@ -456,6 +456,78 @@
   overflow-wrap: anywhere;
   box-shadow: var(--shadow-xs);
 }
+.canvas-submission {
+  --submission-accent: var(--accent-deep);
+  align-self: flex-end;
+  width: max-content;
+  min-width: 0;
+  max-width: min(94%, 560px);
+  padding: 12px 15px;
+  border: 1px solid var(--line);
+  border-radius: 14px 14px 5px 14px;
+  background: var(--paper-sunken);
+  box-shadow: var(--shadow-xs);
+  overflow-wrap: anywhere;
+  font-size: .9rem;
+  line-height: 1.6;
+}
+.canvas-submission[data-kind="question"] { --submission-accent: var(--sage); }
+.canvas-submission[data-kind="experiment"] { --submission-accent: #785924; width: min(94%, 340px); }
+.canvas-submission[data-kind="continuation"] { --submission-accent: var(--ink-soft); }
+.canvas-submission .submitted-label {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--submission-accent);
+  font-size: .73rem;
+  font-weight: 650;
+}
+.canvas-submission h3 { color: var(--ink); font-size: .98rem; line-height: 1.45; }
+.canvas-submission ul { margin: 0; padding: 0; list-style: none; }
+.canvas-submission > .submitted-branches { display: grid; gap: 8px; margin-top: 8px; }
+.submitted-branches li:has(> ul) > span { color: var(--ink-faint); font-size: .82rem; }
+.submitted-branches .submitted-branches {
+  display: grid;
+  gap: 2px;
+  margin: 2px 0 0 3px;
+  padding-inline-start: 11px;
+  border-inline-start: 1px solid var(--line-strong);
+}
+.submitted-branches .submitted-branches > li { position: relative; }
+.submitted-branches .submitted-branches > li::before {
+  position: absolute;
+  inset: .8em auto auto -11px;
+  width: 6px;
+  border-top: 1px solid var(--line-strong);
+  content: "";
+}
+.canvas-submission .submitted-choices { display: grid; gap: 4px; margin-top: 8px; }
+.submitted-choices li { display: flex; align-items: baseline; gap: 7px; }
+.submitted-choices svg { flex: none; align-self: start; margin-top: 4px; color: var(--submission-accent); }
+.canvas-submission .submitted-text { margin-top: 6px; white-space: pre-wrap; }
+.submitted-branches + .submitted-text, .submitted-choices + .submitted-text {
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.canvas-submission .submitted-invitation { margin-top: 4px; color: var(--ink-faint); font-size: .79rem; }
+.canvas-submission .submitted-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 108px), 1fr));
+  gap: 8px 14px;
+  margin-top: 8px;
+}
+.submitted-results dt, .submitted-settings dt { color: var(--ink-faint); font-size: .79rem; }
+.submitted-results strong { font-size: 1.14rem; font-variant-numeric: tabular-nums; }
+.submitted-results meter { display: block; width: 100%; height: 8px; margin: 2px 0 3px; }
+.submitted-results p { color: var(--ink-soft); font-size: .77rem; }
+.canvas-submission .submitted-settings {
+  display: grid;
+  gap: 2px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  font-size: .81rem;
+}
+.submitted-settings > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 8px; }
 .response-flow { display: grid; gap: 14px; min-width: 0; }
 
 .assistant-message {

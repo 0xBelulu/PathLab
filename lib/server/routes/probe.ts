@@ -10,7 +10,6 @@ import { validateQuestionAnswers } from "@/lib/server/agent/tools";
 import { mainContext, snapshot } from "@/lib/server/agent/simulation";
 import { experienceContext } from "@/lib/server/agent/experiences";
 import { resolveCanvasAction } from "@/lib/server/agent/canvas-interactions";
-import { retirePendingContinuation } from "@/lib/server/agent/continuations";
 import { hasCanvasNode } from "@/lib/server/agent/canvas";
 import { ApiError, errorResponse, json, ndjson, readJson, requiredText } from "@/lib/server/http";
 import { limit } from "@/lib/server/rate-limit";
@@ -86,7 +85,6 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
     mode === "simulation" || mode === "experiences" ? mode : undefined);
   const focusId = typeof nodeId === "string" ? nodeId : undefined;
   recordSubmission();
-  if (conversation.experiences) retirePendingContinuation(conversation.experiences);
   const context = conversation.experiences ? experienceContext(conversation.experiences)
     : conversation.simulation ? mainContext(conversation.simulation, focusId) : "";
   const origin = continuation && input !== continuation.request ? "\n\n发起这条补充的画布邀请\n" + continuation.invitation : "";
@@ -98,7 +96,8 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
   const archive = { message: input, events: [] as ProbeEvent[] };
   conversation.history.push(archive);
   conversation.modelSelection = { modelId: settings.id, reasoningLevel: reasoning?.id ?? null };
-  return { conversation, run, settings, archive, submittedMessage: submission?.message };
+  const submitted = submission && { message: submission.message, canvasSubmission: submission.canvasSubmission };
+  return { conversation, run, settings, archive, submitted };
 }
 
 export async function POST(request: Request, waitUntil?: (task: Promise<void>) => void) {
@@ -109,7 +108,7 @@ export async function POST(request: Request, waitUntil?: (task: Promise<void>) =
     request.signal.throwIfAborted();
     const operationId = payload.operationId === undefined ? randomUUID() : requiredText(payload.operationId, 64, "操作 ID");
     const store = new ConversationStore(serverEnvironment().DB, session);
-    const { conversation, run, settings, archive, submittedMessage } = await prepareRun(session, store, payload, operationId);
+    const { conversation, run, settings, archive, submitted } = await prepareRun(session, store, payload, operationId);
     const runId = await store.claim(conversation, operationId);
     conversation.run = run;
     const stop = new AbortController();
@@ -117,8 +116,7 @@ export async function POST(request: Request, waitUntil?: (task: Promise<void>) =
     const signal = stop.signal;
     const encoder = new TextEncoder();
     const keepalive = encoder.encode("\n");
-    const started: ProbeEvent = { type: "run.start", conversationId: conversation.id, runId,
-      ...(submittedMessage && { message: submittedMessage }) };
+    const started: ProbeEvent = { type: "run.start", conversationId: conversation.id, runId, ...submitted };
     archive.events.push(started);
     try {
       await store.save(conversation, run, false);
