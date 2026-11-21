@@ -29,14 +29,15 @@ function branchSchema(child?: object) {
 
 export const thoughtEditSchema = {
   type: "object", required: ["title", "intro"], additionalProperties: false,
-  description: "写一张 Thought 观点专栏。可以只有主观点，有分支时可同时选择多条路径。修改未提交的 Thought 时给出 id 和完整内容。",
+  description: "写一张能打开话题的 Thought。一个角度用标题和引子就够。修改未提交的 Thought 时给出 id 和完整内容。",
   properties: {
     id: { ...string, description: "仅在修改未提交的卡片时使用正式 ID。新建时省略。" },
     ref: layoutRefSchema,
-    title: { ...string, maxLength: limits.title },
-    intro: { ...string, maxLength: limits.intro, description: "用一个具体的生活处境写出值得想一想的张力。" },
+    title: { ...string, maxLength: limits.title, description: "用一句短话点出这张卡想聊的事。" },
+    intro: { ...string, maxLength: limits.intro,
+      description: "引子默认写一句短话，只放一个值得想的点。从用户明确说过的处境出发，可以给一个具体的假设、观察或问题。标题负责点题，分支负责列出可以继续聊的方向。引子写到那个值得想的点就停。比如用户说想和朋友合租，但下班后想自己待一会儿。标题是「合租后的晚上」，引子可以写「住在一起以后，回了家能不能各忙各的？」" },
     branches: { type: "array", maxItems: maxSiblings, items: branchSchema(branchSchema(branchSchema())),
-      description: "可选的一级方向。选中节点后可展开它自己的追问和子选项。同一层可多选。" },
+      description: "有几个不同的方向值得聊时再加。每个方向用一个可并选的短语表达，措辞给用户留判断空间。追问和子选项应带来新的角度。用户可以多选、在任一层停下或只写自己的想法。" },
   },
 };
 

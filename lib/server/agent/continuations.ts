@@ -15,8 +15,8 @@ export const offerContinuationTool = {
     parameters: {
       type: "object", required: ["invitation", "request"], additionalProperties: false,
       properties: {
-        invitation: { type: "string", maxLength: invitationLimit, description: "给用户的一句具体邀请，说清继续会看到什么。" },
-        request: { type: "string", maxLength: continuationTextLimit, description: "接受时显示并发送给 Agent 的用户请求，与邀请承诺的范围一致。" },
+        invitation: { type: "string", maxLength: invitationLimit, description: "用一句具体的话说清继续会做什么、看到什么。比如「要不要找找第一次去跑团的人，看看他们是怎么跟别人搭上话的？」" },
+        request: { type: "string", maxLength: continuationTextLimit, description: "用用户的口吻写成可以直接执行的请求，范围与邀请一致。比如「找几段第一次参加跑团的亲历，看看他们是怎么跟别人搭上话的。」" },
       },
     },
   },

@@ -15,7 +15,7 @@ export const layoutRefSchema = {
 
 export const experienceLayoutSchema = {
   type: "object", required: ["place"], additionalProperties: false,
-  description: "可选。按阅读顺序放置指定卡片和分段，其他卡片保留相对顺序。省略时新卡按写入顺序追加。",
+  description: '卡片的先后会影响理解时，用 place 列出它们的阅读顺序，其他卡片保留相对顺序。比如先问排班，再放一周时间实验，同次给两张卡 ref "shift" 和 "week"，再传 place: ["question:shift", "experiment:week"]。省略 layout 时新卡按写入顺序追加。',
   properties: {
     place: { type: "array", minItems: 1, items: { anyOf: [
       { type: "string", pattern: blockRefPattern,

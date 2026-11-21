@@ -34,7 +34,6 @@ const modelBudget = 8;
 const experienceModelBudget = 20;
 const availableTools = [...searchTools, ...researchTools];
 const mainTools = [...researchTools.filter(({ function: fn }) => fn.name === "ask_user_questions"), ...simulationTools];
-const findingTools = [searchTools.find(({ function: fn }) => fn.name === "search_zhihu")!, ...experienceTools];
 
 type Emit = (event: ProbeEvent) => void | Promise<void>;
 type ModelStart = Extract<ProbeEvent, { type: "model.start" }>;
@@ -116,7 +115,7 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
     ...(mode !== "experiences" && { [tokenField]: profile.maxProbeTokens(reasoning?.id) }),
     ...profile.requestOptions(reasoning?.id),
     ...(mode !== "structured" && {
-      tools: mode === "experiences" ? findingTools : mode === "simulation" ? mainTools : canAsk ? availableTools
+      tools: mode === "experiences" ? experienceTools : mode === "simulation" ? mainTools : canAsk ? availableTools
         : availableTools.filter((tool) => tool.function.name !== "ask_user_questions"),
       tool_choice: toolsAvailable ? "auto" : "none",
     }),

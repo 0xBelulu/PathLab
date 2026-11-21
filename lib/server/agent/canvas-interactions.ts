@@ -21,7 +21,7 @@ export const questionEditSchema = {
   properties: {
     id: { ...string, description: "仅更新未答的问题时填写已保存的 ID。新建时省略，若需编排请用 ref。" },
     ref: layoutRefSchema,
-    question: { ...string, maxLength: 300 },
+    question: { ...string, maxLength: 300, description: "只问答案会改变下一步的事。比如用户要找周末能做的兼职，可以问「你周末最多能留几个小时？」" },
     type: { ...string, enum: ["text", "single_choice", "multiple_choice"] },
     options: { type: "array", minItems: 2, maxItems: 6, items: { ...string, maxLength: 120 } },
   },
@@ -29,12 +29,12 @@ export const questionEditSchema = {
 
 export const experimentEditSchema = {
   type: "object", additionalProperties: false,
-  description: "新增时提供标题、输入和输出；修改时传已有 id 以及变化的字段。完整替换传入的 inputs 或 outputs。界面和计算使用以下原语。",
+  description: "用少量可调条件帮用户看清一个实际取舍。比如想试午休够不够去一趟图书馆，调午休时长和往返时间，只显示「能在馆里待多久」。午休 60 分钟、往返 35 分钟，就剩 25 分钟。新增时提供标题、输入和输出。修改时传已有 id 和变动字段，传入的 inputs 或 outputs 会整组替换。",
   properties: {
     id: { ...string, description: "仅修改实验时填写已保存的 ID。新建时省略，若需编排请用 ref。" },
     ref: layoutRefSchema,
     title: { ...string, maxLength: 60 },
-    description: { ...string, maxLength: 280, description: "简短交代玩法和假设，尤其是数字的来由。空字符串清除说明。" },
+    description: { ...string, maxLength: 280, description: "用一两句交代调什么、能看到什么，以及需要知道的数字假设。空字符串清除说明。" },
     inputs: { type: "array", minItems: 1, maxItems: maxControls, items: {
       type: "object", additionalProperties: false, required: ["id", "label", "kind", "initial"],
       properties: {
@@ -45,9 +45,10 @@ export const experimentEditSchema = {
           type: "object", additionalProperties: false, required: ["label", "value"], properties: { label: string, value: number },
         } },
       },
-      description: "range 填 min、max、step。固定步长时让 initial 和 max 都能从 min 按步长到达，也可用 step:\"any\" 连续滑动。choice 填 options，initial 为某个选项的数值。",
+      description: "给用户少量熟悉的条件，用明确的单位和初始值。range 填 min、max、step。固定步长时让 initial 和 max 都能从 min 按步长到达，也可用 step:\"any\" 连续滑动。choice 填 options，initial 为某个选项的数值。",
     } },
-    outputs: { type: "array", minItems: 1, maxItems: maxControls, items: {
+    outputs: { type: "array", minItems: 1, maxItems: maxControls,
+      description: "每个结果回答一个不同的问题。同一个比例选一种好读的表示方式，每个结果用清楚的名称和单位。", items: {
       type: "object", additionalProperties: false, required: ["id", "label", "operation", "values"],
       properties: {
         id: string, label: string, unit: string,
