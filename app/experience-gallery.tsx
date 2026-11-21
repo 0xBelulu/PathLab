@@ -1,13 +1,13 @@
 "use client";
 
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { experienceName, experiencePersonKey, type Experience, type ExperienceBlockRef, type ExperienceCollection, type ExperienceDraftPath,
   type ExperienceDraftPerson, type ExperienceGender, type ExperienceGroup } from "@/lib/experiences";
 import type { CanvasQuestion, QuestionDraft } from "@/lib/canvas-interactions";
 import { CanvasContinuationCard, CanvasExperimentCard, CanvasQuestionCard, type CanvasInteractionProps } from "./canvas-interactions";
 import { CanvasThoughtCard } from "./canvas-thought";
 import { safeLink } from "./research-workspace";
-import { Icon } from "./icons";
+import { Icon, type IconName } from "./icons";
 
 export function experienceAvatar(sourceRef: string, gender?: ExperienceGender) {
   if (gender === "female") return "/avatars/line-bob.png";
@@ -238,11 +238,66 @@ function ExperienceDetail({ item, onBack, headingRef }: {
   </article>;
 }
 
+const canvasPreviews = [
+  { icon: "branch", title: "一个念头", description: "挑个角度，聊聊你怎么看。" },
+  { icon: "user", title: "别人的经历", description: "看看别人是怎么走过来的。" },
+  { icon: "spark", title: "小实验", description: "调一调条件，看看会怎么变。" },
+  { icon: "question", title: "一个问题", description: "补一句会影响走向的细节。" },
+  { icon: "arrow", title: "继续探索", description: "顺着你在意的地方再走一步。" },
+] satisfies { icon: IconName; title: string; description: string }[];
+const previewSlots = [0, 1, 2];
+
+function CanvasPreview({ preview, active }: { preview: typeof canvasPreviews[number]; active?: boolean }) {
+  return <div className="canvas-preview" data-active={active || undefined}>
+    <span className="canvas-preview-icon"><Icon name={preview.icon} size={17} /></span>
+    <div className="canvas-preview-copy"><h2>{preview.title}</h2><p>{preview.description}</p></div>
+  </div>;
+}
+
+function CanvasWaiting({ activity, paused }: { activity: string; paused?: boolean }) {
+  const [step, setStep] = useState(0);
+
+  useEffect(() => {
+    if (paused) return;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let timer: number | undefined;
+    function syncTimer() {
+      window.clearInterval(timer);
+      if (!motion.matches) timer = window.setInterval(() => {
+        setStep((current) => (current + 1) % (canvasPreviews.length * previewSlots.length));
+      }, 3000);
+    }
+    syncTimer();
+    motion.addEventListener("change", syncTimer);
+    return () => {
+      motion.removeEventListener("change", syncTimer);
+      window.clearInterval(timer);
+    };
+  }, [paused]);
+
+  return <div className="canvas-board canvas-waiting">
+    <p className="canvas-wait-status" role="status">{activity}</p>
+    <ul className="postcard-grid canvas-preview-carousel" aria-hidden="true">
+      {previewSlots.map((slot) => {
+        // Keep the latest three previews in place and replace the oldest slot on each tick.
+        const offset = (slot + previewSlots.length - step % previewSlots.length) % previewSlots.length;
+        const current = (step + offset) % canvasPreviews.length;
+        return <li className="canvas-preview-card" key={slot}>
+          {canvasPreviews.map((preview, index) => <CanvasPreview key={preview.title} preview={preview} active={index === current} />)}
+        </li>;
+      })}
+    </ul>
+    <ul className="postcard-grid canvas-preview-list" aria-label="画布上可能出现的内容">
+      {canvasPreviews.map((preview) => <li className="canvas-preview-card" key={preview.title}><CanvasPreview preview={preview} /></li>)}
+    </ul>
+  </div>;
+}
+
 export function ExperienceGallery({
-  title, collection, draftPaths, draftedTitles, snapshot, paused, running, failed, canInteract, waitingQuestion, questionJump, activeInteraction, interactionError, submitting, onSubmit, onSkip,
+  title, collection, draftPaths, draftedTitles, snapshot, paused, activity, failed, canInteract, waitingQuestion, questionJump, activeInteraction, interactionError, submitting, onSubmit, onSkip,
   questionDraft, onQuestionDraft,
 }: {
-  title: string; collection: ExperienceCollection; running: boolean; failed: boolean; canInteract: boolean;
+  title: string; collection: ExperienceCollection; activity?: string; failed: boolean; canInteract: boolean;
   draftPaths?: ExperienceDraftPath[]; draftedTitles?: Record<string, string>; snapshot?: boolean; paused?: boolean;
   waitingQuestion?: string; questionJump: number; activeInteraction?: string; interactionError: string; submitting: boolean;
   onSubmit: CanvasInteractionProps["onSubmit"]; onSkip: () => void;
@@ -261,7 +316,6 @@ export function ExperienceGallery({
   const experiments = collection.experiments ?? [];
   const thoughts = collection.thoughts ?? [];
   const continuations = collection.continuations ?? [];
-  const hasInteractions = questions.length > 0 || experiments.length > 0 || thoughts.length > 0 || continuations.length > 0;
   const group = groups.find(({ id }) => id === groupId);
   const person = collection.items.find((item) => item.id === personId && item.groupId === group?.id);
   const page = person ? "person-" + person.id : group ? "category-" + group.id : "categories";
@@ -335,7 +389,7 @@ export function ExperienceGallery({
     blocks.set(ref, <CanvasContinuationCard key={ref + "/" + continuation.version}
       continuation={continuation} {...interactionProps(continuation.id)} />);
   }
-  const showSkeleton = running && !blocks.size && !drafts.newGroups.size;
+  const hasCards = blocks.size > 0 || drafts.newGroups.size > 0;
   // 旧记录中未列出的卡片仍追加到末尾。
   const orderedBlocks: ReactNode[] = [];
   const seen = new Set<ExperienceBlockRef>();
@@ -387,16 +441,11 @@ export function ExperienceGallery({
         <h1 tabIndex={-1} ref={page === "categories" ? headingRef : undefined}>{title}</h1>
         <details className="people-query"><summary><Icon name="search" size={15} />从你的问题出发</summary><p>{collection.query}</p></details>
       </header>
-      {(blocks.size > 0 || drafts.newGroups.size > 0 || showSkeleton) && <div className="canvas-board">
-        {showSkeleton && <p className="canvas-search-status" role="status"><span className="people-search-dot" />正在寻找</p>}
-        <div className="postcard-grid canvas-card-grid">
-          {orderedBlocks}
-          {showSkeleton && [0, 1, 2].map((index) => <div className="group-placeholder" key={index} aria-hidden="true"><span /><span /></div>)}
-        </div>
-      </div>}
-      {!hasInteractions && !running && !groups.length && <div className="people-empty"><Icon name="search" size={30} />
-        <h2>{failed ? "这次寻找还没完成" : "还没有找到值得递给你的经历"}</h2>
-        <p>{failed ? "已保存检索进度，可以在对话中继续尝试。" : "可以补充一个具体条件，或换个说法再找找。"}</p>
+      {hasCards ? <div className="canvas-board">
+        <div className="postcard-grid canvas-card-grid">{orderedBlocks}</div>
+      </div> : activity ? <CanvasWaiting activity={activity} paused={paused} /> : <div className="people-empty"><Icon name="search" size={30} />
+        <h2>{failed ? "这轮探索还没完成" : "这轮还没有画布内容"}</h2>
+        <p>{failed ? "可以打开「探索对话」查看进度，或发条消息继续。" : "可以打开「探索对话」，从你在意的地方接着聊。"}</p>
       </div>}
     </div>
   </section>;

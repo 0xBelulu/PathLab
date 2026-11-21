@@ -158,6 +158,20 @@ function visibleDraftPaths(chat: Chat) {
   }));
 }
 
+function experienceActivity(entries: Turn["entries"], activeModel?: ModelCall) {
+  if (entries.some((entry) => entry.kind === "tool" && entry.name === "search_zhihu" && entry.durationMs === undefined)) {
+    return "正在找遇到过类似问题的人";
+  }
+  if (activeModel?.streamPhase === "answer") return "正在回复你的问题";
+  if (entries.some((entry) => entry.kind === "tool" && entry.name === "search_zhihu" && resultItems(entry.output)?.length)) {
+    return "正在阅读和整理找到的经历";
+  }
+  if (activeModel?.drafts || entries.some((entry) => entry.kind === "tool" && entry.name === "edit_experiences" && entry.durationMs === undefined)) {
+    return "正在准备画布上的内容";
+  }
+  return "正在看你的问题";
+}
+
 function turnCanvasQuestions(entries: Turn["entries"]) {
   const found = new Map<string, { key: string; canvasId?: string; question: string }>();
   for (const entry of entries) {
@@ -288,10 +302,10 @@ function AnsweredQuestions({ call }: { call: ToolCall }) {
 }
 
 // 导出供 tests 直接渲染（agent-resilience.test.mjs）。
-export function InlineCall({ call, ended, live = false, children, ref }: {
-  call: Call; ended: boolean; live?: boolean; children?: ReactNode; ref?: Ref<HTMLDivElement>;
+export function InlineCall({ call, ended, live = false, expandThinking, children, ref }: {
+  call: Call; ended: boolean; live?: boolean; expandThinking?: boolean; children?: ReactNode; ref?: Ref<HTMLDivElement>;
 }) {
-  if (call.kind === "model") return <ModelInlineCall call={call} ended={ended} live={live} />;
+  if (call.kind === "model") return <ModelInlineCall call={call} ended={ended} live={live} expandThinking={expandThinking} />;
   const canvasTool = call.name === "read_canvas" || call.name === "edit_canvas" || call.name === "rewrite_canvas";
   const experienceTool = call.name === "read_experiences" || call.name === "edit_experiences";
   const continuation = call.name === "offer_continuation";
@@ -1114,7 +1128,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     let recovering = false;
     const operationId = crypto.randomUUID();
     const target = payload.conversationId ?? operationId;
-    const openOnError = !request.experiences;
+    const openOnError = !request.experiences || payload.mode === "experiences";
     request.conversationId = target;
     try {
       await readProbe({ ...payload, operationId, streamDetails: true }, request.controller.signal, (update) => {
@@ -1213,7 +1227,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     const id = ++nextTurn.current;
     follow.current = true;
     setLoadError("");
-    setSidebarOpen(true);
+    setSidebarOpen(Boolean(chat.conversationId) || !window.matchMedia("(max-width: 850px)").matches);
     dispatch({ type: "submit", id, message });
     await streamTurn(id, {
       message, conversationId: chat.conversationId, modelId: model.id, reasoningLevel: reasoningLevel ?? undefined, nodeId,
@@ -1437,7 +1451,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       </header>
       <div className="workbench-layout">
         {historyOpen && <button type="button" className="drawer-scrim" aria-label="关闭探索记录" onClick={closeHistory} />}
-        <main className="workbench-main" aria-busy={busy}>
+        <main className="workbench-main" aria-busy={cardResearch ? opening : busy}>
           {cardResearch && <div className="experience-pane">
             <ExperienceGallery key={replayView ? "replay-" + replayView.pass : chat.conversationId ?? "new"}
               collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [], order: [] }}
@@ -1445,7 +1459,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
               draftPaths={draftPaths}
               draftedTitles={chat.draftedTitles}
               snapshot={replayView?.seekSnapshot} paused={replayView?.status === "paused"}
-              running={pending} failed={latest?.status === "error" || latest?.status === "stopped"}
+              activity={pending && latest?.status === "running" ? experienceActivity(latest.entries, activeModel) : undefined}
+              failed={latest?.status === "error" || latest?.status === "stopped"}
               waitingQuestion={waiting?.canvasQuestionId} questionJump={questionJump}
               canInteract={!readOnly && !busy && (waiting?.canvasQuestionId ? connected : canSend)}
               activeInteraction={replayView ? replayView.answer?.interactionId : activeInteraction}
@@ -1520,7 +1535,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                     streaming={turn === latest && entry.id === activeModel?.id && (!activeModel.streamPhase || activeModel.streamPhase === "answer")} />;
                   const question = entry.kind === "tool" && turn.waiting?.id === entry.id ? turn.waiting : undefined;
                   return (
-                    <InlineCall key={entry.id} call={entry} ended={ended}
+                    <InlineCall key={entry.id} call={entry} ended={ended} expandThinking={!cardResearch}
                       live={visibleStreaming && turn === latest && turn.status === "running"} ref={question ? questionRow : undefined}>
                       {question?.canvasQuestionId && <button type="button" className="secondary canvas-question-link" onClick={showQuestion}>前往画布回答</button>}
                       {question && !question.canvasQuestionId && <QuestionsForm pending={question} error={answerError}
