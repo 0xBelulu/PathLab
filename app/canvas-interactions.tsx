@@ -2,8 +2,8 @@
 
 import { useId, useState } from "react";
 import {
-  evaluateExperiment, formatExperimentValue, formatQuestionAnswer, initialExperimentValues,
-  type CanvasAction, type CanvasExperiment, type CanvasQuestion, type QuestionDraft,
+  continuationTextLimit, evaluateExperiment, formatExperimentValue, formatQuestionAnswer, initialExperimentValues,
+  type CanvasAction, type CanvasContinuation, type CanvasExperiment, type CanvasQuestion, type QuestionDraft,
 } from "@/lib/canvas-interactions";
 import { Icon } from "./icons";
 import { QuestionsForm } from "./research-workspace";
@@ -28,6 +28,40 @@ export function CanvasQuestionCard({ question, draft, onDraftChange, disabled, s
         submitting={submitting} disabled={disabled} onSkip={onSkip}
         onAnswer={(answers) => onSubmit({ type: "answer", id, version, answer: answers[id] })} />
     </>}
+  </section>;
+}
+
+export function CanvasContinuationCard({ continuation, disabled, submitting, error, onSubmit }: CanvasInteractionProps & {
+  continuation: CanvasContinuation;
+}) {
+  const heading = useId();
+  const [draft, setDraft] = useState("");
+  const { id, version, invitation, response } = continuation;
+  const text = draft.trim();
+  const unavailable = disabled || submitting;
+  return <section className="canvas-exhibit canvas-question canvas-continuation"
+    aria-labelledby={heading} data-answered={response !== undefined}>
+    {response !== undefined && <span className="canvas-exhibit-caption"><Icon name="check" size={14} />已继续</span>}
+    <h2 id={heading}>{invitation}</h2>
+    {response !== undefined ? <p className="canvas-saved-answer">{response}</p>
+      : <form className="questions-form" onSubmit={(event) => {
+        event.preventDefault();
+        if (!unavailable) onSubmit({ type: "continue_exploration", id, version, ...(text && { text }) });
+      }}>
+        <button type="submit" disabled={unavailable}>
+          {submitting ? "正在继续…" : text ? "发送想法" : "好，继续"} <Icon name="arrow" size={14} />
+        </button>
+        <div className="research-question">
+          <textarea aria-label="输入你的想法" placeholder="输入你的想法…" rows={1} maxLength={continuationTextLimit}
+            disabled={unavailable} value={draft} onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              if (text) event.currentTarget.form?.requestSubmit();
+            }} />
+        </div>
+        {error && <p className="call-error" role="alert">{error}</p>}
+      </form>}
   </section>;
 }
 

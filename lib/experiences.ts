@@ -1,4 +1,4 @@
-import type { CanvasExperiment, CanvasQuestion, CanvasThought } from "./canvas-interactions";
+import type { CanvasContinuation, CanvasExperiment, CanvasQuestion, CanvasThought } from "./canvas-interactions";
 
 export type ExperienceSection = { heading: string; text: string };
 export type ExperienceGender = "male" | "female" | "unknown";
@@ -55,7 +55,7 @@ export function experienceGender(value: unknown): ExperienceGender {
   return "unknown";
 }
 
-export type ExperienceBlockKind = "question" | "path" | "experiment" | "thought";
+export type ExperienceBlockKind = "question" | "path" | "experiment" | "thought" | "continuation";
 export type ExperienceBlockRef = `${ExperienceBlockKind}:${string}`;
 export type ExperienceCanvasSection = { id: string; section: string };
 export type ExperienceCanvasEntry = ExperienceBlockRef | ExperienceCanvasSection;
@@ -68,6 +68,7 @@ export type ExperienceCollection = {
   questions?: CanvasQuestion[];
   experiments?: CanvasExperiment[];
   thoughts?: CanvasThought[];
+  continuations?: CanvasContinuation[];
   order: ExperienceCanvasEntry[];
 };
 

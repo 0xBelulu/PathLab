@@ -10,6 +10,7 @@ import { validateQuestionAnswers } from "@/lib/server/agent/tools";
 import { mainContext, snapshot } from "@/lib/server/agent/simulation";
 import { experienceContext } from "@/lib/server/agent/experiences";
 import { resolveCanvasAction } from "@/lib/server/agent/canvas-interactions";
+import { retirePendingContinuation } from "@/lib/server/agent/continuations";
 import { hasCanvasNode } from "@/lib/server/agent/canvas";
 import { ApiError, errorResponse, json, ndjson, readJson, requiredText } from "@/lib/server/http";
 import { limit } from "@/lib/server/rate-limit";
@@ -29,6 +30,7 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
   if (existing && canvasAction !== undefined) assertIdle(existing);
   const submission = canvasAction === undefined ? undefined : resolveCanvasAction(existing?.experiences, canvasAction);
   const questionSubmission = submission && "question" in submission && submission.question ? submission : undefined;
+  const continuation = submission && "continuation" in submission ? submission.continuation : undefined;
   function recordSubmission() {
     if (!existing?.experiences) return;
     if (questionSubmission) {
@@ -36,6 +38,9 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
       existing.experiences.revision += 1;
     } else if (submission && "thought" in submission) {
       submission.thought.response = submission.thoughtResponse;
+      existing.experiences.revision += 1;
+    } else if (continuation && submission) {
+      continuation.response = submission.message;
       existing.experiences.revision += 1;
     }
   }
@@ -81,9 +86,11 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
     mode === "simulation" || mode === "experiences" ? mode : undefined);
   const focusId = typeof nodeId === "string" ? nodeId : undefined;
   recordSubmission();
+  if (conversation.experiences) retirePendingContinuation(conversation.experiences);
   const context = conversation.experiences ? experienceContext(conversation.experiences)
     : conversation.simulation ? mainContext(conversation.simulation, focusId) : "";
-  const modelText = context ? input + "\n\n本轮工作台状态\n" + context : input;
+  const origin = continuation && input !== continuation.request ? "\n\n发起这条补充的画布邀请\n" + continuation.invitation : "";
+  const modelText = context ? input + origin + "\n\n本轮工作台状态\n" + context : input;
   const run: ActiveRun = {
     modelId: settings.id, reasoning, messages: [{ role: "user", content: modelText }], modelCalls: 0,
     focusNodeId: focusId, userTextLength: input.length,

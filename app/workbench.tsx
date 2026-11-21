@@ -29,7 +29,7 @@ import { ModelDraftRows, ModelInlineCall, modelDraftActivity } from "./model-cal
 import { CallDisclosure, Disclosure } from "./disclosure";
 import { WorkspaceSidebar } from "./workspace-sidebar";
 import type { ExperienceCollection, ExperienceDraftPath } from "@/lib/experiences";
-import { emptyQuestionDraft, questionDraftKey, type CanvasAction, type CanvasQuestion, type QuestionDraft } from "@/lib/canvas-interactions";
+import { confirmsContinuation, emptyQuestionDraft, questionDraftKey, type CanvasAction, type CanvasQuestion, type QuestionDraft } from "@/lib/canvas-interactions";
 import { ConversationQuestion } from "./conversation-question";
 
 const simulationRequestTimeoutMs = 210_000;
@@ -276,12 +276,13 @@ export function InlineCall({ call, ended, live = false, children, ref }: {
   if (call.kind === "model") return <ModelInlineCall call={call} ended={ended} live={live} />;
   const canvasTool = call.name === "read_canvas" || call.name === "edit_canvas" || call.name === "rewrite_canvas";
   const experienceTool = call.name === "read_experiences" || call.name === "edit_experiences";
+  const continuation = call.name === "offer_continuation";
   const confirmation = call.name === "ask_user_questions" || call.name === "ask_canvas_question";
   const search = call.name.startsWith("search_");
   const query = toolQuery(call);
   const items = search ? resultItems(call.output) : undefined;
   const icon = canvasTool || experienceTool || call.name.endsWith("_document_block") ? "document"
-    : confirmation ? "question" : "search";
+    : continuation ? "arrow" : confirmation ? "question" : "search";
   const toolData = <>
     <DataBlock label="调用参数" value={call.input} />
     {call.output !== undefined && <DataBlock label="工具返回" value={call.output} />}
@@ -309,6 +310,7 @@ export function InlineCall({ call, ended, live = false, children, ref }: {
       </ul>}
       {items && !items.length && <p className="tool-result-note">本次搜索没有找到结果。</p>}
       {experienceTool ? <ExperienceToolPreview call={call} ended={ended} />
+        : continuation ? <p className="preview-query">{String(record(call.output ?? call.input)?.invitation ?? "")}</p>
         : search ? call.output === undefined && !call.error && <p className="tool-result-note">{call.durationMs === undefined && !ended ? "正在搜索…" : "未收到搜索结果。"}</p> : toolData}
     </CallDisclosure>
   );
@@ -1188,6 +1190,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     const message = draft.trim();
     if (!message || !canSend || busy) return;
     setDraft("");
+    const continuation = !waiting && experiences?.continuations?.find(({ response }) => response === undefined);
+    if (continuation && confirmsContinuation(message)) {
+      submitCanvasAction({ type: "continue_exploration", id: continuation.id, version: continuation.version });
+      return;
+    }
     void startTurn(message, simulation || cardResearch ? undefined : selected);
   }
 

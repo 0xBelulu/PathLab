@@ -8,6 +8,7 @@ import { ApiError, asRecord, requiredText } from "../http";
 import { layoutRefSchema } from "./experience-layout";
 import { parseQuestions, validateQuestionAnswers } from "./tools";
 import { resolveThoughtResponse } from "./thoughts";
+import { resolveContinuation } from "./continuations";
 
 const string = { type: "string" };
 const number = { type: "number" };
@@ -205,6 +206,7 @@ export function resolveCanvasAction(collection: ExperienceCollection | undefined
     return { question, answer, message: `画布问答｜${question.question}\n我的回答：${formatQuestionAnswer(answer)}` };
   }
   if (action.type === "respond_thought") return resolveThoughtResponse(collection, action);
+  if (action.type === "continue_exploration") return resolveContinuation(collection, action);
   if (action.type !== "share_experiment") throw new ApiError(400, "invalid_canvas_action", "无法识别画布操作。");
   const experiment = collection.experiments?.find(({ id }) => id === action.id);
   if (!experiment || experiment.version !== action.version) {

@@ -4,7 +4,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { experienceName, experiencePersonKey, type Experience, type ExperienceBlockRef, type ExperienceCollection, type ExperienceDraftPath,
   type ExperienceDraftPerson, type ExperienceGender, type ExperienceGroup } from "@/lib/experiences";
 import type { CanvasQuestion, QuestionDraft } from "@/lib/canvas-interactions";
-import { CanvasExperimentCard, CanvasQuestionCard, type CanvasInteractionProps } from "./canvas-interactions";
+import { CanvasContinuationCard, CanvasExperimentCard, CanvasQuestionCard, type CanvasInteractionProps } from "./canvas-interactions";
 import { CanvasThoughtCard } from "./canvas-thought";
 import { safeLink } from "./research-workspace";
 import { Icon } from "./icons";
@@ -260,7 +260,8 @@ export function ExperienceGallery({
   const questions = collection.questions ?? [];
   const experiments = collection.experiments ?? [];
   const thoughts = collection.thoughts ?? [];
-  const hasInteractions = questions.length > 0 || experiments.length > 0 || thoughts.length > 0;
+  const continuations = collection.continuations ?? [];
+  const hasInteractions = questions.length > 0 || experiments.length > 0 || thoughts.length > 0 || continuations.length > 0;
   const group = groups.find(({ id }) => id === groupId);
   const person = collection.items.find((item) => item.id === personId && item.groupId === group?.id);
   const page = person ? "person-" + person.id : group ? "category-" + group.id : "categories";
@@ -328,6 +329,11 @@ export function ExperienceGallery({
   for (const thought of thoughts) {
     const ref = `thought:${thought.id}` as const;
     blocks.set(ref, <CanvasThoughtCard key={ref + "/" + thought.version} thought={thought} {...interactionProps(thought.id)} />);
+  }
+  for (const continuation of continuations) {
+    const ref = `continuation:${continuation.id}` as const;
+    blocks.set(ref, <CanvasContinuationCard key={ref + "/" + continuation.version}
+      continuation={continuation} {...interactionProps(continuation.id)} />);
   }
   const showSkeleton = running && !blocks.size && !drafts.newGroups.size;
   // 旧记录中未列出的卡片仍追加到末尾。

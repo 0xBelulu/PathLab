@@ -65,6 +65,7 @@ export function toolLabel(call: ToolCall) {
   if (call.name === "read_path") return "读取一条路径";
   if (call.name === "read_experiences") return "读取画布";
   if (call.name === "edit_experiences") return "整理画布";
+  if (call.name === "offer_continuation") return "留下继续邀请";
   if (call.name === "read_canvas") return "读取导图";
   if (call.name === "edit_canvas") return "编辑导图";
   if (call.name === "rewrite_canvas") return "重写导图";

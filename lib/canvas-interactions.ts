@@ -2,6 +2,20 @@ import type { QuestionAnswer, UserQuestion } from "./research-document";
 
 export type CanvasQuestion = UserQuestion & { version: number; answer?: NonNullable<QuestionAnswer> };
 
+export type CanvasContinuation = {
+  id: string;
+  version: number;
+  invitation: string;
+  request: string;
+  response?: string;
+};
+
+export const continuationTextLimit = 500;
+
+export function confirmsContinuation(message: string) {
+  return /^(?:好(?:的)?(?:[，, ]*继续)?|继续|是)[。！!]*$/u.test(message.trim());
+}
+
 export type ThoughtBranch = { id: string; label: string } & (
   | { question: string; children: ThoughtBranch[] }
   | { question?: never; children?: never }
@@ -60,6 +74,7 @@ export type CanvasExperiment = {
 
 export type CanvasAction = { id: string; version: number } & (
   | { type: "answer"; answer: QuestionAnswer }
+  | { type: "continue_exploration"; text?: string }
   | ({ type: "respond_thought" } & ThoughtResponse)
   | { type: "share_experiment"; values: Record<string, number> }
 );

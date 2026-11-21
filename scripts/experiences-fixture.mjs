@@ -52,6 +52,14 @@ const testExperiment = {
 
 const timeQuestion = "哪段时间是你想留给自己的？";
 const stopPrompt = "测试经历主动停止";
+const continuationOffer = {
+  invitation: "要不要看看异地后仍然固定见面的人？",
+  request: "找一些异地后仍然固定见面的人。",
+};
+const nextOffer = {
+  invitation: "要不要接着看看轮流安排行程的人？",
+  request: "找一些异地期间轮流安排行程的人。",
+};
 const thoughtTitle = "人一定要找到自己热爱的事情吗？";
 const thoughtDraft = {
   ref: "love", title: thoughtTitle,
@@ -71,7 +79,8 @@ const thoughtDraft = {
 export function experiencesResponse(input, index, toolCall) {
   if (!input.messages[0]?.content?.startsWith("你是 PathLab 的探索搭档")) return;
   assert.ok(!Object.hasOwn(input, "max_tokens") && !Object.hasOwn(input, "max_completion_tokens"));
-  assert.deepEqual(input.tools.map(({ function: fn }) => fn.name).sort(), ["edit_experiences", "read_experiences", "search_zhihu"]);
+  assert.deepEqual(input.tools.map(({ function: fn }) => fn.name).sort(), ["edit_experiences", "offer_continuation", "read_experiences", "search_zhihu"]);
+  assert.deepEqual(input.tools.find(({ function: fn }) => fn.name === "offer_continuation").function.parameters.required, ["invitation", "request"]);
   const fields = input.tools.find(({ function: fn }) => fn.name === "edit_experiences").function.parameters.properties;
   assert.ok(!Object.hasOwn(fields.questions.items.properties, "wait"));
   assert.deepEqual(fields.thoughts.items.required, ["title", "intro"]);
@@ -90,6 +99,25 @@ export function experiencesResponse(input, index, toolCall) {
   const holdStream = last.role === "user" && last.content.startsWith(stopPrompt);
   if (holdStream) {
     content = "正在整理，等待停止。";
+  } else if (last.role === "user" && last.content.startsWith("测试继续入口")) {
+    tools = [toolCall("continue-search", "search_zhihu", { query: "卡片样例 异地工作" })];
+  } else if (last.tool_call_id === "continue-search") {
+    const { items } = JSON.parse(last.content);
+    tools = [toolCall("continue-write", "edit_experiences", { groups: [{ title: "去了外地，轮流见面", people: [card(items[0], 0)] }] })];
+  } else if (last.tool_call_id === "continue-write") {
+    tools = [toolCall("continue-offer", "offer_continuation", continuationOffer)];
+  } else if (last.tool_call_id === "continue-offer") {
+    assert.equal(JSON.parse(last.content).invitation, continuationOffer.invitation);
+    content = "这段经历说到了怎样安排见面。";
+  } else if (last.role === "user" && last.content.startsWith(continuationOffer.request)) {
+    tools = [toolCall("continue-next", "offer_continuation", nextOffer)];
+  } else if (last.tool_call_id === "continue-next") {
+    content = "轮流安排也是一个可以继续看的方向。";
+  } else if (last.role === "user" && last.content.startsWith("我想看只有周末有空的人。")) {
+    assert.match(last.content, /发起这条补充的画布邀请\n要不要接着看看轮流安排行程的人？/);
+    tools = [toolCall("continue-last", "offer_continuation", continuationOffer)];
+  } else if (last.tool_call_id === "continue-last" || last.role === "user" && last.content.startsWith("这个话题先放一放。")) {
+    content = "先把看过的经历留在画布上。";
   } else if (last.role === "user" && last.content.startsWith("测试 Thought 开场")) {
     tools = [toolCall("thought-create", "edit_experiences", { thoughts: [thoughtDraft], layout: { after: null, place: ["thought:love"] } })];
   } else if (last.tool_call_id === "thought-create") {
@@ -514,4 +542,49 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   const [, thoughtReplay] = await verifyReplay(otherCookie, [thoughtStart, thoughtAnswered]);
   assert.deepEqual(thoughtReplay.frames[0].body.canvasAction, response);
   console.log("PASS  Thought 不必搜索即可写入，分支可多选，提交开启新轮并锁定，可恢复和回放");
+
+  await restart();
+  const continuationStart = await readEvents(await post(origin, "/api/probe", {
+    mode: "experiences", message: "测试继续入口：异地工作后还想固定见面。",
+  }, otherCookie));
+  assert.equal(continuationStart.at(-1).type, "run.end");
+  const continuationId = continuationStart[0].conversationId;
+  const initialContinuationCanvas = collectionOf(continuationStart);
+  const [offer] = initialContinuationCanvas.continuations;
+  assert.deepEqual(initialContinuationCanvas.order, ["path:" + initialContinuationCanvas.groups[0].id, "continuation:" + offer.id]);
+  assert.equal(offer.response, undefined);
+  const proceed = (canvasAction) => post(origin, "/api/probe", { conversationId: continuationId, canvasAction,
+    ...(multi && { modelId: "spark" }) }, otherCookie);
+  const accept = { type: "continue_exploration", id: offer.id, version: offer.version };
+  assert.equal((await proceed({ ...accept, version: 0 })).status, 409);
+  const accepted = await readEvents(await proceed(accept));
+  assert.equal(accepted.at(-1).type, "run.end");
+  assert.equal(accepted[0].message, continuationOffer.request);
+  assert.equal((await proceed(accept)).status, 409);
+  const afterAccept = collectionOf(accepted);
+  assert.equal(afterAccept.continuations[0].response, continuationOffer.request);
+  const nextContinuation = afterAccept.continuations[1];
+  const custom = { ...accept, id: nextContinuation.id, version: nextContinuation.version, text: " 我想看只有周末有空的人。 " };
+  assert.equal((await proceed({ ...custom, text: " " })).status, 400);
+  const customized = await readEvents(await proceed(custom));
+  assert.equal(customized.at(-1).type, "run.end");
+  assert.equal(customized[0].message, custom.text.trim());
+  const afterCustom = collectionOf(customized);
+  const unused = afterCustom.continuations[2];
+  assert.equal(afterCustom.continuations[1].response, custom.text.trim());
+  const movedOn = await readEvents(await post(origin, "/api/probe", {
+    conversationId: continuationId, message: "这个话题先放一放。",
+  }, otherCookie));
+  assert.equal(movedOn.at(-1).type, "run.end");
+  const finalCanvas = collectionOf(movedOn);
+  assert.deepEqual(finalCanvas.continuations, afterCustom.continuations.slice(0, 2));
+  assert.deepEqual(finalCanvas.order, afterCustom.order.slice(0, -1));
+  assert.equal((await proceed({ ...accept, id: unused.id, version: unused.version })).status, 409);
+  await restart();
+  const reloadedContinuation = (await (await request(origin, "/api/conversations?id=" + continuationId, otherCookie)).json()).conversation;
+  assert.deepEqual(reloadedContinuation.experiences, finalCanvas);
+  const [, acceptedReplay, customReplay] = await verifyReplay(otherCookie, [continuationStart, accepted, customized, movedOn]);
+  assert.deepEqual(acceptedReplay.frames[0].body.canvasAction, accept);
+  assert.deepEqual(customReplay.frames[0].body.canvasAction, custom);
+  console.log("PASS  继续邀请排在末尾，接受或补写开启新轮，已提交记录可恢复和回放");
 }

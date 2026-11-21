@@ -506,7 +506,16 @@ test("ordinary cards keep the saved order and start a new section at an explicit
 
   callExperienceTool("edit_experiences", conversation, { remove: [first.id] });
   assert.deepEqual(conversation.experiences.order, [spareRef, appendedRef, secondRef]);
+  const offer = callExperienceTool("offer_continuation", conversation, {
+    invitation: "要不要看看周末只留一段空档的人？", request: "找一些周末只留一段空档的人。",
+  });
+  assert.equal(conversation.experiences.order.at(-1), `continuation:${offer.id}`);
+  const withOffer = renderToStaticMarkup(React.createElement(ExperienceGallery, { collection: conversation.experiences, canInteract: true }));
+  assert.doesNotMatch(withOffer, /canvas-section-break/);
+  assert.match(withOffer, /class="canvas-exhibit canvas-question canvas-continuation"/);
+  assert.match(withOffer, /好，继续.*输入你的想法…/);
   callExperienceTool("edit_experiences", conversation, { layout: { after: spareRef, place: [{ section: "" }] } });
+  assert.equal(conversation.experiences.order.at(-1), `continuation:${offer.id}`);
   const divided = renderToStaticMarkup(React.createElement(ExperienceGallery, { collection: conversation.experiences }));
   assert.match(divided, /<hr class="canvas-section-break"\/>/);
 });

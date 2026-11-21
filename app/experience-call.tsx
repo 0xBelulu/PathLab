@@ -91,14 +91,16 @@ export function ExperienceToolPreview({ call, ended }: { call: ToolCall; ended: 
     const questions = list(output?.questions).map(record).filter((question) => question !== undefined);
     const experiments = list(output?.experiments).map(record).filter((experiment) => experiment !== undefined);
     const thoughts = list(output?.thoughts).map(record).filter((thought) => thought !== undefined);
+    const continuations = list(output?.continuations).map(record).filter((continuation) => continuation !== undefined);
     const missing = list(output?.missing).length;
-    const hasInteractions = questions.length > 0 || experiments.length > 0 || thoughts.length > 0;
+    const hasInteractions = questions.length > 0 || experiments.length > 0 || thoughts.length > 0 || continuations.length > 0;
     const readSummary = [
       ...(groups.length ? [`${groups.length} 组`] : []),
       ...(items.length || !hasInteractions ? [`${items.length} 张人物卡片`] : []),
       ...(questions.length ? [`${questions.length} 个问题`] : []),
       ...(experiments.length ? [`${experiments.length} 个实验`] : []),
       ...(thoughts.length ? [`${thoughts.length} 张 Thought`] : []),
+      ...(continuations.length ? [`${continuations.length} 个继续邀请`] : []),
     ].join(" · ");
     return <div className="experience-tool-preview">
       <p className="experience-change-summary">{output ? "已读取 " + readSummary : call.error ? "未能读取画布" : waiting ? "正在读取画布…" : "未收到读取结果"}</p>
@@ -112,6 +114,7 @@ export function ExperienceToolPreview({ call, ended }: { call: ToolCall; ended: 
         {questions.map((item, index) => <li key={"question-" + index}><strong>问题 · {text(item.question)}</strong></li>)}
         {experiments.map((item, index) => <li key={"experiment-" + index}><strong>实验 · {text(item.title)}</strong></li>)}
         {thoughts.map((item, index) => <li key={"thought-" + index}><strong>Thought · {text(item.title)}</strong></li>)}
+        {continuations.map((item, index) => <li key={"continuation-" + index}><strong>继续邀请 · {text(item.invitation)}</strong></li>)}
       </ul>}
       {missing > 0 && <p className="experience-change-warning">{missing}{hasInteractions ? " 项指定内容未找到" : " 张指定卡片未找到"}</p>}
     </div>;
