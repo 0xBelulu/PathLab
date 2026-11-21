@@ -249,7 +249,7 @@ const previewSlots = [0, 1, 2];
 
 function CanvasPreview({ preview, active }: { preview: typeof canvasPreviews[number]; active?: boolean }) {
   return <div className="canvas-preview" data-active={active || undefined}>
-    <span className="canvas-preview-icon"><Icon name={preview.icon} size={17} /></span>
+    <span className="canvas-preview-icon"><Icon name={preview.icon} size={19} /></span>
     <div className="canvas-preview-copy"><h2>{preview.title}</h2><p>{preview.description}</p></div>
   </div>;
 }
@@ -276,7 +276,13 @@ function CanvasWaiting({ activity, paused }: { activity: string; paused?: boolea
   }, [paused]);
 
   return <div className="canvas-board canvas-waiting">
-    <p className="canvas-wait-status" role="status">{activity}</p>
+    <div className="canvas-wait-head">
+      <span className="canvas-wait-signal" aria-hidden="true" />
+      <p className="canvas-wait-status" role="status">{activity}
+        <span className="canvas-wait-dots" aria-hidden="true"><i /><i /><i /></span>
+      </p>
+    </div>
+    <span className="canvas-wait-track" aria-hidden="true" />
     <ul className="postcard-grid canvas-preview-carousel" aria-hidden="true">
       {previewSlots.map((slot) => {
         // Keep the latest three previews in place and replace the oldest slot on each tick.
@@ -284,6 +290,7 @@ function CanvasWaiting({ activity, paused }: { activity: string; paused?: boolea
         const current = (step + offset) % canvasPreviews.length;
         return <li className="canvas-preview-card" key={slot}>
           {canvasPreviews.map((preview, index) => <CanvasPreview key={preview.title} preview={preview} active={index === current} />)}
+          <span className="canvas-preview-ghost" aria-hidden="true"><i /><i /><i /></span>
         </li>;
       })}
     </ul>
