@@ -10,7 +10,12 @@
   min-height: 0;
   overflow: auto;
   container-type: inline-size;
-  background: linear-gradient(#f3eee4e9, #f3eee4e9), var(--paper-grain) #f3eee4;
+  background:
+    radial-gradient(130% 88% at 50% 0%, rgb(255 253 246 / .55), rgb(255 253 246 / 0) 58%),
+    radial-gradient(74% 62% at 102% 100%, rgb(92 106 89 / .055), rgb(92 106 89 / 0) 70%),
+    radial-gradient(140% 100% at 50% 42%, rgb(94 76 51 / 0) 62%, rgb(94 76 51 / .05) 100%),
+    var(--paper-fiber) 0 0 / 470px 470px,
+    linear-gradient(#f3eee4e9, #f3eee4e9), var(--paper-grain) #f3eee4;
 }
 .people-desk {
   width: min(1180px, 100%);
