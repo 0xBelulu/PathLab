@@ -5,6 +5,7 @@ import "./styles/entry.css";
 import "./styles/workbench.css";
 import "./styles/canvas.css";
 import "./styles/experiences.css";
+import "./styles/admin.css";
 
 export const metadata: Metadata = {
   title: "PathLab｜路径实验室",

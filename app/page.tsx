@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { SessionView } from "@/lib/account";
-import { AccessForm } from "./auth";
+import { AccessForm, type Login } from "./auth";
 import { api, ApiRequestError } from "./client-api";
 import { activeAccountKey, lockLocalAccount, readSession, rememberSession, signedOut } from "./local-history";
 import { Workbench } from "./workbench";
@@ -138,19 +138,19 @@ export default function Home() {
     connected={connected} checkingConnection={checkingConnection} connectionError={connectionError} sessionExpired={sessionExpired}
     onReconnect={() => reconnect.current()} cacheError={cacheError} onLogout={signOut} />;
 
-  return <Landing booting={booting} login={async (key) => {
+  return <Landing booting={booting} login={async (credentials) => {
     loggingIn.current = true;
     ++generation.current;
     try {
       await logout.current;
-      accept(await api<SessionView>("/api/session", { key }, "POST"));
+      accept(await api<SessionView>("/api/session", credentials, "POST"));
     } finally {
       loggingIn.current = false;
     }
   }} />;
 }
 
-function Landing({ booting, login }: { booting: boolean; login: (key: FormDataEntryValue | null) => Promise<void> }) {
+function Landing({ booting, login }: { booting: boolean; login: Login }) {
   return (
     <div className="entry-shell">
       <header className="entry-topbar">

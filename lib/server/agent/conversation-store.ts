@@ -176,7 +176,7 @@ export class ConversationStore {
       .bind("replay-run-" + runId, order, offset, text, this.owner, id)));
   }
 
-  async claim(conversation: Conversation, operationId: string) {
+  async claim(conversation: Conversation, operationId: string, submitted = false) {
     assertIdle(conversation);
     const lease = crypto.randomUUID();
     const { id, title, revision } = conversation;
@@ -191,9 +191,9 @@ export class ConversationStore {
         WHERE id = ? AND owner = ? AND revision = ? AND (active_run IS NULL OR lease_until <= ?)
         AND NOT EXISTS (SELECT 1 FROM operations WHERE owner = ? AND id = ?)`)
         .bind(lease, now + leaseMs, now, id, this.owner, revision, now, this.owner, operationId),
-      this.db.prepare(`INSERT INTO operations (owner, id, conversation_id)
-        SELECT ?, ?, id FROM conversations WHERE owner = ? AND id = ? AND active_run = ?`)
-        .bind(this.owner, operationId, this.owner, id, lease),
+      this.db.prepare(`INSERT INTO operations (owner, id, conversation_id, submitted_at)
+        SELECT ?, ?, id, ? FROM conversations WHERE owner = ? AND id = ? AND active_run = ?`)
+        .bind(this.owner, operationId, submitted ? now : null, this.owner, id, lease),
     );
     if (seed) statements.push(this.db.prepare(`INSERT INTO conversation_parts (conversation_id, section, ordinal, chunk, body)
       SELECT id, 'state', 0, 0, ? FROM conversations WHERE id = ? AND owner = ? AND active_run = ?`)

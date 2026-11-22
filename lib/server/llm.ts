@@ -1,9 +1,13 @@
+import { randomUUID } from "node:crypto";
+import { readModelUsage } from "@/lib/model-usage";
 import { ApiError, asRecord } from "./http";
 import { invalidUpstream, readUpstream, upstreamStatus } from "./upstream";
 import { configuredProfile } from "./llm-profiles";
 import { isEventStream, readChatStream } from "./llm-stream";
 import type { ModelCatalog } from "@/lib/model-options";
 import { serverEnvironment, setting } from "./environment";
+import { flashModelCost, modelUsageTime } from "./agent/model-cost";
+import { recordModelUsage } from "./usage";
 
 type Message = { role: "system" | "user" | "assistant"; content: string };
 
@@ -100,23 +104,34 @@ export function checkCompletionError(profile: ReturnType<typeof configuredProfil
 }
 
 export async function complete(messages: Message[], settings: ReturnType<typeof llmSettings>,
-  streaming?: { onText: (delta: string) => void; signal: AbortSignal }) {
+  streaming?: { onText: (delta: string) => void; signal: AbortSignal }, owner?: string) {
   const { key, model, tokenField, endpoint, profile } = settings;
+  const id = randomUUID();
+  const requestedAt = Date.now();
+  let output: unknown;
   let receivedText = false;
-  const payload = asRecord(await readUpstream("LLM", endpoint, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json",
-      ...(streaming && { Accept: "text/event-stream" }) },
-    body: JSON.stringify({ model, messages, stream: Boolean(streaming), [tokenField]: 1024 }),
-    signal: streaming?.signal,
-  }, streaming ? profile.modelTimeoutMs : 25_000, async (response) => {
-    if (!streaming || !isEventStream(response)) return await response.json() as unknown;
-    return readChatStream(response, (chunk) => checkCompletionError(profile, chunk), (delta) => {
-      streaming.signal.throwIfAborted();
-      receivedText = true;
-      streaming.onText(delta);
+  try {
+    output = await readUpstream("LLM", endpoint, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json",
+        ...(streaming && { Accept: "text/event-stream" }) },
+      body: JSON.stringify({ model, messages, stream: Boolean(streaming), [tokenField]: 1024 }),
+      signal: streaming?.signal,
+    }, streaming ? profile.modelTimeoutMs : 25_000, async (response) => {
+      if (!streaming || !isEventStream(response)) return await response.json() as unknown;
+      return readChatStream(response, (chunk) => checkCompletionError(profile, chunk), (delta) => {
+        streaming.signal.throwIfAborted();
+        receivedText = true;
+        streaming.onText(delta);
+      });
     });
-  }));
+  } finally {
+    if (owner) {
+      const usage = readModelUsage(output);
+      await recordModelUsage(owner, id, model, requestedAt, usage, flashModelCost(model, modelUsageTime(output, requestedAt), usage));
+    }
+  }
+  const payload = asRecord(output);
   if (!payload) throw invalidUpstream("LLM");
   checkCompletionError(profile, payload);
   const choice = Array.isArray(payload.choices) ? asRecord(payload.choices[0]) : undefined;

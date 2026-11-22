@@ -60,14 +60,15 @@ async function main() {
     info() {},
     error() {},
   });
-  const key = process.env.PATHLAB_ACCESS_KEY;
-  if (!key) throw new Error("请先在 .env.local 或进程环境中设置 PATHLAB_ACCESS_KEY。");
+  const username = process.env.PATHLAB_USERNAME;
+  const password = process.env.PATHLAB_PASSWORD;
+  if (!username || !password) throw new Error("请先在 .env.local 或进程环境中设置 PATHLAB_USERNAME 和 PATHLAB_PASSWORD。");
 
-  const { response, data } = await post(origin, "/api/session", { key });
+  const { response, data } = await post(origin, "/api/session", { username, password });
   const session = response.headers.getSetCookie().find((line) => line.startsWith("pathlab_session="));
   if (typeof data.account?.id !== "string" || !session) throw new Error("登录响应缺少账号或会话 Cookie。");
   const cookie = session.split(";", 1)[0];
-  console.log("PASS  个人 key 登录");
+  console.log("PASS  用户名和密码登录");
 
   const results = await Promise.allSettled(checks.map(async (check) => {
     const { data } = await post(origin, check.path, check.body, cookie);

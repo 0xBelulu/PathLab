@@ -4,7 +4,7 @@
 
 从一个念头开始，换个角度想想，看看别人的经历，或试试另一种可能。
 
-PathLab 由 Next.js 静态前端、Cloudflare Pages Functions 和 D1 组成。用个人 key 登录后，可以写下实际的困惑、一个好奇的问题，或从示例开始。Agent 根据主题写 Thought、整理可追溯的真实经历、提出关键问题，或组合一个可以亲手试的实验。画布随历史恢复，用户可以在侧栏继续探索。
+PathLab 由 Next.js 静态前端、Cloudflare Pages Functions 和 D1 组成。用用户名和密码登录后，可以写下实际的困惑、一个好奇的问题，或从示例开始。Agent 根据主题写 Thought、整理可追溯的真实经历、提出关键问题，或组合一个可以亲手试的实验。画布随历史恢复，用户可以在侧栏继续探索。
 
 首次进入空白工作台时，写问题的信纸会从打开的信封中轻轻上移。点击或聚焦输入区可以立即开始写，信纸会微微抬起，移开焦点后落回原位。开启系统的减少动态效果设置时，焦点通过边框和阴影提示。
 
@@ -21,6 +21,7 @@ notepad .dev.vars
 | 变量 | 填写内容 |
 | --- | --- |
 | `SESSION_SECRET` | 用于签发登录会话的随机密钥，至少 32 个字符。 |
+| `ADMIN_ACCESS_KEY` | 独立的后台登录密钥。用 `npm.cmd run --silent admin:key` 生成，生产与预览分别设置。 |
 | `LLM_DEEPSEEK_API_KEY` | DeepSeek API Key 原文。 |
 | `LLM_SPARK_API_KEY` | 讯飞星火 MaaS API Key。X2.6 暂停启用，已有密钥可保留。 |
 | `ZHIHU_ACCESS_SECRET` | 在知乎开放平台个人中心申请的 Access Secret，填写凭证原文。后端会补齐 Bearer 前缀并生成秒级时间戳。 |
@@ -38,12 +39,33 @@ node -p "require('node:crypto').randomBytes(32).toString('hex')"
 
 ```powershell
 npm.cmd exec -- wrangler d1 migrations apply DB --local
-npm.cmd run account -- create "本地测试"
+npm.cmd run account -- create local-user "本地测试"
 npm.cmd run build
 npm.cmd run dev -- --ip 127.0.0.1
 ```
 
-打开本地工作台并输入个人 key。「探索对话」实时显示模型思考、搜索摘要和画布改动回执。人物卡片、提问和实验的生成进度显示在本轮已输出的正文下面。本轮正常完成并有最终正文时，工作过程自动收起，最终正文和画布提问仍直接显示。点击「已工作…」可重新查看过程。拖动右侧栏的左边缘可调整宽度，聚焦分隔线后也可用左右方向键调整。浏览器会记住上次调整的宽度，窄窗口会按可用空间限制显示宽度。完整输入输出及复制功能在「Agent 状态」中，可以切换历史轮次和请求。改动配置后重启 Wrangler，改动前端后重新构建。[本地工作台](http://127.0.0.1:8788)
+打开本地工作台并用命令输出的用户名和密码登录。「探索对话」实时显示模型思考、搜索摘要和画布改动回执。人物卡片、提问和实验的生成进度显示在本轮已输出的正文下面。本轮正常完成并有最终正文时，工作过程自动收起，最终正文和画布提问仍直接显示。点击「已工作…」可重新查看过程。拖动右侧栏的左边缘可调整宽度，聚焦分隔线后也可用左右方向键调整。浏览器会记住上次调整的宽度，窄窗口会按可用空间限制显示宽度。完整输入输出及复制功能在「Agent 状态」中，可以切换历史轮次和请求。改动配置后重启 Wrangler，改动前端后重新构建。[本地工作台](http://127.0.0.1:8788)
+
+### 访问申请与管理后台
+
+队友从首页填写队内称呼、用户名和密码，提交后可以在群里提醒管理员。用户名使用 3–32 位英文字母、数字、短横线或下划线，以字母或数字开头，登录时忽略大小写。密码须有 8–128 个字符，常见弱密码和与用户名相同的密码会被拒绝。审批结果会在申请人输入正确凭证时显示。只有已开通的账号能获得登录会话。
+
+同一用户名连续输错 5 次后需等 1 分钟。冷却结束后每输错一次，等待时间依次升到 2、4、8、15 分钟，单次最多 15 分钟。冷却期间的请求不会延长等待，登录成功或 24 小时没有新的失败后重新计数。服务端同时保留按 IP 的登录限流。
+
+后台入口为 `/admin`。在本机生成密钥，填入 `.dev.vars` 的 `ADMIN_ACCESS_KEY` 后重启 Wrangler。在线上将同名配置保存为 Pages Function Secret。后台用这一串密钥登录，签发独立会话，退出后台只清除后台 Cookie。
+
+```powershell
+npm.cmd run --silent admin:key
+```
+
+持有密钥的人都可以通过、拒绝或停用账号，也可以查看用量。新审核记录显示为「后台密钥」。更换 `ADMIN_ACCESS_KEY` 并应用到部署后，原后台会话失效。评委账号和密码重置通过本地命令完成，命令生成随机密码。
+
+```powershell
+npm.cmd run account -- create judge-01 "评委一"
+npm.cmd run account -- reset judge-01
+```
+
+「用量统计」按北京时间显示今天、近 7 天或近 30 天的数据。活跃会话是所选日期内有新提问的去重会话数，提问按提交操作计数，模型调用按上游请求计数。后台从初始化统计的迁移开始记录，删除或重放会话不会修改已记录的用量。输入、输出 Token 来自供应商响应，人民币费用按调用发生时适用的 DeepSeek Flash 价格估算。缺少用量或适用价格时标记为「未计价」。后台汇总只包含账号和用量字段。
 
 ## 类别卡与人物经历
 
@@ -125,7 +147,6 @@ Thought 用短标题点题，引子默认只用一句短话，从用户明确说
 可以在提交、运行和恢复进度期间新建、切换或删除对话。删除会先从本机视图移除，再同步服务端，迟到的请求和缓存结果会被忽略。服务端删除直接撤销运行中的写入权限，同时保留操作去重记录，确保尚未确认的创建请求和迟到的模型结果也无法恢复已删除对话。
 
 输入框下方显示本对话累计估算模型费用和最近有完整用量的聊天请求的上下文占用，以 K 表示千 token。点开「Agent 状态」可查看对话累计用量、所选轮次和请求的输入、输出、缓存命中和费用。累计命中率按报告缓存数据的请求计算。上下文占用用供应商返回的输入与输出 token 相加，Flash 窗口为 1,048,576 token。上下文构成色条按消息和工具定义的 UTF-8 JSON 字节计算，用户原文与本轮工作台状态按服务端拼接的位置拆分。
-
 服务端随 `model.finish` 归档 Flash 的估算费用 `cost`，其中 `units` 是人民币元的一亿分之一，`at` 是请求时间（Unix 毫秒），`period` 和 `rates` 记录使用的时段及人民币元／百万 token 单价。空闲价的命中输入、未命中输入和输出依次为 ¥0.02、¥1、¥4，高峰价依次为 ¥0.04、¥2、¥8。按北京时间周一至周五 09:00–12:00、14:00–18:00 计算高峰，周末和法定假期用空闲价。假期表已录入 2026、2027 年，未录入年份的潜在高峰请求会显示费用缺失。历史响应若保留 Flash 型号、时间和完整用量，可按适用费率回填。停止或供应商未返回完整用量时，对话显示部分统计。费用仅涵盖已估算的模型请求。 [DeepSeek 价格](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)
 
 浏览器会记住上次选择的模型和各模型的具体思考档位。已有研究会恢复此前保存的档位或尚未发送的改动。旧记录若只有模型的缺省设置，会显示该模型在 PathLab 中配置的档位。
@@ -150,7 +171,7 @@ Thought 用短标题点题，引子默认只用一句短话，从用户明确说
 
 运行 `npm.cmd run smoke:probe -- --multi` 验收当前人物卡流程：工具列表、分批提交、无效来源隔离、超过 1,600 字的来源全文保留、详情与调用轨迹保存、读取大纲与详情（来源返回节选）、增删改、两家模型切换、进程重启恢复、账号隔离和空结果。先构建，再加 `--serve` 可保留模拟卡片工作台；模型和搜索均为本地模拟，不消耗真实额度。
 
-反复检查动画时，先构建，再加 `--serve` 可保留一个可直接播放的模拟探索工作台，每次启动使用独立的临时 D1。每次修改界面后运行 `npm.cmd run build`，刷新原本地工作台，打开该探索并点击「任务回放」。回放沿用实时界面，模型和知乎调用次数均为零。`--serve` 提供可以直接播放的模拟探索，每次启动使用独立的临时 D1。
+反复检查动画时，先构建，再加 `--serve` 可保留一个可直接播放的模拟探索工作台，每次启动使用独立的临时 D1，模型和知乎调用次数均为零。
 
 单元测试按四层组织，全部使用 Node 内置的 `node:test`，通过真实文件路径编译加载 TypeScript，覆盖率行号可回溯到源码：
 
@@ -170,21 +191,25 @@ Thought 用短标题点题，引子默认只用一句短话，从用户明确说
 npm.cmd run smoke
 ```
 
-命令从进程环境或 `.env.local` 读取 `PATHLAB_ACCESS_KEY`，会消耗真实的模型和知乎额度。每项都报告 `PASS` 或 `FAIL`，空搜索结果也算连通。
+命令从进程环境或 `.env.local` 读取 `PATHLAB_USERNAME` 和 `PATHLAB_PASSWORD`，会消耗真实的模型和知乎额度。每项都报告 `PASS` 或 `FAIL`，空搜索结果也算连通。
 
 默认地址是 `http://127.0.0.1:8788`。可传入其他应用地址。
 
-`npm.cmd run smoke:probe` 默认使用 generic 单模型跑同一套人物卡验收，加 `-- --deepseek` 可验证 DeepSeek 思考档位，加 `-- --multi` 可验证两家模型及跨模型追问。先构建，再加 `--serve` 可保留模拟卡片工作台。终端会给出网址及临时个人 key，按 Ctrl+C 退出。
+`npm.cmd run smoke:probe` 默认使用 generic 单模型跑同一套人物卡验收，加 `-- --deepseek` 可验证 DeepSeek 思考档位，加 `-- --multi` 可验证两家模型、跨模型追问和管理后台验收。先构建，再加 `--serve` 可保留模拟卡片工作台。终端会给出网址及临时用户名和密码，按 Ctrl+C 退出。
 
 ## 后端入口
 
 | 路径 | 调用方式 |
 | --- | --- |
-| `/api/session` | `POST {"key":"…"}` 登录并签发 Cookie。 `GET` 返回当前账号摘要、模型配置和知乎可用状态。 `DELETE {}` 退出。 |
+| `/api/session` | `POST {"username":"…","password":"…"}` 为已开通账号签发 Cookie。冷却时返回 `429`、`login_cooldown` 和 `Retry-After` 秒数。 `GET` 返回当前账号摘要、模型配置和知乎可用状态。 `DELETE {}` 退出。 |
+| `/api/applications` | `POST {"username":"…","password":"…","name":"队内称呼"}` 创建待审核申请，返回 `201`。 |
+| `/api/admin/session` | `POST {"key":"…"}` 签发后台 Cookie，`GET` 校验会话，`DELETE {}` 退出后台。 |
+| `/api/admin/accounts` | 管理员 `GET` 获取账号清单，`POST {"id":"…","action":"approve"}` 审核，另支持 `reject` 和 `disable`。 |
+| `/api/admin/usage` | 管理员 `GET ?range=7d` 获取总计与账号明细。范围可用 `today`、`7d`、`30d`。金额单位为一亿分之一元。 |
 | `/api/llm` | `POST {"prompt":"…","modelId":"spark"}`，省略 `modelId` 使用默认模型。提示词最多 1500 字，每账号每分钟 8 次、全实例每小时 120 次。返回模型名和文本。 |
 | `/api/llm` | 请求体加 `"stream":true` 可读取 NDJSON。将各行 `assistant.delta` 的 `text` 依次拼接，成功时以包含 `model` 的 `llm.end` 结束，模型请求失败时以包含 `error` 的 `llm.error` 结束。 |
 | `/api/search` | `POST {"scope":"zhihu","query":"…","count":5}`，`scope` 可填 `zhihu` 或 `web`。站内最多 10 条，全网最多 20 条，默认 5 条。每账号每分钟 20 次。请求头带 `Cache-Control: no-cache` 可绕过缓存，且不并入进行中的相同查询。 |
-| `/api/probe` | `POST {"message":"…","conversationId":"…","modelId":"spark","reasoningLevel":"…"}`。新探索省略 `conversationId`（可带 `mode:"experiences"`）。返回 NDJSON 调用事件流，画布通过 `experiences.update` 推送。 |
+| `/api/probe` | `POST {"message":"…","conversationId":"…","modelId":"spark","reasoningLevel":"…"}`。新探索传 `mode:"experiences"` 并省略 `conversationId`。返回 NDJSON 调用事件流，画布通过 `experiences.update` 推送。 |
 | `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"answer","id":"问题 ID","version":1,"answer":"回答"}}` 提交画布回答。多选及自定义回答沿用下面的答案格式。服务端验证问题及版本后保存回答，开启一轮新的对话，`run.start.message` 带问题与回答。 |
 | `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"respond_thought","id":"Thought ID","version":1,"choices":["方向 ID","子选项 ID"],"note":"补充想法"}}` 提交 Thought。子选项要带齐上级 ID，只写文字时传 `choices:[]`，可省略 `note`。版本变化或已提交时返回 409。服务端保存回应后开启新轮，`run.start.message` 带选中的完整路径和文字。 |
 | `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"continue_exploration","id":"继续卡 ID","version":1}}` 接受继续邀请。可在 `canvasAction` 中传 `text` 提交自己的想法，最多 500 字。服务端保存消息并开启新一轮，`run.start.message` 带实际发送的内容。已处理或过期时返回 409。 |
@@ -211,9 +236,9 @@ npm.cmd run smoke
 
 ## 部署给评委
 
-1. 创建 Pages 项目和两份 D1 数据库（生产 + 预览）。先 `npm.cmd exec -- wrangler d1 create pathlab`、`npm.cmd exec -- wrangler d1 create pathlab-preview`，把返回的 database_id 分别填入 `wrangler.toml` 顶层（生产）和 `[[env.preview.d1_databases]]`（预览）。两套环境各自配置 `SESSION_SECRET`（≥ 32 字符且两套不同）和供应商凭证，完整清单见 `.env.example` 与 `npm.cmd run deploy:check` 的输出。填完后运行 `npm.cmd run deploy:check` 自检，确认没有残留占位符。
-2. 用 `npm.cmd exec -- wrangler d1 migrations apply DB --remote --env preview` 初始化预览库，用 `npm.cmd run account -- create "预览账号" --remote --preview` 发放预览 key。
+1. 创建 Pages 项目和两份 D1 数据库（生产 + 预览）。先 `npm.cmd exec -- wrangler d1 create pathlab`、`npm.cmd exec -- wrangler d1 create pathlab-preview`，把返回的 database_id 分别填入 `wrangler.toml` 顶层（生产）和 `[[env.preview.d1_databases]]`（预览）。两套环境各自配置 `SESSION_SECRET`（≥ 32 字符）、`ADMIN_ACCESS_KEY` 和供应商凭证，生产与预览分别生成各自的会话密钥与后台密钥。完整清单见 `.env.example` 与 `npm.cmd run deploy:check` 的输出。填完后运行 `npm.cmd run deploy:check` 自检，确认没有残留占位符。
+2. 用 `npm.cmd exec -- wrangler d1 migrations apply DB --remote --env preview` 初始化预览库。部署预览后直接到预览域名的 `/admin`，使用该环境的后台密钥登录。
 3. 用 `npm.cmd run build` 生成 `out`，从仓库根目录运行 `npm.cmd exec -- wrangler pages deploy out --project-name pathlab --branch local-first-preview`。wrangler 4.x 的 `pages deploy` 会委派到新版 Workers 平台，如遇兼容问题可按提示加 `--force` 回退旧直传，部署前先在预览分支实跑一遍。在目标用户网络验证页面、登录和长流式请求，再为正式环境执行迁移并部署。静态页面和 API 使用同一个 HTTPS Pages 域名。
-4. 用 `npm.cmd run account -- create "评委名称" --remote` 发放正式 key。用 `rotate <账号 ID>` 轮换，用 `disable <账号 ID>` 停用，环境参数与创建命令一致。旧共享访问码和内存历史在切换时退役。
+4. 在正式环境部署前运行 `npm.cmd exec -- wrangler d1 migrations apply DB --remote` 更新生产 D1。若 GitHub 推送会触发部署，先执行这条命令再推送。到正式域名的 `/admin` 使用生产后台密钥登录。用 `npm.cmd run account -- create judge-01 "评委一" --remote` 创建已开通的评委账号。每位评委用独立用户名和由命令生成的密码。密码重置用 `reset <用户名>`，评审结束后可在后台停用账号。旧个人 key 在账号迁移中退役。
 
-登录会话有效期为 8 小时。D1 历史使用稳定账号 ID，换 key 或重新登录后仍可访问。搜索缓存和限流属于 Pages 实例的临时状态（限流按 isolate 计数，多实例并发时上限会相应放大）。service worker 缓存公共 shell：重新部署后新访客立即拿到新版本，已打开的页面在下次导航时通过 `skipWaiting` 接管新缓存。`/_next/static/*` 的长缓存与基础安全头由 `public/_headers` 配置。Cloudflare 免费额度和供应商用量分别计算。 [Pages Functions 额度](https://developers.cloudflare.com/pages/functions/pricing/) · [D1 限额](https://developers.cloudflare.com/d1/platform/limits/)
+登录会话有效期为 8 小时，停用账号或重置密码后旧会话失效。D1 历史使用稳定账号 ID，重置密码后仍可访问。密码使用随机盐与 scrypt（N=16,384，r=8，p=5），申请和登录由 D1 跨实例限速。部署建议使用 Workers Paid，Free 的 10 ms CPU 上限可能中断密码校验，请先在目标 Cloudflare 套餐的预览环境实测登录与申请。搜索缓存和原有模型限流继续按 isolate 计数。service worker 缓存公共 shell。重新部署后新访客立即拿到新版本，已打开的页面在下次导航时通过 `skipWaiting` 接管新缓存。`/_next/static/*` 的长缓存与基础安全头由 `public/_headers` 配置。 [Workers CPU 限额](https://developers.cloudflare.com/workers/platform/limits/#cpu-time) · [D1 限额](https://developers.cloudflare.com/d1/platform/limits/)

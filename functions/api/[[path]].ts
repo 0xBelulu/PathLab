@@ -5,11 +5,15 @@ import * as llm from "@/lib/server/routes/llm";
 import * as probe from "@/lib/server/routes/probe";
 import * as search from "@/lib/server/routes/search";
 import * as session from "@/lib/server/routes/session";
+import * as applications from "@/lib/server/routes/applications";
+import * as admin from "@/lib/server/routes/admin";
 
 type Handler = (request: Request, waitUntil?: (task: Promise<void>) => void) => Promise<Response>;
 const routes = new Map<string, Record<string, Handler>>([
   ["/api/session", session], ["/api/conversations", conversations],
   ["/api/probe", probe], ["/api/llm", llm], ["/api/search", search],
+  ["/api/applications", applications], ["/api/admin/accounts", { GET: admin.accounts, POST: admin.review }],
+  ["/api/admin/usage", { GET: admin.usage }], ["/api/admin/session", admin.session],
 ]);
 
 export function onRequest({ request, env, waitUntil }: {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { hashPassword } from "../lib/server/passwords.cjs";
 import { once } from "node:events";
 import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -43,7 +44,7 @@ const questions = [
   { id: "constraint", type: "text", question: "还有什么限制？" },
 ];
 // 这些提示词由本文件的通用响应脚本负责；experiences-fixture 的 catch-all 分支不得接管。
-const smokePrompts = new Set(Object.values(prompts));
+const smokePrompts = new Set([...Object.values(prompts), "我想先知道下一步。"]);
 const seamMark = "\n\n本轮工作台状态\n";
 const seamText = (content) => content.split(seamMark)[0];
 
@@ -296,6 +297,7 @@ async function stopApp(app) {
 function mockBindings(modelPort) {
   return {
     SESSION_SECRET: randomBytes(32).toString("hex"),
+    ADMIN_ACCESS_KEY: randomBytes(32).toString("base64url"),
     LLM_API_KEY: "pathlab-test-llm",
     LLM_BASE_URL: `http://${host}:${modelPort}/v1`,
     LLM_MODEL: testModel,
@@ -318,22 +320,104 @@ function mockBindings(modelPort) {
   };
 }
 
-function accountFixture() {
+async function accountFixture() {
   const id = randomUUID();
-  const secret = randomBytes(32).toString("base64url");
-  return {
-    id, key: `pl_${id}.${secret}`,
-    hash: createHash("sha256").update(secret).digest("hex"),
-  };
+  const username = "fixture-" + id.slice(0, 8);
+  const password = randomBytes(24).toString("base64url");
+  return { id, username, password, hash: await hashPassword(password) };
 }
 
 async function signIn(origin, account) {
-  const login = await post(origin, "/api/session", { key: account.key });
+  const login = await post(origin, "/api/session", { username: account.username, password: account.password });
   assert.equal(login.status, 200, await login.clone().text());
   assert.equal((await login.json()).account.id, account.id);
   const cookie = login.headers.getSetCookie().find((line) => line.startsWith("pathlab_session="))?.split(";", 1)[0];
   assert.ok(cookie);
   return cookie;
+}
+
+async function signInAdmin(origin, key) {
+  const login = await post(origin, "/api/admin/session", { key });
+  assert.equal(login.status, 200, await login.clone().text());
+  const header = login.headers.getSetCookie().find((line) => line.startsWith("pathlab_admin_session="));
+  assert.match(header, /; Path=\/api\/admin; HttpOnly; SameSite=Strict$/);
+  return header.split(";", 1)[0];
+}
+
+async function checkApproval(origin, adminCookie, memberCookie) {
+  const credentials = { username: "new-member", password: randomBytes(6).toString("base64url") };
+  const apply = (name, credentials) => post(origin, "/api/applications", { ...credentials, name, role: "admin", status: "active" });
+  assert.equal((await request(origin, "/api/admin/accounts")).status, 401);
+  assert.equal((await request(origin, "/api/admin/accounts", memberCookie)).status, 401);
+  assert.equal((await request(origin, "/api/admin/usage", memberCookie)).status, 401);
+  assert.equal((await request(origin, "/api/conversations", adminCookie)).status, 401);
+  const logout = await request(origin, "/api/admin/session", `${memberCookie}; ${adminCookie}`, "DELETE", {});
+  assert.equal(logout.status, 200);
+  assert.match(logout.headers.get("Set-Cookie"), /^pathlab_admin_session=; Max-Age=0; Path=\/api\/admin;/);
+  for (const password of ["short-7", "12345678"]) {
+    const rejected = await apply("测试密码要求", { ...credentials, password });
+    assert.equal(rejected.status, 400);
+    assert.equal((await rejected.json()).error.code, "invalid_password");
+  }
+  assert.equal((await apply("待审核成员", credentials)).status, 201);
+  assert.equal((await apply("重名申请", { ...credentials, username: credentials.username.toUpperCase() })).status, 409);
+  const pending = await post(origin, "/api/session", credentials);
+  assert.equal(pending.status, 403);
+  assert.equal((await pending.json()).error.code, "account_pending");
+  assert.equal(pending.headers.get("Set-Cookie"), null);
+  assert.equal((await post(origin, "/api/probe", { mode: "experiences", message: "无法发起" })).status, 401);
+
+  const list = async () => (await (await request(origin, "/api/admin/accounts", adminCookie)).json()).accounts;
+  const member = (await list()).find(({ username }) => username === credentials.username);
+  assert.equal(member.status, "pending");
+  assert.equal(Object.hasOwn(member, "role"), false);
+  assert.equal(Object.hasOwn(member, "password_hash"), false);
+  const decide = (id, action, cookie = adminCookie) => post(origin, "/api/admin/accounts", { id, action }, cookie);
+  assert.equal((await decide(member.id, "approve", memberCookie)).status, 401);
+  assert.equal((await decide(member.id, "approve")).status, 200);
+  assert.equal((await decide(member.id, "approve")).status, 409);
+  const approved = await signIn(origin, { ...credentials, id: member.id });
+  assert.equal((await list()).find(({ id }) => id === member.id).changedBy, "后台密钥");
+  assert.equal((await request(origin, "/api/conversations", approved)).status, 200);
+  assert.equal((await decide(member.id, "disable")).status, 200);
+  assert.equal((await request(origin, "/api/conversations", approved)).status, 401);
+  assert.equal((await post(origin, "/api/probe", { message: "停用后无法发起" }, approved)).status, 401);
+  const disabled = await post(origin, "/api/session", credentials);
+  assert.equal((await disabled.json()).error.code, "account_disabled");
+
+  const rejected = { ...credentials, username: "rejected-member" };
+  assert.equal((await apply("未通过成员", rejected)).status, 201);
+  const application = (await list()).find(({ username }) => username === rejected.username);
+  assert.equal((await decide(application.id, "reject")).status, 200);
+  assert.equal((await (await post(origin, "/api/session", rejected)).json()).error.code, "account_rejected");
+  console.log("PASS  网页申请、账号唯一性、管理员权限、通过与拒绝、停用撤销会话");
+}
+
+async function checkLoginCooldown({ origin, account, expireCooldown }) {
+  const login = (username, password) => post(origin, "/api/session", { username, password });
+  const wrongPassword = "not-the-fixture-password";
+  const expectInvalid = async () => {
+    const response = await login(account.username, wrongPassword);
+    assert.equal(response.status, 401);
+    assert.equal((await response.json()).error.code, "invalid_credentials");
+  };
+
+  for (let attempt = 0; attempt < 4; attempt++) await expectInvalid();
+  for (const seconds of [60, 120, 240, 480, 900, 900]) {
+    const response = await login(account.username.toUpperCase(), wrongPassword);
+    assert.equal(response.status, 429, await response.clone().text());
+    assert.equal(response.headers.get("Retry-After"), String(seconds));
+    assert.equal((await response.json()).error.code, "login_cooldown");
+
+    const blocked = await login(account.username, account.password);
+    assert.equal(blocked.status, 429);
+    assert.equal(blocked.headers.get("Set-Cookie"), null);
+    assert.ok(Number(blocked.headers.get("Retry-After")) > 0 && Number(blocked.headers.get("Retry-After")) <= seconds);
+    await expireCooldown();
+  }
+  await signIn(origin, account);
+  await expectInvalid();
+  console.log("PASS  成员登录连续失败、递增冷却及封顶、成功后重置");
 }
 
 async function checkAccountRecovery({ origin, account, other, cookie, restart, dir, state }) {
@@ -364,14 +448,13 @@ async function checkAccountRecovery({ origin, account, other, cookie, restart, d
     .some(({ id }) => id === operationId), "Other accounts must not see this conversation");
 
   const replacement = randomBytes(32).toString("base64url");
-  const hash = createHash("sha256").update(replacement).digest("hex");
+  const hash = await hashPassword(replacement);
   await cli(dir, ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--command",
-    `UPDATE accounts SET key_hash = '${hash}', key_version = key_version + 1 WHERE id = '${account.id}'`]);
+    `UPDATE accounts SET password_hash = '${hash}', session_version = session_version + 1 WHERE id = '${account.id}'`]);
   await restart();
   assert.equal((await request(origin, "/api/session", cookie)).status, 401);
-  assert.equal((await post(origin, "/api/session", { key: account.key })).status, 401);
-  const key = `pl_${account.id}.${replacement}`;
-  const rotated = await signIn(origin, { ...account, key });
+  assert.equal((await post(origin, "/api/session", { username: account.username, password: account.password })).status, 401);
+  const rotated = await signIn(origin, { ...account, password: replacement });
   assert.deepEqual((await (await request(origin, detail, rotated)).json()).conversation, saved);
   const beforeDelete = (await (await request(origin, "/api/conversations", rotated)).json()).version;
   assert.equal((await request(origin, "/api/conversations", rotated, "DELETE", { id: operationId })).status, 200);
@@ -379,8 +462,8 @@ async function checkAccountRecovery({ origin, account, other, cookie, restart, d
   assert.ok(manifest.version > beforeDelete);
   assert.ok(manifest.conversations.every(({ id }) => id !== operationId));
   assert.equal((await post(origin, "/api/probe", body, rotated)).status, 409, "删除后重试相同操作不能重新创建对话");
-  console.log("PASS  未消费流的结果恢复、账号隔离、轮换 key、跨重启历史、删除版本与去重");
-  return key;
+  console.log("PASS  未消费流的结果恢复、账号隔离、密码重置、跨重启历史、删除版本与去重");
+  return replacement;
 }
 
 function request(origin, path, cookie, method = "GET", body) {
@@ -556,15 +639,17 @@ async function main() {
     const files = ["functions", "lib", "migrations", "tsconfig.json", "wrangler.toml"];
     if (process.argv.includes("--serve")) files.push("out");
     await Promise.all(files.map((entry) => cp(join(project, entry), join(dir, entry), { recursive: true })));
+    await writeFile(join(dir, ".dev.vars"), "# Mock bindings are supplied through the Pages dev command.\n");
     if (!process.argv.includes("--serve")) {
       await mkdir(join(dir, "out"));
       await writeFile(join(dir, "out", "index.html"), "<!doctype html><title>PathLab fixture</title>");
       await cp(join(project, "public", "_routes.json"), join(dir, "out", "_routes.json"));
     }
-    const accounts = Array.from({ length: 6 }, accountFixture);
+    const accounts = await Promise.all(Array.from({ length: 6 }, () => accountFixture()));
     const [account, other, extra, stop, recovery, deletion] = accounts;
-    const seed = accounts.map(({ id, hash }, index) =>
-      `INSERT INTO accounts (id, name, key_hash) VALUES ('${id}', 'Fixture ${index + 1}', '${hash}');`).join("\n");
+    const seed = accounts.map(({ id, username, hash }, index) =>
+      `INSERT INTO accounts (id, username, name, password_hash, status, created_at)
+       VALUES ('${id}', '${username}', 'Fixture ${index + 1}', '${hash}', 'active', ${Date.now()});`).join("\n");
     await writeFile(join(dir, "accounts.sql"), seed);
     await cli(dir, ["d1", "migrations", "apply", "pathlab", "--local", "--persist-to", state]);
     await cli(dir, ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--file", "accounts.sql"]);
@@ -584,11 +669,26 @@ async function main() {
     const unauthorized = await post(origin, "/api/probe", { message: prompts.success });
     assert.equal(unauthorized.status, 401);
     const cookie = await signIn(origin, account);
+    const adminCookie = await signInAdmin(origin, bindings.ADMIN_ACCESS_KEY);
+    await checkApproval(origin, adminCookie, cookie);
+    await checkLoginCooldown({ origin, account, expireCooldown: () => cli(dir,
+      ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--command",
+        `UPDATE login_cooldowns SET retry_at = 0 WHERE username = '${account.username}'`]),
+    });
     await verifyExperiences({ origin, cookie, otherCookie: await signIn(origin, other), calls, searches, post, request, readEvents,
-      multi, streaming: deepseek, restart, checkTrace });
+      multi, streaming: deepseek, restart, checkTrace, adminCookie });
     calls.length = 0;
+    const oldAdminKey = bindings.ADMIN_ACCESS_KEY;
+    bindings.ADMIN_ACCESS_KEY = randomBytes(32).toString("base64url");
+    await restart();
+    assert.equal((await request(origin, "/api/admin/usage", adminCookie)).status, 401);
+    assert.equal((await post(origin, "/api/admin/session", { key: oldAdminKey })).status, 401);
+    assert.equal((await request(origin, "/api/session", cookie)).status, 200);
+    await signInAdmin(origin, bindings.ADMIN_ACCESS_KEY);
+    console.log("PASS  后台密钥登录、独立会话与密钥轮换");
     if (process.argv.includes("--serve")) {
-      console.log(`模拟演示地址 ${origin}，临时登录 key ${account.key}`);
+      console.log(`模拟演示地址 ${origin}，临时账号 ${account.username}，密码 ${account.password}`);
+      console.log(`临时后台地址 ${origin}/admin，密钥 ${bindings.ADMIN_ACCESS_KEY}`);
       await once(process, "SIGINT");
       return;
     }

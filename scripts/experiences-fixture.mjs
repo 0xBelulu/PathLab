@@ -310,7 +310,7 @@ export function experiencesResponse(input, index, toolCall) {
     usage: { prompt_tokens: 180, completion_tokens: 150, total_tokens: 330, prompt_cache_hit_tokens: 100, prompt_cache_miss_tokens: 80 } } };
 }
 
-export async function verifyExperiences({ origin, cookie, otherCookie, calls, searches, post, request, readEvents, multi, streaming, restart, checkTrace }) {
+export async function verifyExperiences({ origin, cookie, otherCookie, calls, searches, post, request, readEvents, multi, streaming, restart, checkTrace, adminCookie }) {
   const replayPath = (id) => `/api/conversations?id=${id}&replay=1`;
   async function verifyReplay(owner, streams) {
     const count = calls.length;
@@ -380,6 +380,19 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   const firstCharges = charges(events);
   assert.ok(firstCharges.length > 1);
   assert.ok(firstCharges.every((cost) => cost?.units === 136_400 && cost.period === "peak" && cost.at === usageTime));
+  const dashboard = async () => {
+    const response = await request(origin, "/api/admin/usage?range=7d", adminCookie);
+    assert.equal(response.status, 200, await response.clone().text());
+    return response.json();
+  };
+  const firstUsage = await dashboard();
+  const modelCalls = firstCharges.length;
+  assert.deepEqual(firstUsage.totals, {
+    activeAccounts: 1, conversations: 1, questions: 1, calls: modelCalls,
+    input: 180 * modelCalls, output: 150 * modelCalls, cost: 136_400 * modelCalls, unpriced: 0,
+  });
+  assert.equal(firstUsage.accounts[0].calls, modelCalls);
+  assert.ok(firstUsage.startedAt <= Date.now());
   const updates = events.filter(({ type }) => type === "experiences.update");
   assert.deepEqual(updates.map(({ conversation }) => conversation.title), ["新探索", explorationTitle, explorationTitle]);
   assert.deepEqual(updates.map(({ experiences }) => experiences.items.length), [0, 1, 3]);
@@ -415,6 +428,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   assert.ok(!detail.turns[0].events.some(({ type }) => type === "experiences.update" || type === "model.stream"));
   await restart();
   const [firstRecording] = await verifyReplay(cookie, [events]);
+  assert.deepEqual(await dashboard(), firstUsage, "worker restarts and replay leave the usage ledger unchanged");
   assert.equal(firstRecording.frames[0].body.message, initial.message);
   assert.equal(firstRecording.frames[0].body.streamDetails, true);
   detail = (await (await request(origin, `/api/conversations?id=${id}`, cookie)).json()).conversation;
@@ -437,6 +451,12 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   await verifyReplay(cookie, [events, changed]);
   if (multi) assert.ok(changed.some(({ type, update }) => type === "model.stream" && update.kind === "reasoning"));
   if (multi) assert.ok(charges(changed).every((cost) => cost === null));
+  const changedUsage = (await dashboard()).totals;
+  assert.equal(changedUsage.conversations, 1);
+  assert.equal(changedUsage.questions, 2);
+  assert.equal(changedUsage.calls, modelCalls + charges(changed).length);
+  if (multi) assert.equal(changedUsage.unpriced, charges(changed).length);
+  console.log("PASS  按账号统计会话、提问、模型调用、Token 与预估费用；重启和回放不重复计费");
   checkTrace(changed, calls.splice(0));
   assert.ok(changed.filter(({ type }) => type === "experiences.update")
     .every(({ conversation }) => conversation.title === renamedExplorationTitle));
