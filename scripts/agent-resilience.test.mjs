@@ -27,7 +27,7 @@ const { ConversationQuestion } = require("../app/conversation-question.tsx");
 const { ModelDraftRows, modelDraftActivity } = require("../app/model-call.tsx");
 const { ExperienceGallery, experienceAvatar } = require("../app/experience-gallery.tsx");
 const { AgentStatus } = require("../app/trace-inspector.tsx");
-const { summarizeModelUsage } = require("../app/usage-stats.ts");
+const { summarizeModelUsage, completedModelCalls } = require("../app/usage-stats.ts");
 const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
 restore();
@@ -735,6 +735,32 @@ test("usage stays partial for older calls and the inspector shows context in K",
   assert.match(markup, /83\.3%/);
   assert.match(markup, /0\.0076/);
   assert.match(markup, /部分用量或费用缺失/);
+  assert.doesNotMatch(markup, /本轮用量/);
+  assert.doesNotMatch(markup, /Flash · 空闲价/);
+});
+
+test("inspector labels cumulative usage and lists every user message", () => {
+  const usageCall = (id, input, output, units) => ({ kind: "model", id, name: "deepseek-flash", input: {}, durationMs: 1,
+    usage: { input, output, hit: input, miss: 0 },
+    cost: { units, period: "off-peak", rates: { hit: .02, miss: 1, output: 4 } } });
+  const turns = [
+    { id: 1, message: "第一问\n再补充一点", status: "done", entries: [usageCall("text", 1_000, 100, 10_000)] },
+    { id: 2, message: "画布问答｜要不要继续\n我的回答：要", status: "done",
+      canvasSubmission: { type: "question", id: "q1", version: 1, question: "要不要继续", questionType: "text", answer: "要" },
+      entries: [usageCall("answer", 2_000, 200, 20_000)] },
+  ];
+  const markup = renderToStaticMarkup(React.createElement(AgentStatus, {
+    modelUsage: summarizeModelUsage(turns.flatMap(completedModelCalls)), turns,
+  }));
+  assert.match(markup, /用量汇总/);
+  assert.match(markup, /消息用量明细/);
+  assert.match(markup, /<table class="usage-table">/);
+  assert.match(markup, /<th scope="col">输入<\/th>/);
+  assert.match(markup, /第一问 再补充一点/);
+  assert.match(markup, /问答/);
+  assert.match(markup, /要不要继续/);
+  assert.match(markup, /0\.0001/);
+  assert.match(markup, /0\.0002/);
 });
 
 test("model rows keep thoughts and errors while the separate draft area describes live canvas work", () => {
