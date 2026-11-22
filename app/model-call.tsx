@@ -37,6 +37,7 @@ export function modelDraftActivity(drafts: NonNullable<ModelCall["drafts"]>) {
   const [draft, ...others] = Object.values(drafts);
   if (others.length || !draft) return "正在生成画布内容";
   if (draft.kind === "question") return "正在写问题";
+  if (draft.kind === "continuation") return "正在准备继续邀请";
   const { operation, experiments, groups, people, questions, thoughts } = draft.progress;
   if (operation === "update" || operation === "remove" || operation === "layout" || operation === "questions" || operation === "thoughts") {
     return draftActivity(draft.progress);
@@ -67,9 +68,10 @@ export function ModelDraftRows({ drafts }: { drafts?: ModelCall["drafts"] }) {
     {Object.entries(drafts ?? lastDrafts).map(([index, draft]) => {
       const progress = draft.kind === "cards" ? draft.progress : undefined;
       return <div className="card-draft-row" key={index}>
-        <span className="tool-icon"><Icon name={!progress || progress.operation === "questions" ? "question" : "document"} size={14} /></span>
+        <span className="tool-icon"><Icon name={draft.kind === "continuation" ? "arrow"
+          : !progress || progress.operation === "questions" ? "question" : "document"} size={14} /></span>
         <div className="card-draft-copy">
-          <p>{progress ? draftActivity(progress) : "正在写问题"}</p>
+          <p>{progress ? draftActivity(progress) : draft.kind === "continuation" ? "正在准备继续邀请" : "正在写问题"}</p>
           {progress && <p className="card-draft-meta">
             {progress.groups > 0 && <span>已写完 {progress.groups} 个类别草稿</span>}
             {progress.people > 0 && <span>已写完 {progress.people} 份人物草稿</span>}

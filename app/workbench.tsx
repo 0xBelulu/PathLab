@@ -110,8 +110,13 @@ function reduceTurn(turn: Turn, event: ProbeEvent): Turn {
           if (entry.kind !== "model" || entry.id !== event.id || entry.durationMs !== undefined) return entry;
           if (update.kind === "reasoning") return { ...entry, streamedThought: (entry.streamedThought ?? "") + update.text };
           if (update.kind === "phase") return { ...entry, streamPhase: update.phase };
-          const draft = update.kind === "question_draft" ? { kind: "question" as const }
-            : { kind: "cards" as const, progress: update.progress };
+          if (update.kind === "question_draft") {
+            return { ...entry, drafts: { ...entry.drafts, [update.index]: { kind: "question" as const } } };
+          }
+          if (update.kind === "continuation_draft") {
+            return { ...entry, drafts: { ...entry.drafts, [update.index]: { kind: "continuation" as const } } };
+          }
+          const draft = { kind: "cards" as const, progress: update.progress };
           return { ...entry, drafts: { ...entry.drafts, [update.index]: draft } };
         }),
       };
@@ -163,11 +168,11 @@ function experienceActivity(entries: Turn["entries"], activeModel?: ModelCall) {
     return "正在找遇到过类似问题的人";
   }
   if (activeModel?.streamPhase === "answer") return "正在回复你的问题";
-  if (entries.some((entry) => entry.kind === "tool" && entry.name === "search_zhihu" && resultItems(entry.output)?.length)) {
-    return "正在阅读和整理找到的经历";
-  }
   if (activeModel?.drafts || entries.some((entry) => entry.kind === "tool" && entry.name === "edit_experiences" && entry.durationMs === undefined)) {
     return "正在准备画布上的内容";
+  }
+  if (entries.some((entry) => entry.kind === "tool" && entry.name === "search_zhihu" && resultItems(entry.output)?.length)) {
+    return "正在阅读和整理找到的经历";
   }
   return "正在看你的问题";
 }
@@ -655,6 +660,13 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     : undefined;
   const preparingTool = activeModel?.streamPhase === "tool_arguments";
   const liveDrafts = preparingTool || activeModel?.streamPhase === "finishing" ? activeModel?.drafts : undefined;
+  const liveDraftProgress = liveDrafts
+    ? Object.values(liveDrafts).flatMap((draft) => draft.kind === "cards" ? [draft.progress] : [])[0]
+    : undefined;
+  const liveContinuation = liveDrafts
+    ? Object.values(liveDrafts).some((draft) => draft.kind === "continuation")
+    : false;
+  const draftActivity = liveDrafts ? modelDraftActivity(liveDrafts) : undefined;
   const isThinking = Boolean(activeModel?.streamedThought && !activeModel.streamPhase);
   const modelActivity = liveDrafts ? modelDraftActivity(liveDrafts)
     : preparingTool ? "正在准备工具调用" : isThinking ? "正在思考" : undefined;
@@ -1457,9 +1469,12 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
               collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [], order: [] }}
               title={replayView ? chat.titleInfo?.title ?? newExplorationTitle : explorationTitle}
               draftPaths={draftPaths}
+              draftProgress={liveDraftProgress}
+              draftContinuation={liveContinuation}
               draftedTitles={chat.draftedTitles}
               snapshot={replayView?.seekSnapshot} paused={replayView?.status === "paused"}
-              activity={pending && latest?.status === "running" ? experienceActivity(latest.entries, activeModel) : undefined}
+              activity={pending && latest?.status === "running"
+                ? draftActivity ?? experienceActivity(latest.entries, activeModel) : undefined}
               failed={latest?.status === "error" || latest?.status === "stopped"}
               waitingQuestion={waiting?.canvasQuestionId} questionJump={questionJump}
               canInteract={!readOnly && !busy && (waiting?.canvasQuestionId ? connected : canSend)}

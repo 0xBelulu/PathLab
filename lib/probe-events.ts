@@ -42,7 +42,8 @@ export type ModelStreamEvent = {
     | { kind: "reasoning"; text: string }
     | { kind: "phase"; phase: "answer" | "tool_arguments" | "finishing" }
     | { kind: "card_progress"; index: number; progress: CardDraftProgress; paths?: ExperienceDraftPath[] }
-    | { kind: "question_draft"; index: number };
+    | { kind: "question_draft"; index: number }
+    | { kind: "continuation_draft"; index: number };
 };
 
 export type ProbeEvent =

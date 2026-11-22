@@ -12,7 +12,10 @@ type CallTrace = {
   durationMs?: number;
 };
 
-export type ModelDraft = { kind: "cards"; progress: CardDraftProgress } | { kind: "question" };
+export type ModelDraft =
+  | { kind: "cards"; progress: CardDraftProgress }
+  | { kind: "question" }
+  | { kind: "continuation" };
 
 export type ModelCall = CallTrace & {
   kind: "model";

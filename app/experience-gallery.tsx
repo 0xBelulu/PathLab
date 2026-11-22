@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { experienceName, experiencePersonKey, type Experience, type ExperienceBlockRef, type ExperienceCollection, type ExperienceDraftPath,
-  type ExperienceDraftPerson, type ExperienceGender, type ExperienceGroup } from "@/lib/experiences";
+import { experienceName, experiencePersonKey, type Experience, type ExperienceBlockRef, type ExperienceCollection,
+  type ExperienceDraftPath, type ExperienceDraftPerson, type ExperienceGender, type ExperienceGroup } from "@/lib/experiences";
 import type { CanvasQuestion, QuestionDraft } from "@/lib/canvas-interactions";
+import type { CardDraftProgress } from "@/lib/probe-events";
 import { CanvasContinuationCard, CanvasExperimentCard, CanvasQuestionCard, type CanvasInteractionProps } from "./canvas-interactions";
 import { CanvasThoughtCard } from "./canvas-thought";
 import { safeLink } from "./research-workspace";
@@ -21,8 +22,11 @@ function Portrait({ item, className }: { item: Experience; className: string }) 
   return <PortraitImage sourceRef={item.source.ref} gender={item.gender} className={className} />;
 }
 
-function PortraitImage({ sourceRef, gender, className }: { sourceRef: string; gender?: ExperienceGender; className: string }) {
+function PortraitImage({ sourceRef, gender, className, arrived }: {
+  sourceRef: string; gender?: ExperienceGender; className: string; arrived?: boolean;
+}) {
   return <img className={className} src={experienceAvatar(sourceRef, gender)} alt="" aria-hidden="true"
+    data-arrived={arrived || undefined}
     loading="lazy" decoding="async" draggable={false} width={128} height={128} />;
 }
 
@@ -95,6 +99,13 @@ function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot, positi
   const awaitingPortrait = new Set(papers.map(({ person }) => draftPersonKey(person)));
   const savedPortraits = items.filter((item) => !awaitingPortrait.has(savedPersonKey(item)));
   const draftPortraits = pocket.entries.filter(({ phase }) => phase === "filed").map(({ person }) => person);
+  const portraitCount = savedPortraits.length + draftPortraits.length;
+  const portraitCounts = useRef({ saved: savedPortraits.length, draft: draftPortraits.length });
+  const savedArrived = Math.max(0, savedPortraits.length - portraitCounts.current.saved);
+  const draftArrived = Math.max(0, draftPortraits.length - portraitCounts.current.draft);
+  useEffect(() => {
+    portraitCounts.current = { saved: savedPortraits.length, draft: draftPortraits.length };
+  }, [savedPortraits.length, draftPortraits.length]);
   const drafting = !onOpen || draftPeople.length > 0 || papers.length > 0;
   const phrases = group.title.split(/(?<=[，；。！？])(?=[^，；。！？])/u);
   const previews = items.slice(0, 2).map(({ id, nickname, personLabel, tags, title, summary }) => ({
@@ -130,10 +141,10 @@ function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot, positi
     <span className="group-card-body">
       <span className="group-card-preview-slot">
         <span className="group-card-portraits" aria-hidden="true">
-          {[
-            ...savedPortraits.map(({ id, source, gender }) => <PortraitImage key={id} sourceRef={source.ref} gender={gender} className="group-card-portrait" />),
-            ...draftPortraits.map((person) => <PortraitImage key={draftPersonKey(person)} sourceRef={person.sourceRef} gender={person.gender} className="group-card-portrait" />),
-          ]}
+          {savedPortraits.map(({ id, source, gender }, index) => <PortraitImage key={id} sourceRef={source.ref} gender={gender}
+            className="group-card-portrait" arrived={savedArrived > 0 && index >= savedPortraits.length - savedArrived} />)}
+          {draftPortraits.map((person, index) => <PortraitImage key={draftPersonKey(person)} sourceRef={person.sourceRef} gender={person.gender}
+            className="group-card-portrait" arrived={draftArrived > 0 && index >= draftPortraits.length - draftArrived} />)}
         </span>
         {!!previews.length && <>
           <span className="group-card-preview" aria-hidden="true">
@@ -148,7 +159,7 @@ function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot, positi
       <span className="group-card-title">{phrases.map((phrase, index) => <span key={index}>{phrase}</span>)}</span>
     </span>
     <span className="postcard-footer">
-      <span className="group-card-count">{savedPortraits.length + draftPortraits.length} 位</span>
+      <span className="group-card-count" key={portraitCount} data-bump={savedArrived + draftArrived > 0 ? "" : undefined}>{portraitCount} 位</span>
       {onOpen && <span className="group-card-link">{items.length === 1 ? "Ta走过的路" : "Ta们走过的路"} <Icon name="arrow" size={17} /></span>}
     </span>
   </button>;
@@ -254,11 +265,96 @@ function CanvasPreview({ preview, active }: { preview: typeof canvasPreviews[num
   </div>;
 }
 
-function CanvasWaiting({ activity, paused }: { activity: string; paused?: boolean }) {
+function CanvasWaitHead({ activity, count }: { activity: string; count?: number }) {
+  return <div className="canvas-wait-head">
+    <span className="canvas-wait-signal" aria-hidden="true" />
+    <p className="canvas-wait-status" role="status">{activity}
+      <span className="canvas-wait-dots" aria-hidden="true"><i /><i /><i /></span>
+    </p>
+    {count !== undefined && <span className="canvas-live-count" key={count}>已放好 {count} 张</span>}
+  </div>;
+}
+
+type CanvasDraftKind = "question" | "thought" | "experiment" | "continuation";
+type CanvasDraft = { kind: CanvasDraftKind; key: string; beforeGroups: boolean };
+
+function fallbackDraftKind(progress?: CardDraftProgress): Exclude<CanvasDraftKind, "continuation"> | undefined {
+  if (!progress || progress.operation === "update" || progress.operation === "remove" || progress.operation === "layout") return;
+  const { operation, thoughts, questions, experiments, groups, people } = progress;
+  return operation === "thoughts"
+    || (!operation && thoughts && !questions && !experiments && !groups && !people) ? "thought"
+    : operation === "questions"
+      || (!operation && questions && !experiments && !groups && !people) ? "question"
+      : operation === "experiments" || (!operation && experiments) ? "experiment"
+        : undefined;
+}
+
+function CanvasDraftCard({ kind }: { kind: CanvasDraftKind }) {
+  if (kind === "question") {
+    return <section className="canvas-exhibit canvas-question canvas-draft-card" data-kind="question" aria-hidden="true">
+      <span className="canvas-exhibit-caption"><Icon name="question" size={14} />留给你的问题</span>
+      <div className="canvas-question-body">
+        <span className="canvas-draft-title" />
+        <span className="canvas-draft-lines" aria-hidden="true"><i /><i /><i /></span>
+      </div>
+    </section>;
+  }
+  if (kind === "thought") {
+    return <section className="canvas-exhibit canvas-thought canvas-draft-card" data-kind="thought" aria-hidden="true">
+      <div className="thought-layout">
+        <header className="thought-heading">
+          <div className="thought-folio">
+            <span className="thought-masthead">想和你分享一个念头</span>
+            <div className="thought-illustration" aria-hidden="true">
+              <span className="thought-planet" /><span className="thought-orbit" /><span className="thought-orbit" />
+              <span className="thought-satellite" />
+            </div>
+          </div>
+          <span className="canvas-draft-title" />
+          <span className="canvas-draft-lines" aria-hidden="true"><i /><i /><i /></span>
+        </header>
+        <div className="thought-body">
+          <div className="thought-map">
+            <p className="thought-map-caption">可以沿多个方向继续</p>
+            <span className="canvas-draft-lines" aria-hidden="true"><i /><i /></span>
+          </div>
+        </div>
+      </div>
+    </section>;
+  }
+  if (kind === "experiment") {
+    return <section className="canvas-exhibit canvas-experiment canvas-draft-card" data-kind="experiment" aria-hidden="true">
+      <header>
+        <span className="canvas-exhibit-caption">小实验</span>
+        <span className="canvas-draft-title" />
+      </header>
+      <div className="canvas-experiment-body">
+        <dl className="canvas-experiment-results">
+          {[0, 1].map((row) => <div key={row}>
+            <dt><span className="canvas-draft-line short" /></dt>
+            <dd><span className="canvas-draft-line" /></dd>
+          </div>)}
+        </dl>
+        <div className="canvas-experiment-inputs">
+          <span className="canvas-draft-line" /><span className="canvas-draft-line short" />
+        </div>
+      </div>
+    </section>;
+  }
+  return <section className="canvas-exhibit canvas-question canvas-continuation canvas-draft-card" data-kind="continuation" aria-hidden="true">
+    <span className="canvas-exhibit-caption"><Icon name="arrow" size={14} />继续探索</span>
+    <span className="canvas-draft-title" />
+    <span className="canvas-draft-lines" aria-hidden="true"><i /><i /></span>
+  </section>;
+}
+
+function CanvasWaiting({ activity, paused, frozen }: {
+  activity: string; paused?: boolean; frozen?: boolean;
+}) {
   const [step, setStep] = useState(0);
 
   useEffect(() => {
-    if (paused) return;
+    if (paused || frozen) return;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     let timer: number | undefined;
     function syncTimer() {
@@ -273,15 +369,10 @@ function CanvasWaiting({ activity, paused }: { activity: string; paused?: boolea
       motion.removeEventListener("change", syncTimer);
       window.clearInterval(timer);
     };
-  }, [paused]);
+  }, [paused, frozen]);
 
-  return <div className="canvas-board canvas-waiting">
-    <div className="canvas-wait-head">
-      <span className="canvas-wait-signal" aria-hidden="true" />
-      <p className="canvas-wait-status" role="status">{activity}
-        <span className="canvas-wait-dots" aria-hidden="true"><i /><i /><i /></span>
-      </p>
-    </div>
+  return <>
+    <CanvasWaitHead activity={activity} />
     <div className="canvas-wait-expect">
       <p className="canvas-wait-expect-lead">稍后，画布上会铺开这些</p>
       <span className="canvas-wait-track" aria-hidden="true" />
@@ -300,15 +391,16 @@ function CanvasWaiting({ activity, paused }: { activity: string; paused?: boolea
     <ul className="postcard-grid canvas-preview-list" aria-label="画布上可能出现的内容">
       {canvasPreviews.map((preview) => <li className="canvas-preview-card" key={preview.title}><CanvasPreview preview={preview} /></li>)}
     </ul>
-  </div>;
+  </>;
 }
 
 export function ExperienceGallery({
-  title, collection, draftPaths, draftedTitles, snapshot, paused, activity, failed, canInteract, waitingQuestion, questionJump, activeInteraction, interactionError, submitting, onSubmit, onSkip,
+  title, collection, draftPaths, draftProgress, draftContinuation, draftedTitles, snapshot, paused, activity, failed, canInteract, waitingQuestion, questionJump, activeInteraction, interactionError, submitting, onSubmit, onSkip,
   questionDraft, onQuestionDraft,
 }: {
   title: string; collection: ExperienceCollection; activity?: string; failed: boolean; canInteract: boolean;
   draftPaths?: ExperienceDraftPath[]; draftedTitles?: Record<string, string>; snapshot?: boolean; paused?: boolean;
+  draftProgress?: CardDraftProgress; draftContinuation?: boolean;
   waitingQuestion?: string; questionJump: number; activeInteraction?: string; interactionError: string; submitting: boolean;
   onSubmit: CanvasInteractionProps["onSubmit"]; onSkip: () => void;
   questionDraft?: (question: CanvasQuestion) => QuestionDraft;
@@ -399,7 +491,6 @@ export function ExperienceGallery({
     blocks.set(ref, <CanvasContinuationCard key={ref + "/" + continuation.version}
       continuation={continuation} {...interactionProps(continuation.id)} />);
   }
-  const hasCards = blocks.size > 0 || drafts.newGroups.size > 0;
   // 旧记录中未列出的卡片仍追加到末尾。
   const orderedBlocks: ReactNode[] = [];
   const seen = new Set<ExperienceBlockRef>();
@@ -427,10 +518,75 @@ export function ExperienceGallery({
     previous = "section";
   }
   for (const [ref, node] of blocks) if (!seen.has(ref)) appendCard(ref, node);
+  const [draftFallbacks, setDraftFallbacks] = useState<CanvasDraft[]>([]);
+  const fallbackRevision = useRef(collection.revision);
+  const groupsSeen = useRef(false);
+  useEffect(() => {
+    if (draftProgress?.operation === "groups") groupsSeen.current = true;
+    const kind = fallbackDraftKind(draftProgress);
+    if (!kind && !draftContinuation) return;
+    fallbackRevision.current = collection.revision;
+    setDraftFallbacks((current) => {
+      const next = [...current];
+      if (kind && !next.some((entry) => entry.kind === kind)) {
+        next.push({ kind, key: "fallback:" + kind, beforeGroups: !groupsSeen.current });
+      }
+      if (draftContinuation && !next.some((entry) => entry.kind === "continuation")) {
+        next.push({ kind: "continuation", key: "continuation:draft", beforeGroups: false });
+      }
+      return next.length === current.length ? current : next;
+    });
+  }, [draftProgress, draftContinuation]);
+  useEffect(() => {
+    if (draftFallbacks.length && collection.revision !== fallbackRevision.current) {
+      setDraftFallbacks([]);
+      groupsSeen.current = false;
+    }
+  }, [collection.revision, draftFallbacks]);
+  useEffect(() => {
+    if (draftProgress || draftContinuation) return;
+    groupsSeen.current = false;
+    if (!activity) setDraftFallbacks([]);
+  }, [activity, draftProgress, draftContinuation]);
+  const activeFallbacks = collection.revision === fallbackRevision.current ? draftFallbacks : [];
+  const fallbacksBefore = activeFallbacks.filter((entry) => entry.beforeGroups);
+  const fallbacksAfter = activeFallbacks.filter((entry) => !entry.beforeGroups);
+  const hasCards = blocks.size > 0 || drafts.newGroups.size > 0 || activeFallbacks.length > 0;
+  const cardCount = blocks.size;
+  const liveActivity = activity ?? "";
+  const [phase, setPhase] = useState<"waiting" | "collecting" | "cards">(hasCards ? "cards" : "waiting");
+  const hadCards = useRef(hasCards);
+
+  useLayoutEffect(() => {
+    if (hasCards === hadCards.current) return;
+    hadCards.current = hasCards;
+    if (!hasCards) {
+      setPhase("waiting");
+      return;
+    }
+    if (!activity || paused || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setPhase("cards");
+      return;
+    }
+    setPhase("collecting");
+  }, [activity, hasCards, paused]);
+
+  useEffect(() => {
+    if (phase !== "collecting") return;
+    const timer = window.setTimeout(() => setPhase("cards"), 620);
+    return () => window.clearTimeout(timer);
+  }, [phase]);
+
+  for (const entry of fallbacksBefore) {
+    appendCard(`${entry.kind}:fallback`, <CanvasDraftCard key={entry.key} kind={entry.kind} />);
+  }
   Array.from(drafts.newGroups.values()).forEach((group, index) => {
     appendCard(`path:${group.id}`, <GroupCard key={group.id} group={group} position={groups.length + index}
       snapshot={snapshot} items={[]} draftPeople={drafts.byGroup.get(group.id)} />);
   });
+  for (const entry of fallbacksAfter) {
+    appendCard(`${entry.kind}:fallback`, <CanvasDraftCard key={entry.key} kind={entry.kind} />);
+  }
 
   return <section className="people-workspace" ref={scrollRef} aria-label="探索画布" data-replay-paused={paused || undefined}>
     {person ? <ExperienceDetail item={person} headingRef={headingRef} onBack={() => {
@@ -451,9 +607,16 @@ export function ExperienceGallery({
         <h1 tabIndex={-1} ref={page === "categories" ? headingRef : undefined}>{title}</h1>
         <details className="people-query"><summary><Icon name="search" size={15} />从你的问题出发</summary><p>{collection.query}</p></details>
       </header>
-      {hasCards ? <div className="canvas-board">
-        <div className="postcard-grid canvas-card-grid">{orderedBlocks}</div>
-      </div> : activity ? <CanvasWaiting activity={activity} paused={paused} /> : <div className="people-empty"><Icon name="search" size={30} />
+      {hasCards || activity ? <div className="canvas-board">
+        {phase !== "cards" || !hasCards ? <div className={"canvas-wait-layer " + (phase === "collecting" ? "canvas-wait-collecting" : "canvas-waiting")}>
+          <CanvasWaiting activity={hasCards ? liveActivity || "正在整理画布" : activity ?? "正在整理画布"}
+            paused={paused} frozen={phase === "collecting"} />
+        </div> : null}
+        {phase === "cards" && hasCards && <div className="canvas-live-head" data-active={activity ? true : undefined}>
+          {activity && <CanvasWaitHead activity={liveActivity} count={cardCount || undefined} />}
+        </div>}
+        {phase === "cards" && hasCards && <div className="postcard-grid canvas-card-grid">{orderedBlocks}</div>}
+      </div> : <div className="people-empty"><Icon name="search" size={30} />
         <h2>{failed ? "这轮探索还没完成" : "这轮还没有画布内容"}</h2>
         <p>{failed ? "可以打开「探索对话」查看进度，或发条消息继续。" : "可以打开「探索对话」，从你在意的地方接着聊。"}</p>
       </div>}

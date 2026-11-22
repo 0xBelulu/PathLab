@@ -765,6 +765,9 @@ test("live model events publish the first thought and phases immediately and bat
   tool(2, "", "ask_canvas_question");
   tool(2, '{"question":"这个条件', "ask_canvas_question");
   assert.deepEqual(events.slice(beforeQuestion).map(({ update }) => update), [{ kind: "question_draft", index: 2 }]);
+  const beforeContinuation = events.length;
+  tool(3, '{"invitation":"要不要', "offer_continuation");
+  assert.deepEqual(events.slice(beforeContinuation).map(({ update }) => update), [{ kind: "continuation_draft", index: 3 }]);
   tool(1, firstArgs + '"}]}]}');
   stream.receive({ kind: "finishing" });
   stream.flush();

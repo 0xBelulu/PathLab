@@ -29,6 +29,20 @@
 .canvas-board { margin-top: clamp(86px, 7.6cqw, 92px); }
 .canvas-card-grid { align-items: start; }
 .canvas-card-grid > :is(.canvas-experiment, .canvas-section-break, .canvas-thought) { grid-column: 1 / -1; }
+@media (prefers-reduced-motion: no-preference) {
+  .canvas-card-grid > .group-postcard { animation: canvas-group-enter .44s var(--ease-out) both; }
+  .canvas-card-grid > :is(.canvas-question, .canvas-thought, .canvas-experiment) { animation: canvas-block-enter .42s var(--ease-out) both; }
+  .canvas-card-grid > :nth-child(2) { animation-delay: 50ms; }
+  .canvas-card-grid > :nth-child(3) { animation-delay: 100ms; }
+  .canvas-card-grid > :nth-child(4) { animation-delay: 150ms; }
+  .canvas-card-grid > :nth-child(5) { animation-delay: 200ms; }
+  @keyframes canvas-group-enter {
+    from { opacity: 0; transform: translateY(10px) rotate(calc(var(--card-tilt) - .6deg)); }
+  }
+  @keyframes canvas-block-enter {
+    from { opacity: 0; transform: translateY(9px); }
+  }
+}
 .canvas-section-break {
   margin: 0;
   border: 0;
@@ -121,6 +135,63 @@ h2.canvas-section-break {
   background: linear-gradient(90deg, #5c6a5900, #5c6a59b3 45%, var(--paper-pencil) 60%, #5c6a5900);
   animation: indeterminate 2.6s var(--ease-in-out) infinite;
 }
+.canvas-live-head {
+  max-height: 64px;
+  overflow: hidden;
+  opacity: 1;
+  transition: max-height .32s var(--ease-out), opacity .24s var(--ease-out);
+}
+.canvas-live-head:not([data-active]) { max-height: 0; opacity: 0; }
+.canvas-live-count {
+  margin-left: auto;
+  color: var(--ink-ghost);
+  font: 500 .72rem/1 var(--font-sans);
+  letter-spacing: .04em;
+  white-space: nowrap;
+  animation: canvas-count-in .28s var(--ease-out) both;
+}
+@keyframes canvas-count-in {
+  from { opacity: 0; transform: translateY(3px); }
+}
+.canvas-wait-collecting .canvas-wait-expect {
+  opacity: 0;
+  transition: opacity .22s var(--ease-out);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .canvas-wait-collecting .canvas-preview-carousel .canvas-preview-card {
+    animation: canvas-preview-collect .44s var(--ease-in-out) both;
+  }
+  .canvas-wait-collecting .canvas-preview-carousel .canvas-preview-card:nth-child(2) { animation-delay: 55ms; }
+  .canvas-wait-collecting .canvas-preview-carousel .canvas-preview-card:nth-child(3) { animation-delay: 110ms; }
+  @keyframes canvas-preview-collect {
+    0% { opacity: 1; transform: translateY(0) rotate(var(--preview-tilt)) scale(1); }
+    55% { opacity: .85; transform: translateY(-7px) rotate(0) scale(.97); }
+    100% { opacity: 0; transform: translateY(-20px) rotate(0) scale(.92); }
+  }
+}
+.canvas-wait-collecting .canvas-preview-icon::after { animation-play-state: paused; }
+.canvas-draft-card { border-style: dashed; }
+.canvas-draft-card .canvas-exhibit-caption { color: var(--ink-ghost); }
+.canvas-draft-title {
+  display: block;
+  width: 60%;
+  height: 16px;
+  margin: 6px 0 2px;
+  border-radius: 2px;
+  background: #e2dac9;
+}
+.canvas-thought .canvas-draft-title { width: 54%; height: 26px; }
+.canvas-draft-lines { display: grid; gap: 7px; margin-top: 14px; }
+.canvas-draft-lines i, .canvas-draft-line {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: #e6dfd1;
+}
+.canvas-draft-lines i:nth-child(1) { width: 84%; }
+.canvas-draft-lines i:nth-child(2) { width: 96%; }
+.canvas-draft-lines i:nth-child(3) { width: 62%; }
+.canvas-draft-line.short { width: 58%; }
 .canvas-exhibit {
   min-width: 0;
   padding: clamp(16px, 2.3cqw, 27px);
@@ -735,6 +806,15 @@ button.conversation-question-head:hover { background: var(--paper-sunken); }
   object-fit: contain;
 }
 .group-card-portrait + .group-card-portrait { margin-left: -8px; }
+.group-card-portrait[data-arrived] { animation: group-portrait-land .32s var(--ease-out) both; }
+@keyframes group-portrait-land {
+  from { opacity: 0; transform: translateY(4px) scale(.88); }
+}
+.group-card-count[data-bump] { animation: group-count-bump .28s var(--ease-out); }
+@keyframes group-count-bump {
+  0% { opacity: .45; transform: translateY(2px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
 .group-draft-pocket {
   position: absolute;
   inset: auto 0 calc(100% + 1px);
@@ -801,6 +881,9 @@ button.conversation-question-head:hover { background: var(--paper-sunken); }
 .people-workspace[data-replay-paused] :is(.canvas-preview-icon, .canvas-wait-signal, .canvas-wait-track)::after,
 .people-workspace[data-replay-paused] .canvas-wait-signal::before,
 .people-workspace[data-replay-paused] .canvas-preview-ghost i { animation-play-state: paused; }
+.people-workspace[data-replay-paused] :is(.canvas-card-grid > .group-postcard, .canvas-card-grid > .canvas-question,
+  .canvas-card-grid > .canvas-thought, .canvas-card-grid > .canvas-experiment, .group-card-portrait,
+  .group-card-count, .canvas-live-count) { animation: none; }
 .group-card-preview {
   display: grid;
   gap: 4px;
@@ -1133,4 +1216,8 @@ button.conversation-question-head:hover { background: var(--paper-sunken); }
   .person-postcard-front, .person-postcard-preview,
   .group-page, .experience-letter { animation: none; transition: none; }
   .group-draft-paper-body[data-filing] { visibility: hidden; animation-duration: 1ms; }
+  .canvas-live-head { transition: none; }
+  .canvas-wait-collecting .canvas-wait-expect { transition: none; }
+  .canvas-card-grid > :is(.group-postcard, .canvas-question, .canvas-thought, .canvas-experiment),
+  .group-card-portrait[data-arrived], .group-card-count[data-bump], .canvas-live-count { animation: none; }
 }

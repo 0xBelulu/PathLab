@@ -15,8 +15,8 @@ const fields = new Set<string>([
 const whitespace = /^[ \t\r\n]$/;
 const emptyPreview: ExperienceDraftPath[] = [];
 
-function isPreviewField([operation, group, field, person, personField, ...rest]: Path) {
-  if (operation !== "groups" || typeof group !== "number" || group >= 12) return false;
+function isPreviewField([operation, index, field, person, personField, ...rest]: Path) {
+  if (operation !== "groups" || typeof index !== "number" || index >= 12) return false;
   if (person === undefined) return field === "id" || field === "title";
   return !rest.length && field === "people" && typeof person === "number" && person < 3
     && (personField === "sourceRef" || personField === "personRef" || personField === "nickname" ||
@@ -167,12 +167,12 @@ export class CardDraftTracker {
     if (field === "id" || field === "title") next = { ...path, [field]: text };
     else {
       const personIndex = person as number;
-      const existing = path.people.find((person) => person.index === personIndex);
+      const existing = path.people.find((entry) => entry.index === personIndex);
       const item = { complete: false, ...existing, index: personIndex,
         [personField as string]: personField === "gender" ? experienceGender(text) : text };
-      next = { ...path, people: existing ? path.people.map((person) => person === existing ? item : person) : [...path.people, item] };
+      next = { ...path, people: existing ? path.people.map((entry) => entry === existing ? item : entry) : [...path.people, item] };
     }
-    this.paths = previous ? paths.map((path) => path === previous ? next : path) : [...paths, next];
+    this.paths = previous ? paths.map((entry) => entry === previous ? next : entry) : [...paths, next];
   }
 
   private close(frame: Frame) {
