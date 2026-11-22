@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { createHash, createHmac, randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
+import { hashPassword } from "../lib/server/passwords.cjs";
 import { test } from "node:test";
 import { transpiledRequire } from "./helpers/transpile.mjs";
 
@@ -12,6 +13,7 @@ const { upstreamStatus, invalidUpstream, readUpstream, upstreamJson } = require(
 const { limit } = require("../lib/server/rate-limit.ts");
 const { environment } = require("../lib/server/environment.ts");
 const { createSession, currentSession, requireSession, sessionHeader } = require("../lib/server/session.ts");
+const { adminSessionHeader, createAdminSession, requireAdmin } = require("../lib/server/admin-session.ts");
 const { configuredProfile, selectedReasoning } = require("../lib/server/llm-profiles.ts");
 const { readModelUsage } = require("../lib/model-usage.ts");
 const { flashModelCost, withHistoricalModelCost } = require("../lib/server/agent/model-cost.ts");
@@ -215,12 +217,12 @@ test("rate limit allows up to max calls then reports retryAfter and resets expir
 
 const SECRET = "x".repeat(48);
 const ACCOUNT_ID = "11111111-1111-1111-1111-111111111111";
-const KEY_SECRET = "a".repeat(43);
-const KEY_HASH = createHash("sha256").update(KEY_SECRET).digest("hex");
-const ACCESS_KEY = `pl_${ACCOUNT_ID}.${KEY_SECRET}`;
+const USERNAME = "fixture";
+const PASSWORD = "respectively-random-test-phrase";
+const PASSWORD_HASH = await hashPassword(PASSWORD);
 
 function sessionEnv(overrides = {}) {
-  const row = { id: ACCOUNT_ID, name: "测试用户", key_hash: KEY_HASH, key_version: 2, disabled: 0, ...overrides };
+  const row = { id: ACCOUNT_ID, name: "测试用户", password_hash: PASSWORD_HASH, session_version: 2, status: "active", ...overrides };
   return {
     SESSION_SECRET: SECRET,
     DB: { prepare: () => ({ bind: () => ({ first: async () => row }) }) },
@@ -231,17 +233,19 @@ function signCookie(payload) {
   return createHmac("sha256", SECRET).update(payload).digest("base64url");
 }
 
-test("session creation validates the key and env, then emits a signed expiring cookie", async () => {
-  await assert.rejects(environment.run({ ...sessionEnv(), SESSION_SECRET: "short" }, () => createSession(ACCESS_KEY)),
+test("session creation validates credentials, approved status and environment before signing a cookie", async () => {
+  await assert.rejects(environment.run({ ...sessionEnv(), SESSION_SECRET: "short" }, () => createSession(USERNAME, PASSWORD)),
     (error) => error instanceof ApiError && error.status === 503 && error.code === "login_not_configured");
-  await assert.rejects(environment.run(sessionEnv(), () => createSession("pl_bad.key")),
-    (error) => error.code === "invalid_access_key");
-  await assert.rejects(environment.run(sessionEnv({ key_hash: createHash("sha256").update("other").digest("hex") }), () => createSession(ACCESS_KEY)),
-    (error) => error.code === "invalid_access_key");
-  await assert.rejects(environment.run(sessionEnv({ disabled: 1 }), () => createSession(ACCESS_KEY)),
-    (error) => error.code === "invalid_access_key");
+  await assert.rejects(environment.run(sessionEnv(), () => createSession(USERNAME, "bad")),
+    (error) => error.code === "invalid_credentials");
+  await assert.rejects(environment.run(sessionEnv({ status: "pending" }), () => createSession(USERNAME, PASSWORD + "!")),
+    (error) => error.code === "invalid_credentials");
+  await assert.rejects(environment.run(sessionEnv({ status: "pending" }), () => createSession(USERNAME, PASSWORD)),
+    (error) => error.code === "account_pending");
+  await assert.rejects(environment.run(sessionEnv({ status: "disabled" }), () => createSession(USERNAME, PASSWORD)),
+    (error) => error.code === "account_disabled");
 
-  const session = await environment.run(sessionEnv(), () => createSession(ACCESS_KEY));
+  const session = await environment.run(sessionEnv(), () => createSession(USERNAME, PASSWORD));
   assert.deepEqual(session.account, { id: ACCOUNT_ID, name: "测试用户" });
   assert.equal(session.maxAge, 8 * 60 * 60);
   const fields = /^([a-f0-9-]{36})\.(\d+)\.(\d{10})\.([\w-]{43})$/.exec(session.value);
@@ -273,7 +277,7 @@ test("currentSession and requireSession reject stale, tampered, expired and swit
   assert.equal(await environment.run(env, () => currentSession(request(`${ACCOUNT_ID}.2.${expires}.${"b".repeat(43)}`))), undefined, "bad signature");
   assert.equal(await environment.run(env, () => currentSession(request(`${ACCOUNT_ID}.2.1000000000.${signCookie(`${ACCOUNT_ID}.2.1000000000`)}`))), undefined, "expired");
   assert.equal(await environment.run(env, () => currentSession(request(`${ACCOUNT_ID}.9.${expires}.${signCookie(`${ACCOUNT_ID}.9.${expires}`)}`))), undefined, "stale version");
-  assert.equal(await environment.run(sessionEnv({ disabled: 1 }), () => currentSession(request(`${ACCOUNT_ID}.2.${expires}.${signCookie(`${ACCOUNT_ID}.2.${expires}`)}`))), undefined, "disabled account");
+  assert.equal(await environment.run(sessionEnv({ status: "disabled" }), () => currentSession(request(`${ACCOUNT_ID}.2.${expires}.${signCookie(`${ACCOUNT_ID}.2.${expires}`)}`))), undefined, "disabled account");
 
   const good = `${ACCOUNT_ID}.2.${expires}.${signCookie(`${ACCOUNT_ID}.2.${expires}`)}`;
   assert.deepEqual(await environment.run(env, () => currentSession(request(good))), { id: ACCOUNT_ID, name: "测试用户" });
@@ -282,6 +286,25 @@ test("currentSession and requireSession reject stale, tampered, expired and swit
   await assert.rejects(environment.run(env, () => requireSession(request(good, { "X-PathLab-Account": "someone-else" }))),
     (error) => error.code === "session_changed");
   assert.equal(await environment.run(env, () => requireSession(request(good, { "X-PathLab-Account": ACCOUNT_ID }))), ACCOUNT_ID);
+});
+
+test("admin sessions only accept the dedicated signed cookie and expire on key rotation", () => {
+  const key = "a".repeat(43);
+  const env = { SESSION_SECRET: SECRET, ADMIN_ACCESS_KEY: key };
+  const url = "https://localhost/api/admin/session";
+  const request = (cookie) => new Request(url, { headers: { Cookie: cookie } });
+  assert.throws(() => environment.run(env, () => createAdminSession("b".repeat(43))), { code: "invalid_admin_key" });
+  const admin = environment.run(env, () => createAdminSession(key));
+  assert.equal(admin.maxAge, 8 * 60 * 60);
+  const header = adminSessionHeader(new Request(url), admin.value, admin.maxAge);
+  const cookie = header.split(";")[0];
+  assert.match(header, /; Path=\/api\/admin; HttpOnly; SameSite=Strict; Secure$/);
+  assert.equal(header.includes(key), false);
+  environment.run(env, () => requireAdmin(request(cookie)));
+  assert.throws(() => environment.run(env, () => requireAdmin(request(cookie.replace("pathlab_admin_session", "pathlab_session")))),
+    { code: "admin_session_required" });
+  assert.throws(() => environment.run({ ...env, ADMIN_ACCESS_KEY: "c".repeat(43) }, () => requireAdmin(request(cookie))),
+    { code: "admin_session_required" });
 });
 
 // --- llm-profiles.ts -------------------------------------------------------

@@ -67,7 +67,7 @@ try {
 } catch {
   devVars = null;
 }
-const required = ["SESSION_SECRET", "LLM_MODELS", "LLM_DEFAULT_MODEL", "ZHIHU_ACCESS_SECRET"];
+const required = ["SESSION_SECRET", "ADMIN_ACCESS_KEY", "LLM_MODELS", "LLM_DEFAULT_MODEL", "ZHIHU_ACCESS_SECRET"];
 // 模型别名配置在 Pages 变量里（不在 wrangler.toml），从 .dev.vars 或 .env.example 读取。
 const devSource = devVars ?? (await readFile(new URL(".env.example", root), "utf8").catch(() => ""));
 const modelAliases = (devSource.match(/^LLM_MODELS\s*=\s*(.*)$/m)?.[1] ?? "")
@@ -84,7 +84,7 @@ const localValues = new Map(devVars?.split(/\r?\n/)
   .filter(Boolean).map(([key, value]) => [key, value.trim()]) ?? []);
 const missingLocal = required.filter((key) => !localValues.get(key));
 
-console.log("必填（Pages 生产与预览各自配置，SESSION_SECRET ≥ 32 字符且两环境不同）：");
+console.log("必填（生产与预览分别配置 SESSION_SECRET 和 ADMIN_ACCESS_KEY，后者由 npm run admin:key 生成）：");
 for (const key of required) console.log("  " + key + (devVars && !localValues.get(key) ? "  ← .dev.vars 缺失" : ""));
 console.log("可选：");
 for (const key of optional) console.log("  " + key);

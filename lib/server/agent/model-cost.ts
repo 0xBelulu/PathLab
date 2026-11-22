@@ -44,3 +44,8 @@ export function withHistoricalModelCost(event: ProbeEvent): ProbeEvent {
   const cost = flashModelCost(response.model, response.created * 1_000, readModelUsage(response, event.cache));
   return cost ? { ...event, cost } : event;
 }
+
+export function modelUsageTime(output: unknown, requestedAt: number) {
+  const created = asRecord(output)?.created;
+  return typeof created === "number" && Number.isFinite(created) && created > 0 ? created * 1_000 : requestedAt;
+}

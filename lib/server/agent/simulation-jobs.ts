@@ -44,7 +44,7 @@ function parseStructured<T>(content: string | null, parse: (value: unknown, allo
   }
 }
 
-async function generate<T>(simulation: Simulation, role: "branch" | "compare", nodeId: string, label: string,
+async function generate<T>(simulation: Simulation, owner: string, role: "branch" | "compare", nodeId: string, label: string,
   settings: Settings, reasoning: ReasoningOption | undefined, system: string, context: () => string,
   parse: (value: unknown, allowPartial: boolean) => T, commit: (result: T) => void, checkActive?: () => Promise<void>) {
   const signal = AbortSignal.timeout(settings.profile.simulationJobTimeoutMs);
@@ -68,7 +68,7 @@ async function generate<T>(simulation: Simulation, role: "branch" | "compare", n
           usage = { id: event.id, usage: readModelUsage(event.output, cache), cost: event.cost ?? undefined };
         }
         if (event.type === "assistant.delta") partial += event.text;
-      }, signal, "structured");
+      }, signal, "structured", { owner });
       previous = message;
       const result = parseStructured(message.content, parse, attempt > 0);
       await checkActive?.();
@@ -143,7 +143,7 @@ export function expandChoice(conversation: Conversation, parentId: string, choic
   };
   const searchController = new AbortController();
   const searchJob = searchExperiences(simulation, choice.id, choice.query, conversation.session, searchController.signal);
-  const scene = generate(simulation, "branch", choice.id, choice.label,
+  const scene = generate(simulation, conversation.session, "branch", choice.id, choice.label,
     settings, reasoning, branchPrompt, context, (value) => parseScene(value, choice.id, parent.id), (node) => {
       if (stamp !== contextStamp(simulation, path, "branch")) throw noteChanged();
       simulation.nodes.set(node.id, node);
@@ -203,7 +203,7 @@ export function compareExperience(conversation: Conversation, nodeId: string, ex
   if (active) return active;
   limit(`simulation-compare:${conversation.session}`, 30, 60);
   let partial: SimulationComparison | undefined = stored?.stamp === stamp ? stored.result : undefined;
-  const job = generate(simulation, "compare", nodeId, experience.title,
+  const job = generate(simulation, conversation.session, "compare", nodeId, experience.title,
     settings, reasoning, comparePrompt, () => {
       const current = contextStamp(simulation, path, "compare");
       if (stamp !== current) partial = undefined;

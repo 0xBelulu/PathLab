@@ -12,7 +12,7 @@ export async function POST(request: Request) {
     limit("llm:all", 120, 3600);
     const settings = llmSettings(modelId);
     const messages = [{ role: "user" as const, content }];
-    if (stream !== true) return json(await complete(messages, settings));
+    if (stream !== true) return json(await complete(messages, settings, undefined, session));
 
     const disconnected = new AbortController();
     const signal = AbortSignal.any([request.signal, disconnected.signal]);
@@ -26,7 +26,7 @@ export async function POST(request: Request) {
         try {
           const { model } = await complete(messages, settings, {
             signal, onText: (text) => emit({ type: "assistant.delta", text }),
-          });
+          }, session);
           emit({ type: "llm.end", model });
         } catch (error) {
           const detail = error instanceof ApiError ? { code: error.code, message: error.message }

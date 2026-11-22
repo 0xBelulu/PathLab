@@ -1,20 +1,40 @@
 "use client";
 
 import { useState, useTransition, type FormEvent } from "react";
+import { api } from "./client-api";
 import { Icon } from "./icons";
 
-export function AccessForm({ login }: { login: (key: FormDataEntryValue | null) => Promise<void> }) {
+export type Login = (credentials: { username: string; password: string }) => Promise<void>;
+
+export function AccessForm({ login }: { login: Login }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState("");
   const [visible, setVisible] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [username, setUsername] = useState("");
+
+  function switchForm() {
+    setApplying(!applying);
+    setError("");
+    setVisible(false);
+    setSubmitted(false);
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const key = new FormData(event.currentTarget).get("key");
+    const form = new FormData(event.currentTarget);
+    const credentials = { username: String(form.get("username") ?? ""), password: String(form.get("password") ?? "") };
+    setUsername(credentials.username);
     setError("");
     startTransition(async () => {
       try {
-        await login(key);
+        if (applying) {
+          await api("/api/applications", { ...credentials, name: form.get("name") }, "POST");
+          setSubmitted(true);
+        } else {
+          await login(credentials);
+        }
       } catch (error) {
         setError(error instanceof Error ? error.message : "请求失败，请稍后重试。");
       }
@@ -22,28 +42,48 @@ export function AccessForm({ login }: { login: (key: FormDataEntryValue | null) 
   }
 
   return (
-    <form className="access-form" method="post" onSubmit={submit}>
+    <form key={applying ? "apply" : "login"} className="access-form" method="post" onSubmit={submit}>
       <div className="access-heading">
         <span className="access-lock" aria-hidden="true"><Icon name="lock" size={15} /></span>
         <div>
-          <p className="access-label">个人登录 key</p>
-          <p className="access-hint">用分配给你的 key 登录并查看自己的历史。</p>
+          <p className="access-label">{applying ? "申请访问" : "登录 PathLab"}</p>
+          <p className="access-hint">{applying ? "通过审核后，用这里设置的用户名和密码登录。" : "用用户名和密码打开你的工作台。"}</p>
         </div>
       </div>
-      <label className="visually-hidden" htmlFor="key">个人登录 key</label>
-      <div className="access-input-wrap">
-        <input id="key" name="key" type={visible ? "text" : "password"} autoComplete="current-password"
-          required maxLength={128} autoFocus placeholder="输入个人 key" />
-        <button className="access-reveal" type="button" aria-pressed={visible}
-          aria-label={visible ? "隐藏 key" : "显示 key"} title={visible ? "隐藏 key" : "显示 key"}
-          onClick={() => setVisible((current) => !current)}>
-          <Icon name={visible ? "eyeOff" : "eye"} size={16} />
+      {submitted ? <p className="access-success" role="status">申请已提交，等待审核。可以在群里提醒管理员。</p> : <>
+        {applying && <div className="access-field">
+          <label htmlFor="access-name">队内称呼</label>
+          <div className="access-input-wrap"><input id="access-name" name="name" autoComplete="nickname"
+            required maxLength={40} placeholder="填写管理员认识的名字" disabled={pending} /></div>
+        </div>}
+        <div className="access-field">
+          <label htmlFor="access-username">用户名</label>
+          <div className="access-input-wrap"><input id="access-username" name="username" autoComplete="username"
+            autoCapitalize="none" spellCheck={false} required maxLength={32} value={username}
+            onChange={(event) => setUsername(event.target.value)} disabled={pending}
+            placeholder={applying ? "3–32 位字母、数字、短横线或下划线" : "输入用户名"} /></div>
+        </div>
+        <div className="access-field">
+          <label htmlFor="access-password">密码</label>
+          <div className="access-input-wrap has-reveal">
+            <input id="access-password" name="password" type={visible ? "text" : "password"}
+              autoComplete={applying ? "new-password" : "current-password"} required maxLength={256}
+              minLength={applying ? 15 : undefined} placeholder={applying ? "至少 15 个字符" : "输入密码"} disabled={pending} />
+            <button className="access-reveal" type="button" aria-pressed={visible}
+              aria-label={visible ? "隐藏密码" : "显示密码"} onClick={() => setVisible((current) => !current)}>
+              <Icon name={visible ? "eyeOff" : "eye"} size={16} />
+            </button>
+          </div>
+        </div>
+        <button className="primary access-submit" type="submit" disabled={pending}>
+          {pending ? <><span className="spinner" aria-hidden="true" />提交中…</>
+            : <>{applying ? "提交申请" : "登录"} <Icon name="arrow" size={15} /></>}
         </button>
-      </div>
-      <button className="primary access-submit" type="submit" disabled={pending}>
-        {pending ? <><span className="spinner" aria-hidden="true" />验证中…</> : <>登录 <Icon name="arrow" size={15} /></>}
-      </button>
+      </>}
       {error && <p className="error access-error" role="alert">{error}</p>}
+      <button className="access-switch" type="button" onClick={switchForm} disabled={pending}>
+        {applying ? "返回登录" : "申请访问"}
+      </button>
     </form>
   );
 }

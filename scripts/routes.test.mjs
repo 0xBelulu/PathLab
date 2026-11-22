@@ -56,7 +56,8 @@ function sessionRoute({ currentSession = async () => undefined, createSession, h
       sessionHeader: header,
     },
     "../http": http,
-    "../rate-limit": { limit: () => {} },
+    "../auth-rate-limit": { limitAuth: async () => {} },
+    "../passwords.cjs": { normalizeUsername: (value) => value },
     "../llm": { llmOptions: () => ({ models: [{ id: "m", name: "模型", reasoningLevels: [] }], defaultId: "m" }) },
     "../zhihu": { zhihuConfigured: () => true },
   });
@@ -78,19 +79,19 @@ test("session GET bootstraps a signed-in account and rejects anonymous requests"
 
 test("session POST logs in with a cookie and DELETE clears it", async () => {
   const route = sessionRoute({
-    createSession: async (key) => {
-      if (key !== "good") throw new ApiError(401, "invalid_access_key", "key 有误");
+    createSession: async (username, password) => {
+      if (username !== "fixture" || password !== "good") throw new ApiError(401, "invalid_credentials", "用户名或密码有误");
       return { account: { id: "acct", name: "测试" }, value: "signed", maxAge: 60 };
     },
     header: (request, value = "", maxAge = 0) => `session=${value}; Max-Age=${maxAge}`,
   });
-  const ok = await route.POST(jsonRequest({ key: "good" }));
+  const ok = await route.POST(jsonRequest({ username: "fixture", password: "good" }));
   assert.equal(ok.status, 200);
   assert.equal(ok.headers.get("Set-Cookie"), "session=signed; Max-Age=60");
 
-  const bad = await route.POST(jsonRequest({ key: "wrong" }));
+  const bad = await route.POST(jsonRequest({ username: "fixture", password: "wrong" }));
   assert.equal(bad.status, 401);
-  assert.equal((await bad.json()).error.code, "invalid_access_key");
+  assert.equal((await bad.json()).error.code, "invalid_credentials");
 
   const del = await route.DELETE(jsonRequest({}));
   assert.equal(del.status, 200);

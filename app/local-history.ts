@@ -6,7 +6,7 @@ export type HistoryManifest = { version: number; conversations: ConversationSumm
 type CachedManifest = HistoryManifest & { removed?: string[]; pendingDeletes?: string[] };
 type CachedReplay = { revision: number; replay: ProbeReplay };
 type Store = "accounts" | "history" | "details";
-export const activeAccountKey = "pathlab:active-account";
+export const activeAccountKey = "pathlab:password-account";
 const offlineSignOut = "signed-out";
 let connection: Promise<IDBDatabase> | undefined;
 

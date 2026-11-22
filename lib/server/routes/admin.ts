@@ -1,0 +1,88 @@
+import type { AccountDecision, ManagedAccount } from "@/lib/account";
+import { adminSessionHeader, createAdminSession, requireAdmin } from "../admin-session";
+import { limitAuth } from "../auth-rate-limit";
+import { serverEnvironment } from "../environment";
+import { ApiError, errorResponse, json, readJson } from "../http";
+import { usageDashboard } from "../usage";
+
+const fields = `id, username, name, status, created_at AS createdAt, status_changed_at AS changedAt,
+  status_changed_by_label AS changedBy`;
+const transitions = {
+  approve: { from: "pending", to: "active" },
+  reject: { from: "pending", to: "rejected" },
+  disable: { from: "active", to: "disabled" },
+} as const;
+
+export const session = {
+  async GET(request: Request) {
+    try {
+      requireAdmin(request);
+      return json({ ok: true });
+    } catch (error) {
+      return errorResponse(error);
+    }
+  },
+  async POST(request: Request) {
+    try {
+      const { key } = await readJson(request);
+      await limitAuth(request, "admin-login");
+      const session = createAdminSession(key);
+      return json({ ok: true }, 200, { "Set-Cookie": adminSessionHeader(request, session.value, session.maxAge) });
+    } catch (error) {
+      return errorResponse(error);
+    }
+  },
+  async DELETE(request: Request) {
+    try {
+      await readJson(request);
+      return json({ ok: true }, 200, { "Set-Cookie": adminSessionHeader(request) });
+    } catch (error) {
+      return errorResponse(error);
+    }
+  },
+};
+
+export async function accounts(request: Request) {
+  try {
+    requireAdmin(request);
+    const { results } = await serverEnvironment().DB.prepare(`SELECT ${fields} FROM accounts WHERE username IS NOT NULL
+      ORDER BY (status = 'pending') DESC, created_at DESC, username`).all<ManagedAccount>();
+    return json({ accounts: results });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
+export async function review(request: Request) {
+  try {
+    requireAdmin(request);
+    const { id, action } = await readJson(request);
+    if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id)
+      || typeof action !== "string" || !Object.hasOwn(transitions, action)) {
+      throw new ApiError(400, "invalid_review", "无法识别该账号或操作。");
+    }
+    const { from, to } = transitions[action as AccountDecision];
+    const { DB } = serverEnvironment();
+    const result = await DB.prepare(`UPDATE accounts
+      SET status = ?, status_changed_at = ?, status_changed_by_label = '后台密钥', session_version = session_version + 1
+      WHERE id = ? AND username IS NOT NULL AND status = ?`)
+      .bind(to, Date.now(), id, from).run();
+    if (!result.meta.changes) throw new ApiError(409, "account_changed", "账号状态已变化，请刷新后重试。");
+    return json({ ok: true });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
+export async function usage(request: Request) {
+  try {
+    requireAdmin(request);
+    const range = new URL(request.url).searchParams.get("range") ?? "7d";
+    if (range !== "today" && range !== "7d" && range !== "30d") {
+      throw new ApiError(400, "invalid_usage_range", "请选择有效的统计时间范围。");
+    }
+    return json(await usageDashboard(range));
+  } catch (error) {
+    return errorResponse(error);
+  }
+}

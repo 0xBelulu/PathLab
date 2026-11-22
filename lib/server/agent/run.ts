@@ -7,11 +7,12 @@ import { checkCompletionError, type llmSettings } from "../llm";
 import { isEventStream, readChatStream } from "../llm-stream";
 import { limit } from "../rate-limit";
 import { invalidUpstream, upstreamDetail, upstreamStatus } from "../upstream";
+import { recordModelUsage } from "../usage";
 import { search } from "../zhihu";
 import { summarize, type ActiveRun, type Conversation, type ModelMessage, type ToolCall } from "./conversations";
 import { conversationHistory } from "./conversation-history";
 import { parseModelJson } from "./model-json";
-import { flashModelCost } from "./model-cost";
+import { flashModelCost, modelUsageTime } from "./model-cost";
 import { modelStream, type PublishModelStream } from "./model-stream";
 import { hasCanvasNode, readCanvas, updateCanvas } from "./canvas";
 import { deepSeekVisibleLength, recoverDeepSeekCanvasCalls } from "./deepseek-calls";
@@ -100,8 +101,10 @@ function measureContext(input: { messages: ModelMessage[]; tools?: unknown },
 
 export async function callModel(settings: ReturnType<typeof llmSettings>, messages: ModelMessage[],
   run: Pick<ActiveRun, "modelCalls" | "reasoning" | "userTextLength">, emit: Emit, signal: AbortSignal,
-  mode: "research" | "simulation" | "experiences" | "structured" = "research", historyLength?: number,
-  onStart?: (event: ModelStart) => Promise<void>, publishStream?: PublishModelStream) {
+  mode: "research" | "simulation" | "experiences" | "structured" = "research",
+  { owner, historyLength, onStart, publishStream }: {
+    owner?: string; historyLength?: number; onStart?: (event: ModelStart) => Promise<void>; publishStream?: PublishModelStream;
+  } = {}) {
   limit("llm:all", 120, 3600);
   const { model, tokenField, endpoint, key, profile } = settings;
   const { reasoning } = run;
@@ -139,8 +142,7 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
   const finishModel = async (error?: ProbeError) => {
     const usage = readModelUsage(output);
     const cache = usage && (usage.hit !== undefined || usage.miss !== undefined) ? { hit: usage.hit, miss: usage.miss } : undefined;
-    const created = asRecord(output)?.created;
-    const pricedAt = typeof created === "number" && Number.isFinite(created) && created > 0 ? created * 1_000 : requestedAt;
+    const pricedAt = modelUsageTime(output, requestedAt);
     await emit({ type: "model.finish", id, output, httpStatus, finishReason, error,
       ...(cache && { cache }), ...(usage && { cost: flashModelCost(model, pricedAt, usage) ?? null }),
       durationMs: Math.round(performance.now() - start) });
@@ -237,6 +239,10 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
     throw error;
   } finally {
     clearTimeout(timer);
+    if (owner && requestedAt) {
+      const usage = readModelUsage(output);
+      await recordModelUsage(owner, id, model, requestedAt, usage, flashModelCost(model, modelUsageTime(output, requestedAt), usage));
+    }
   }
 }
 
@@ -420,7 +426,8 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
     try {
       const historyLength = simulation && run.userTextLength === undefined ? undefined : previous.length;
       result = await callModel(settings, messages, run, emit, signal,
-        conversation.experiences ? "experiences" : simulation ? "simulation" : "research", historyLength, startModel, publishStream);
+        conversation.experiences ? "experiences" : simulation ? "simulation" : "research",
+        { owner: conversation.session, historyLength, onStart: startModel, publishStream });
     } catch (error) {
       if (!(error instanceof ApiError) || run.modelCalls >= budget) throw error;
       if (error.code !== "llm_tool_format" || retryToolFormat) throw error;

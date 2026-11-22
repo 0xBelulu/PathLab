@@ -15,28 +15,30 @@ npm.cmd run typecheck
 npm.cmd run check
 npm.cmd run test:canvas
 npm.cmd run coverage
-npm.cmd run account -- create <name>
+npm.cmd run account -- create <username> [display-name]
+npm.cmd run --silent admin:key
 npm.cmd run deploy:check
 npm.cmd run smoke:probe -- --experiences --multi
 npm.cmd run smoke:probe -- --simulation --multi
 ```
 
 - There is no lint script, ESLint config, or pre-commit hook; `typecheck` is the static gate, so run checks locally. CI (`.github/workflows/test.yml`) runs `check` plus a real `npm run build` on main pushes and PRs, and the three `smoke:probe` combinations on Ubuntu and Windows.
-- `smoke:probe` is self-contained. It starts mock LLM and Zhihu APIs, Wrangler Pages and an isolated local D1 under `.next/pathlab-smoke-*`. It uses generated keys and loopback only.
-- Without flags, `smoke:probe` exercises the legacy research flow. Use `--experiences` for the current card product and `--simulation` for old preview compatibility. `--multi` covers DeepSeek and Spark. Run a build before using `--serve` to keep a mock workbench running with a temporary personal key.
-- `smoke` targets an already running app and consumes real LLM and Zhihu quota. It reads `PATHLAB_ACCESS_KEY` from the shell or `.env.local`.
+- `smoke:probe` is self-contained. It starts mock LLM and Zhihu APIs, Wrangler Pages and an isolated local D1 under `.next/pathlab-smoke-*`. It uses generated account passwords and loopback only.
+- Without flags, `smoke:probe` exercises the legacy research flow. Use `--experiences` for the current card product and `--simulation` for old preview compatibility. `--multi` covers DeepSeek and Spark. Run a build before using `--serve` to keep a mock workbench running with temporary account credentials.
+- `smoke` targets an already running app and consumes real LLM and Zhihu quota. It reads `PATHLAB_USERNAME` and `PATHLAB_PASSWORD` from the shell or `.env.local`.
 - `npm run deploy:check` validates `wrangler.toml` (non-placeholder D1 IDs, `[env.preview]` bindings) and prints the required Pages secret list before deploying.
 
 ## Configuration
 
 - Copy `.env.example` to `.dev.vars`. Restart Wrangler after configuration changes. Production and preview each have their own D1 and bindings (`wrangler.toml` top level is production; `[[env.preview.d1_databases]]` is preview — both hold placeholder IDs until `wrangler d1 create` fills them).
-- `SESSION_SECRET` must be at least 32 characters and differ between production and preview. Provision personal keys with `npm.cmd run account -- create <name>` (`--remote --preview` for the preview database).
+- `SESSION_SECRET` must be at least 32 characters and differ between production and preview. Generate `ADMIN_ACCESS_KEY` with `npm.cmd run --silent admin:key` separately for each environment. Member applications require approval at `/admin`, or can be provisioned active through the CLI.
 - Models are configured as aliases: `LLM_MODELS=deepseek,spark`, then `LLM_DEEPSEEK_*` / `LLM_SPARK_*` (`API_KEY` and `MODEL` required). `PROFILE` is `generic`, `deepseek`, or `spark`; `NAME`, `BASE_URL`, `TOKEN_LIMIT_FIELD`, `REASONING_LEVELS` are optional. The legacy single-model `LLM_*` config still works when `LLM_MODELS` is empty.
 - Credentials stay in Pages Functions. The static frontend may import shared types from `lib/`. Keep `lib/server/**` imports inside the Functions entry points and server modules.
 
 ## Architecture
 
 - The Next.js App Router builds a static shell. Pages Functions route `/api/*` to handlers under `lib/server/routes/`. Conversation APIs use the account from the signed `pathlab_session` cookie.
+- `/admin` shows application review and D1 usage summaries. The shared backend key signs in through `/api/admin/session` and uses a separate Cookie scoped to `/api/admin`. Accepted new probe turns are counted in `operations`. Model usage is independent of conversation history and uses a unique ID per upstream call. Account approval and usage tracking do not set a model spending cap.
 - `app/workbench.tsx` is the client shell. `experience-gallery.tsx` renders current person postcards and saved details. `simulation-workspace.tsx` renders old simulations; `research-workspace.tsx` + `idea-canvas.tsx` are the legacy research UI. `client-api.ts` parses probe NDJSON.
 - `lib/server/agent/` is the agent runtime:
   - `run.ts`: model/tool loop, max 8 model calls per legacy/simulation run and 20 per experiences run; streams `probe-events`.

@@ -10,6 +10,7 @@
     "build": "next build && node scripts/offline-assets.mjs",
     "start": "wrangler pages dev out",
     "account": "node scripts/accounts.mjs",
+    "admin:key": "node -e \"console.log(require('node:crypto').randomBytes(32).toString('base64url'))\"",
     "deploy:check": "node scripts/deploy-check.mjs",
     "smoke": "node scripts/smoke.mjs",
     "smoke:probe": "node scripts/probe-smoke.mjs",

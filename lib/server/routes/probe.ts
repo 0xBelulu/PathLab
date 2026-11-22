@@ -68,7 +68,7 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
     run.waiting.answers = validated;
     run.waiting.message = followup;
     run.focusNodeId = run.waiting.pending.nodeId ?? run.focusNodeId;
-    return { conversation, run, settings, archive };
+    return { conversation, run, settings, archive, newTurn: false };
   }
 
   const input = submission?.message ?? requiredText(message, 2_000, "想法或追问");
@@ -95,7 +95,7 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
   conversation.history.push(archive);
   conversation.modelSelection = { modelId: settings.id, reasoningLevel: reasoning?.id ?? null };
   const submitted = submission && { message: submission.message, canvasSubmission: submission.canvasSubmission };
-  return { conversation, run, settings, archive, submitted };
+  return { conversation, run, settings, archive, submitted, newTurn: true };
 }
 
 export async function POST(request: Request, waitUntil?: (task: Promise<void>) => void) {
@@ -106,8 +106,8 @@ export async function POST(request: Request, waitUntil?: (task: Promise<void>) =
     request.signal.throwIfAborted();
     const operationId = payload.operationId === undefined ? randomUUID() : requiredText(payload.operationId, 64, "操作 ID");
     const store = new ConversationStore(serverEnvironment().DB, session);
-    const { conversation, run, settings, archive, submitted } = await prepareRun(session, store, payload, operationId);
-    const runId = await store.claim(conversation, operationId);
+    const { conversation, run, settings, archive, submitted, newTurn } = await prepareRun(session, store, payload, operationId);
+    const runId = await store.claim(conversation, operationId, newTurn);
     conversation.run = run;
     const stop = new AbortController();
     live.set(runId, stop);
