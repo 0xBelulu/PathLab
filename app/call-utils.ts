@@ -1,6 +1,6 @@
 import type { CardDraftProgress, ContextBytes, ModelStreamEvent, ProbeError } from "@/lib/probe-events";
 import type { ReasoningOption } from "@/lib/model-options";
-import type { SimulationTrace } from "@/lib/simulation";
+import type { ModelCost, ModelUsage, PromptCache } from "@/lib/model-usage";
 import type { UserQuestion } from "@/lib/research-document";
 
 type CallTrace = {
@@ -66,7 +66,9 @@ export type ModelCall = CallTrace & {
   finishReason?: string;
   reasoning?: ReasoningOption;
   contextBytes?: ContextBytes;
-  cache?: SimulationTrace["cache"];
+  cache?: PromptCache;
+  usage?: ModelUsage;
+  cost?: ModelCost;
 };
 
 export type ToolCall = CallTrace & {

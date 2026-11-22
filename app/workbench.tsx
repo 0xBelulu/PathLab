@@ -6,11 +6,12 @@ import remarkGfm from "remark-gfm";
 import type { ConversationDetail, ConversationSummary, ProbeError, ProbeEvent } from "@/lib/probe-events";
 import type { ProbeReplay } from "@/lib/probe-replay";
 import { newExplorationTitle } from "@/lib/experiences";
+import { readModelUsage } from "@/lib/model-usage";
 import { concreteSelection, configuredSelection, type ModelCatalog, type ModelOptions, type ModelSelection } from "@/lib/model-options";
 import { canvasRootId, defaultResearchTitle, emptyCanvas, type PendingQuestions, type QuestionAnswers, type ResearchCanvas } from "@/lib/research-document";
 import { HistoryPanel, QuestionsForm, safeLink } from "./research-workspace";
 import { CanvasDetail, canvasNodeTitle, IdeaCanvas } from "./idea-canvas";
-import type { SimulationChoice, SimulationView } from "@/lib/simulation";
+import { simulationModelUsage, type SimulationChoice, type SimulationView } from "@/lib/simulation";
 import { ExperiencePanel, SimulationCanvas } from "./simulation-workspace";
 import { clearPendingModel, pendingModel, preferredForModel, preferredModel, rememberModel } from "./model-preferences";
 import { SignOut } from "./auth";
@@ -35,6 +36,7 @@ import {
 } from "@/lib/canvas-interactions";
 import { ConversationQuestion } from "./conversation-question";
 import { CanvasSubmissionCard } from "./canvas-submission";
+import { completedModelCalls, contextTokens, formatCost, formatK, summarizeModelUsage } from "./usage-stats";
 
 const simulationRequestTimeoutMs = 210_000;
 
@@ -97,6 +99,7 @@ function reduceTurn(turn: Turn, event: ProbeEvent): Turn {
         entries: turn.entries.map((entry) => entry.kind === kind && entry.id === event.id
           ? { ...entry, durationMs: event.durationMs, output: event.output, error: event.error,
               ...(event.type === "model.finish" && { httpStatus: event.httpStatus, finishReason: event.finishReason, cache: event.cache,
+                usage: readModelUsage(event.output, event.cache), cost: event.cost ?? undefined,
                 streamPhase: undefined, drafts: undefined,
                 streamedThought: entry.kind === "model" && !thinkingText(responseMessage(event.output)) ? entry.streamedThought : undefined }) }
           : entry),
@@ -678,6 +681,14 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   // 缓存派生草稿路径，侧栏等无关状态变化时不重算；流事件仍会触发（chat 引用变化）。
   const draftPaths = useMemo(() => (pending ? visibleDraftPaths(chat) : undefined), [pending, chat]);
   const simulation = chat.simulation;
+  const { modelUsage, lastContext } = useMemo(() => {
+    const calls = chat.turns.flatMap(completedModelCalls);
+    const latestRequest = calls.findLast((call) => contextTokens(call) !== undefined);
+    return {
+      modelUsage: summarizeModelUsage(simulation ? [...calls, ...simulationModelUsage(simulation)] : calls),
+      lastContext: latestRequest && contextTokens(latestRequest),
+    };
+  }, [chat.turns, simulation]);
   const experiences = chat.experiences;
   const cardResearch = Boolean(replayView || experiences || (latest && !chat.canvas && !simulation));
   const experience = simulation?.nodes.find(({ id }) => id === experienceFocus?.nodeId)?.experiences
@@ -1412,6 +1423,12 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     rememberModel(next, chat.conversationId);
   }
 
+  function openAgentStatus() {
+    setLetterEntering(false);
+    setSidebarView("agent");
+    setSidebarOpen(true);
+  }
+
   const replay = replaySession.current?.player;
   return (
     <div className={inResearch ? `workbench canvas-workbench${cardResearch ? " experience-workbench" : ""}` : "workbench"} onKeyDown={(event) => {
@@ -1453,10 +1470,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             onClick={() => {
               setLetterEntering(false);
               if (agentStatusOpen) setSidebarView("conversation");
-              else {
-                setSidebarView("agent");
-                setSidebarOpen(true);
-              }
+              else openAgentStatus();
             }}>
             <Icon name="trace" /> <span>Agent 状态</span>
           </button>
@@ -1652,6 +1666,14 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             </div>}
             {!readOnly && !(!inResearch && opening) && <div className="composer-hint">
               <span className="keyboard-hint">Enter 发送 · Shift + Enter 换行</span>
+              {inResearch && <button className="composer-usage" type="button" aria-controls="agent-status-panel"
+                title="模型费用与最近有用量的请求上下文" onClick={() => {
+                  openAgentStatus();
+                  window.requestAnimationFrame(() => conversationCollapse.current?.focus());
+                }}>
+                <span>{modelUsage.cost === undefined ? "费用 —" : `${modelUsage.missingCost ? "已计 " : ""}${formatCost(modelUsage.cost)}`}</span>
+                <span>上下文 {formatK(lastContext)}</span>
+              </button>}
               {!readOnly && draft.length > 1600 && <span className="count">{draft.length} / 2000</span>}
             </div>}
             {composerNotice && <div className="composer-status">
@@ -1685,7 +1707,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           </>}
           </section>
           <section className="agent-status-panel" id="agent-status-panel" aria-labelledby="workspace-sidebar-heading" hidden={!agentStatusOpen}>
-            <AgentStatus key={replayView ? "replay-" + replayView.pass : chat.conversationId} turns={chat.turns} onShowQuestion={waiting ? showQuestion : undefined} />
+            <AgentStatus key={replayView ? "replay-" + replayView.pass : chat.conversationId} turns={chat.turns}
+              modelUsage={modelUsage} onShowQuestion={waiting ? showQuestion : undefined} />
           </section>
           </WorkspaceSidebar>
         </main>

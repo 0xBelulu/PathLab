@@ -2,8 +2,10 @@
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { ContextBytes, ProbeError } from "@/lib/probe-events";
+import { flashContextWindow, isDeepSeekFlash } from "@/lib/model-usage";
 import { callState, formatDuration, record, responseMessage, statusText, thinkingText, toolLabel, toolQuery, type AssistantText, type Call, type ModelCall } from "./call-utils";
 import { Icon } from "./icons";
+import { completedModelCalls, contextTokens, formatCost, formatHitRate, formatK, formatTokens, summarizeModelUsage, type UsageSummary } from "./usage-stats";
 
 type TraceTurn = {
   id: number;
@@ -119,12 +121,28 @@ const contextLabels = {
 const contextKeys = Object.keys(contextLabels) as (keyof ContextBytes)[];
 const percentFormat = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
 
+function UsageNumbers({ usage }: { usage: UsageSummary }) {
+  return <>
+    <dl className="usage-numbers">
+      <div><dt>输入</dt><dd>{formatTokens(usage.input)}</dd></div>
+      <div><dt>输出</dt><dd>{formatTokens(usage.output)}</dd></div>
+      <div><dt>命中</dt><dd>{formatHitRate(usage.hitRate)}</dd></div>
+      <div><dt>费用</dt><dd>{formatCost(usage.cost)}</dd></div>
+    </dl>
+    {(usage.hit !== undefined || usage.miss !== undefined) && <p className="context-meta">
+      命中 {formatTokens(usage.hit)} · 未命中 {formatTokens(usage.miss)}
+    </p>}
+  </>;
+}
+
 function RequestContext({ call, position, ended }: { call: ModelCall; position: number; ended: boolean }) {
   const bytes = call.contextBytes;
   const total = bytes ? contextKeys.reduce((sum, key) => sum + bytes[key], 0) : 0;
   const segments = bytes ? contextKeys.filter((key) => bytes[key] > 0)
     .map((key) => ({ key, share: bytes[key] / total })) : [];
-  const promptTokens = record(record(call.output)?.usage)?.prompt_tokens;
+  const occupied = contextTokens(call);
+  const model = record(call.output)?.model ?? call.name;
+  const cost = call.cost;
 
   return (
     <section className="agent-context" aria-labelledby="agent-context-heading">
@@ -132,9 +150,17 @@ function RequestContext({ call, position, ended }: { call: ModelCall; position: 
         <h3 id="agent-context-heading">上下文构成</h3>
         <span className="agent-request-label">请求 {position} · {call.name}</span>
       </div>
+      <p className="request-occupancy">上下文 {formatK(occupied)}{occupied !== undefined && isDeepSeekFlash(model) && ` / ${formatK(flashContextWindow)}`}</p>
+      <UsageNumbers usage={summarizeModelUsage([call])} />
+      {cost && <p className="context-meta" title={`元／百万 token · 命中 ${cost.rates.hit} · 未命中 ${cost.rates.miss} · 输出 ${cost.rates.output}`}>
+        Flash · {cost.period === "peak" ? "高峰价" : "空闲价"}
+      </p>}
+      {!call.usage && <p className="context-meta">
+        {!ended && call.durationMs === undefined ? "等待用量" : "暂无用量"}
+      </p>}
       {bytes ? (
         <>
-          <div className="context-bar" aria-hidden="true">
+          <div className="context-bar request-context-bar" aria-hidden="true">
             {segments.map(({ key, share }) => <span key={key} data-part={key} style={{ flexBasis: `${share * 100}%` }} />)}
           </div>
           <ul className="context-legend" aria-label="上下文各部分的字节占比">
@@ -149,15 +175,11 @@ function RequestContext({ call, position, ended }: { call: ModelCall; position: 
           <p className="context-meta">按消息及工具定义的 JSON 字节</p>
         </>
       ) : <p className="context-meta">这次请求没有可用的分段数据，完整正文见调用详情。</p>}
-      <p className="context-meta">
-        {typeof promptTokens === "number" ? `供应商报告输入 ${promptTokens.toLocaleString("zh-CN")} token`
-          : !ended && call.durationMs === undefined ? "输入 token 等待供应商统计" : "供应商未报告输入 token"}
-      </p>
     </section>
   );
 }
 
-export function AgentStatus({ turns, onShowQuestion }: { turns: TraceTurn[]; onShowQuestion?: () => void }) {
+export function AgentStatus({ turns, modelUsage, onShowQuestion }: { turns: TraceTurn[]; modelUsage: UsageSummary; onShowQuestion?: () => void }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [selectedTurn, setSelectedTurn] = useState<number | null>(null);
   const [inspectedCallId, setInspectedCallId] = useState<string | null>(null);
@@ -166,6 +188,8 @@ export function AgentStatus({ turns, onShowQuestion }: { turns: TraceTurn[]; onS
   const models = calls.filter((call): call is ModelCall => call.kind === "model");
   const selected = models.find((call) => call.id === inspectedCallId) ?? models.at(-1);
   const ended = turn?.status !== "running" && turn?.status !== "waiting";
+  const turnUsage = turn && models.length > 1 && summarizeModelUsage(completedModelCalls(turn));
+  const missing = modelUsage.missingCost > 0 || modelUsage.missingUsage > 0;
 
   function inspect(turnId: number, callId: string) {
     setSelectedTurn(turnId);
@@ -185,6 +209,13 @@ export function AgentStatus({ turns, onShowQuestion }: { turns: TraceTurn[]; onS
 
   return (
     <div className="agent-status-scroll" ref={scrollRef}>
+      {turn && <section className="agent-context" aria-labelledby="dialog-usage-heading">
+        <div className="agent-context-heading">
+          <h3 id="dialog-usage-heading">对话用量</h3>
+          {missing && <span className="context-meta">部分用量或费用缺失</span>}
+        </div>
+        <UsageNumbers usage={modelUsage} />
+      </section>}
       {onShowQuestion && <button type="button" className="secondary" onClick={onShowQuestion}>
         查看待答问题 <Icon name="arrow" size={14} />
       </button>}
@@ -200,6 +231,10 @@ export function AgentStatus({ turns, onShowQuestion }: { turns: TraceTurn[]; onS
           </select>
         </label>
       )}
+      {turnUsage && <section className="agent-context" aria-labelledby="turn-usage-heading">
+        <div className="agent-context-heading"><h3 id="turn-usage-heading">本轮用量</h3></div>
+        <UsageNumbers usage={turnUsage} />
+      </section>}
       {selected && <RequestContext call={selected} position={calls.indexOf(selected) + 1} ended={ended} />}
       {!calls.length && <p className="agent-status-empty">
         {turn?.status === "running" ? "正在等待模型请求…" : "发送一条消息后，这里会显示模型和工具调用。"}
@@ -228,7 +263,6 @@ export function AgentStatus({ turns, onShowQuestion }: { turns: TraceTurn[]; onS
             </summary>
             <div className="trace-body">
               <h3>输入</h3>
-              {call.kind === "model" && call.cache && <p className="trace-wait">缓存命中 {call.cache.hit ?? "—"} · 未命中 {call.cache.miss ?? "—"}</p>}
               {call.kind === "model" && call.reasoning && <p className="trace-wait">思考强度 · {call.reasoning.label}</p>}
               {call.kind === "model" ? inspectedCallId === call.id && <ModelInput input={call.input} /> : (
                 <>

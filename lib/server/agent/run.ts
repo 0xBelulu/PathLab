@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readModelUsage } from "@/lib/model-usage";
 import type { ContextBytes, ProbeError, ProbeEvent } from "@/lib/probe-events";
 import { canvasRootId } from "@/lib/research-document";
 import { ApiError, asRecord, requiredText } from "../http";
@@ -10,6 +11,7 @@ import { search } from "../zhihu";
 import { summarize, type ActiveRun, type Conversation, type ModelMessage, type ToolCall } from "./conversations";
 import { conversationHistory } from "./conversation-history";
 import { parseModelJson } from "./model-json";
+import { flashModelCost } from "./model-cost";
 import { modelStream, type PublishModelStream } from "./model-stream";
 import { hasCanvasNode, readCanvas, updateCanvas } from "./canvas";
 import { deepSeekVisibleLength, recoverDeepSeekCanvasCalls } from "./deepseek-calls";
@@ -130,8 +132,20 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
     timer = setTimeout(() => timeout.abort(), profile.modelTimeoutMs);
   };
   let output: unknown;
+  let requestedAt = 0;
   let httpStatus: number | undefined;
   let finishReason: string | undefined;
+  let modelFinished = false;
+  const finishModel = async (error?: ProbeError) => {
+    const usage = readModelUsage(output);
+    const cache = usage && (usage.hit !== undefined || usage.miss !== undefined) ? { hit: usage.hit, miss: usage.miss } : undefined;
+    const created = asRecord(output)?.created;
+    const pricedAt = typeof created === "number" && Number.isFinite(created) && created > 0 ? created * 1_000 : requestedAt;
+    await emit({ type: "model.finish", id, output, httpStatus, finishReason, error,
+      ...(cache && { cache }), ...(usage && { cost: flashModelCost(model, pricedAt, usage) ?? null }),
+      durationMs: Math.round(performance.now() - start) });
+    modelFinished = true;
+  };
   let emittedChars = 0;
   const publishText = async (text: string, end = text.length) => {
     if (end <= emittedChars) return;
@@ -145,6 +159,7 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
   else await emit(event);
   try {
     resetTimeout();
+    requestedAt = Date.now();
     const response = await fetch(endpoint, {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json",
@@ -208,32 +223,21 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
     if (!toolsAvailable && message.tool_calls?.length) {
       throw new ApiError(502, "tool_budget", "已达到研究调用上限，模型未能结束调用并回答。");
     }
-    const cache = cacheUsage(output);
-    await emit({ type: "model.finish", id, output, httpStatus, finishReason, ...(cache && { cache }), durationMs: Math.round(performance.now() - start) });
+    await finishModel();
     if (message.content) await publishText(message.content);
     return { id, message };
   } catch (cause) {
+    if (signal.aborted && !modelFinished && readModelUsage(output)) await finishModel();
     signal.throwIfAborted();
     const error = cause instanceof ApiError ? cause
       : timeout.signal.aborted ? new ApiError(504, "upstream_timeout", input.stream ? "长时间没有收到模型输出，本次请求已超时。" : "模型请求超时。")
       : cause instanceof SyntaxError ? invalidUpstream("LLM")
       : new ApiError(502, "upstream_unreachable", "服务端无法连接模型，请检查接入地址和网络。");
-    const cache = cacheUsage(output);
-    await emit({ type: "model.finish", id, output, httpStatus, finishReason, ...(cache && { cache }), error: describeError(error), durationMs: Math.round(performance.now() - start) });
+    if (!modelFinished) await finishModel(describeError(error));
     throw error;
   } finally {
     clearTimeout(timer);
   }
-}
-
-function cacheUsage(output: unknown) {
-  const usage = asRecord(asRecord(output)?.usage);
-  const cached = usage?.prompt_cache_hit_tokens ?? asRecord(usage?.prompt_tokens_details)?.cached_tokens;
-  const missed = usage?.prompt_cache_miss_tokens;
-  const hit = typeof cached === "number" ? cached : undefined;
-  const miss = typeof missed === "number" ? missed
-    : hit !== undefined && typeof usage?.prompt_tokens === "number" ? Math.max(0, usage.prompt_tokens - hit) : undefined;
-  if (hit !== undefined || miss !== undefined) return { hit, miss };
 }
 
 function searchScope(name: string) {

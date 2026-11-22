@@ -7,6 +7,7 @@ import {
 import { ApiError } from "../http";
 import { newSimulation, snapshot, type Simulation } from "./simulation";
 import { newExperiences } from "./experiences";
+import { withHistoricalModelCost } from "./model-cost";
 import { newExplorationTitle, type ExperienceCollection } from "@/lib/experiences";
 
 export type ToolCall = {
@@ -83,7 +84,9 @@ export function conversationDetail(conversation: Conversation, activeRunId?: str
     }
   }
   return {
-    ...summarize(conversation), canvas: conversation.canvas, turns: history, modelSelection: selection,
+    ...summarize(conversation), canvas: conversation.canvas,
+    turns: history.map(({ message, events }) => ({ message, events: events.map(withHistoricalModelCost) })),
+    modelSelection: selection,
     activeRunId,
     ...(conversation.simulation && { simulation: snapshot(conversation.simulation) }),
     ...(conversation.experiences && { experiences: conversation.experiences }),

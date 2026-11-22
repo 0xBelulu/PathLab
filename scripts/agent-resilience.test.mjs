@@ -31,6 +31,7 @@ const { ConversationQuestion } = require("../app/conversation-question.tsx");
 const { ModelDraftRows, modelDraftActivity } = require("../app/model-call.tsx");
 const { ExperienceGallery, experienceAvatar } = require("../app/experience-gallery.tsx");
 const { AgentStatus } = require("../app/trace-inspector.tsx");
+const { summarizeModelUsage } = require("../app/usage-stats.ts");
 const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
 restore();
@@ -631,12 +632,31 @@ test("card reads and empty searches have readable previews while the inspector k
   assert.match(search, /class="disclosure-toggle inline-call-row" aria-expanded="false"/);
   assert.match(search, /本次搜索没有找到结果/);
   assert.doesNotMatch(search, /<pre>|调用参数|工具返回|调用数据/);
-  const inspector = renderToStaticMarkup(React.createElement(AgentStatus, { turns: [{ id: 1, message: "读取", status: "done", entries: [{ ...base,
+  const inspector = renderToStaticMarkup(React.createElement(AgentStatus, { modelUsage: summarizeModelUsage([]), turns: [{ id: 1, message: "读取", status: "done", entries: [{ ...base,
     name: "read_experiences", input: { ids: ["saved-card"] }, output: { items: [{ sections: [{ heading: "后来", text: "已存详情" }] }] } }] }] }));
   assert.match(inspector, /调用参数/);
   assert.match(inspector, /工具返回/);
   assert.match(inspector, /saved-card/);
   assert.match(inspector, /已存详情/);
+});
+
+test("usage stays partial for older calls and the inspector shows context in K", () => {
+  const call = { kind: "model", id: "flash", name: "deepseek-flash", input: {}, durationMs: 1,
+    usage: { input: 24_000, output: 800, hit: 20_000, miss: 4_000 },
+    cost: { units: 760_000, period: "off-peak", rates: { hit: .02, miss: 1, output: 4 } } };
+  const legacy = { ...call, id: "legacy", usage: { input: 2_000, output: 100 }, cost: undefined };
+  const summary = summarizeModelUsage([legacy, call, call]);
+  assert.equal(summary.input, 26_000);
+  assert.equal(summary.output, 900);
+  assert.equal(summary.hitRate, 20_000 / 24_000);
+  assert.equal(summary.cost, 760_000);
+  assert.equal(summary.missingCost, 1);
+  const markup = renderToStaticMarkup(React.createElement(AgentStatus, { modelUsage: summary,
+    turns: [{ id: 1, message: "用量", status: "done", entries: [legacy, call] }] }));
+  assert.match(markup, /上下文 24\.8K \/ 1,048\.6K/);
+  assert.match(markup, /83\.3%/);
+  assert.match(markup, /0\.0076/);
+  assert.match(markup, /部分用量或费用缺失/);
 });
 
 test("model rows keep thoughts and errors while the separate draft area describes live canvas work", () => {

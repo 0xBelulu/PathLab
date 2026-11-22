@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import type {
-  SimulationChoice, SimulationComparison, SimulationNode, SimulationTrace, SimulationView,
+import type { ModelUsageRecord } from "@/lib/model-usage";
+import {
+  simulationModelUsage, type SimulationChoice, type SimulationComparison, type SimulationNode, type SimulationTrace, type SimulationView,
 } from "@/lib/simulation";
 import { ApiError, asRecord } from "../http";
 
@@ -14,6 +15,7 @@ export type Simulation = {
   nodes: Map<string, SimulationNode>;
   notes: Map<string, Note>;
   traces: SimulationTrace[];
+  modelUsage?: ModelUsageRecord[];
   comparisons: Map<string, { stamp: string; result: SimulationComparison }>;
   expansions: Map<string, { scene: Promise<void>; done: Promise<void> }>;
   searches: Map<string, Promise<void>>;
@@ -259,6 +261,7 @@ export function comparisonKey(nodeId: string, experienceId: string) {
 }
 
 export function snapshot(simulation: Simulation): SimulationView {
+  const modelUsage = simulationModelUsage(simulation);
   return {
     revision: simulation.revision,
     profile: simulation.notes.get(profileKey)?.text || undefined,
@@ -271,6 +274,7 @@ export function snapshot(simulation: Simulation): SimulationView {
       }) };
     }),
     traces: simulation.traces.slice(),
+    ...(modelUsage.length > 0 && { modelUsage: modelUsage.slice() }),
   };
 }
 

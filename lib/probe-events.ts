@@ -3,6 +3,7 @@ import type { ModelSelection, ReasoningOption } from "./model-options";
 import type { SimulationView } from "./simulation";
 import type { ExperienceCollection, ExperienceDraftPath } from "./experiences";
 import type { PendingQuestions, ResearchCanvas } from "./research-document";
+import type { ModelCost, PromptCache } from "./model-usage";
 
 export type ProbeError = { code: string; message: string };
 
@@ -49,7 +50,7 @@ export type ModelStreamEvent = {
 export type ProbeEvent =
   | { type: "run.start"; conversationId: string; runId?: string; message?: string; canvasSubmission?: CanvasSubmission }
   | { type: "model.start"; id: string; model: string; input: unknown; reasoning?: ReasoningOption; role?: "main"; contextBytes?: ContextBytes }
-  | { type: "model.finish"; id: string; output?: unknown; error?: ProbeError; durationMs: number; httpStatus?: number; finishReason?: string; cache?: { hit?: number; miss?: number } }
+  | { type: "model.finish"; id: string; output?: unknown; error?: ProbeError; durationMs: number; httpStatus?: number; finishReason?: string; cache?: PromptCache; cost?: ModelCost | null }
   | { type: "assistant.delta"; id: string; text: string }
   | ModelStreamEvent
   | { type: "tool.start"; id: string; modelId: string; callId: string; name: string; input: unknown }

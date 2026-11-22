@@ -13,6 +13,8 @@ const { limit } = require("../lib/server/rate-limit.ts");
 const { environment } = require("../lib/server/environment.ts");
 const { createSession, currentSession, requireSession, sessionHeader } = require("../lib/server/session.ts");
 const { configuredProfile, selectedReasoning } = require("../lib/server/llm-profiles.ts");
+const { readModelUsage } = require("../lib/model-usage.ts");
+const { flashModelCost, withHistoricalModelCost } = require("../lib/server/agent/model-cost.ts");
 restore();
 
 function jsonRequest(body, headers = {}) {
@@ -31,6 +33,30 @@ async function withFetch(impl, fn) {
 }
 
 const UP = new URL("https://upstream.example/v1");
+
+test("Flash uses the applicable Beijing rate and only prices known cache splits", () => {
+  const usage = readModelUsage({ usage: { prompt_tokens: 24_000, completion_tokens: 800, prompt_tokens_details: { cached_tokens: 20_000 } } });
+  assert.deepEqual(usage, { input: 24_000, output: 800, hit: 20_000, miss: 4_000 });
+  const cost = (date, model = "deepseek-flash", counts = usage) => flashModelCost(model, Date.parse(date), counts);
+  for (const time of ["09:00:00", "11:59:59", "14:00:00", "17:59:59"]) {
+    assert.equal(cost(`2026-11-20T${time}+08:00`).units, 1_520_000);
+  }
+  for (const time of ["08:59:59", "12:00:00", "13:59:59", "18:00:00"]) {
+    assert.equal(cost(`2026-11-20T${time}+08:00`).units, 760_000);
+  }
+  assert.equal(cost("2026-10-01T10:00:00+08:00").period, "off-peak");
+  assert.equal(cost("2026-10-10T10:00:00+08:00").period, "off-peak");
+  assert.equal(cost("2027-06-09T10:00:00+08:00").period, "off-peak");
+  assert.equal(cost("2026-09-10T11:59:59+08:00"), undefined);
+  assert.equal(cost("2026-11-20T10:00:00+08:00", "deepseek-v4-pro"), undefined);
+  const mismatched = readModelUsage({ usage: { prompt_tokens: 2, prompt_cache_hit_tokens: 1, prompt_cache_miss_tokens: 5, completion_tokens: 1 } });
+  assert.equal(cost("2026-11-20T10:00:00+08:00", "deepseek-flash", mismatched), undefined);
+
+  const oldEvent = { type: "model.finish", output: { model: "deepseek-v4-flash", created: Date.parse("2026-11-20T10:00:00+08:00") / 1_000,
+    usage: { prompt_tokens: 24_000, completion_tokens: 800, prompt_cache_hit_tokens: 20_000, prompt_cache_miss_tokens: 4_000 } } };
+  assert.equal(withHistoricalModelCost(oldEvent).cost.units, 1_520_000);
+  assert.equal(withHistoricalModelCost({ ...oldEvent, cost: null }).cost, null);
+});
 
 // --- http.ts ---------------------------------------------------------------
 

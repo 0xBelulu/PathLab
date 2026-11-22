@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { SimulationComparison, SimulationExperience, SimulationNode, SimulationTrace } from "@/lib/simulation";
+import { readModelUsage, type ModelUsageRecord } from "@/lib/model-usage";
+import { simulationModelUsage, type SimulationComparison, type SimulationExperience, type SimulationNode, type SimulationTrace } from "@/lib/simulation";
 import type { ReasoningOption } from "@/lib/model-options";
 import { ApiError, asRecord } from "../http";
 import type { llmSettings } from "../llm";
@@ -49,9 +50,11 @@ async function generate<T>(simulation: Simulation, role: "branch" | "compare", n
   const signal = AbortSignal.timeout(settings.profile.simulationJobTimeoutMs);
   let previous: ModelMessage | undefined;
   let correction = "";
+  const modelUsage = simulation.modelUsage ??= simulationModelUsage(simulation);
   for (let attempt = 0; attempt < 2; attempt++) {
     const finish = beginTrace(simulation, role, nodeId, label, settings.model);
-    let usage: SimulationTrace["cache"];
+    let cache: SimulationTrace["cache"];
+    let usage: ModelUsageRecord | undefined;
     let partial = "";
     try {
       await checkActive?.();
@@ -59,23 +62,29 @@ async function generate<T>(simulation: Simulation, role: "branch" | "compare", n
       if (previous) messages.push(previous);
       if (correction) messages.push({ role: "user", content: correction });
       const { message } = await callModel(settings, messages, { reasoning, modelCalls: 1 }, (event) => {
-        if (event.type === "model.finish") usage = event.cache;
+        if (event.type === "model.start") usage = { id: event.id };
+        if (event.type === "model.finish") {
+          cache = event.cache;
+          usage = { id: event.id, usage: readModelUsage(event.output, cache), cost: event.cost ?? undefined };
+        }
         if (event.type === "assistant.delta") partial += event.text;
       }, signal, "structured");
       previous = message;
       const result = parseStructured(message.content, parse, attempt > 0);
       await checkActive?.();
       commit(result);
-      finish(usage);
+      finish(cache);
       return;
     } catch (error) {
-      finish(usage, error);
+      finish(cache, error);
       const recoverable = error instanceof ApiError && ["invalid_simulation_output", "invalid_choices", "invalid_input",
         "invalid_comparison", "context_changed", "llm_length", "upstream_response", "upstream_error",
         "upstream_unreachable", "upstream_timeout"].includes(error.code);
       if (attempt > 0 || !recoverable || signal.aborted) throw error;
       if (!previous && partial) previous = { role: "assistant", content: partial };
       correction = `上一次生成未完成。${error.message}\n请根据上面的最新背景修正回复，保留已有效的内容，补齐缺失字段，只返回完整的 JSON 对象。`;
+    } finally {
+      if (usage) modelUsage.push(usage);
     }
   }
 }

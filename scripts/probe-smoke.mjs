@@ -15,7 +15,7 @@ import { experiencesResponse, experienceSearchItems, verifyExperiences } from ".
 
 const project = fileURLToPath(new URL("../", import.meta.url));
 const host = "127.0.0.1";
-const testModel = "pathlab-fixture";
+const testModel = "deepseek-flash";
 const multi = process.argv.includes("--multi");
 const deepseek = multi || process.argv.includes("--deepseek");
 const simulation = process.argv.includes("--simulation");

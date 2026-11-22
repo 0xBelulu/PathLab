@@ -5,6 +5,7 @@ import type { Database, Statement } from "../environment";
 import { ApiError, asRecord } from "../http";
 import { assertIdle, conversationDetail, type ActiveRun, type Conversation } from "./conversations";
 import { newSimulation } from "./simulation";
+import { withHistoricalModelCost } from "./model-cost";
 
 type Row = {
   id: string; title: string; updated_at: number; revision: number;
@@ -16,7 +17,7 @@ type StoredSimulation = NonNullable<Conversation["simulation"]>;
 type Entries<T> = T extends Map<infer K, infer V> ? [K, V][] : never;
 type State = Pick<Conversation, "canvas" | "modelSelection" | "run" | "experiences"> & {
   sources: Entries<Conversation["sources"]>;
-  simulation?: Pick<StoredSimulation, "seed" | "revision" | "noteVersion" | "traces"> & {
+  simulation?: Pick<StoredSimulation, "seed" | "revision" | "noteVersion" | "traces" | "modelUsage"> & {
     nodes: Entries<StoredSimulation["nodes"]>;
     notes: Entries<StoredSimulation["notes"]>;
     comparisons: Entries<StoredSimulation["comparisons"]>;
@@ -44,7 +45,7 @@ function serializeState(conversation: Conversation, waiting?: ActiveRun) {
     ...(simulation && { simulation: {
       seed: simulation.seed, revision: simulation.revision, noteVersion: simulation.noteVersion,
       traces: simulation.traces, nodes: [...simulation.nodes], notes: [...simulation.notes],
-      comparisons: [...simulation.comparisons],
+      comparisons: [...simulation.comparisons], modelUsage: simulation.modelUsage,
     } }),
   });
 }
@@ -191,6 +192,9 @@ export class ConversationStore {
     }
     const runs = [...recordings.values()].map((body) => {
       const run = JSON.parse(body) as RecordedProbe;
+      for (const frame of run.frames) {
+        if (frame.type === "event") frame.event = withHistoricalModelCost(frame.event);
+      }
       const stoppedAt = stops.get(run.runId);
       if (stoppedAt !== undefined) {
         const terminal = run.frames.length - 1;

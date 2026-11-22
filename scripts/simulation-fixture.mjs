@@ -95,9 +95,10 @@ export function simulationResponse(input, index, toolCall) {
   }
   return { output: {
     id: "simulation-" + index, object: "chat.completion", model: input.model,
+    created: Date.parse("2026-11-22T10:00:00+08:00") / 1_000,
     choices: [{ index: 0, message, finish_reason: calls.length ? "tool_calls" : "stop" }],
     ...(!last.content?.startsWith(correction) && {
-      usage: { prompt_tokens: 146, prompt_cache_hit_tokens: 64, prompt_cache_miss_tokens: 82 },
+      usage: { prompt_tokens: 146, completion_tokens: 18, prompt_cache_hit_tokens: 64, prompt_cache_miss_tokens: 82 },
     }),
   } };
 }
@@ -259,6 +260,9 @@ export async function verifySimulation({ origin, cookie, calls, post, request, r
   const reopened = await request(origin, "/api/conversations?id=" + conversationId, cookie);
   const { conversation } = await reopened.json();
   assert.equal(conversation.simulation.nodes.length, 5);
+  assert.equal(conversation.simulation.modelUsage.length, 6, "branch and compare usage counts each uncached model request once");
+  assert.ok(conversation.simulation.modelUsage.every(({ usage }) => usage.input === 146 && usage.output === 18));
+  assert.equal(conversation.simulation.modelUsage[0].cost.units, 15_528);
   const mainCalls = calls.filter(({ input }) => input.messages[0].content.startsWith("你是 PathLab 的主对话"));
   assert.equal(new Set(mainCalls.map(({ input }) => input.messages[0].content)).size, 1);
   const allEvents = [...waiting, ...initialSetup, ...updated];

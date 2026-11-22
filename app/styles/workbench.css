@@ -1026,6 +1026,20 @@ details[open] > summary > .expand-icon,
   letter-spacing: .04em;
 }
 .composer-hint .count { color: var(--amber); }
+.composer-hint:has(.composer-usage) { flex-wrap: wrap; gap: 3px 12px; }
+.composer-usage {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+  padding: 2px 0;
+  color: var(--ink-soft);
+  font-size: .7rem;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.composer-usage span + span::before { content: "·"; margin-inline-end: 6px; }
+.composer-usage:hover { color: var(--accent); }
 .composer-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 12px 8px 0; color: var(--ink-faint); font-size: .85rem; }
 .composer-status p { margin: 0; }
 
@@ -1103,6 +1117,18 @@ details[open] > summary > .expand-icon,
 .agent-context-heading h3, .agent-trace-heading h3 { font-size: .87rem; }
 .agent-request-label, .agent-trace-heading > span, .context-meta { color: var(--ink-faint); font-size: .73rem; }
 .agent-request-label { overflow-wrap: anywhere; min-width: 0; }
+.usage-numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+  gap: 6px 12px;
+  margin: 0;
+  font-size: .79rem;
+}
+.usage-numbers dt { color: var(--ink-faint); font-size: .73rem; }
+.usage-numbers dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
+.usage-numbers + .context-meta { margin-block-start: 6px; }
+.request-occupancy { margin: 0 0 8px; font-size: .79rem; font-variant-numeric: tabular-nums; }
+.request-context-bar { margin-block-start: 12px; }
 .context-bar { display: flex; overflow: hidden; height: 8px; border-radius: 4px; background: var(--line); }
 .context-bar > span, .context-swatch { background: var(--context-color); }
 [data-part="system"] { --context-color: #60775e; }

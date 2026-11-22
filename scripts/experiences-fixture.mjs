@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 
+const usageTime = Date.parse("2026-11-20T10:00:00+08:00");
+
 export const experienceSearchItems = [
   {
     ContentID: "person-one", Title: "异地工作后，那些来回的周末", AuthorName: "周末往返的人",
@@ -282,7 +284,8 @@ export function experiencesResponse(input, index, toolCall) {
   const message = { role: "assistant", content, reasoning_content: "核对实际来源，再整理人物经历。", ...(tools.length && { tool_calls: tools }) };
   const draftCheckpoint = tools[0]?.id === "people-first" && input.messages[1]?.content?.startsWith("测试经历卡片：");
   return { draftCheckpoint, holdStream, output: { id: `experience-fixture-${index}`, object: "chat.completion", model: input.model,
-    choices: [{ index: 0, finish_reason: finishReason ?? (tools.length ? "tool_calls" : "stop"), message }], usage: { prompt_tokens: 180, completion_tokens: 150, total_tokens: 330 } } };
+    created: usageTime / 1_000, choices: [{ index: 0, finish_reason: finishReason ?? (tools.length ? "tool_calls" : "stop"), message }],
+    usage: { prompt_tokens: 180, completion_tokens: 150, total_tokens: 330, prompt_cache_hit_tokens: 100, prompt_cache_miss_tokens: 80 } } };
 }
 
 export async function verifyExperiences({ origin, cookie, otherCookie, calls, searches, post, request, readEvents, multi, streaming, restart, checkTrace }) {
@@ -351,6 +354,10 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   }
   assert.equal(events.at(-1).type, "run.end");
   checkTrace(events, calls.splice(0), true);
+  const charges = (stream) => stream.filter(({ type }) => type === "model.finish").map(({ cost }) => cost);
+  const firstCharges = charges(events);
+  assert.ok(firstCharges.length > 1);
+  assert.ok(firstCharges.every((cost) => cost?.units === 136_400 && cost.period === "peak" && cost.at === usageTime));
   const updates = events.filter(({ type }) => type === "experiences.update");
   assert.deepEqual(updates.map(({ conversation }) => conversation.title), ["新探索", explorationTitle, explorationTitle]);
   assert.deepEqual(updates.map(({ experiences }) => experiences.items.length), [0, 1, 3]);
@@ -390,6 +397,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   detail = (await (await request(origin, `/api/conversations?id=${id}`, cookie)).json()).conversation;
   assert.equal(detail.title, explorationTitle);
   assert.deepEqual(detail.experiences, collection, "cards and long source material survive a worker restart");
+  assert.deepEqual(charges(detail.turns[0].events), firstCharges, "model charges survive reopening and restart");
   assert.deepEqual(detail.turns[0].events.filter(({ type, output }) => type === "tool.finish" && output?.changes).flatMap(({ output }) => output.changes), changes,
     "readable receipts survive restart with their original names and outcomes");
   const historyPath = "/api/conversations";
@@ -405,6 +413,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   assert.equal(changed.at(-1).type, "run.end");
   await verifyReplay(cookie, [events, changed]);
   if (multi) assert.ok(changed.some(({ type, update }) => type === "model.stream" && update.kind === "reasoning"));
+  if (multi) assert.ok(charges(changed).every((cost) => cost === null));
   checkTrace(changed, calls.splice(0), true);
   assert.ok(changed.filter(({ type }) => type === "experiences.update")
     .every(({ conversation }) => conversation.title === renamedExplorationTitle));

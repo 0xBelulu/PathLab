@@ -1,4 +1,5 @@
 import type { ProbeError } from "./probe-events";
+import { readModelUsage, type ModelUsageRecord, type PromptCache } from "./model-usage";
 
 export type SimulationChoice = { id: string; label: string; preview: string; query: string };
 export type SimulationComparison = { transferable: string; limit: string; incomplete?: boolean };
@@ -29,6 +30,11 @@ export type SimulationTrace = {
   model?: string;
   durationMs?: number;
   error?: ProbeError;
-  cache?: { hit?: number; miss?: number };
+  cache?: PromptCache;
 };
-export type SimulationView = { revision: number; profile?: string; nodes: SimulationNode[]; traces: SimulationTrace[] };
+export type SimulationView = { revision: number; profile?: string; nodes: SimulationNode[]; traces: SimulationTrace[]; modelUsage?: ModelUsageRecord[] };
+
+export function simulationModelUsage({ traces, modelUsage }: Pick<SimulationView, "traces" | "modelUsage">): ModelUsageRecord[] {
+  return modelUsage ?? traces.filter(({ role }) => role !== "search")
+    .map(({ id, cache }) => ({ id, usage: readModelUsage(undefined, cache) }));
+}
