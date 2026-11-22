@@ -84,14 +84,14 @@ export function ModelDraftRows({ drafts }: { drafts?: ModelCall["drafts"] }) {
   </Reveal>;
 }
 
-export function ModelInlineCall({ call, ended, live, expandThinking = true }: {
-  call: ModelCall; ended: boolean; live: boolean; expandThinking?: boolean;
+export function ModelInlineCall({ call, ended, live }: {
+  call: ModelCall; ended: boolean; live: boolean;
 }) {
   const thought = modelThought(call);
   const running = live && !ended && call.durationMs === undefined;
   const thinking = running && Boolean(thought) && !call.streamPhase;
-  const [disclosure, setDisclosure] = useState({ thinking, open: expandThinking && thinking });
-  const open = thinking === disclosure.thinking ? disclosure.open : expandThinking && thinking;
+  const [disclosure, setDisclosure] = useState({ thinking, open: thinking });
+  const open = thinking === disclosure.thinking ? disclosure.open : thinking;
   if (thinking !== disclosure.thinking) setDisclosure({ thinking, open });
   const scroll = useRef<HTMLDivElement>(null);
   const follow = useRef(true);

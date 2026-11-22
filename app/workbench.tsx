@@ -302,10 +302,10 @@ function AnsweredQuestions({ call }: { call: ToolCall }) {
 }
 
 // 导出供 tests 直接渲染（agent-resilience.test.mjs）。
-export function InlineCall({ call, ended, live = false, expandThinking, children, ref }: {
-  call: Call; ended: boolean; live?: boolean; expandThinking?: boolean; children?: ReactNode; ref?: Ref<HTMLDivElement>;
+export function InlineCall({ call, ended, live = false, children, ref }: {
+  call: Call; ended: boolean; live?: boolean; children?: ReactNode; ref?: Ref<HTMLDivElement>;
 }) {
-  if (call.kind === "model") return <ModelInlineCall call={call} ended={ended} live={live} expandThinking={expandThinking} />;
+  if (call.kind === "model") return <ModelInlineCall call={call} ended={ended} live={live} />;
   const canvasTool = call.name === "read_canvas" || call.name === "edit_canvas" || call.name === "rewrite_canvas";
   const experienceTool = call.name === "read_experiences" || call.name === "edit_experiences";
   const continuation = call.name === "offer_continuation";
@@ -1535,7 +1535,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                     streaming={turn === latest && entry.id === activeModel?.id && (!activeModel.streamPhase || activeModel.streamPhase === "answer")} />;
                   const question = entry.kind === "tool" && turn.waiting?.id === entry.id ? turn.waiting : undefined;
                   return (
-                    <InlineCall key={entry.id} call={entry} ended={ended} expandThinking={!cardResearch}
+                    <InlineCall key={entry.id} call={entry} ended={ended}
                       live={visibleStreaming && turn === latest && turn.status === "running"} ref={question ? questionRow : undefined}>
                       {question?.canvasQuestionId && <button type="button" className="secondary canvas-question-link" onClick={showQuestion}>前往画布回答</button>}
                       {question && !question.canvasQuestionId && <QuestionsForm pending={question} error={answerError}
