@@ -7,8 +7,7 @@ import { ConversationStore } from "../agent/conversation-store";
 import { recordProbe } from "../agent/probe-recording";
 import { serverEnvironment } from "../environment";
 import { validateQuestionAnswers } from "@/lib/server/agent/tools";
-import { mainContext, snapshot } from "@/lib/server/agent/simulation";
-import { experienceContext } from "@/lib/server/agent/experiences";
+import { snapshot } from "@/lib/server/agent/simulation";
 import { resolveCanvasAction } from "@/lib/server/agent/canvas-interactions";
 import { hasCanvasNode } from "@/lib/server/agent/canvas";
 import { ApiError, errorResponse, json, ndjson, readJson, requiredText } from "@/lib/server/http";
@@ -85,13 +84,12 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
     mode === "simulation" || mode === "experiences" ? mode : undefined);
   const focusId = typeof nodeId === "string" ? nodeId : undefined;
   recordSubmission();
-  const context = conversation.experiences ? experienceContext(conversation.experiences, conversation.title)
-    : conversation.simulation ? mainContext(conversation.simulation, focusId) : "";
   const origin = continuation && input !== continuation.request ? "\n\n发起这条补充的画布邀请\n" + continuation.invitation : "";
-  const modelText = context ? input + origin + "\n\n本轮工作台状态\n" + context : input;
   const run: ActiveRun = {
-    modelId: settings.id, reasoning, messages: [{ role: "user", content: modelText }], modelCalls: 0,
+    modelId: settings.id, reasoning, messages: [{ role: "user", content: input + origin }], modelCalls: 0,
     focusNodeId: focusId, userTextLength: input.length,
+    // 工作台状态不进归档消息，由 runProbe 在每次请求组装时现拼（见 run.ts 的接缝注入）。
+    ...((conversation.experiences || conversation.simulation) && { seamWorkbench: true as const }),
   };
   const archive = { message: input, events: [] as ProbeEvent[] };
   conversation.history.push(archive);

@@ -272,7 +272,8 @@ export function experiencesResponse(input, index, toolCall) {
     tools = [toolCall("people-detail", "read_experiences", { ids: [target.id] })];
   } else if (last.tool_call_id === "people-detail") {
     const { items: [item] } = JSON.parse(last.content);
-    assert.ok(item.source.excerpt.length > 1600);
+    assert.ok(item.source.excerpt.endsWith("…（来源节选，全文以检索结果为准）"));
+    assert.ok(item.source.excerpt.length < 260);
     const outline = JSON.parse(input.messages.findLast((message) => message.tool_call_id === "people-read").content);
     tools = [toolCall("people-change", "edit_experiences", { title: "试图覆盖的标题",
       update: [{ id: item.id, title: "更新后的周末安排", personLabel: "重新安排见面", tags: ["轮流安排见面"] }],

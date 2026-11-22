@@ -25,7 +25,7 @@ const { ExperiencePanel } = require("../app/simulation-workspace.tsx");
 const { HistoryPanel } = require("../app/research-workspace.tsx");
 const { api, readProbe } = require("../app/client-api.ts");
 const localHistory = require("../app/local-history.ts");
-const { Workbench, InlineCall } = require("../app/workbench.tsx");
+const { Workbench, InlineCall, applyReplayStep } = require("../app/workbench.tsx");
 const { writtenCanvasQuestions } = require("../app/experience-call.tsx");
 const { ConversationQuestion } = require("../app/conversation-question.tsx");
 const { ModelDraftRows, modelDraftActivity } = require("../app/model-call.tsx");
@@ -159,6 +159,27 @@ test("seeking rebuilds through the target frame and resumes from the new playhea
   assert.deepEqual(visible, [0, 1, 2, 3, 4]);
 });
 
+test("seeking rebuilds earlier canvas placeholders from the frames before the playhead", () => {
+  const step = (at, event) => ({ at, turnId: 1, message: "开始", frame: { type: "event", at, event } });
+  const progress = (at, operation, extra) => step(at, { type: "model.stream", id: "model",
+    update: { kind: "card_progress", index: 0, progress: { argumentChars: at, groups: 0, people: 0, operation, ...extra } } });
+  const steps = [
+    { at: 0, turnId: 1, message: "开始", frame: { type: "request", at: 0, body: {} } },
+    step(1, { type: "run.start", conversationId: "conversation", runId: "run" }),
+    step(2, { type: "model.start", id: "model", model: "fixture" }),
+    progress(3, "thoughts", { thoughts: 1 }),
+    progress(4, "groups", { groups: 1 }),
+    step(5, { type: "model.stream", id: "model", update: { kind: "continuation_draft", index: 1 } }),
+    step(6, { type: "experiences.update", experiences: { query: "测试", revision: 1, groups: [], items: [], order: [] } }),
+  ];
+  const kindsAt = (count) => steps.slice(0, count).reduce(applyReplayStep,
+    { chat: { turns: [] }, pass: 1, status: "paused", seekSnapshot: true }).chat.canvasDrafts?.kinds;
+  assert.deepEqual(kindsAt(4), [{ kind: "thought", beforeGroups: true }]);
+  assert.deepEqual(kindsAt(5), [{ kind: "thought", beforeGroups: true }], "后面的经历卡片不会冲掉念头占位");
+  assert.deepEqual(kindsAt(6), [{ kind: "thought", beforeGroups: true }, { kind: "continuation", beforeGroups: false }]);
+  assert.equal(kindsAt(7), undefined, "画布快照推进后由真实卡片接替");
+});
+
 function completion(content, toolCalls) {
   return Response.json({ choices: [{ finish_reason: toolCalls ? "tool_calls" : "stop", message: {
     role: "assistant", content, reasoning_content: "fixture reasoning", ...(toolCalls && { tool_calls: toolCalls }),
@@ -198,7 +219,7 @@ test("experience cards bind actual sources, keep IDs and support partial CRUD an
   assert.equal(overview.items[0].id, id);
   assert.equal(overview.items[0].sections, undefined);
   const full = callExperienceTool("read_experiences", conversation, { ids: [id, "missing"] });
-  assert.equal(full.items[0].source.excerpt, excerpt);
+  assert.equal(full.items[0].source.excerpt, excerpt.slice(0, 200) + "…（来源节选，全文以检索结果为准）");
   assert.equal(full.items[0].source.author, "来源作者");
   assert.deepEqual(full.missing, ["missing"]);
   const upsert = callExperienceTool("edit_experiences", conversation, { groups: [{ title: groupTitle, people: [{ ...card, title: "再次提交同一来源" }] }] });
@@ -366,7 +387,7 @@ test("reading nicknames and optional gender persist across edits, reads and sour
   assert.match(experienceContext(conversation.experiences, conversation.title), /"nickname":"阿舟"/);
   const outline = callExperienceTool("read_experiences", conversation).items[0];
   assert.equal(outline.nickname, "阿舟");
-  assert.equal(outline.gender, "male");
+  assert.ok(!("gender" in outline) && !("identity" in outline), "the outline stays navigation-only");
   callExperienceTool("edit_experiences", conversation, { update: [{ id, summary: "更新摘要。" }] });
   const { nickname: _nickname, gender: _gender, ...olderAdd } = card;
   callExperienceTool("edit_experiences", conversation, { groups: [{ id: outline.groupId, people: [olderAdd] }] });

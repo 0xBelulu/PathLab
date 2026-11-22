@@ -28,6 +28,8 @@ export type ActiveRun = Turn & {
   elapsedMs?: number;
   focusNodeId?: string;
   offeredContinuationId?: string;
+  // 工作台状态改为接缝注入后，新运行在请求组装时现拼画布状态；旧档等待中的运行没有该标记，沿用已烘焙的后缀。
+  seamWorkbench?: true;
   toolBatch?: { modelId: string; results: ModelMessage[]; index: number; userMessages?: string[] };
   waiting?: { pending: PendingQuestions; callId: string; startedAt: number; answers?: QuestionAnswers; message?: string };
 };

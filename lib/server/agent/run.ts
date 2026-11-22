@@ -15,8 +15,8 @@ import { hasCanvasNode, readCanvas, updateCanvas } from "./canvas";
 import { deepSeekVisibleLength, recoverDeepSeekCanvasCalls } from "./deepseek-calls";
 import { registerSources } from "./sources";
 import { parseQuestions, researchTools, searchTools } from "./tools";
-import { callSimulationTool, mainPrompt, simulationTools, snapshot } from "./simulation";
-import { callExperienceTool, experiencesPrompt, experienceTools } from "./experiences";
+import { callSimulationTool, mainContext, mainPrompt, simulationTools, snapshot } from "./simulation";
+import { callExperienceTool, experienceContext, experiencesPrompt, experienceTools } from "./experiences";
 
 const systemPrompt = [
   "你是 PathLab 的研究搭档，帮助用户把一个点子想清楚，发现新方向，并找到能改变判断的证据。",
@@ -397,8 +397,18 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
     const simulation = conversation.simulation;
     const context = conversation.experiences ? experiencesPrompt : simulation ? mainPrompt : canvasContext(conversation, run.focusNodeId);
     const correction = "\n上次回复里的导图调用没有提交。请通过正式工具调用重试，用小批次提交。若无法调用工具，请用自然语言给出结论。";
+    // 工作台状态是运行时投影：每次请求按当前画布现拼在当前轮首条用户消息尾部，归档里只保留用户原文，
+    // 这样历史前缀保持字节稳定，换模型或缓存过期时也不会重复携带旧快照。
+    const [first, ...rest] = run.messages;
+    const workbench = !run.seamWorkbench ? ""
+      : conversation.experiences ? experienceContext(conversation.experiences, conversation.title)
+        : simulation ? mainContext(simulation, run.focusNodeId) : "";
+    const seam: ModelMessage = workbench && first.role === "user"
+      ? { role: "user", content: first.content + "\n\n本轮工作台状态\n" + workbench }
+      : first;
     const messages: ModelMessage[] = [
-      { role: "system", content: retryToolFormat && !simulation && !conversation.experiences ? context + correction : context }, ...previous, ...run.messages,
+      { role: "system", content: retryToolFormat && !simulation && !conversation.experiences ? context + correction : context },
+      ...previous, seam, ...rest,
     ];
     if ((simulation || conversation.experiences) && retryToolFormat) messages.push({ role: "user", content: "上条回复中的工具调用未被处理。请使用正式工具调用重试。" });
     run.modelCalls += 1;

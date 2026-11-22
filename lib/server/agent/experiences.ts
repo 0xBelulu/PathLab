@@ -13,6 +13,8 @@ import { searchTools } from "./tools";
 const string = { type: "string" };
 const maxPeoplePerGroup = 3;
 const maxExplorationTitleLength = 20;
+const excerptPreviewLimit = 200;
+const excerptPreviewNote = "…（来源节选，全文以检索结果为准）";
 const fields = {
   sourceRef: { ...string, description: "search_zhihu 实际返回的文章或回答 ref。每张卡只写其中一位当事人。已有卡片的来源固定，更换来源请新增卡片。" },
   title: { ...string, description: "详情页的故事标题，概括真实经历，不写建议、虚构悬念或伪造的第一人称引语。" },
@@ -95,12 +97,10 @@ export const experiencesPrompt = [
   "先读一批候选，再由实际经历决定类别。首屏以 3–5 个明显不同的类别为目标，材料少就少放，不先列去、留、折中再找材料填空。用日常话一句写清共同处境、选择或具体做法，如「去了外地，但每周见面」。类别中的事实需要每段经历都支持：在犹豫的人不能写成已决定，作者没说意见不合就不能归作意见不同。",
   "每类放 1–3 位当事人，一个人只出现一次。选同类里各自带来新细节、条件或后续的人；地点或措辞不同但读来几乎一样的材料择优保留。很贴近用户的单段经历也可以独立成类。已有可靠材料时先交付成组结果，后续补搜优先填明确缺口。",
   "优先明确的作者亲历，不把作者网名套给其转述的他人，不按同名合并人物。identity 只写来源确认的背景。标题和摘要可以有生活气息，不能编真实姓名、人物档案、对话、情绪、结局或悬念。",
-  "首层每张类别卡展示一句短标题和人数。进入类别页后看该类的人物卡，卡面展示人物插画、nickname、personLabel 和 tags，summary 用于卡片预览。点人物进入详情。nickname 通常 2–4 个汉字，是阅读代称，与原作者网名分开，不给不同来源起相同昵称。personLabel 通常 6–14 个汉字，概括实际处境。tags 只取原文明确事实。",
-  "gender 只用于匹配插画，可根据来源对当事人本人的可靠描述判断 male / female；无法判断就 unknown、留空或省略。不要从网名、昵称、职业或伴侣性别推断。",
-  "summary 建议 45–80 个汉字，优先写与同一类别其他人物不同的一个具体细节或转折。title 留给详情页；身份背景、适用差异和完整经过分别写入 identity、relevance 和 sections。",
+  "首层每张类别卡展示一句短标题和人数。进入类别页后看该类的人物卡，卡面展示人物插画、nickname、personLabel 和 tags，summary 用于卡片预览。点人物进入详情。",
   "用 edit_experiences 的 groups 同时提交类别和下面的 people。sourceRef 指向检索到的文章或回答，文章可能讲到多位当事人。只有原文分别交代了每个人的经历时才拆卡，额外的人在 sourceRef 后填稳定的 personRef（如「非全日制运营」）；同一人只写一张，换类别用 update.groupId。检查每张卡的事实对应哪位当事人；同一篇里的不同经历也别拼在一起。来源 URL、作者和材料由服务端绑定。详情与卡片一起写好，点击后无需再次生成。",
   "检索返回的是来源材料，未必是原文全文。只整理它确实交代的经历，不用常识补全因果、时间线或结局；没有交代后续就明确说来源未交代。篇幅服从材料，不把短摘录扩写成长故事。",
-  "真实亲历要有据可查。用 relevance 简短说明与用户处境的具体共同点或差别。",
+  "真实亲历要有据可查。",
   "缺了关键前提就无法推进时，写下问题后结束本轮。有进展时也可以与路径或实验一起写。用户在对话里继续聊或选择先跳过时，按新消息推进，未提交的答案仍视为未知。已提交的问答原样保留，用户可以在对话里补充或改变看法。",
   "实验用来试一个具体条件变化后的结果，把主观感受留给用户判断。写入前用初始值和边界值核对输出名称、公式和单位。用户明确分享时才会收到设置和结果。",
   "新建卡片时省略 id。需要在本次调用里编排时，用 ref 起简称。id 只在修改或移动已保存内容时使用，取自当前画布或写入回执。若回执跳过一项，只修那一项。",
@@ -125,8 +125,9 @@ export function newExperiences(query: string): ExperienceCollection {
 export function experienceOutline(collection: ExperienceCollection, title: string) {
   return {
     title: title || null, query: collection.query, revision: collection.revision, groups: collection.groups,
-    items: collection.items.map(({ id, groupId, title, nickname, personLabel, gender, tags, identity, summary, source, personRef }) => ({
-      id, groupId, title, nickname, personLabel, gender: gender ?? "unknown", tags: tags ?? [], identity, summary, sourceRef: source.ref,
+    // 大纲只保留定位与复用所需的字段；identity、gender 等详情内容按需 read_experiences。
+    items: collection.items.map(({ id, groupId, title, nickname, personLabel, tags, summary, source, personRef }) => ({
+      id, groupId, title, nickname, personLabel, tags: tags ?? [], summary, sourceRef: source.ref,
       ...(personRef && { personRef }),
     })),
     ...(collection.questions?.length && { questions: collection.questions }),
@@ -203,7 +204,11 @@ export function callExperienceTool(name: string, conversation: Conversation, inp
       throw new ApiError(400, "invalid_input", "ids 需要是画布卡片 ID 数组。");
     }
     const ids = new Set(input.ids);
-    const items = collection.items.filter(({ id }) => ids.has(id));
+    // 详情回灌只带来源节选供核对；全文保留在检索结果与服务端存储，避免同一来源文本重复占上下文。
+    const items = collection.items.filter(({ id }) => ids.has(id)).map((item) => ({
+      ...item, source: { ...item.source, excerpt: item.source.excerpt.length > excerptPreviewLimit
+        ? item.source.excerpt.slice(0, excerptPreviewLimit) + excerptPreviewNote : item.source.excerpt },
+    }));
     const questions = collection.questions?.filter(({ id }) => ids.has(id)) ?? [];
     const experiments = collection.experiments?.filter(({ id }) => ids.has(id)) ?? [];
     const thoughts = collection.thoughts?.filter(({ id }) => ids.has(id)) ?? [];
