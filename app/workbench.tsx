@@ -70,7 +70,8 @@ function reduceTurn(turn: Turn, event: ProbeEvent): Turn {
     case "model.start":
     case "tool.start": {
       const call: Call = event.type === "model.start"
-        ? { kind: "model", id: event.id, name: event.model, input: event.input, reasoning: event.reasoning, contextBytes: event.contextBytes }
+        ? { kind: "model", id: event.id, name: event.model, input: event.input, reasoning: event.reasoning, contextBytes: event.contextBytes,
+            historyLength: event.historyLength }
         : { kind: "tool", id: event.id, modelId: event.modelId, callId: event.callId, name: event.name, input: event.input };
       return { ...turn, entries: [...turn.entries, call] };
     }

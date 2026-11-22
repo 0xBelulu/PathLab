@@ -122,7 +122,7 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
     emittedChars = end;
   };
   const contextBytes = historyLength === undefined ? undefined : measureContext(input, historyLength, run.userTextLength);
-  const event: ModelStart = { type: "model.start", id, model, input, reasoning, contextBytes, role: "main" };
+  const event: ModelStart = { type: "model.start", id, model, input, reasoning, contextBytes, historyLength, role: "main" };
   if (onStart) await onStart(event);
   else await emit(event);
   try {

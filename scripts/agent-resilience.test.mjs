@@ -27,6 +27,7 @@ const { ConversationQuestion } = require("../app/conversation-question.tsx");
 const { ModelDraftRows, modelDraftActivity } = require("../app/model-call.tsx");
 const { ExperienceGallery, experienceAvatar } = require("../app/experience-gallery.tsx");
 const { AgentStatus } = require("../app/trace-inspector.tsx");
+const { contextSegments, diffSegments, buildSnapshot, initialSnapshot } = require("../app/context-assembly.ts");
 const { summarizeModelUsage, completedModelCalls } = require("../app/usage-stats.ts");
 const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
@@ -695,7 +696,7 @@ test("conversation question keeps options behind a collapsed head and shows a sa
   assert.doesNotMatch(answered, /type="radio"/);
 });
 
-test("card reads and empty searches have readable previews while the inspector keeps full data", () => {
+test("card reads and empty searches keep readable previews", () => {
   const base = { kind: "tool", id: "read", modelId: "model", callId: "tool-call", durationMs: 1 };
   const read = renderToStaticMarkup(React.createElement(InlineCall, { ended: true, call: { ...base,
     name: "read_experiences", input: { ids: ["saved-card"] }, output: { items: [{ title: "已存经历", sections: [{ heading: "后来", text: "已存详情" }] }], missing: ["missing-card"] } } }));
@@ -712,10 +713,7 @@ test("card reads and empty searches have readable previews while the inspector k
   assert.doesNotMatch(search, /<pre>|调用参数|工具返回|调用数据/);
   const inspector = renderToStaticMarkup(React.createElement(AgentStatus, { modelUsage: summarizeModelUsage([]), turns: [{ id: 1, message: "读取", status: "done", entries: [{ ...base,
     name: "read_experiences", input: { ids: ["saved-card"] }, output: { items: [{ sections: [{ heading: "后来", text: "已存详情" }] }] } }] }] }));
-  assert.match(inspector, /调用参数/);
-  assert.match(inspector, /工具返回/);
-  assert.match(inspector, /saved-card/);
-  assert.match(inspector, /已存详情/);
+  assert.doesNotMatch(inspector, /调用参数|工具返回|运行过程/);
 });
 
 test("usage stays partial for older calls and the inspector shows context in K", () => {
@@ -761,6 +759,59 @@ test("inspector labels cumulative usage and lists every user message", () => {
   assert.match(markup, /要不要继续/);
   assert.match(markup, /0\.0001/);
   assert.match(markup, /0\.0002/);
+});
+
+test("inspector assembles each finished turn and marks what the next turn added", () => {
+  const system = { role: "system", content: "规则" };
+  const tools = [{ type: "function", function: { name: "search_zhihu", parameters: {} } }];
+  const first = { role: "user", content: "第一问" };
+  const firstCall = { role: "assistant", content: null,
+    tool_calls: [{ id: "c1", type: "function", function: { name: "search_zhihu", arguments: "{}" } }] };
+  const firstTool = { role: "tool", tool_call_id: "c1", content: "{\"items\":[]}" };
+  const firstAnswer = { role: "assistant", content: "第一答" };
+  const firstModel = { kind: "model", id: "m1", name: "deepseek-flash", historyLength: 0, durationMs: 1,
+    input: { messages: [system, first, firstCall, firstTool], tools },
+    output: { choices: [{ message: { content: "第一答" } }] } };
+  const second = { role: "user", content: "第二问\n\n【画布状态】{\"revision\":2}" };
+  const secondCall = { role: "assistant", content: null,
+    tool_calls: [{ id: "c2", type: "function", function: { name: "read_experiences", arguments: "{}" } }] };
+  const secondTool = { role: "tool", tool_call_id: "c2", content: "{\"items\":[]}" };
+  const secondModel = { kind: "model", id: "m2", name: "deepseek-flash", historyLength: 4, durationMs: 1,
+    input: { messages: [system, first, firstCall, firstTool, firstAnswer, second, secondCall, secondTool], tools },
+    output: { choices: [{ message: { content: "第二答" } }] } };
+  const turns = [
+    { id: 1, message: "第一问", status: "done", entries: [firstModel] },
+    { id: 2, message: "第二问", status: "done", entries: [secondModel] },
+  ];
+
+  const firstSegments = contextSegments(firstModel, turns[0]);
+  const secondSegments = contextSegments(secondModel, turns[1]);
+  assert.equal(firstSegments.length, 6);
+  assert.equal(secondSegments.length, 11);
+  assert.match(secondSegments.map(({ label }) => label).join(" "), /历史 · 用户/);
+  assert.match(secondSegments.map(({ label }) => label).join(" "), /画布索引/);
+  const diff = diffSegments(secondSegments, firstSegments, 5);
+  assert.equal(diff.filter(({ diff: state }) => state === "added").length, 5);
+
+  const start = initialSnapshot(firstModel);
+  assert.equal(start.segments.length, 2);
+  assert.equal(start.messages.length, 1);
+  const firstDiff = buildSnapshot(firstModel, turns[0], start);
+  assert.equal(firstDiff.segments.filter(({ diff: state }) => state === "added").length, 4);
+
+  const previous = buildSnapshot(firstModel, turns[0]);
+  const snapshot = buildSnapshot(secondModel, turns[1], previous);
+  assert.equal(snapshot.removed, 0);
+  assert.equal(snapshot.rewritten, false);
+  const markup = renderToStaticMarkup(React.createElement(AgentStatus, {
+    modelUsage: summarizeModelUsage([firstModel, secondModel]), turns,
+  }));
+  assert.match(markup, /上下文装配/);
+  assert.match(markup, /第 2 轮结束/);
+  assert.match(markup, /相对第 1 轮：新增 5 段/);
+  assert.match(markup, /之前轮次/);
+  assert.match(markup, /画布索引/);
+  assert.match(markup, /第 2 轮/);
 });
 
 test("model rows keep thoughts and errors while the separate draft area describes live canvas work", () => {

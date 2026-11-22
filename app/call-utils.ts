@@ -65,6 +65,7 @@ export type ModelCall = CallTrace & {
   finishReason?: string;
   reasoning?: ReasoningOption;
   contextBytes?: ContextBytes;
+  historyLength?: number;
   cache?: PromptCache;
   usage?: ModelUsage;
   cost?: ModelCost;
