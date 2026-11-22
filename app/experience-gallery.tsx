@@ -282,9 +282,9 @@ function CanvasWaiting({ activity, paused }: { activity: string; paused?: boolea
         <span className="canvas-wait-dots" aria-hidden="true"><i /><i /><i /></span>
       </p>
     </div>
-    <span className="canvas-wait-track" aria-hidden="true" />
     <div className="canvas-wait-expect">
       <p className="canvas-wait-expect-lead">稍后，画布上会铺开这些</p>
+      <span className="canvas-wait-track" aria-hidden="true" />
     </div>
     <ul className="postcard-grid canvas-preview-carousel" aria-hidden="true">
       {previewSlots.map((slot) => {
