@@ -646,8 +646,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     : !preferencesReady ? "正在读取模型偏好…"
       : !model ? modelCatalog.error ?? (modelCatalog.models.length ? "请选择一个可用模型后发送。" : "模型尚未配置。")
         : invalidReasoning ? "原来的思考档位已不可用，请选择新的档位。"
-          : opening ? "正在打开对话，请稍候。"
-            : pending ? "本轮正在处理，完成或停止后可发送下一条消息。" : "";
+          : opening ? "正在打开对话，请稍候。" : "";
   const composerNotice = readOnly ? "" : sendBlockedReason || connectionError;
   const runState = pending ? "running" : undefined;
   const historyConversationId = liveChat.conversationId ?? localRun.current?.conversationId;
