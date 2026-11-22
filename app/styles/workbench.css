@@ -53,29 +53,6 @@
 .run-indicator[data-state="waiting"] { color: var(--amber); background: var(--amber-wash); }
 .run-indicator[data-state="waiting"] .run-dot { background: var(--amber); }
 
-.workbench-progress {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  height: 2px;
-  overflow: hidden;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--dur-2) var(--ease-out);
-}
-.workbench-progress[data-active="true"] { opacity: 1; }
-.workbench-progress::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 38%;
-  background: linear-gradient(90deg, rgb(179 34 42 / 0), var(--accent) 45%, var(--accent) 62%, rgb(179 34 42 / 0));
-  animation: indeterminate 1.35s var(--ease-in-out) infinite;
-}
-
 .toolbar-button,
 .secondary,
 .icon-button,

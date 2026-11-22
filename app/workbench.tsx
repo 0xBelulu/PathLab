@@ -1287,7 +1287,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           {!connected && <span className="offline-label" role="status">{checkingConnection ? "正在连接" : sessionExpired ? "登录已失效" : "连接未确认"}</span>}
           <SignOut onLogout={() => { exitReplay(false); onLogout(); }} />
         </div>
-        <span className="workbench-progress" data-active={busy && !replayView} aria-hidden="true" />
       </header>
       <div className="workbench-layout">
         {historyOpen && <button type="button" className="drawer-scrim" aria-label="关闭探索记录" onClick={closeHistory} />}
