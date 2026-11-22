@@ -17,6 +17,46 @@ export type ModelDraft =
   | { kind: "question" }
   | { kind: "continuation" };
 
+export type CanvasDraftKind = "question" | "thought" | "experiment" | "continuation";
+export type CanvasDraft = { kind: CanvasDraftKind; beforeGroups: boolean };
+// 画布占位的完整观察记录。回放拖动进度条时会从头重放事件，因此必须作为事件状态累计，
+// 不能留在组件内部，否则跳过的时机就会丢掉已经出现过的占位。
+export type CanvasDrafts = { kinds: CanvasDraft[]; revision: number; groupsSeen: boolean };
+
+function draftFallbackKind(progress?: CardDraftProgress): Exclude<CanvasDraftKind, "continuation"> | undefined {
+  if (!progress || progress.operation === "update" || progress.operation === "remove" || progress.operation === "layout") return;
+  const { operation, thoughts, questions, experiments, groups, people } = progress;
+  return operation === "thoughts"
+    || (!operation && thoughts && !questions && !experiments && !groups && !people) ? "thought"
+    : operation === "questions"
+      || (!operation && questions && !experiments && !groups && !people) ? "question"
+      : operation === "experiments" || (!operation && experiments) ? "experiment"
+        : undefined;
+}
+
+export function observeCardProgress(state: CanvasDrafts | undefined, progress: CardDraftProgress, revision: number): CanvasDrafts | undefined {
+  const groupsSeen = Boolean(state?.groupsSeen) || progress.operation === "groups";
+  const kind = draftFallbackKind(progress);
+  if (!kind) {
+    return groupsSeen === state?.groupsSeen ? state
+      : { kinds: state?.kinds ?? [], revision: state?.revision ?? revision, groupsSeen };
+  }
+  const kinds = state?.kinds ?? [];
+  return {
+    kinds: kinds.some((entry) => entry.kind === kind) ? kinds : [...kinds, { kind, beforeGroups: !groupsSeen }],
+    revision, groupsSeen,
+  };
+}
+
+export function addContinuationDraft(state: CanvasDrafts | undefined, revision: number): CanvasDrafts {
+  const kinds = state?.kinds ?? [];
+  return {
+    kinds: kinds.some(({ kind }) => kind === "continuation") ? kinds
+      : [...kinds, { kind: "continuation", beforeGroups: false }],
+    revision, groupsSeen: Boolean(state?.groupsSeen),
+  };
+}
+
 export type ModelCall = CallTrace & {
   kind: "model";
   streamedThought?: string;

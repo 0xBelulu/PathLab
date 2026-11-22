@@ -19,8 +19,8 @@ import { confirmConversationDeletion, deleteLocalConversation, localConversation
 import { replayPlayer, replayTimeline, type PlaybackStatus, type ReplayStep } from "./replay-player";
 import { ReplayControls } from "./replay-controls";
 import {
-  callState, elapsedLabel, modelThought, record, responseMessage, resultItems, statusText, thinkingText, toolLabel, toolQuery,
-  type AssistantText, type Call, type ModelCall, type ToolCall,
+  addContinuationDraft, callState, elapsedLabel, modelThought, observeCardProgress, record, responseMessage, resultItems, statusText,
+  thinkingText, toolLabel, toolQuery, type AssistantText, type Call, type CanvasDrafts, type ModelCall, type ToolCall,
 } from "./call-utils";
 import { Icon } from "./icons";
 import { AgentStatus, DataBlock } from "./trace-inspector";
@@ -52,7 +52,7 @@ type Turn = {
 };
 type Chat = { turns: Turn[]; conversationId?: string; activeRunId?: string; canvas?: ResearchCanvas; simulation?: SimulationView; experiences?: ExperienceCollection; hasReplay?: boolean;
   titleInfo?: Pick<ConversationSummary, "title" | "revision">;
-  draftPaths?: Record<number, ExperienceDraftPath[]>; draftedTitles?: Record<string, string> };
+  draftPaths?: Record<number, ExperienceDraftPath[]>; draftedTitles?: Record<string, string>; canvasDrafts?: CanvasDrafts };
 type Action =
   | { type: "submit"; id: number; message: string }
   | { type: "event"; id: number; event: ProbeEvent }
@@ -242,13 +242,22 @@ function reduceChat(chat: Chat, action: Action): Chat {
     }
     const titleInfo = event.conversation && event.conversation.revision >= (chat.titleInfo?.revision ?? -1)
       ? event.conversation : chat.titleInfo;
-    return { ...chat, experiences: event.experiences, draftedTitles, titleInfo };
+    // 画布快照推进说明占位对应的内容已经落盘，真实卡片会接替占位。
+    const staleDrafts = chat.canvasDrafts ? chat.canvasDrafts.revision !== event.experiences.revision : false;
+    return { ...chat, experiences: event.experiences, draftedTitles, titleInfo, ...(staleDrafts && { canvasDrafts: undefined }) };
   }
+
+  const revision = chat.experiences?.revision ?? 0;
+  const canvasDrafts = event.type === "model.stream" && event.update.kind === "card_progress"
+    ? observeCardProgress(chat.canvasDrafts, event.update.progress, revision)
+    : event.type === "model.stream" && event.update.kind === "continuation_draft"
+      ? addContinuationDraft(chat.canvasDrafts, revision) : chat.canvasDrafts;
 
   return {
     ...chat,
     ...(event.type === "run.start" && { conversationId: event.conversationId, activeRunId: event.runId }),
-    ...(isRunTerminal(event) && { activeRunId: undefined }),
+    ...(isRunTerminal(event) && { activeRunId: undefined, canvasDrafts: undefined }),
+    ...(canvasDrafts !== chat.canvasDrafts && { canvasDrafts }),
     ...((event.type === "model.start" || (event.type === "model.finish" && event.error) || isRunTerminal(event)) && { draftPaths: undefined }),
     ...(event.type === "model.stream" && event.update.kind === "card_progress" && event.update.paths && {
       draftPaths: { ...chat.draftPaths, [event.update.index]: event.update.paths },
@@ -257,7 +266,7 @@ function reduceChat(chat: Chat, action: Action): Chat {
   };
 }
 
-type ReplayView = {
+export type ReplayView = {
   chat: Chat;
   pass: number;
   status: PlaybackStatus;
@@ -267,7 +276,8 @@ type ReplayView = {
   answer?: { interactionId?: string };
 };
 
-function applyReplayStep(view: ReplayView, { frame, turnId, message }: ReplayStep): ReplayView {
+// 导出供 tests 直接重放（agent-resilience.test.mjs）。
+export function applyReplayStep(view: ReplayView, { frame, turnId, message }: ReplayStep): ReplayView {
   let { chat } = view;
   if (frame.type === "stop") return { ...view, stopping: true };
   const last = chat.turns.at(-1);
@@ -660,12 +670,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     : undefined;
   const preparingTool = activeModel?.streamPhase === "tool_arguments";
   const liveDrafts = preparingTool || activeModel?.streamPhase === "finishing" ? activeModel?.drafts : undefined;
-  const liveDraftProgress = liveDrafts
-    ? Object.values(liveDrafts).flatMap((draft) => draft.kind === "cards" ? [draft.progress] : [])[0]
-    : undefined;
-  const liveContinuation = liveDrafts
-    ? Object.values(liveDrafts).some((draft) => draft.kind === "continuation")
-    : false;
   const draftActivity = liveDrafts ? modelDraftActivity(liveDrafts) : undefined;
   const isThinking = Boolean(activeModel?.streamedThought && !activeModel.streamPhase);
   const modelActivity = liveDrafts ? modelDraftActivity(liveDrafts)
@@ -1469,8 +1473,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
               collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [], order: [] }}
               title={replayView ? chat.titleInfo?.title ?? newExplorationTitle : explorationTitle}
               draftPaths={draftPaths}
-              draftProgress={liveDraftProgress}
-              draftContinuation={liveContinuation}
+              draftFallbacks={chat.canvasDrafts?.kinds}
               draftedTitles={chat.draftedTitles}
               snapshot={replayView?.seekSnapshot} paused={replayView?.status === "paused"}
               activity={pending && latest?.status === "running"

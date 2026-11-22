@@ -4,7 +4,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { experienceName, experiencePersonKey, type Experience, type ExperienceBlockRef, type ExperienceCollection,
   type ExperienceDraftPath, type ExperienceDraftPerson, type ExperienceGender, type ExperienceGroup } from "@/lib/experiences";
 import type { CanvasQuestion, QuestionDraft } from "@/lib/canvas-interactions";
-import type { CardDraftProgress } from "@/lib/probe-events";
+import type { CanvasDraft } from "./call-utils";
 import { CanvasContinuationCard, CanvasExperimentCard, CanvasQuestionCard, type CanvasInteractionProps } from "./canvas-interactions";
 import { CanvasThoughtCard } from "./canvas-thought";
 import { safeLink } from "./research-workspace";
@@ -275,21 +275,7 @@ function CanvasWaitHead({ activity, count }: { activity: string; count?: number 
   </div>;
 }
 
-type CanvasDraftKind = "question" | "thought" | "experiment" | "continuation";
-type CanvasDraft = { kind: CanvasDraftKind; key: string; beforeGroups: boolean };
-
-function fallbackDraftKind(progress?: CardDraftProgress): Exclude<CanvasDraftKind, "continuation"> | undefined {
-  if (!progress || progress.operation === "update" || progress.operation === "remove" || progress.operation === "layout") return;
-  const { operation, thoughts, questions, experiments, groups, people } = progress;
-  return operation === "thoughts"
-    || (!operation && thoughts && !questions && !experiments && !groups && !people) ? "thought"
-    : operation === "questions"
-      || (!operation && questions && !experiments && !groups && !people) ? "question"
-      : operation === "experiments" || (!operation && experiments) ? "experiment"
-        : undefined;
-}
-
-function CanvasDraftCard({ kind }: { kind: CanvasDraftKind }) {
+function CanvasDraftCard({ kind }: { kind: CanvasDraft["kind"] }) {
   if (kind === "question") {
     return <section className="canvas-exhibit canvas-question canvas-draft-card" data-kind="question" aria-hidden="true">
       <span className="canvas-exhibit-caption"><Icon name="question" size={14} />留给你的问题</span>
@@ -395,12 +381,12 @@ function CanvasWaiting({ activity, paused, frozen }: {
 }
 
 export function ExperienceGallery({
-  title, collection, draftPaths, draftProgress, draftContinuation, draftedTitles, snapshot, paused, activity, failed, canInteract, waitingQuestion, questionJump, activeInteraction, interactionError, submitting, onSubmit, onSkip,
+  title, collection, draftPaths, draftFallbacks, draftedTitles, snapshot, paused, activity, failed, canInteract, waitingQuestion, questionJump, activeInteraction, interactionError, submitting, onSubmit, onSkip,
   questionDraft, onQuestionDraft,
 }: {
   title: string; collection: ExperienceCollection; activity?: string; failed: boolean; canInteract: boolean;
   draftPaths?: ExperienceDraftPath[]; draftedTitles?: Record<string, string>; snapshot?: boolean; paused?: boolean;
-  draftProgress?: CardDraftProgress; draftContinuation?: boolean;
+  draftFallbacks?: CanvasDraft[];
   waitingQuestion?: string; questionJump: number; activeInteraction?: string; interactionError: string; submitting: boolean;
   onSubmit: CanvasInteractionProps["onSubmit"]; onSkip: () => void;
   questionDraft?: (question: CanvasQuestion) => QuestionDraft;
@@ -518,40 +504,10 @@ export function ExperienceGallery({
     previous = "section";
   }
   for (const [ref, node] of blocks) if (!seen.has(ref)) appendCard(ref, node);
-  const [draftFallbacks, setDraftFallbacks] = useState<CanvasDraft[]>([]);
-  const fallbackRevision = useRef(collection.revision);
-  const groupsSeen = useRef(false);
-  useEffect(() => {
-    if (draftProgress?.operation === "groups") groupsSeen.current = true;
-    const kind = fallbackDraftKind(draftProgress);
-    if (!kind && !draftContinuation) return;
-    fallbackRevision.current = collection.revision;
-    setDraftFallbacks((current) => {
-      const next = [...current];
-      if (kind && !next.some((entry) => entry.kind === kind)) {
-        next.push({ kind, key: "fallback:" + kind, beforeGroups: !groupsSeen.current });
-      }
-      if (draftContinuation && !next.some((entry) => entry.kind === "continuation")) {
-        next.push({ kind: "continuation", key: "continuation:draft", beforeGroups: false });
-      }
-      return next.length === current.length ? current : next;
-    });
-  }, [draftProgress, draftContinuation]);
-  useEffect(() => {
-    if (draftFallbacks.length && collection.revision !== fallbackRevision.current) {
-      setDraftFallbacks([]);
-      groupsSeen.current = false;
-    }
-  }, [collection.revision, draftFallbacks]);
-  useEffect(() => {
-    if (draftProgress || draftContinuation) return;
-    groupsSeen.current = false;
-    if (!activity) setDraftFallbacks([]);
-  }, [activity, draftProgress, draftContinuation]);
-  const activeFallbacks = collection.revision === fallbackRevision.current ? draftFallbacks : [];
-  const fallbacksBefore = activeFallbacks.filter((entry) => entry.beforeGroups);
-  const fallbacksAfter = activeFallbacks.filter((entry) => !entry.beforeGroups);
-  const hasCards = blocks.size > 0 || drafts.newGroups.size > 0 || activeFallbacks.length > 0;
+  const fallbacks = draftFallbacks ?? [];
+  const fallbacksBefore = fallbacks.filter((entry) => entry.beforeGroups);
+  const fallbacksAfter = fallbacks.filter((entry) => !entry.beforeGroups);
+  const hasCards = blocks.size > 0 || drafts.newGroups.size > 0 || fallbacks.length > 0;
   const cardCount = blocks.size;
   const liveActivity = activity ?? "";
   const [phase, setPhase] = useState<"waiting" | "collecting" | "cards">(hasCards ? "cards" : "waiting");
@@ -578,14 +534,14 @@ export function ExperienceGallery({
   }, [phase]);
 
   for (const entry of fallbacksBefore) {
-    appendCard(`${entry.kind}:fallback`, <CanvasDraftCard key={entry.key} kind={entry.kind} />);
+    appendCard(`${entry.kind}:fallback`, <CanvasDraftCard key={"fallback:" + entry.kind} kind={entry.kind} />);
   }
   Array.from(drafts.newGroups.values()).forEach((group, index) => {
     appendCard(`path:${group.id}`, <GroupCard key={group.id} group={group} position={groups.length + index}
       snapshot={snapshot} items={[]} draftPeople={drafts.byGroup.get(group.id)} />);
   });
   for (const entry of fallbacksAfter) {
-    appendCard(`${entry.kind}:fallback`, <CanvasDraftCard key={entry.key} kind={entry.kind} />);
+    appendCard(`${entry.kind}:fallback`, <CanvasDraftCard key={"fallback:" + entry.kind} kind={entry.kind} />);
   }
 
   return <section className="people-workspace" ref={scrollRef} aria-label="探索画布" data-replay-paused={paused || undefined}>
