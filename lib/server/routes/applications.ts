@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { passwordMaxLength, passwordMinLength } from "@/lib/password-policy.cjs";
 import { limitAuth } from "../auth-rate-limit";
 import { serverEnvironment } from "../environment";
 import { ApiError, errorResponse, json, readJson, requiredText } from "../http";
@@ -13,7 +14,7 @@ export async function POST(request: Request) {
     if (!username) throw new ApiError(400, "invalid_username", "用户名需为 3–32 个英文字母、数字、短横线或下划线，并以字母或数字开头。");
     const password = normalizePassword(body.password);
     if (!password || isCommonPassword(password, username)) {
-      throw new ApiError(400, "invalid_password", "请设置 15–128 个字符的密码，避免常见组合或使用用户名。");
+      throw new ApiError(400, "invalid_password", `请设置 ${passwordMinLength}–${passwordMaxLength} 个字符的密码，避免常见组合或使用用户名。`);
     }
     const hash = await hashPassword(password);
     const account = await serverEnvironment().DB.prepare(`INSERT INTO accounts

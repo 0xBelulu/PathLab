@@ -1,6 +1,6 @@
 import { createSession, currentSession, sessionHeader } from "../session";
 import { errorResponse, json, readJson } from "../http";
-import { limitAuth } from "../auth-rate-limit";
+import { limitAuth, withLoginCooldown } from "../auth-rate-limit";
 import { normalizeUsername } from "../passwords.cjs";
 import { llmOptions } from "../llm";
 import { zhihuConfigured } from "../zhihu";
@@ -23,8 +23,8 @@ export async function POST(request: Request) {
   try {
     const body = await readJson(request);
     const username = normalizeUsername(body.username);
-    await limitAuth(request, "login", username);
-    const session = await createSession(username, body.password);
+    await limitAuth(request, "login");
+    const session = await withLoginCooldown(username, () => createSession(username, body.password));
     return json(bootstrap(session.account), 200, { "Set-Cookie": sessionHeader(request, session.value, session.maxAge) });
   } catch (error) {
     return errorResponse(error);

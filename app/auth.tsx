@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, type FormEvent } from "react";
+import { passwordMaxLength, passwordMinLength } from "@/lib/password-policy.cjs";
 import { api } from "./client-api";
 import { Icon } from "./icons";
 
@@ -67,8 +68,8 @@ export function AccessForm({ login }: { login: Login }) {
           <label htmlFor="access-password">密码</label>
           <div className="access-input-wrap has-reveal">
             <input id="access-password" name="password" type={visible ? "text" : "password"}
-              autoComplete={applying ? "new-password" : "current-password"} required maxLength={256}
-              minLength={applying ? 15 : undefined} placeholder={applying ? "至少 15 个字符" : "输入密码"} disabled={pending} />
+              autoComplete={applying ? "new-password" : "current-password"} required maxLength={passwordMaxLength * 2}
+              minLength={applying ? passwordMinLength : undefined} placeholder={applying ? `至少 ${passwordMinLength} 个字符` : "输入密码"} disabled={pending} />
             <button className="access-reveal" type="button" aria-pressed={visible}
               aria-label={visible ? "隐藏密码" : "显示密码"} onClick={() => setVisible((current) => !current)}>
               <Icon name={visible ? "eyeOff" : "eye"} size={16} />

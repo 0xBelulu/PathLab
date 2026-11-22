@@ -447,7 +447,7 @@ async function signInAdmin(origin, key) {
 }
 
 async function checkApproval(origin, adminCookie, memberCookie) {
-  const credentials = { username: "new-member", password: randomBytes(24).toString("base64url") };
+  const credentials = { username: "new-member", password: randomBytes(6).toString("base64url") };
   const apply = (name, credentials) => post(origin, "/api/applications", { ...credentials, name, role: "admin", status: "active" });
   assert.equal((await request(origin, "/api/admin/accounts")).status, 401);
   assert.equal((await request(origin, "/api/admin/accounts", memberCookie)).status, 401);
@@ -456,6 +456,11 @@ async function checkApproval(origin, adminCookie, memberCookie) {
   const logout = await request(origin, "/api/admin/session", `${memberCookie}; ${adminCookie}`, "DELETE", {});
   assert.equal(logout.status, 200);
   assert.match(logout.headers.get("Set-Cookie"), /^pathlab_admin_session=; Max-Age=0; Path=\/api\/admin;/);
+  for (const password of ["short-7", "12345678"]) {
+    const rejected = await apply("测试密码要求", { ...credentials, password });
+    assert.equal(rejected.status, 400);
+    assert.equal((await rejected.json()).error.code, "invalid_password");
+  }
   assert.equal((await apply("待审核成员", credentials)).status, 201);
   assert.equal((await apply("重名申请", { ...credentials, username: credentials.username.toUpperCase() })).status, 409);
   const pending = await post(origin, "/api/session", credentials);
@@ -488,6 +493,33 @@ async function checkApproval(origin, adminCookie, memberCookie) {
   assert.equal((await decide(application.id, "reject")).status, 200);
   assert.equal((await (await post(origin, "/api/session", rejected)).json()).error.code, "account_rejected");
   console.log("PASS  网页申请、账号唯一性、管理员权限、通过与拒绝、停用撤销会话");
+}
+
+async function checkLoginCooldown({ origin, account, expireCooldown }) {
+  const login = (username, password) => post(origin, "/api/session", { username, password });
+  const wrongPassword = "not-the-fixture-password";
+  const expectInvalid = async () => {
+    const response = await login(account.username, wrongPassword);
+    assert.equal(response.status, 401);
+    assert.equal((await response.json()).error.code, "invalid_credentials");
+  };
+
+  for (let attempt = 0; attempt < 4; attempt++) await expectInvalid();
+  for (const seconds of [60, 120, 240, 480, 900, 900]) {
+    const response = await login(account.username.toUpperCase(), wrongPassword);
+    assert.equal(response.status, 429, await response.clone().text());
+    assert.equal(response.headers.get("Retry-After"), String(seconds));
+    assert.equal((await response.json()).error.code, "login_cooldown");
+
+    const blocked = await login(account.username, account.password);
+    assert.equal(blocked.status, 429);
+    assert.equal(blocked.headers.get("Set-Cookie"), null);
+    assert.ok(Number(blocked.headers.get("Retry-After")) > 0 && Number(blocked.headers.get("Retry-After")) <= seconds);
+    await expireCooldown();
+  }
+  await signIn(origin, account);
+  await expectInvalid();
+  console.log("PASS  成员登录连续失败、递增冷却及封顶、成功后重置");
 }
 
 async function checkAccountRecovery({ origin, account, other, cookie, restart, dir, state }) {
@@ -902,6 +934,10 @@ async function main() {
       const oldKey = bindings.ADMIN_ACCESS_KEY;
       const adminCookie = await signInAdmin(origin, oldKey);
       await checkApproval(origin, adminCookie, cookie);
+      await checkLoginCooldown({ origin, account, expireCooldown: () => cli(dir,
+        ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--command",
+          `UPDATE login_cooldowns SET retry_at = 0 WHERE username = '${account.username}'`]),
+      });
       await verifyExperiences({ origin, cookie, otherCookie: await signIn(origin, other), calls, searches, post, request, readEvents,
         multi, streaming: deepseek, restart, checkTrace, adminCookie });
       bindings.ADMIN_ACCESS_KEY = randomBytes(32).toString("base64url");

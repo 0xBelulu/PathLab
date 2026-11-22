@@ -48,7 +48,9 @@ npm.cmd run dev -- --ip 127.0.0.1
 
 ### 访问申请与管理后台
 
-队友从首页填写队内称呼、用户名和密码，提交后可以在群里提醒管理员。用户名使用 3–32 位英文字母、数字、短横线或下划线，以字母或数字开头，登录时忽略大小写。密码须有 15–128 个字符。审批结果会在申请人输入正确凭证时显示。只有已开通的账号能获得登录会话。
+队友从首页填写队内称呼、用户名和密码，提交后可以在群里提醒管理员。用户名使用 3–32 位英文字母、数字、短横线或下划线，以字母或数字开头，登录时忽略大小写。密码须有 8–128 个字符，常见弱密码和与用户名相同的密码会被拒绝。审批结果会在申请人输入正确凭证时显示。只有已开通的账号能获得登录会话。
+
+同一用户名连续输错 5 次后需等 1 分钟。冷却结束后每输错一次，等待时间依次升到 2、4、8、15 分钟，单次最多 15 分钟。冷却期间的请求不会延长等待，登录成功或 24 小时没有新的失败后重新计数。服务端同时保留按 IP 的登录限流。
 
 后台入口为 `/admin`。在本机生成密钥，填入 `.dev.vars` 的 `ADMIN_ACCESS_KEY` 后重启 Wrangler。在线上将同名配置保存为 Pages Function Secret。后台用这一串密钥登录，签发独立会话，退出后台只清除后台 Cookie。
 
@@ -215,7 +217,7 @@ npm.cmd run smoke
 
 | 路径 | 调用方式 |
 | --- | --- |
-| `/api/session` | `POST {"username":"…","password":"…"}` 为已开通账号签发 Cookie。 `GET` 返回当前账号摘要、模型配置和知乎可用状态。 `DELETE {}` 退出。 |
+| `/api/session` | `POST {"username":"…","password":"…"}` 为已开通账号签发 Cookie。冷却时返回 `429`、`login_cooldown` 和 `Retry-After` 秒数。 `GET` 返回当前账号摘要、模型配置和知乎可用状态。 `DELETE {}` 退出。 |
 | `/api/applications` | `POST {"username":"…","password":"…","name":"队内称呼"}` 创建待审核申请，返回 `201`。 |
 | `/api/admin/session` | `POST {"key":"…"}` 签发后台 Cookie，`GET` 校验会话，`DELETE {}` 退出后台。 |
 | `/api/admin/accounts` | 管理员 `GET` 获取账号清单，`POST {"id":"…","action":"approve"}` 审核，另支持 `reject` 和 `disable`。 |
@@ -256,6 +258,6 @@ npm.cmd run smoke
 1. 创建 Pages 项目和两份 D1 数据库（生产 + 预览）。先 `npm.cmd exec -- wrangler d1 create pathlab`、`npm.cmd exec -- wrangler d1 create pathlab-preview`，把返回的 database_id 分别填入 `wrangler.toml` 顶层（生产）和 `[[env.preview.d1_databases]]`（预览）。两套环境各自配置 `SESSION_SECRET`（≥ 32 字符）、`ADMIN_ACCESS_KEY` 和供应商凭证，生产与预览分别生成各自的会话密钥与后台密钥。完整清单见 `.env.example` 与 `npm.cmd run deploy:check` 的输出。填完后运行 `npm.cmd run deploy:check` 自检，确认没有残留占位符。
 2. 用 `npm.cmd exec -- wrangler d1 migrations apply DB --remote --env preview` 初始化预览库。部署预览后直接到预览域名的 `/admin`，使用该环境的后台密钥登录。
 3. 用 `npm.cmd run build` 生成 `out`，从仓库根目录运行 `npm.cmd exec -- wrangler pages deploy out --project-name pathlab --branch local-first-preview`。wrangler 4.x 的 `pages deploy` 会委派到新版 Workers 平台，如遇兼容问题可按提示加 `--force` 回退旧直传，部署前先在预览分支实跑一遍。在目标用户网络验证页面、登录和长流式请求，再为正式环境执行迁移并部署。静态页面和 API 使用同一个 HTTPS Pages 域名。
-4. 正式环境使用新 D1。到正式域名的 `/admin` 使用生产后台密钥登录。用 `npm.cmd run account -- create judge-01 "评委一" --remote` 创建已开通的评委账号。每位评委用独立用户名和由命令生成的密码。密码重置用 `reset <用户名>`，评审结束后可在后台停用账号。旧个人 key 在账号迁移中退役。
+4. 在正式环境部署前运行 `npm.cmd exec -- wrangler d1 migrations apply DB --remote` 更新生产 D1。若 GitHub 推送会触发部署，先执行这条命令再推送。到正式域名的 `/admin` 使用生产后台密钥登录。用 `npm.cmd run account -- create judge-01 "评委一" --remote` 创建已开通的评委账号。每位评委用独立用户名和由命令生成的密码。密码重置用 `reset <用户名>`，评审结束后可在后台停用账号。旧个人 key 在账号迁移中退役。
 
 登录会话有效期为 8 小时，停用账号或重置密码后旧会话失效。D1 历史使用稳定账号 ID，重置密码后仍可访问。密码使用随机盐与 scrypt（N=16,384，r=8，p=5），申请和登录由 D1 跨实例限速。部署建议使用 Workers Paid，Free 的 10 ms CPU 上限可能中断密码校验，请先在目标 Cloudflare 套餐的预览环境实测登录与申请。搜索缓存和原有模型限流继续按 isolate 计数。service worker 缓存公共 shell。重新部署后新访客立即拿到新版本，已打开的页面在下次导航时通过 `skipWaiting` 接管新缓存。`/_next/static/*` 的长缓存与基础安全头由 `public/_headers` 配置。 [Workers CPU 限额](https://developers.cloudflare.com/workers/platform/limits/#cpu-time) · [D1 限额](https://developers.cloudflare.com/d1/platform/limits/)

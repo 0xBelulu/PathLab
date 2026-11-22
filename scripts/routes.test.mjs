@@ -56,7 +56,7 @@ function sessionRoute({ currentSession = async () => undefined, createSession, h
       sessionHeader: header,
     },
     "../http": http,
-    "../auth-rate-limit": { limitAuth: async () => {} },
+    "../auth-rate-limit": { limitAuth: async () => {}, withLoginCooldown: async (_username, authenticate) => authenticate() },
     "../passwords.cjs": { normalizeUsername: (value) => value },
     "../llm": { llmOptions: () => ({ models: [{ id: "m", name: "模型", reasoningLevels: [] }], defaultId: "m" }) },
     "../zhihu": { zhihuConfigured: () => true },
