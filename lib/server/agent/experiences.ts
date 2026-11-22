@@ -384,14 +384,15 @@ function editExperiences(conversation: Conversation, collection: ExperienceColle
 
   for (const person of input?.update as unknown[] ?? []) savePerson("update", person);
 
-  for (const raw of input?.questions as unknown[] ?? []) {
+  for (const [index, raw] of (input?.questions as unknown[] ?? []).entries()) {
+    const path = `questions[${index}]`;
     const value = asRecord(raw);
     const existing = collection.questions?.find(({ id }) => id === value?.id);
     const alias = value && newBlockAlias(value, existing);
     const operation = value?.id === undefined || alias ? "add" : "update";
     try {
-      if (!value) throw new ApiError(400, "invalid_questions", "问题需要是配置对象。");
-      const { question, changed } = saveCanvasQuestion(collection, alias ? { ...value, id: undefined } : value);
+      if (!value) throw new ApiError(400, "invalid_questions", `${path} 需要是对象，并填写 question。`);
+      const { question, changed } = saveCanvasQuestion(collection, alias ? { ...value, id: undefined } : value, path);
       linkLayoutRef("question", alias ?? value.ref, question.id);
       changes.push({ kind: "question", operation, status: "success", id: question.id, label: question.question,
         ...(changed && { fields: changed }) });

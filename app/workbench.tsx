@@ -327,6 +327,7 @@ export function InlineCall({ call, ended, live = false, children, ref }: {
   const canvasTool = call.name === "read_canvas" || call.name === "edit_canvas" || call.name === "rewrite_canvas";
   const experienceTool = call.name === "read_experiences" || call.name === "edit_experiences";
   const continuation = call.name === "offer_continuation";
+  const offer = continuation ? record(call.output ?? call.input) : undefined;
   const confirmation = call.name === "ask_user_questions" || call.name === "ask_canvas_question";
   const search = call.name.startsWith("search_");
   const query = toolQuery(call);
@@ -360,7 +361,7 @@ export function InlineCall({ call, ended, live = false, children, ref }: {
       </ul>}
       {items && !items.length && <p className="tool-result-note">本次搜索没有找到结果。</p>}
       {experienceTool ? <ExperienceToolPreview call={call} ended={ended} />
-        : continuation ? <p className="preview-query">{String(record(call.output ?? call.input)?.invitation ?? "")}</p>
+        : continuation ? <p className="preview-query">{String(offer?.invitation ?? offer?.request ?? "")}</p>
         : search ? call.output === undefined && !call.error && <p className="tool-result-note">{call.durationMs === undefined && !ended ? "正在搜索…" : "未收到搜索结果。"}</p> : toolData}
     </CallDisclosure>
   );

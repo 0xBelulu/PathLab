@@ -16,14 +16,16 @@ const maxControls = 8;
 const controlId = /^[a-z][a-z0-9_]{0,31}$/;
 
 export const questionEditSchema = {
-  type: "object", required: ["question", "type"], additionalProperties: false,
-  description: "放置一个会影响探索方向的问题。用户提交答案时会在同一画布开启新一轮。",
+  type: "object", additionalProperties: false,
+  description: "新建时填写 question。修改未答问题时传 id 和要改的字段。用户提交答案时会在同一画布开启新一轮。",
   properties: {
     id: { ...string, description: "仅更新未答的问题时填写已保存的 ID。新建时省略，若需编排请用 ref。" },
     ref: layoutRefSchema,
     question: { ...string, maxLength: 300, description: "只问答案会改变下一步的事。比如用户要找周末能做的兼职，可以问「你周末最多能留几个小时？」" },
-    type: { ...string, enum: ["text", "single_choice", "multiple_choice"] },
-    options: { type: "array", minItems: 2, maxItems: 6, items: { ...string, maxLength: 120 } },
+    type: { ...string, enum: ["text", "single_choice", "multiple_choice"],
+      description: "可省略。已有选择题沿用原类型，其他情况有选项默认单选、无选项默认文字题。多选填 multiple_choice。" },
+    options: { type: "array", maxItems: 6, items: { ...string, maxLength: 120 },
+      description: "选择题提供 2–6 个不同选项。修改时省略则沿用原选项。文字题可省略。" },
   },
 };
 
@@ -45,7 +47,7 @@ export const experimentEditSchema = {
           type: "object", additionalProperties: false, required: ["label", "value"], properties: { label: string, value: number },
         } },
       },
-      description: "给用户少量熟悉的条件，用明确的单位和初始值。range 填 min、max、step。固定步长时让 initial 和 max 都能从 min 按步长到达，也可用 step:\"any\" 连续滑动。choice 填 options，initial 为某个选项的数值。",
+      description: "给用户少量熟悉的条件，用明确的单位和初始值。range 填 min 和 max，只有需要固定档位时才填 step，省略则连续滑动。choice 填 options，initial 为某个选项的数值。",
     } },
     outputs: { type: "array", minItems: 1, maxItems: maxControls,
       description: "每个结果回答一个不同的问题。同一个比例选一种好读的表示方式，每个结果用清楚的名称和单位。", items: {
@@ -65,22 +67,25 @@ export const experimentEditSchema = {
   },
 };
 
-export function saveCanvasQuestion(collection: ExperienceCollection, fields: Record<string, unknown>) {
+export function saveCanvasQuestion(collection: ExperienceCollection, fields: Record<string, unknown>, path: string) {
   const existing = collection.questions?.find(({ id }) => id === fields.id);
   if (fields.id !== undefined && !existing) {
     throw new ApiError(404, "question_missing", "找不到该问题 ID。新建时省略 id，可用 ref 参与本次编排。");
   }
   if (existing?.answer !== undefined) throw new ApiError(409, "question_answered", "已提交的问答不能更改。");
-  const question = requiredText(fields.question, 300, "问题");
-  const type = fields.type;
+  const question = fields.question === undefined && existing ? existing.question : requiredText(fields.question, 300, path + ".question");
+  const existingChoice = existing && existing.type !== "text" ? existing : undefined;
+  const options = fields.options === undefined ? existingChoice?.options : fields.options;
+  const hasOptions = options !== undefined && !(Array.isArray(options) && options.length === 0);
+  const defaultType = existingChoice?.type ?? (hasOptions ? "single_choice" : "text");
+  const type = fields.type === undefined ? defaultType : fields.type;
   if (type !== "text" && type !== "single_choice" && type !== "multiple_choice") {
-    throw new ApiError(400, "invalid_questions", "请指定 text、single_choice 或 multiple_choice。");
+    throw new ApiError(400, "invalid_questions", `${path}.type 请指定 text、single_choice 或 multiple_choice。`);
   }
-  const options = fields.options;
   if (type !== "text" && (!Array.isArray(options) || options.length < 2 || options.length > 6 ||
     options.some((option) => typeof option !== "string" || !option.trim() || option.trim().length > 120) ||
     new Set(options.map((option: string) => option.trim())).size !== options.length)) {
-    throw new ApiError(400, "invalid_questions", "选择题需要 2–6 个不同的简短选项。");
+    throw new ApiError(400, "invalid_questions", `${path}.options 需要 2–6 个不重复的选项，每项 1–120 个字符。`);
   }
   const [parsed] = parseQuestions({ questions: [{ id: existing?.id, question, type, options }] });
   const next: CanvasQuestion = { ...parsed, version: (existing?.version ?? 0) + 1 };
@@ -144,7 +149,7 @@ export function parseExperiment(value: Record<string, unknown>, existing?: Canva
     let input: ExperimentInput;
     if (kind === "range") {
       const min = boundedNumber(fields.min, "最小值"), max = boundedNumber(fields.max, "最大值");
-      const step = fields.step === "any" ? fields.step : boundedNumber(fields.step, "步长");
+      const step = fields.step === undefined || fields.step === "any" ? "any" : boundedNumber(fields.step, "步长");
       const unit = optionalText(fields.unit, 16, "单位");
       input = { ...spec, kind, min, max, step, ...(unit && { unit }) };
       if (max <= min) invalidExperiment(spec.label + "的最大值需要大于最小值。");

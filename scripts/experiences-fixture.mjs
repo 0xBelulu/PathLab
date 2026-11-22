@@ -42,7 +42,7 @@ const testExperiment = {
   title: "一周还剩多少空档",
   description: "用 20 小时试排通勤和陪伴，数字可以自己调。",
   inputs: [
-    { id: "family", kind: "range", label: "陪伴", min: 0, max: 12, step: 1, initial: 4, unit: "小时" },
+    { id: "family", kind: "range", label: "陪伴", min: 0, max: 12, initial: 4, unit: "小时" },
     { id: "travel", kind: "choice", label: "往返", initial: 4, options: [{ label: "本周不往返", value: 0 }, { label: "坐一趟高铁", value: 4 }] },
   ],
   outputs: [
@@ -63,7 +63,6 @@ const nextOffer = {
   request: "找一些异地期间轮流安排行程的人。",
 };
 const weekendOffer = {
-  invitation: "要不要看看周末才有空见面的人？",
   request: "找一些只有周末才有空见面的人。",
 };
 const thoughtTitle = "人一定要找到自己热爱的事情吗？";
@@ -90,11 +89,11 @@ export function experiencesResponse(input, index, toolCall) {
   if (!input.messages[0]?.content?.startsWith("你是 PathLab 的探索搭档")) return;
   assert.ok(!Object.hasOwn(input, "max_tokens") && !Object.hasOwn(input, "max_completion_tokens"));
   assert.deepEqual(input.tools.map(({ function: fn }) => fn.name).sort(), ["edit_experiences", "offer_continuation", "read_experiences", "search_zhihu"]);
-  assert.deepEqual(input.tools.find(({ function: fn }) => fn.name === "offer_continuation").function.parameters.required, ["invitation", "request"]);
+  assert.deepEqual(input.tools.find(({ function: fn }) => fn.name === "offer_continuation").function.parameters.required, ["request"]);
   const fields = input.tools.find(({ function: fn }) => fn.name === "edit_experiences").function.parameters.properties;
   assert.deepEqual([fields.title.type, fields.title.maxLength], ["string", 20]);
   assert.ok(!Object.hasOwn(fields.questions.items.properties, "wait"));
-  assert.deepEqual(fields.thoughts.items.required, ["title", "intro"]);
+  assert.match(fields.thoughts.items.description, /新建 Thought 时填写 title 和 intro/);
   assert.deepEqual(fields.writeMode.enum, ["partial", "preview", "atomic"]);
   const branch = fields.thoughts.items.properties.branches.items;
   const leafFields = branch.properties.children.items.properties.children.items.properties;
@@ -188,7 +187,7 @@ export function experiencesResponse(input, index, toolCall) {
     content = "可以同时留一点空间给工作里的热爱和工作外的喜欢。";
   } else if (last.role === "user" && last.content.startsWith("测试画布实验")) {
     tools = [toolCall("canvas-first", "edit_experiences", { questions: [{ question: "每周必须去另一座城吗？",
-      type: "single_choice", options: ["每周要去", "只在需要时去"] }] })];
+      options: ["每周要去", "只在需要时去"] }] })];
   } else if (last.tool_call_id === "canvas-first") {
     assert.ok(JSON.parse(last.content).changes.some(({ kind, status }) => kind === "question" && status === "success"));
     content = "画布上留了一个问题。";
@@ -533,6 +532,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   assert.equal(initialCanvas.questions.length, 2);
   assert.equal(initialCanvas.groups.length, 2);
   assert.equal(initialCanvas.experiments.length, 1);
+  assert.equal(initialCanvas.experiments[0].inputs[0].step, "any");
   const section = initialCanvas.order[4];
   assert.deepEqual(initialCanvas.order, [
     `question:${early.id}`, `path:${initialCanvas.groups[0].id}`, `question:${late.id}`, `path:${initialCanvas.groups[1].id}`,
@@ -681,6 +681,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   });
   const afterCustom = collectionOf(customized);
   const pending = afterCustom.continuations[2];
+  assert.equal(pending.invitation, weekendOffer.request);
   assert.equal(afterCustom.continuations[1].response, custom.text.trim());
   const movedOn = await readEvents(await post(origin, "/api/probe", {
     conversationId: continuationId, message: "这个话题先放一放。",

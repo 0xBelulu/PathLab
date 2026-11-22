@@ -28,8 +28,8 @@ function branchSchema(child?: object) {
 }
 
 export const thoughtEditSchema = {
-  type: "object", required: ["title", "intro"], additionalProperties: false,
-  description: "写一张能打开话题的 Thought。一个角度用标题和引子就够。修改未提交的 Thought 时给出 id 和完整内容。",
+  type: "object", additionalProperties: false,
+  description: "新建 Thought 时填写 title 和 intro。修改未提交的 Thought 时传 id 和要改的字段，branches 传 [] 可清空分支。",
   properties: {
     id: { ...string, description: "仅在修改未提交的卡片时使用正式 ID。新建时省略。" },
     ref: layoutRefSchema,
@@ -80,9 +80,9 @@ export function saveCanvasThought(collection: ExperienceCollection, fields: Reco
   }
   if (existing?.response) throw new ApiError(409, "thought_submitted", "已提交的 Thought 不能更改。");
   const content = {
-    title: requiredText(fields.title, limits.title, path + ".title"),
-    intro: requiredText(fields.intro, limits.intro, path + ".intro"),
-    branches: fields.branches === undefined ? [] : parseBranches(fields.branches, path + ".branches", 1, new Map()),
+    title: fields.title === undefined && existing ? existing.title : requiredText(fields.title, limits.title, path + ".title"),
+    intro: fields.intro === undefined && existing ? existing.intro : requiredText(fields.intro, limits.intro, path + ".intro"),
+    branches: fields.branches === undefined ? existing?.branches ?? [] : parseBranches(fields.branches, path + ".branches", 1, new Map()),
   };
   const changed = existing && (["title", "intro", "branches"] as const)
     .filter((key) => JSON.stringify(existing[key]) !== JSON.stringify(content[key]));

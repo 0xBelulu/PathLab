@@ -645,6 +645,33 @@ test("canvas edit checks leave the title and cards untouched until an atomic bat
   assert.equal(collection.revision, 2);
 });
 
+test("short canvas edits preserve existing question options and Thought branches", () => {
+  const conversation = createConversation("owner", "short-edits", "怎么安排休息？", "experiences");
+  const edit = (fields) => callExperienceTool("edit_experiences", conversation, fields);
+  const collection = conversation.experiences;
+  const branches = [{ id: "quiet", label: "安静休息", question: "哪里适合待一会儿？" }];
+  edit({
+    questions: [{ question: "怎么休息？" }, { question: "哪些时候有空？", type: "multiple_choice", options: ["周六", "周日"] }],
+    thoughts: [{ title: "留一点空档", intro: "不用安排一整天。", branches }],
+  });
+  const [text, choice] = collection.questions;
+  const [thought] = collection.thoughts;
+  assert.equal(text.type, "text");
+
+  const updated = edit({
+    questions: [{ id: choice.id, question: "周末哪些时候有空？" }],
+    thoughts: [{ id: thought.id, title: "给休息留点空档" }],
+  });
+  assert.deepEqual(updated.changes.map(({ fields }) => fields), [["question"], ["title"]]);
+  assert.deepEqual(collection.questions[1], { ...choice, version: 2, question: "周末哪些时候有空？" });
+  assert.deepEqual(collection.thoughts[0], { ...thought, version: 2, title: "给休息留点空档" });
+
+  edit({ questions: [{ id: choice.id, type: "text" }], thoughts: [{ id: thought.id, branches: [] }] });
+  assert.equal(collection.questions[1].type, "text");
+  assert.equal(collection.questions[1].options, undefined);
+  assert.deepEqual(collection.thoughts[0].branches, []);
+});
+
 test("conversation shows successful question writes and reads archived question receipts", () => {
   const question = { kind: "question", operation: "add", status: "success" };
   const call = { id: "edit", name: "edit_experiences", output: { changes: [

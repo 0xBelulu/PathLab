@@ -13,10 +13,10 @@ export const offerContinuationTool = {
     name: "offer_continuation",
     description: "本轮交付后，在画布末尾留一个可确认的下一步。用户接受或提交自己的想法时才开启新一轮。",
     parameters: {
-      type: "object", required: ["invitation", "request"], additionalProperties: false,
+      type: "object", required: ["request"], additionalProperties: false,
       properties: {
-        invitation: { type: "string", maxLength: invitationLimit, description: "用一句具体的话说清继续会做什么、看到什么。比如「要不要找找第一次去跑团的人，看看他们是怎么跟别人搭上话的？」" },
-        request: { type: "string", maxLength: continuationTextLimit, description: "用用户的口吻写成可以直接执行的请求，范围与邀请一致。比如「找几段第一次参加跑团的亲历，看看他们是怎么跟别人搭上话的。」" },
+        request: { type: "string", maxLength: continuationTextLimit, description: "一句可以直接执行的下一步，默认也显示在卡上。比如「找几段第一次参加跑团的亲历，看看他们是怎么跟别人搭上话的。」" },
+        invitation: { type: "string", maxLength: invitationLimit, description: "可选。只有卡面需要更短的说法时才填，涵盖同一个下一步。" },
       },
     },
   },
@@ -24,8 +24,8 @@ export const offerContinuationTool = {
 
 export function offerContinuation(collection: ExperienceCollection, fields: Record<string, unknown>,
   run?: Pick<ActiveRun, "offeredContinuationId">) {
-  const invitation = requiredText(fields.invitation, invitationLimit, "继续邀请");
   const request = requiredText(fields.request, continuationTextLimit, "继续请求");
+  const invitation = fields.invitation === undefined ? request : requiredText(fields.invitation, invitationLimit, "继续邀请");
   if (run?.offeredContinuationId) {
     const offered = collection.continuations?.find(({ id }) => id === run.offeredContinuationId);
     if (offered?.invitation === invitation && offered.request === request) return offered;

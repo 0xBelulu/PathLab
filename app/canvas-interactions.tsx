@@ -43,7 +43,7 @@ export function CanvasContinuationCard({ continuation, disabled, submitting, err
     aria-labelledby={heading} data-answered={response !== undefined}>
     {response !== undefined && <span className="canvas-exhibit-caption"><Icon name="check" size={14} />已继续</span>}
     <h2 id={heading}>{invitation}</h2>
-    {response !== undefined ? <p className="canvas-saved-answer">{response}</p>
+    {response !== undefined ? response !== invitation && <p className="canvas-saved-answer">{response}</p>
       : <form className="questions-form" onSubmit={(event) => {
         event.preventDefault();
         if (!unavailable) onSubmit({ type: "continue_exploration", id, version, ...(text && { text }) });
