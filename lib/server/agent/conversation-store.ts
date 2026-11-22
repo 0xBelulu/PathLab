@@ -2,9 +2,8 @@ import { newExplorationTitle } from "@/lib/experiences";
 import type { ConversationSummary, ProbeEvent } from "@/lib/probe-events";
 import type { ProbeReplay, RecordedProbe } from "@/lib/probe-replay";
 import type { Database, Statement } from "../environment";
-import { ApiError, asRecord } from "../http";
+import { ApiError } from "../http";
 import { assertIdle, conversationDetail, type ActiveRun, type Conversation } from "./conversations";
-import { newSimulation } from "./simulation";
 import { withHistoricalModelCost } from "./model-cost";
 
 type Row = {
@@ -13,20 +12,17 @@ type Row = {
   has_replay?: number;
 };
 type Part = { section: string; ordinal: number; body: string };
-type StoredSimulation = NonNullable<Conversation["simulation"]>;
 type Entries<T> = T extends Map<infer K, infer V> ? [K, V][] : never;
-type State = Pick<Conversation, "canvas" | "modelSelection" | "run" | "experiences"> & {
+type State = Pick<Conversation, "modelSelection" | "run" | "experiences"> & {
   sources: Entries<Conversation["sources"]>;
-  simulation?: Pick<StoredSimulation, "seed" | "revision" | "noteVersion" | "traces" | "modelUsage"> & {
-    nodes: Entries<StoredSimulation["nodes"]>;
-    notes: Entries<StoredSimulation["notes"]>;
-    comparisons: Entries<StoredSimulation["comparisons"]>;
-  };
 };
 
 const leaseMs = 240_000;
 const partSize = 64 * 1024;
 const columns = "id, title, updated_at, revision, active_run, lease_until, waiting";
+// 旧版导图/预演记录没有 experiences 状态段；列表直接过滤，打开时再给出明确报错。
+const currentFilter = `EXISTS (SELECT 1 FROM conversation_parts WHERE conversation_id = conversations.id
+  AND section = 'state' AND body LIKE '%"experiences"%')`;
 
 function* bodyChunks(body: string) {
   for (let offset = 0; offset < body.length;) {
@@ -38,16 +34,9 @@ function* bodyChunks(body: string) {
   }
 }
 
-function serializeState(conversation: Conversation, waiting?: ActiveRun) {
-  const { canvas, modelSelection, sources, simulation, experiences } = conversation;
-  return JSON.stringify({
-    canvas, modelSelection, sources: [...sources], run: waiting, ...(experiences && { experiences }),
-    ...(simulation && { simulation: {
-      seed: simulation.seed, revision: simulation.revision, noteVersion: simulation.noteVersion,
-      traces: simulation.traces, nodes: [...simulation.nodes], notes: [...simulation.notes],
-      comparisons: [...simulation.comparisons], modelUsage: simulation.modelUsage,
-    } }),
-  });
+function serializeState(conversation: Conversation, run?: ActiveRun) {
+  const { modelSelection, sources, experiences } = conversation;
+  return JSON.stringify({ modelSelection, sources: [...sources], run, experiences });
 }
 
 function running(row: Row) {
@@ -57,44 +46,18 @@ function running(row: Row) {
 function summary(row: Row): ConversationSummary {
   return {
     id: row.id, title: row.title || newExplorationTitle, updatedAt: row.updated_at, revision: row.revision,
-    status: running(row) ? "running" : row.waiting ? "waiting" : "ready",
+    status: running(row) ? "running" : "ready",
   };
 }
 
 function fixInterruptedHistory(conversation: Conversation, row: Row) {
-  const events = conversation.history.at(-1)?.events;
-  const waiting = conversation.run?.waiting;
-  const previous = events?.at(-2);
-  // Older failed answer submissions restored the already-answered question.
-  if (!conversation.busy && waiting && events?.at(-1)?.type === "run.waiting" &&
-    (previous?.type === "run.error" || previous?.type === "run.stopped") &&
-    events.some((event) => event.type === "tool.finish" && event.id === waiting.pending.id && asRecord(event.output)?.answers)) {
-    events.pop();
-    conversation.run = undefined;
-  }
   if (!row.active_run || conversation.busy) return;
-  const simulation = conversation.simulation;
-  if (simulation) {
-    const error = { code: "run_interrupted", message: "操作已中断，可以重试。" };
-    for (const [key, node] of simulation.nodes) {
-      if (node.search === "searching") simulation.nodes.set(key, { ...node, search: "error", searchError: error.message });
-    }
-    simulation.traces = simulation.traces.map((trace) => trace.durationMs === undefined ? { ...trace, durationMs: 0, error } : trace);
-  }
+  const events = conversation.history.at(-1)?.events;
   const last = events?.at(-1);
-  if (!events || !last || ["run.end", "run.error", "run.stopped", "run.waiting"].includes(last.type)) return;
-  const interrupted = conversation.run?.waiting;
-  if (interrupted?.answers && !events.some((event) => event.type === "tool.finish" && event.id === interrupted.pending.id)) {
-    events.push({ type: "tool.finish", id: interrupted.pending.id, output: {
-      questions: interrupted.pending.questions, answers: interrupted.answers, ...(interrupted.message && { message: interrupted.message }),
-    }, durationMs: 0 });
-  }
-  const pending = interrupted && !interrupted.answers ? interrupted.pending : undefined;
-  const event: ProbeEvent = pending ? { type: "run.waiting", ...pending }
-    : row.lease_until === 0 ? { type: "run.stopped" }
-      : { type: "run.error", error: { code: "run_interrupted", message: "操作已中断，可以重试。" } };
-  events.push(event);
-  if (!pending) conversation.run = undefined;
+  if (!events || !last || ["run.end", "run.error", "run.stopped"].includes(last.type)) return;
+  events.push(row.lease_until === 0 ? { type: "run.stopped" }
+    : { type: "run.error", error: { code: "run_interrupted", message: "操作已中断，可以重试。" } });
+  conversation.run = undefined;
 }
 
 export class ConversationStore {
@@ -108,7 +71,8 @@ export class ConversationStore {
   async list() {
     const [account, records] = await this.db.batch([
       this.db.prepare("SELECT history_version FROM accounts WHERE id = ?").bind(this.owner),
-      this.db.prepare(`SELECT ${columns} FROM conversations WHERE owner = ? ORDER BY updated_at DESC`).bind(this.owner),
+      this.db.prepare(`SELECT ${columns} FROM conversations WHERE owner = ? AND ${currentFilter}
+        ORDER BY updated_at DESC`).bind(this.owner),
     ]);
     return {
       version: (account.results[0] as { history_version: number }).history_version,
@@ -117,7 +81,7 @@ export class ConversationStore {
   }
 
   async load(id: unknown, includeReplayFlag = false): Promise<Conversation> {
-    if (typeof id !== "string") throw new ApiError(404, "conversation_missing", "找不到这条研究记录。");
+    if (typeof id !== "string") throw new ApiError(404, "conversation_missing", "找不到这条探索记录。");
     const [metadata, data] = await this.db.batch([
       this.db.prepare(`SELECT ${columns}${includeReplayFlag ? `,
         EXISTS (SELECT 1 FROM conversation_parts WHERE conversation_id = conversations.id
@@ -129,7 +93,7 @@ export class ConversationStore {
         ORDER BY section, ordinal, chunk`).bind(this.owner, id),
     ]);
     const row = metadata.results[0] as Row | undefined;
-    if (!row) throw new ApiError(404, "conversation_missing", "找不到这条研究记录。");
+    if (!row) throw new ApiError(404, "conversation_missing", "找不到这条探索记录。");
     this.row = row;
     this.parts.clear();
     for (const { section, ordinal, body } of data.results as Part[]) {
@@ -137,14 +101,17 @@ export class ConversationStore {
       this.parts.set(key, (this.parts.get(key) ?? "") + body);
     }
     const state = this.parts.get("state:0");
-    if (!state) throw new ApiError(409, "conversation_busy", "研究仍在初始化，请稍后再打开。");
+    if (!state) throw new ApiError(409, "conversation_busy", "探索仍在初始化，请稍后再打开。");
     const saved = JSON.parse(state) as State;
+    if (!saved.experiences) {
+      throw new ApiError(404, "conversation_legacy", "这条记录来自旧版导图或预演流程，已不再支持。");
+    }
     function readSeries<T>(parts: Map<string, string>, section: string, parse: (body: string) => T): T[] {
       const series: T[] = [];
       for (let i = 0; parts.has(`${section}:${i}`); i++) series.push(parse(parts.get(`${section}:${i}`)!));
       return series;
     }
-    const { simulation, sources, ...rest } = saved;
+    const { sources, ...rest } = saved;
     const conversation: Conversation = {
       ...rest, id, session: this.owner, title: row.title, updatedAt: row.updated_at,
       revision: row.revision, busy: running(row), sources: new Map(sources),
@@ -157,11 +124,6 @@ export class ConversationStore {
         }),
       })),
       turns: readSeries(this.parts, "turn", JSON.parse),
-      ...(simulation && { simulation: {
-        ...newSimulation(simulation.seed), ...simulation,
-        nodes: new Map(simulation.nodes), notes: new Map(simulation.notes),
-        comparisons: new Map(simulation.comparisons),
-      } }),
     };
     fixInterruptedHistory(conversation, row);
     return conversation;
@@ -183,7 +145,7 @@ export class ConversationStore {
           AND section GLOB 'replay-*'
         ORDER BY ordinal, section, chunk`).bind(this.owner, id),
     ]);
-    if (!metadata.results.length) throw new ApiError(404, "conversation_missing", "找不到这条研究记录。");
+    if (!metadata.results.length) throw new ApiError(404, "conversation_missing", "找不到这条探索记录。");
     const recordings = new Map<string, string>();
     const stops = new Map<string, number>();
     for (const { section, body } of data.results as Part[]) {
@@ -241,18 +203,18 @@ export class ConversationStore {
       const duplicate = await this.db.prepare("SELECT id FROM operations WHERE owner = ? AND id = ?")
         .bind(this.owner, operationId).first();
       throw duplicate ? new ApiError(409, "operation_duplicate", "这个请求已经提交，请查看探索记录。")
-        : new ApiError(409, "conversation_busy", "这条研究刚有更新，请刷新后重试。");
+        : new ApiError(409, "conversation_busy", "这条探索刚有更新，请刷新后重试。");
     }
     if (seed) this.parts.set("state:0", seed);
     this.lease = lease;
     return lease;
   }
 
-  async save(conversation: Conversation, waiting: ActiveRun | undefined, finished: boolean) {
+  async save(conversation: Conversation, finished: boolean) {
     if (!this.lease) throw new ApiError(409, "operation_interrupted", "操作已停止或超时。");
     const { id, title, history, turns } = conversation;
     const next = new Map<string, string>();
-    next.set("state:0", serializeState(conversation, waiting));
+    next.set("state:0", serializeState(conversation));
     history.forEach(({ message, events }, turnIndex) => {
       next.set(`message:${turnIndex}`, JSON.stringify(message));
       events.forEach((event, index) => {
@@ -267,9 +229,9 @@ export class ConversationStore {
     const now = Date.now();
     const guard = "EXISTS (SELECT 1 FROM conversations WHERE id = ? AND owner = ? AND commit_id = ?)";
     const changes = [this.db.prepare(`UPDATE conversations SET revision = revision + 1,
-      title = ?, updated_at = ?, waiting = ?, active_run = ?, lease_until = ?, commit_id = ?
+      title = ?, updated_at = ?, waiting = 0, active_run = ?, lease_until = ?, commit_id = ?
       WHERE id = ? AND owner = ? AND active_run = ? AND lease_until > ?`)
-      .bind(title, now, waiting?.waiting && !waiting.waiting.answers ? 1 : 0, finished ? null : this.lease, finished ? null : now + leaseMs,
+      .bind(title, now, finished ? null : this.lease, finished ? null : now + leaseMs,
         token, id, this.owner, this.lease, now)];
     for (const key of new Set([...this.parts.keys(), ...next.keys()])) {
       const body = next.get(key);
@@ -317,12 +279,12 @@ export class ConversationStore {
     const row = await this.db.prepare(`SELECT ${columns} FROM conversations WHERE id = ? AND owner = ?`)
       .bind(conversation.id, this.owner).first<Row>();
     // mutate 与重查之间对话可能被并发删除，此时不能再假定行存在。
-    if (!row) throw new ApiError(404, "conversation_missing", "找不到这条研究记录。");
+    if (!row) throw new ApiError(404, "conversation_missing", "找不到这条探索记录。");
     return summary(this.row = row);
   }
 
   async delete(id: unknown) {
-    if (typeof id !== "string" || !id || id.length > 64) throw new ApiError(404, "conversation_missing", "找不到这条研究记录。");
+    if (typeof id !== "string" || !id || id.length > 64) throw new ApiError(404, "conversation_missing", "找不到这条探索记录。");
     const results = await this.db.batch([
       // Reserve the initial operation ID so a delayed first request cannot recreate a deleted chat.
       this.db.prepare(`INSERT OR IGNORE INTO operations (owner, id, conversation_id)
@@ -333,7 +295,7 @@ export class ConversationStore {
         (changes() > 0 OR EXISTS (SELECT 1 FROM operations WHERE owner = ? AND id = ? AND conversation_id = ?))`)
         .bind(this.owner, this.owner, id, id),
     ]);
-    if (!results.at(-1)?.meta.changes) throw new ApiError(404, "conversation_missing", "找不到这条研究记录。");
+    if (!results.at(-1)?.meta.changes) throw new ApiError(404, "conversation_missing", "找不到这条探索记录。");
   }
 
   private async mutate(conversation: Conversation, statement: Statement) {
@@ -341,11 +303,11 @@ export class ConversationStore {
     const [result] = await this.db.batch([statement,
       this.db.prepare("UPDATE accounts SET history_version = history_version + 1 WHERE id = ? AND changes() > 0").bind(this.owner),
     ]);
-    if (!result.meta.changes) throw new ApiError(409, "conversation_busy", "这条研究刚有更新，请刷新后重试。");
+    if (!result.meta.changes) throw new ApiError(409, "conversation_busy", "这条探索刚有更新，请刷新后重试。");
   }
 
   async stop(id: unknown, runId: string, recordStop = false) {
-    if (typeof id !== "string") throw new ApiError(404, "conversation_missing", "找不到这条研究记录。");
+    if (typeof id !== "string") throw new ApiError(404, "conversation_missing", "找不到这条探索记录。");
     const now = Date.now();
     const [result] = await this.db.batch([
       this.db.prepare(`UPDATE conversations SET lease_until = 0, revision = revision + 1, updated_at = ?

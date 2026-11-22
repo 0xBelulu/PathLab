@@ -375,7 +375,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
     assert.ok(textIndex >= 0 && textIndex < draftIndex, "Progress must follow an already visible model preamble");
   }
   assert.equal(events.at(-1).type, "run.end");
-  checkTrace(events, calls.splice(0), true);
+  checkTrace(events, calls.splice(0));
   const charges = (stream) => stream.filter(({ type }) => type === "model.finish").map(({ cost }) => cost);
   const firstCharges = charges(events);
   assert.ok(firstCharges.length > 1);
@@ -384,7 +384,8 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   assert.deepEqual(updates.map(({ conversation }) => conversation.title), ["新探索", explorationTitle, explorationTitle]);
   assert.deepEqual(updates.map(({ experiences }) => experiences.items.length), [0, 1, 3]);
   assert.deepEqual(updates.map(({ experiences }) => experiences.groups.length), [0, 1, 2]);
-  assert.ok(!events.some(({ type }) => type === "simulation.update" || type === "canvas.update" || type === "run.waiting"));
+  assert.ok(events.every(({ type }) => ["run.start", "model.start", "model.finish", "assistant.delta", "model.stream",
+    "tool.start", "tool.finish", "experiences.update", "run.end"].includes(type)));
   const collection = updates.at(-1).experiences;
   assert.equal(collection.query, initial.message);
   assert.deepEqual(collection.groups.map(({ id, title }) => [title, collection.items.filter(({ groupId }) => groupId === id).length]),
@@ -436,7 +437,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   await verifyReplay(cookie, [events, changed]);
   if (multi) assert.ok(changed.some(({ type, update }) => type === "model.stream" && update.kind === "reasoning"));
   if (multi) assert.ok(charges(changed).every((cost) => cost === null));
-  checkTrace(changed, calls.splice(0), true);
+  checkTrace(changed, calls.splice(0));
   assert.ok(changed.filter(({ type }) => type === "experiences.update")
     .every(({ conversation }) => conversation.title === renamedExplorationTitle));
   const next = changed.findLast(({ type }) => type === "experiences.update").experiences;
@@ -461,12 +462,12 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   assert.ok(!empty.some(({ type }) => type === "model.stream"));
   assert.equal(empty.at(-1).type, "run.end");
   assert.equal(empty.findLast(({ type }) => type === "experiences.update").experiences.items.length, 0);
-  checkTrace(empty, calls.splice(0), true);
+  checkTrace(empty, calls.splice(0));
   const budget = await readEvents(await post(origin, "/api/probe", { mode: "experiences", message: "测试经历轮数" }, cookie));
   assert.equal(budget.at(-1).type, "run.end");
   assert.equal(budget.filter(({ type }) => type === "model.start").length, 20);
   assert.equal(budget.findLast(({ type }) => type === "experiences.update").experiences.groups.length, 1);
-  checkTrace(budget, calls.splice(0), true);
+  checkTrace(budget, calls.splice(0));
   console.log("PASS  探索标题生成、持久化与重命名、类别分批提交、人物归属与来源、历史恢复、账号隔离及 20 次模型调用");
   const truncated = await readEvents(await post(origin, "/api/probe", { mode: "experiences", message: "测试经历截断", streamDetails: true,
     ...(multi && { modelId: "deepseek", reasoningLevel: "off" }) }, cookie));
@@ -479,7 +480,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   const savedAfterTruncation = (await (await request(origin, `/api/conversations?id=${truncated[0].conversationId}`, cookie)).json()).conversation;
   assert.equal(savedAfterTruncation.experiences.items.length, 1);
   assert.ok(savedAfterTruncation.turns[0].events.some(({ type, text }) => type === "assistant.delta" && text.includes("第一组已经保存")));
-  checkTrace(truncated, calls.splice(0), true);
+  checkTrace(truncated, calls.splice(0));
   console.log("PASS  供应商截断时保留已写入画布的卡片与可见正文，不重试且不执行截断的工具调用");
 
   const canvasStart = await readEvents(await post(origin, "/api/probe", {

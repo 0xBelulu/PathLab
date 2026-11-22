@@ -7,10 +7,8 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { setImmediate, setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { simulationResponse, verifyChoiceCounts, verifySimulation } from "./simulation-fixture.mjs";
-import { recoveryResponse, verifyRecovery } from "./recovery-fixture.mjs";
-import { resilienceResponse, verifyResilience } from "./resilience-fixture.mjs";
 import { deletionResponse, verifyDeletion } from "./deletion-fixture.mjs";
+import { recoveryResponse, verifyRecovery } from "./recovery-fixture.mjs";
 import { experiencesResponse, experienceSearchItems, verifyExperiences } from "./experiences-fixture.mjs";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
@@ -18,8 +16,6 @@ const host = "127.0.0.1";
 const testModel = "deepseek-flash";
 const multi = process.argv.includes("--multi");
 const deepseek = multi || process.argv.includes("--deepseek");
-const simulation = process.argv.includes("--simulation");
-const experiences = process.argv.includes("--experiences");
 const prompts = {
   stopModel: "测试中止模型",
   stopSearch: "测试中止搜索",
@@ -27,33 +23,36 @@ const prompts = {
   followUp: "继续说说如何验证迁移意愿",
   degraded: "测试自习室预约想法",
   repeatedSearch: "测试同一轮继续检索",
-  research: "研究校内二手交易 App",
-  researchFollowUp: "继续这份研究，怎么招募访谈对象？",
-  rewrite: "推翻这张图，重做成访谈计划。",
-  rawCanvasCall: "测试正文里的导图调用",
-  partialCanvasCall: "测试截断的导图调用",
   liveChunks: "测试逐段回复",
   brokenStream: "测试流式工具参数中断",
+  rawToolCall: "测试正文里的工具调用",
 };
 const answers = {
+  [prompts.stopModel]: "第一段已经收到。停止前的正文。",
+  [prompts.stopSearch]: "搜索中止前已写入的问题卡仍保留。",
   [prompts.success]: "材料支持群消息不易查找，迁移意愿仍需验证。",
   [prompts.followUp]: "先试用一份可搜索的商品清单，记录主动从清单发起的询价。",
-  [prompts.degraded]: "站内未找到材料，全网搜索超时。预约需求仍需验证。",
+  [prompts.degraded]: "站内两次检索受限，预约需求仍需验证。",
   [prompts.repeatedSearch]: "已完成两批检索。",
-  [prompts.research]: "已按你的回答更新导图。",
-  [prompts.researchFollowUp]: "可以从本校的二手交易群招募买家和卖家。",
-  [prompts.rewrite]: "已把导图重做成访谈计划。",
-  [prompts.rawCanvasCall]: "已写入节点。",
-  [prompts.partialCanvasCall]: "已重试并写入节点。",
   [prompts.liveChunks]: "第一段已经收到。第二段随后到达。",
+  [prompts.rawToolCall]: "已改用正式工具调用写入问题卡。",
 };
-const searchTools = ["search_web", "search_zhihu"];
-const workspaceTools = ["ask_user_questions", "edit_canvas", "read_canvas", "rewrite_canvas"];
 const questions = [
   { id: "direction", type: "single_choice", question: "想优先验证哪个问题？", options: ["商品难找", "交易缺少信任"] },
   { id: "audience", type: "multiple_choice", question: "想调查哪些人？", options: ["买家", "卖家", "群管理员"] },
   { id: "constraint", type: "text", question: "还有什么限制？" },
 ];
+// 这些提示词由本文件的通用响应脚本负责；experiences-fixture 的 catch-all 分支不得接管。
+const smokePrompts = new Set(Object.values(prompts));
+const seamMark = "\n\n本轮工作台状态\n";
+const seamText = (content) => content.split(seamMark)[0];
+
+function isSmokePrompt(input) {
+  const user = input.messages.findLast(({ role }) => role === "user")?.content ?? "";
+  const text = seamText(user);
+  return smokePrompts.has(text) || text === "测试截断" || text.startsWith("测试星火业务错误")
+    || text.startsWith("上条回复中的工具调用未被处理");
+}
 
 function toolCall(id, name, args) {
   return { id, type: "function", function: { name, arguments: JSON.stringify(args) } };
@@ -63,123 +62,25 @@ function searchCall(id, name, query) {
   return toolCall(id, name, { query });
 }
 
-function researchCalls(input, last) {
-  const node = {
-    op: "add_node", node_id: "searchability", parent_id: "index", perspective: "experience",
-    title: "群里找货费时", body: "群消息难找，迁移意愿仍待验证。",
-  };
-  if (last.role === "user") return [searchCall("research-search", "search_zhihu", "校园二手 微信群")];
-  if (last.tool_call_id === "research-search") {
-    const { ref } = JSON.parse(last.content).items[0];
-    assert.ok(ref, "A retrieved source must expose its ref to the model");
-    return [toolCall("unverified-source", "edit_canvas", { ops: [
-      { op: "unrecognized" },
-      { ...node, source_ids: ["made-up-source", ref], extra: "应被忽略" },
-    ] })];
-  }
-  if (last.tool_call_id === "unverified-source") {
-    const { revision, warnings } = JSON.parse(last.content);
-    assert.equal(revision, 1);
-    assert.deepEqual(warnings.map(({ index, code }) => [index, code]),
-      [[1, "invalid_canvas"], [2, "invalid_canvas"], [2, "invalid_source"]]);
-    return [
-      toolCall("write-evidence", "edit_canvas", { revision: 0, ops: [
-        { op: "move_node", node_id: node.node_id, parent_id: node.parent_id },
-        { op: "add_node", node_id: "index", parent_id: "root", title: "做一个可搜索清单", body: "试用清单\n清单便于搜索\n每周复查" },
-        { op: "add_node", node_id: "empty", parent_id: "root", title: "待补约束" },
-        { op: "add_node", node_id: "retire", parent_id: "root", title: "待清理的旧方向" },
-        { op: "add_node", node_id: "keep", parent_id: "retire", title: "保留这个想法" },
-        { op: "add_node", node_id: "discard", parent_id: "retire", title: "一同删除" },
-        { op: "upsert_relation", relation_id: "evidence-direction", from: node.node_id, to: "index", kind: "解释需求",
-          reason: "群消息下沉后难找，值得验证索引能否缩短找货时间。" },
-        { op: "upsert_relation", relation_id: "old-link", from: "discard", to: "keep", kind: "启发", reason: "旧方向关联。" },
-      ] }),
-      toolCall("ask-direction", "ask_user_questions", { questions }),
-      toolCall("stale-edit", "edit_canvas", { revision: 0, ops: [
-        { op: "replace_lines", node_id: "index", start_line: 1, end_line: 1, text: "旧版本不会生效" },
-      ] }),
-    ];
-  }
-  if (last.tool_call_id === "stale-edit") {
-    assert.equal(JSON.parse(last.content).error.code, "canvas_conflict");
-    const { answers: { direction, audience, constraint } } = JSON.parse(input.messages.at(-2).content);
-    assert.ok(input.messages[0].content.includes('"revision":2'));
-    assert.ok(!input.messages[0].content.includes(node.body), "The current canvas body must stay out of the system prompt");
-    const rename = { op: "update_node", node_id: "index", title: "先做本校试用清单" };
-    const replace = (start_line, end_line, text) => ({ op: "replace_lines", node_id: "index", start_line, end_line, text });
-    return [
-      toolCall("canvas-index", "read_canvas", { offset: 2, limit: 1 }),
-      toolCall("canvas-source", "read_canvas", { node_id: node.node_id }),
-      toolCall("canvas-lines", "read_canvas", { node_id: "index", offset: 2, limit: 1 }),
-      toolCall("missing-line", "edit_canvas", { revision: 2, ops: [rename, replace(5, 5, "清单支持筛选")] }),
-      toolCall("invalid-move", "edit_canvas", { revision: 3, ops: [
-        { op: "move_node", node_id: "index", parent_id: "searchability" },
-      ] }),
-      toolCall("invalid-link", "edit_canvas", { revision: 3, ops: [
-        { op: "upsert_relation", relation_id: "bad-link", from: "index", to: "missing", kind: "支持", reason: "无效端点。" },
-      ] }),
-      toolCall("revise-canvas", "edit_canvas", { revision: 3, ops: [
-        replace(2, 2, "清单支持筛选\n记录询价耗时"), replace(2, 3, "重叠的改动"),
-        { op: "delete_lines", node_id: "index", start_line: 3, end_line: 3 },
-        { op: "insert_lines", node_id: "index", after_line: 3, text: "周五复查" },
-        { op: "insert_lines", node_id: "empty", after_line: 0, text: "  只访谈在校学生。\n" },
-        { op: "add_node", node_id: "goal-usability", parent_id: "root", title: direction.custom, body: constraint },
-        { op: "add_node", node_id: "compare-flow", parent_id: "index", title: "回放找货路径",
-          body: `访谈${audience.choices.join("和")}。${audience.custom}` },
-        { op: "delete_node", node_id: "retire" },
-        { op: "move_node", node_id: "keep", parent_id: "root" },
-      ] }),
-    ];
-  }
-  return [];
-}
-
 function modelResponse(input, index) {
   const spark = input.model === "spark-x2.6";
   const last = input.messages.at(-1);
-  const user = input.messages.findLast(({ role }) => role === "user").content;
+  const user = seamText(input.messages.findLast(({ role }) => role === "user").content);
   let calls = [];
-  let rawCanvasCall;
+  let rawToolMarkup;
   if (user === prompts.stopSearch && last.role === "user") {
     calls = [
-      toolCall("keep-edit", "edit_canvas", { revision: 0, ops: [
-        { op: "add_node", node_id: "kept", parent_id: "root", title: "已经写入" },
-      ] }),
+      toolCall("keep-question", "edit_experiences", { questions }),
       searchCall("stop-search", "search_zhihu", prompts.stopSearch),
     ];
-  } else if (user === prompts.brokenStream) {
-    calls = [toolCall("unfinished-edit", "edit_canvas", { ops: [
-      { op: "add_node", node_id: "unfinished", title: "中断的改动" },
-    ] })];
-  } else if (user === prompts.research || user.startsWith("我想做一个校内二手交易 App。")) {
-    calls = researchCalls(input, last);
-  } else if (user === prompts.researchFollowUp) {
-    assert.ok(input.messages[0].content.includes('"focusNodeId":"searchability"'));
-    assert.ok(input.messages.some(({ role, tool_call_id }) => role === "tool" && tool_call_id === "ask-direction"));
-  } else if (user === prompts.rewrite && last.role === "user") {
-    calls = [
-      toolCall("invalid-rewrite", "rewrite_canvas", { revision: 4, title: "访谈计划",
-        nodes: [{ id: "interview", parentId: "missing", title: "找学生访谈" }], relations: [] }),
-      toolCall("rewrite-canvas", "rewrite_canvas", { revision: 4, title: "访谈计划",
-        nodes: [{ id: "interview", parentId: "root", title: "找学生访谈" }], relations: [] }),
-    ];
-  } else if (last.role === "user" && [prompts.rawCanvasCall, prompts.partialCanvasCall].includes(user)) {
-    const node = { op: "add_node", node_id: "recovered", title: "工具恢复", body: "节点正文" };
-    if (input.messages[0].content.includes("上次回复里的导图调用没有提交")) {
-      calls = [toolCall("reissued", "edit_canvas", { ops: node })];
-    } else if (user === prompts.partialCanvasCall) {
-      rawCanvasCall = '<｜DSML｜ calls>\n<｜DSML｜ invoke name="edit_canvas">';
-    } else {
-      rawCanvasCall = '<| | DSML | | calls>\n<｜DSML｜ invoke name="edit_canvas">\n' +
-        `<｜DSML｜ parameter name="ops" string="false">${JSON.stringify([node])}</｜DSML｜ parameter>\n` +
-        '</｜DSML｜ invoke>\n</｜DSML｜ calls>';
-    }
+  } else if (user === prompts.brokenStream && last.role === "user") {
+    calls = [toolCall("unfinished-edit", "edit_experiences", { questions })];
   } else if (user === prompts.success && last.role === "user") {
     calls = [searchCall("call-zhihu", "search_zhihu", "校园二手 微信群")];
   } else if (user === prompts.degraded && last.role === "user") {
     calls = [searchCall("call-empty", "search_zhihu", "自习室预约空结果")];
   } else if (user === prompts.degraded && last.tool_call_id === "call-empty") {
-    calls = [searchCall("call-timeout", "search_web", "自习室预约超时")];
+    calls = [searchCall("call-timeout", "search_zhihu", "自习室预约超时")];
   } else if (user === prompts.repeatedSearch && (last.role === "user" || last.tool_call_id === "search-5")) {
     const first = last.role === "user" ? 1 : 6;
     const count = last.role === "user" ? 5 : 12;
@@ -187,11 +88,16 @@ function modelResponse(input, index) {
       const number = first + i;
       return searchCall(`search-${number}`, "search_zhihu", `连续检索 ${number}`);
     });
+  } else if (last.role === "user" && last.content.includes("上条回复中的工具调用未被处理")) {
+    calls = [toolCall("reissued", "edit_experiences", { questions })];
+  } else if (last.role === "user" && user === prompts.rawToolCall) {
+    rawToolMarkup = '<| | DSML | | calls>\n<｜DSML｜ invoke name="edit_experiences">\n' +
+      '<｜DSML｜ parameter name="questions" string="false">[{\"question\":\"先保留这条线索\"}]</｜DSML｜ parameter>\n' +
+      '</｜DSML｜ invoke>\n</｜DSML｜ calls>';
   }
   const message = calls.length
     ? { role: "assistant", content: null, tool_calls: calls }
-    : { role: "assistant", content: rawCanvasCall ?? answers[user] ??
-      (user.startsWith("我想做一个校内二手交易 App。") ? answers[prompts.research] : "这是本地测试端点。") };
+    : { role: "assistant", content: rawToolMarkup ?? answers[user] ?? "这是本地测试端点。" };
   if ((spark && input.thinking?.type !== "disabled") || (!spark && deepseek && input.reasoning_effort !== "none")) {
     message.reasoning_content = `fixture reasoning ${index}`;
   }
@@ -209,7 +115,7 @@ function modelResponse(input, index) {
 
 async function sendModelStream(response, call) {
   const { input, output } = call;
-  const prompt = input.messages.at(-1).content;
+  const prompt = seamText(input.messages.at(-1).content);
   const spark = input.model === "spark-x2.6";
   const { choices: [{ message, finish_reason }], usage, ...metadata } = output;
   const frame = (choices, extra) => `data: ${JSON.stringify({ ...metadata, ...extra,
@@ -273,9 +179,7 @@ async function sendModelStream(response, call) {
       response.write(bytes.subarray(split));
     }
     if (prompt === prompts.stopModel) return;
-    const tail = chars.join("");
-    const parts = tail.includes("DSML") ? tail.match(/[^\r\n]{1,3}|[\r\n]/gu) : [tail];
-    for (const content of parts ?? []) response.write(deltaFrame({ content }));
+    response.write(deltaFrame({ content: chars.join("") }));
   }
   response.write(frame([{ index: 0, delta: {}, finish_reason }], spark ? undefined : { usage }));
   if (spark) response.write(frame([], { usage }));
@@ -283,7 +187,6 @@ async function sendModelStream(response, call) {
 }
 
 function createModelMock(calls, searches) {
-  let simulationTimeout = true;
   return createServer(async (request, response) => {
     try {
       const url = new URL(request.url, "http://localhost");
@@ -291,18 +194,11 @@ function createModelMock(calls, searches) {
         searches.push(url.pathname);
         assert.equal(request.headers.authorization, "Bearer pathlab-test-zhihu");
         const query = url.searchParams.get("Query");
-        if (query === "测试中止搜索" || (query === "自习室预约超时" && url.pathname.endsWith("/global_search"))) return;
-        if (query === "测试异地知乎超时" && simulationTimeout) {
-          simulationTimeout = false;
-          return;
-        }
+        if (query === "测试中止搜索" || query === "自习室预约超时") return;
         const items = query === "卡片样例 异地工作" ? experienceSearchItems : query === "测试坏搜索结果" ? [{}, {
           Title: "容错来源一", ContentText: "容错来源里两个人轮流见面。", Url: "https://example.com/resilience-one",
         }, null, {
           Title: "容错来源二", ContentText: "容错来源里的另一段经历。", Url: "https://example.com/resilience-two",
-        }] : query.startsWith("测试异地") ? [{
-          ContentID: "fixture-long-distance", Title: "异地以后谁去见谁", AuthorName: "演示作者",
-          ContentText: "原来两个人都想见面，却默认由同一个人坐车。", Url: "https://example.com/long-distance",
         }] : query === "校园二手 微信群" ? [{
           ContentID: "fixture-zhihu-1", Title: "群消息怎样才能更容易找到？",
           ContentText: "群消息难找，不能据此判断是否会迁移。", Url: "https://example.com/fixture-zhihu-1",
@@ -317,9 +213,11 @@ function createModelMock(calls, searches) {
       const spark = input.model === "spark-x2.6";
       assert.equal(request.url, spark ? "/v2/chat/completions" : "/v1/chat/completions");
       assert.equal(request.headers.authorization, spark ? "Bearer pathlab-test-spark" : "Bearer pathlab-test-llm");
-      const prompt = input.messages.at(-1).content;
-      const simulated = experiencesResponse(input, calls.length, toolCall) ?? deletionResponse(input, calls.length, toolCall) ?? resilienceResponse(input, calls.length, toolCall) ?? recoveryResponse(input, calls.length, toolCall)
-        ?? simulationResponse(input, calls.length, toolCall);
+      const prompt = seamText(input.messages.at(-1).content);
+      // deletion/recovery 只认各自的前缀，其余返回 undefined；experiences-fixture 的
+      // catch-all 分支必须放在最后，避免接管其他 fixture 的提示词。
+      const simulated = isSmokePrompt(input) ? undefined : deletionResponse(input, calls.length, toolCall)
+        ?? recoveryResponse(input, calls.length, toolCall) ?? experiencesResponse(input, calls.length, toolCall);
       const expectedStream = simulated || input.tools ? spark || deepseek : prompt === prompts.liveChunks;
       assert.equal(input.stream, expectedStream);
       if ((prompt === prompts.stopModel || simulated?.holdStream) && !input.stream) {
@@ -440,7 +338,7 @@ async function signIn(origin, account) {
 
 async function checkAccountRecovery({ origin, account, other, cookie, restart, dir, state }) {
   const operationId = randomUUID();
-  const body = { mode: "simulation", message: "我想先知道下一步。", operationId };
+  const body = { message: "我想先知道下一步。", operationId };
   const stream = await post(origin, "/api/probe", body, cookie);
   assert.equal(stream.status, 200);
   // Recover without consuming the terminal notification from the response stream.
@@ -462,7 +360,8 @@ async function checkAccountRecovery({ origin, account, other, cookie, restart, d
   assert.deepEqual((await (await request(origin, detail, secondLogin)).json()).conversation, saved);
   const otherCookie = await signIn(origin, other);
   assert.equal((await request(origin, detail, otherCookie)).status, 404);
-  assert.deepEqual((await (await request(origin, "/api/conversations", otherCookie)).json()).conversations, []);
+  assert.ok(!((await (await request(origin, "/api/conversations", otherCookie)).json()).conversations)
+    .some(({ id }) => id === operationId), "Other accounts must not see this conversation");
 
   const replacement = randomBytes(32).toString("base64url");
   const hash = createHash("sha256").update(replacement).digest("hex");
@@ -530,21 +429,20 @@ async function readProbe(origin, cookie, input, onEvent) {
   return events;
 }
 
-function checkTrace(events, calls, experienceMode = false) {
+function checkTrace(events, calls) {
   const requests = events.filter(({ type }) => type === "model.start");
   assert.equal(requests.length, calls.length);
   requests.forEach(({ id, input, contextBytes }, index) => {
     const actual = calls[index];
     assert.deepEqual(input, actual.input, "Inspector model input must equal mock model's actual request");
     const jsonBytes = (value) => Buffer.byteLength(JSON.stringify(value));
-    if (experienceMode) assert.ok(contextBytes.workbench > 0);
-    else assert.equal(contextBytes.workbench, 0);
+    assert.ok(contextBytes.workbench > 0);
     assert.equal(Object.values(contextBytes).reduce((sum, bytes) => sum + bytes, 0),
       input.messages.reduce((sum, message) => sum + jsonBytes(message), jsonBytes(input.tools)));
     assert.ok(input.messages.some(({ role, content }) => role === "system" &&
-      content.startsWith(experienceMode ? "你是 PathLab 的探索搭档" : "你是 PathLab 的研究搭档")));
+      content.startsWith("你是 PathLab 的探索搭档")));
     const toolNames = input.tools?.map((tool) => tool.function.name).sort();
-    assert.deepEqual(toolNames, experienceMode ? ["edit_experiences", "offer_continuation", "read_experiences", "search_zhihu"] : [...searchTools, ...workspaceTools].sort());
+    assert.deepEqual(toolNames, ["edit_experiences", "offer_continuation", "read_experiences", "search_zhihu"]);
     const finish = events.find(({ type, id: otherId }) => type === "model.finish" && id === otherId);
     assert.deepEqual(finish?.output, actual.output, "Inspector must retain the full model response, including assembled deltas");
     assert.ok(finish.durationMs >= 0);
@@ -563,167 +461,6 @@ function checkTrace(events, calls, experienceMode = false) {
     const expected = finished.error ? { error: finished.error } : finished.output;
     assert.deepEqual(JSON.parse(received.content), expected, "Tool output in trace must match the next model input");
   }
-}
-
-async function checkResearch(origin, cookie, otherCookie, calls) {
-  const history = "/api/conversations";
-  const beforeAnswer = await readProbeStream(origin, cookie, {
-    message: prompts.research,
-    ...(deepseek && { reasoningLevel: "high" }),
-  });
-  const conversationId = beforeAnswer[0].conversationId;
-  const waiting = beforeAnswer.at(-1);
-  const questionTool = beforeAnswer.find(({ type, name }) => type === "tool.start" && name === "ask_user_questions");
-  assert.equal(beforeAnswer[0].type, "run.start");
-  assert.equal(waiting.type, "run.waiting", JSON.stringify(waiting));
-  assert.deepEqual(waiting.questions, questions);
-  assert.ok(waiting.id);
-  assert.ok(questionTool, "The pending prompt must have an originating tool call");
-  assert.equal(beforeAnswer.some(({ type, id }) => type === "tool.finish" && id === questionTool.id), false);
-  assert.equal(beforeAnswer.some(({ type, callId }) => type === "tool.start" && callId === "stale-edit"), false);
-  assert.equal(calls.length, 3, "Agent must pause before its next model call");
-
-  const saved = beforeAnswer.filter(({ type }) => type === "canvas.update");
-  assert.equal(saved.length, 2, "Valid edits should be saved even when other operations or citations fail");
-  assert.equal(saved[0].canvas.nodes[0].parentId, "root");
-  const initialCanvas = saved[1].canvas;
-  assert.equal(initialCanvas.idea, prompts.research);
-  assert.equal(initialCanvas.revision, 2);
-  assert.equal(initialCanvas.nodes.length, 6);
-  const [block] = initialCanvas.nodes;
-  assert.equal(waiting.nodeId, "root");
-  assert.equal(block.parentId, "index");
-  assert.deepEqual(initialCanvas.relations.map(({ from, to, kind }) => [from, to, kind]),
-    [["searchability", "index", "解释需求"], ["discard", "keep", "启发"]]);
-  assert.equal(block.id, "searchability");
-  assert.equal(block.sources[0].url, "https://example.com/fixture-zhihu-1");
-  assert.equal(block.sources[0].title, "群消息怎样才能更容易找到？");
-  assert.equal(block.sources[0].scope, "zhihu");
-
-  const detailPath = `${history}?id=${encodeURIComponent(conversationId)}`;
-  const listed = await request(origin, history, cookie);
-  assert.equal(listed.status, 200);
-  const summary = (await listed.json()).conversations.find(({ id }) => id === conversationId);
-  assert.equal(summary?.status, "waiting");
-
-  const reopened = await request(origin, detailPath, cookie);
-  assert.equal(reopened.status, 200);
-  const { conversation } = await reopened.json();
-  assert.deepEqual(conversation.modelSelection, {
-    modelId: multi ? "deepseek" : "legacy", reasoningLevel: deepseek ? "high" : null,
-  });
-  assert.deepEqual(conversation.canvas, initialCanvas);
-  assert.deepEqual(conversation.turns[0].events.at(-1), waiting);
-  assert.equal((await request(origin, detailPath, otherCookie)).status, 404);
-  const foreignList = await request(origin, history, otherCookie);
-  assert.equal(foreignList.status, 200);
-  assert.ok(!(await foreignList.json()).conversations.some(({ id }) => id === conversationId));
-
-  const reply = {
-    conversationId, questionId: waiting.id,
-    answers: {
-      direction: { choices: [], custom: "只验证二手教材好不好找" },
-      audience: { choices: ["买家", "卖家"], custom: "也问问旧书摊主" },
-      constraint: "只调查本校学生。",
-    },
-  };
-  assert.equal((await post(origin, "/api/probe", reply, otherCookie)).status, 404);
-  assert.equal((await post(origin, "/api/probe", { ...reply, questionId: "stale-question" }, cookie)).status, 409);
-  assert.equal((await post(origin, "/api/probe", {
-    ...reply, answers: { ...reply.answers, direction: 42 },
-  }, cookie)).status, 400);
-  assert.equal(calls.length, 3, "Rejected replies must leave the run paused");
-
-  const afterAnswer = await readProbeStream(origin, cookie, reply);
-  assert.equal(afterAnswer.at(-1).type, "run.end", JSON.stringify(afterAnswer.at(-1)));
-  assert.equal(calls.length, 5);
-  const resumed = calls[3].input;
-  assert.deepEqual(resumed.messages.filter(({ role }) => role === "user").map(({ content }) => content), [prompts.research]);
-  assert.deepEqual(resumed.messages.slice(-3).map(({ role, tool_call_id }) => [role, tool_call_id]),
-    [["tool", "write-evidence"], ["tool", questionTool.callId], ["tool", "stale-edit"]]);
-  assert.deepEqual(JSON.parse(resumed.messages.at(-2).content), { questions, answers: reply.answers });
-  if (deepseek) assert.equal(resumed.reasoning_effort, "high");
-  checkTrace([...beforeAnswer, ...afterAnswer], calls.splice(0));
-  assert.equal(afterAnswer.filter(({ type }) => type === "assistant.delta").map(({ text }) => text).join(""), answers[prompts.research]);
-  const revisions = afterAnswer.filter(({ type }) => type === "canvas.update");
-  assert.equal(revisions.length, 2, "A failed line edit should leave the other changes in the batch saved");
-  assert.equal(revisions[0].canvas.nodes.find(({ id }) => id === "index").title, "先做本校试用清单");
-  const updated = revisions[1].canvas;
-  const result = (callId) => {
-    const { id } = afterAnswer.find((event) => event.type === "tool.start" && event.callId === callId);
-    return afterAnswer.find((event) => event.type === "tool.finish" && event.id === id);
-  };
-  assert.equal(result("canvas-index").output.outline, "│  └─ [searchability] 群里找货费时");
-  assert.equal(result("canvas-index").output.next_offset, 3);
-  assert.match(result("canvas-source").output.sources[0].ref, /^source_/);
-  assert.equal(result("canvas-source").output.relations[0].id, "evidence-direction");
-  assert.equal(result("canvas-lines").output.body, "2  清单便于搜索");
-  assert.equal(result("canvas-lines").output.next_offset, 3);
-  const [missingLine] = result("missing-line").output.warnings;
-  assert.equal(missingLine.index, 2);
-  assert.match(missingLine.message, /start_line.*1–3/);
-  assert.equal(result("revise-canvas").output.warnings[0].code, "canvas_line_overlap");
-  assert.match(result("invalid-move").error.message, /形成循环/);
-  assert.match(result("invalid-link").error.message, /bad-link（index → missing）/);
-  assert.equal(updated.revision, 4);
-  assert.deepEqual(updated.nodes[0], block);
-  assert.equal(updated.nodes.find(({ id }) => id === "index").title, "先做本校试用清单");
-  assert.equal(updated.nodes.find(({ id }) => id === "index").body, "试用清单\n清单支持筛选\n记录询价耗时\n周五复查");
-  assert.equal(updated.nodes.find(({ id }) => id === "empty").body, "  只访谈在校学生。\n");
-  assert.equal(updated.nodes.find(({ id }) => id === "keep").parentId, "root");
-  assert.ok(updated.nodes.every(({ id }) => id !== "retire" && id !== "discard"));
-  assert.deepEqual(updated.relations.map(({ id }) => id), ["evidence-direction"]);
-  assert.ok(updated.nodes.some(({ title }) => title === reply.answers.direction.custom));
-  assert.ok(updated.nodes.some(({ body }) => body.includes(reply.answers.audience.custom)));
-  assert.equal((await post(origin, "/api/probe", reply, cookie)).status, 409);
-
-  const title = "校园二手 · 检索研究";
-  assert.equal((await request(origin, history, otherCookie, "PATCH", { id: conversationId, title })).status, 404);
-  assert.equal((await request(origin, history, otherCookie, "DELETE", { id: conversationId })).status, 404);
-  const renamed = await request(origin, history, cookie, "PATCH", { id: conversationId, title });
-  assert.ok(renamed.ok, await renamed.text());
-  const afterRename = await request(origin, detailPath, cookie);
-  assert.equal(afterRename.status, 200);
-  const { conversation: research } = await afterRename.json();
-  assert.deepEqual(research.modelSelection, conversation.modelSelection, "Answering keeps the original settings");
-  assert.equal(research.title, title);
-  assert.equal(research.status, "ready");
-  assert.deepEqual(research.canvas, updated);
-  assert.equal(research.turns.length, 1, "A reply to a tool must stay within its original turn");
-  assert.equal(research.turns[0].events.at(-1).type, "run.end");
-
-  assert.equal((await post(origin, "/api/probe", {
-    conversationId: research.id, message: prompts.researchFollowUp, nodeId: "unknown",
-  }, cookie)).status, 400);
-  const followedUp = await readProbe(origin, cookie, {
-    conversationId: research.id, message: prompts.researchFollowUp, nodeId: "searchability",
-  });
-  checkTrace(followedUp, calls.splice(0));
-  const afterFollowUp = await request(origin, detailPath, cookie);
-  assert.equal(afterFollowUp.status, 200);
-  assert.deepEqual((await afterFollowUp.json()).conversation.turns.map(({ message }) => message),
-    [prompts.research, prompts.researchFollowUp]);
-
-  const rewritten = await readProbe(origin, cookie, { conversationId, message: prompts.rewrite });
-  checkTrace(rewritten, calls.splice(0));
-  const rewrittenCanvases = rewritten.filter(({ type }) => type === "canvas.update");
-  assert.equal(rewritten.filter(({ type, error }) => type === "tool.finish" && error?.code === "invalid_canvas").length, 1);
-  assert.equal(rewrittenCanvases.length, 1, "Only a valid rewrite may replace the canvas");
-  const { canvas: rewrittenCanvas } = rewrittenCanvases[0];
-  assert.equal(rewrittenCanvas.revision, 5);
-  assert.equal(rewrittenCanvas.idea, "访谈计划");
-  assert.deepEqual(rewrittenCanvas.nodes.map(({ id }) => id), ["interview"]);
-  assert.deepEqual(rewrittenCanvas.relations, []);
-  const afterRewrite = await request(origin, detailPath, cookie);
-  assert.deepEqual((await afterRewrite.json()).conversation.canvas, rewrittenCanvas);
-
-  const removed = await request(origin, history, cookie, "DELETE", { id: conversationId });
-  assert.ok(removed.ok, await removed.text());
-  assert.equal((await request(origin, detailPath, cookie)).status, 404);
-  const remaining = await request(origin, history, cookie);
-  assert.equal(remaining.status, 200);
-  assert.ok(!(await remaining.json()).conversations.some(({ id }) => id === conversationId));
-  console.log("PASS  自由分支、同枝连线、分页读图、按行批量编辑、跳过无效改动与整图重写");
 }
 
 async function checkStop(origin, cookie, otherCookie, calls) {
@@ -756,16 +493,18 @@ async function checkStop(origin, cookie, otherCookie, calls) {
     const started = events.find(({ type }) => type === "model.start");
     assert.ok(started.contextBytes.user > 0);
     assert.deepEqual(conversation.turns.at(-1).events.find(({ type }) => type === "model.start"), started);
-    if (eventType === "tool.start") assert.equal(conversation.canvas.nodes[0].id, "kept");
+    if (eventType === "tool.start") {
+      assert.equal(conversation.experiences.questions.length, questions.length, "Writes committed before the stop stay saved");
+    }
     calls.length = 0;
     await readProbe(origin, cookie, { message: prompts.followUp, conversationId: target.conversationId });
     const nextMessages = calls[0].input.messages;
     assert.equal(nextMessages[1].content, message, "The next turn must retain the stopped user input");
     assert.ok(nextMessages.some(({ content }) => content?.includes("上轮运行未完成")));
-    assert.equal(nextMessages.at(-1).content, prompts.followUp);
+    assert.equal(seamText(nextMessages.at(-1).content), prompts.followUp);
     calls.length = 0;
   }
-  console.log("PASS  停止模型与搜索、保留已提交的导图改动，并立即允许发送新一轮");
+  console.log("PASS  停止模型与搜索、保留已提交的画布写入，并立即允许发送新一轮");
 }
 
 async function checkStreaming(origin, cookie, calls) {
@@ -799,7 +538,7 @@ async function checkStreaming(origin, cookie, calls) {
   const broken = await readProbeStream(origin, cookie, { message: prompts.brokenStream, modelId: "spark" });
   assert.equal(broken.at(-1).type, "run.error");
   assert.equal(broken.at(-1).error.code, "upstream_response");
-  assert.ok(!broken.some(({ type }) => type === "tool.start" || type === "canvas.update"));
+  assert.ok(!broken.some(({ type }) => type === "tool.start"));
   calls.length = 0;
   console.log("PASS  两家模型均在流结束前推送正文，且中断的工具调用不会执行");
 }
@@ -822,8 +561,8 @@ async function main() {
       await writeFile(join(dir, "out", "index.html"), "<!doctype html><title>PathLab fixture</title>");
       await cp(join(project, "public", "_routes.json"), join(dir, "out", "_routes.json"));
     }
-    const accounts = Array.from({ length: 7 }, accountFixture);
-    const [account, other, extra, research, stop, resilience, deletion] = accounts;
+    const accounts = Array.from({ length: 6 }, accountFixture);
+    const [account, other, extra, stop, recovery, deletion] = accounts;
     const seed = accounts.map(({ id, hash }, index) =>
       `INSERT INTO accounts (id, name, key_hash) VALUES ('${id}', 'Fixture ${index + 1}', '${hash}');`).join("\n");
     await writeFile(join(dir, "accounts.sql"), seed);
@@ -845,36 +584,12 @@ async function main() {
     const unauthorized = await post(origin, "/api/probe", { message: prompts.success });
     assert.equal(unauthorized.status, 401);
     const cookie = await signIn(origin, account);
-    if (experiences) {
-      await verifyExperiences({ origin, cookie, otherCookie: await signIn(origin, other), calls, searches, post, request, readEvents,
-        multi, streaming: deepseek, restart, checkTrace });
-      if (process.argv.includes("--serve")) {
-        console.log(`模拟演示地址 ${origin}，临时登录 key ${account.key}`);
-        await once(process, "SIGINT");
-      }
-      return;
-    }
-    if (simulation) {
-      await verifySimulation({ origin, cookie, calls, post, request, readEvents, readProbeStream, multi, restart });
-      await verifyChoiceCounts({ origin, cookie: await signIn(origin, research), request, readEvents, post, readProbeStream });
-      await verifyResilience({ origin, cookie: await signIn(origin, resilience), post, request, readEvents, readProbeStream, multi });
-      await verifyDeletion({ origin, cookie: await signIn(origin, deletion), otherCookie: await signIn(origin, other),
-        post, request, readEvents, readProbeStream, calls,
-        initialize: (id) => cli(dir, ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--command",
-          `INSERT INTO conversations (id, owner, title, updated_at, active_run, lease_until) VALUES ('${id}', '${deletion.id}', 'Initializing', ${Date.now()}, '${randomUUID()}', ${Date.now() + 240000})`]),
-      });
-      await verifyRecovery({ origin, cookie: await signIn(origin, extra), calls, post, request, readEvents, readProbeStream, multi, restart,
-        shortenLease: (id) => cli(dir, ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--command",
-          `UPDATE conversations SET lease_until = (CAST(strftime('%s','now') AS INTEGER) + 5) * 1000 WHERE id = '${id}'`]),
-        expire: (id) => cli(dir, ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--command",
-          `UPDATE conversations SET lease_until = 1 WHERE id = '${id}'`]),
-      });
-      await checkStop(origin, await signIn(origin, stop), await signIn(origin, other), calls);
-      const serveKey = await checkAccountRecovery({ origin, account, other, cookie, restart, dir, state });
-      if (process.argv.includes("--serve")) {
-        console.log(`模拟演示地址 ${origin}，临时登录 key ${serveKey}`);
-        await once(process, "SIGINT");
-      }
+    await verifyExperiences({ origin, cookie, otherCookie: await signIn(origin, other), calls, searches, post, request, readEvents,
+      multi, streaming: deepseek, restart, checkTrace });
+    calls.length = 0;
+    if (process.argv.includes("--serve")) {
+      console.log(`模拟演示地址 ${origin}，临时登录 key ${account.key}`);
+      await once(process, "SIGINT");
       return;
     }
 
@@ -889,11 +604,12 @@ async function main() {
     });
     const firstHistory = calls.map(({ output }) => output.choices[0].message.reasoning_content);
     if (deepseek) {
-      assert.ok(calls.every(({ input }) => input.reasoning_effort === "high" && input.max_tokens === 8192));
+      assert.ok(calls.every(({ input }) => input.reasoning_effort === "high"));
       assert.equal(calls[1].input.messages.find(({ role }) => role === "assistant").reasoning_content, firstHistory[0]);
       assert.ok(normal.filter(({ type }) => type === "model.start").every(({ reasoning }) => reasoning.id === "high"));
     } else {
-      assert.ok(calls.every(({ input }) => !("reasoning_effort" in input) && input.max_completion_tokens === 2048));
+      assert.ok(calls.every(({ input }) => !("reasoning_effort" in input) &&
+        !("max_tokens" in input) && !("max_completion_tokens" in input)));
     }
     checkTrace(normal, calls.splice(0));
     const tool = normal.find(({ type }) => type === "tool.start");
@@ -910,7 +626,7 @@ async function main() {
     });
     assert.equal(continued[0].conversationId, normal[0].conversationId);
     assert.deepEqual(
-      calls[0].input.messages.filter(({ role }) => role === "user").map(({ content }) => content),
+      calls[0].input.messages.filter(({ role }) => role === "user").map(({ content }) => content.split("\n\n本轮工作台状态\n")[0]),
       [prompts.success, prompts.followUp],
     );
     if (deepseek) {
@@ -929,7 +645,7 @@ async function main() {
 
     let sawPendingTimeout = false;
     const degraded = await readProbe(origin, cookie, { message: prompts.degraded }, (event) => {
-      if (event.type === "tool.start" && event.name === "search_web") {
+      if (event.type === "tool.start" && event.name === "search_zhihu" && event.callId === "call-timeout") {
         assert.equal(calls.length, 2, "New tool call should arrive before the final model call");
         sawPendingTimeout = true;
       }
@@ -938,7 +654,7 @@ async function main() {
     checkTrace(degraded, calls.splice(0));
     const tools = degraded.filter(({ type }) => type === "tool.start");
     assert.deepEqual(tools.map(({ name, input }) => [name, input.query]), [
-      ["search_zhihu", "自习室预约空结果"], ["search_web", "自习室预约超时"],
+      ["search_zhihu", "自习室预约空结果"], ["search_zhihu", "自习室预约超时"],
     ]);
     const [empty, failed] = degraded.filter(({ type }) => type === "tool.finish");
     assert.equal(empty.id, tools[0].id);
@@ -956,11 +672,11 @@ async function main() {
     console.log("PASS  同一轮两批共 17 次搜索均成功，搜索工具持续可用");
 
     if (deepseek) {
-      for (const [reasoningLevel, effort, tokens] of [["off", "none", 2048], ["low", "low", 8192], [undefined, "high", 8192]]) {
+      for (const [reasoningLevel, effort] of [["off", "none"], ["low", "low"], [undefined, "high"]]) {
         const events = await readProbe(origin, otherCookie, { message: prompts.followUp, reasoningLevel });
         assert.equal(calls[0].input.reasoning_effort, effort);
         assert.equal("reasoning_effort" in calls[0].input, effort !== undefined);
-        assert.equal(calls[0].input.max_tokens, tokens);
+        assert.ok(!("max_tokens" in calls[0].input) && !("max_completion_tokens" in calls[0].input));
         assert.equal(events.find(({ type }) => type === "model.start").reasoning.id, reasoningLevel ?? "high");
         checkTrace(events, calls.splice(0));
       }
@@ -974,25 +690,16 @@ async function main() {
       checkTrace(events, calls.splice(0));
       console.log("PASS  模型达到长度上限时保留结束原因和响应");
 
-      const recovered = await readProbe(origin, otherCookie, { message: prompts.rawCanvasCall });
-      assert.equal(calls.length, 2);
-      assert.deepEqual(recovered.find(({ type }) => type === "model.finish").output, calls[0].output);
-      const tool = recovered.find(({ type }) => type === "tool.start");
-      const [assistantRequest, toolResponse] = calls[1].input.messages.slice(-2);
-      assert.equal(tool.name, "edit_canvas");
-      assert.equal(assistantRequest.content, null);
-      assert.equal(assistantRequest.tool_calls[0].id, tool.callId);
-      assert.equal(toolResponse.tool_call_id, tool.callId);
-      assert.equal(recovered.find(({ type }) => type === "canvas.update").canvas.nodes[0].id, "recovered");
-      calls.splice(0);
-
-      const retried = await readProbe(origin, otherCookie, { message: prompts.partialCanvasCall });
+      const retried = await readProbe(origin, otherCookie, { message: prompts.rawToolCall, reasoningLevel: "high" });
       assert.equal(calls.length, 3);
       assert.equal(retried.find(({ type }) => type === "model.finish").error.code, "llm_tool_format");
       assert.equal(retried.filter(({ type }) => type === "tool.start").length, 1);
-      assert.equal(retried.find(({ type }) => type === "canvas.update").canvas.nodes[0].id, "recovered");
+      assert.equal(retried.at(-1).type, "run.end");
+      assert.equal(calls[1].input.messages.at(-1).content.includes("上条回复中的工具调用未被处理"), true);
+      const retriedDetail = await (await request(origin, `/api/conversations?id=${retried[0].conversationId}`, otherCookie)).json();
+      assert.equal(retriedDetail.conversation.experiences.questions.length, questions.length);
       checkTrace(retried, calls.splice(0));
-      console.log("PASS  正文中的完整导图调用可恢复，截断的调用可重试");
+      console.log("PASS  正文里的工具调用被拒绝后自动纠正重试，画布只保留正式写入");
     }
 
     if (multi) {
@@ -1011,7 +718,7 @@ async function main() {
       });
       assert.equal(calls.length, 2);
       assert.ok(calls.every(({ input }) => input.model === "spark-x2.6" && input.thinking.type === "auto"
-        && input.max_completion_tokens === 8192 && !("reasoning_effort" in input)));
+        && !("max_completion_tokens" in input) && !("reasoning_effort" in input)));
       const prior = calls[0].input.messages.slice(1, -1);
       assert.deepEqual(prior.map(({ role }) => role), ["user", "assistant", "user", "assistant"]);
       assert.ok(prior.every((message) => !("reasoning_content" in message) && !("tool_calls" in message)));
@@ -1030,15 +737,18 @@ async function main() {
       await checkStreaming(origin, extraCookie, calls);
     }
 
-    const researchCookie = await signIn(origin, research);
-    await checkResearch(origin, researchCookie, otherCookie, calls);
-    const stopCookie = await signIn(origin, stop);
-    await checkStop(origin, stopCookie, otherCookie, calls);
-
-    if (process.argv.includes("--serve")) {
-      console.log(`模拟演示地址 ${origin}，临时登录 key ${account.key}`);
-      await once(process, "SIGINT");
-    }
+    await verifyDeletion({ origin, cookie: await signIn(origin, deletion), otherCookie, post, request, readEvents, calls,
+      initialize: (id) => cli(dir, ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--command",
+        `INSERT INTO conversations (id, owner, title, updated_at, active_run, lease_until) VALUES ('${id}', '${deletion.id}', 'Initializing', ${Date.now()}, '${randomUUID()}', ${Date.now() + 240000})`]),
+    });
+    await verifyRecovery({ origin, cookie: await signIn(origin, recovery), calls, post, request, readEvents, readProbeStream, multi, restart,
+      shortenLease: (id) => cli(dir, ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--command",
+        `UPDATE conversations SET lease_until = (CAST(strftime('%s','now') AS INTEGER) + 5) * 1000 WHERE id = '${id}'`]),
+      expire: (id) => cli(dir, ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--command",
+        `UPDATE conversations SET lease_until = 1 WHERE id = '${id}'`]),
+    });
+    await checkStop(origin, await signIn(origin, stop), otherCookie, calls);
+    await checkAccountRecovery({ origin, account, other, cookie, restart, dir, state });
   } finally {
     await stopApp(app);
     mock.closeAllConnections();

@@ -4,7 +4,6 @@ import "./styles/tokens.css";
 import "./styles/entry.css";
 import "./styles/workbench.css";
 import "./styles/canvas.css";
-import "./styles/simulation.css";
 import "./styles/experiences.css";
 
 export const metadata: Metadata = {

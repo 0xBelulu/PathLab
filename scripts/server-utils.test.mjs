@@ -317,8 +317,6 @@ test("model profiles emit provider-specific request options and error mapping", 
   assert.deepEqual(deepseek.requestOptions("off"), { reasoning_effort: "none" });
   assert.deepEqual(deepseek.requestOptions("high"), { reasoning_effort: "high" });
   assert.deepEqual(deepseek.requestOptions(undefined), {});
-  assert.equal(deepseek.maxProbeTokens("off"), 2048);
-  assert.equal(deepseek.maxProbeTokens("high"), 8192);
   assert.equal(deepseek.streamProbe, true);
 
   const spark = configuredProfile("spark");

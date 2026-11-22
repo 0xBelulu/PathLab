@@ -6,12 +6,12 @@ import {
   type CanvasAction, type CanvasContinuation, type CanvasExperiment, type CanvasQuestion, type QuestionDraft,
 } from "@/lib/canvas-interactions";
 import { Icon } from "./icons";
-import { QuestionsForm } from "./research-workspace";
+import { QuestionsForm } from "./workspace-shared";
 
 export type CanvasInteractionProps = { disabled: boolean; submitting: boolean; error: string; onSubmit: (action: CanvasAction) => void };
 
-export function CanvasQuestionCard({ question, draft, onDraftChange, disabled, submitting, error, onSubmit, onSkip }: CanvasInteractionProps & {
-  question: CanvasQuestion; draft?: QuestionDraft; onDraftChange?: (draft: QuestionDraft) => void; onSkip?: () => void;
+export function CanvasQuestionCard({ question, draft, onDraftChange, disabled, submitting, error, onSubmit }: CanvasInteractionProps & {
+  question: CanvasQuestion; draft?: QuestionDraft; onDraftChange?: (draft: QuestionDraft) => void;
 }) {
   const { id, version, answer } = question;
   return <section className="canvas-exhibit canvas-question" id={"canvas-question-" + id}
@@ -23,9 +23,9 @@ export function CanvasQuestionCard({ question, draft, onDraftChange, disabled, s
         <p className="canvas-saved-answer">{formatQuestionAnswer(answer)}</p>
       </div>
     </> : <>
-      <span className="canvas-exhibit-caption"><Icon name="question" size={14} />{onSkip ? "等你回答后继续" : "留给你的问题"}</span>
-      <QuestionsForm key={version} canvas pending={{ id, questions: [question] }} error={error} draft={draft} onDraftChange={onDraftChange}
-        submitting={submitting} disabled={disabled} onSkip={onSkip}
+      <span className="canvas-exhibit-caption"><Icon name="question" size={14} />留给你的问题</span>
+      <QuestionsForm key={version} pending={{ id, questions: [question] }} error={error} draft={draft} onDraftChange={onDraftChange}
+        submitting={submitting} disabled={disabled}
         onAnswer={(answers) => onSubmit({ type: "answer", id, version, answer: answers[id] })} />
     </>}
   </section>;

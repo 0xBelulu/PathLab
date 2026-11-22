@@ -1,14 +1,10 @@
 import type { ModelSelection, ReasoningOption } from "@/lib/model-options";
 import type { ConversationDetail, ConversationSummary } from "@/lib/probe-events";
-import {
-  defaultResearchTitle, emptyCanvas, type PendingQuestions, type QuestionAnswers,
-  type ResearchCanvas, type ResearchSource,
-} from "@/lib/research-document";
+import { newExplorationTitle, type ExperienceCollection } from "@/lib/experiences";
+import type { ResearchSource } from "@/lib/search-types";
 import { ApiError } from "../http";
-import { newSimulation, snapshot, type Simulation } from "./simulation";
 import { newExperiences } from "./experiences";
 import { withHistoricalModelCost } from "./model-cost";
-import { newExplorationTitle, type ExperienceCollection } from "@/lib/experiences";
 
 export type ToolCall = {
   id: string;
@@ -27,12 +23,10 @@ export type ActiveRun = Turn & {
   userTextLength?: number;
   modelCalls: number;
   elapsedMs?: number;
-  focusNodeId?: string;
   offeredContinuationId?: string;
   // 工作台状态改为接缝注入后，新运行在请求组装时现拼画布状态；旧档等待中的运行没有该标记，沿用已烘焙的后缀。
   seamWorkbench?: true;
-  toolBatch?: { modelId: string; results: ModelMessage[]; index: number; userMessages?: string[] };
-  waiting?: { pending: PendingQuestions; callId: string; startedAt: number; answers?: QuestionAnswers; message?: string };
+  toolBatch?: { modelId: string; results: ModelMessage[]; index: number };
 };
 
 export type Conversation = {
@@ -44,30 +38,26 @@ export type Conversation = {
   busy: boolean;
   turns: Turn[];
   history: ConversationDetail["turns"];
-  canvas: ResearchCanvas;
-  simulation?: Simulation;
-  experiences?: ExperienceCollection;
+  experiences: ExperienceCollection;
   modelSelection?: ModelSelection;
   sources: Map<string, ResearchSource>;
   run?: ActiveRun;
 };
 
 export function assertIdle(conversation: Conversation) {
-  if (conversation.busy) throw new ApiError(409, "conversation_busy", "这条研究正在运行。");
+  if (conversation.busy) throw new ApiError(409, "conversation_busy", "这条探索正在运行。");
 }
 
-export function createConversation(session: string, id: string, idea: string, mode?: "simulation" | "experiences"): Conversation {
+export function createConversation(session: string, id: string, idea: string): Conversation {
   return {
-    id, session, updatedAt: Date.now(), revision: 0, title: mode === "experiences" ? "" : defaultResearchTitle(idea), busy: false,
-    turns: [], history: [], canvas: emptyCanvas(idea), sources: new Map(),
-    ...(mode === "simulation" && { simulation: newSimulation(idea) }),
-    ...(mode === "experiences" && { experiences: newExperiences(idea) }),
+    id, session, updatedAt: Date.now(), revision: 0, title: "", busy: false,
+    turns: [], history: [], experiences: newExperiences(idea), sources: new Map(),
   };
 }
 
 export function summarize(conversation: Conversation): ConversationSummary {
-  const { id, title, updatedAt, revision, busy, run } = conversation;
-  return { id, title: title || newExplorationTitle, updatedAt, revision, status: busy ? "running" : run?.waiting ? "waiting" : "ready" };
+  const { id, title, updatedAt, revision, busy } = conversation;
+  return { id, title: title || newExplorationTitle, updatedAt, revision, status: busy ? "running" : "ready" };
 }
 
 export function conversationDetail(conversation: Conversation, activeRunId?: string): ConversationDetail {
@@ -84,11 +74,10 @@ export function conversationDetail(conversation: Conversation, activeRunId?: str
     }
   }
   return {
-    ...summarize(conversation), canvas: conversation.canvas,
+    ...summarize(conversation),
+    experiences: conversation.experiences,
     turns: history.map(({ message, events }) => ({ message, events: events.map(withHistoricalModelCost) })),
     modelSelection: selection,
     activeRunId,
-    ...(conversation.simulation && { simulation: snapshot(conversation.simulation) }),
-    ...(conversation.experiences && { experiences: conversation.experiences }),
   };
 }

@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { QuestionAnswers, UserQuestion } from "@/lib/research-document";
+import type { QuestionAnswers, UserQuestion } from "@/lib/canvas-interactions";
 import { ApiError, asRecord, requiredText } from "../http";
-import { editCanvasTool, readCanvasTool, rewriteCanvasTool, stableIdParameter } from "./canvas";
 
 export const searchTools = [
   { name: "search_zhihu", description: "在知乎站内搜索问题、回答和文章，寻找真实经历和有来由的分歧。结果的 ref 可用来引用。"},
@@ -18,44 +17,6 @@ export const searchTools = [
     },
   },
 }));
-
-export const researchTools = [
-  readCanvasTool,
-  editCanvasTool,
-  rewriteCanvasTool,
-  {
-    type: "function" as const,
-    function: {
-      name: "ask_user_questions",
-      description: "暂停研究并等待用户回答会实质改变后续研究的问题，建议一次 1–3 个。允许部分作答或跳过，答案 null 表示暂未回答。收到工具返回的答案和补充消息后继续研究。",
-      parameters: {
-        type: "object",
-        properties: {
-          nodeId: { ...stableIdParameter, description: "问题关联的现有节点 ID。可用 root，省略时优先使用当前焦点。" },
-          questions: {
-            type: "array", minItems: 1,
-            items: {
-              type: "object",
-              properties: {
-                id: { ...stableIdParameter, description: "稳定的问题 ID，可省略由系统生成。" },
-                question: { type: "string", description: "让用户能直接作答的问题，建议 300 字以内。" },
-                type: { type: "string", enum: ["single_choice", "multiple_choice", "text"] },
-                options: {
-                  type: "array", items: { type: "string" },
-                  description: "单选和多选建议提供 2–6 个不同的选项，每个尽量控制在 120 字以内。文本题可省略此字段。",
-                },
-              },
-              required: ["question"],
-              additionalProperties: false,
-            },
-          },
-        },
-        required: ["questions"],
-        additionalProperties: false,
-      },
-    },
-  },
-];
 
 export function parseQuestions(input: Record<string, unknown> | undefined): UserQuestion[] {
   if (!Array.isArray(input?.questions) || !input.questions.length) {

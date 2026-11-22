@@ -1,7 +1,6 @@
 import type { CardDraftProgress, ContextBytes, ModelStreamEvent, ProbeError } from "@/lib/probe-events";
 import type { ReasoningOption } from "@/lib/model-options";
 import type { ModelCost, ModelUsage, PromptCache } from "@/lib/model-usage";
-import type { UserQuestion } from "@/lib/research-document";
 
 type CallTrace = {
   id: string;
@@ -75,7 +74,6 @@ export type ToolCall = CallTrace & {
   kind: "tool";
   modelId: string;
   callId: string;
-  questions?: UserQuestion[];
 };
 
 export type Call = ModelCall | ToolCall;
@@ -103,19 +101,9 @@ export function modelThought(call: ModelCall) {
 }
 
 export function toolLabel(call: ToolCall) {
-  if (call.name === "ask_user_questions") return "确认问题";
-  if (call.name === "ask_canvas_question") return "在画布提问";
-  if (call.name === "start_simulation") return "开始预演";
-  if (call.name === "update_context") return "更新预演笔记";
-  if (call.name === "read_path") return "读取一条路径";
   if (call.name === "read_experiences") return "读取画布";
   if (call.name === "edit_experiences") return record(call.input)?.writeMode === "preview" ? "试运行画布编辑" : "整理画布";
   if (call.name === "offer_continuation") return "留下继续邀请";
-  if (call.name === "read_canvas") return "读取导图";
-  if (call.name === "edit_canvas") return "编辑导图";
-  if (call.name === "rewrite_canvas") return "重写导图";
-  if (call.name === "upsert_document_block") return "更新文档";
-  if (call.name === "remove_document_block") return "移除文档区块";
   const scope = record(call.input)?.scope ?? record(call.output)?.scope;
   if (scope === "web" || /(?:web|global)/i.test(call.name)) return "全网搜索";
   if (scope === "zhihu" || /zhihu/i.test(call.name)) return "知乎站内搜索";
@@ -144,7 +132,6 @@ export function elapsedLabel(ms: number) {
 
 export function statusText(call: Call, ended: boolean) {
   if (call.error) return call.error.code.includes("timeout") ? "超时" : "失败";
-  if (call.kind === "tool" && call.questions && !ended && call.durationMs === undefined) return "等待回答";
   if (call.durationMs === undefined) return ended ? "中断" : "进行中";
   const output = call.kind === "tool" ? record(call.output) : undefined;
   if (output?.outcome === "preview") return output.valid ? "校验通过" : "校验有提示";

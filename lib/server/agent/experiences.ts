@@ -199,7 +199,6 @@ function parseExperience(conversation: Conversation, value: Record<string, unkno
 
 export function callExperienceTool(name: string, conversation: Conversation, input?: Record<string, unknown>, run?: ActiveRun) {
   const collection = conversation.experiences;
-  if (!collection) throw new ApiError(400, "experiences_missing", "当前研究不是人物经历模式。");
   if (name === "offer_continuation") return offerContinuation(collection, input ?? {}, run);
   if (name === "read_experiences") {
     if (input?.ids === undefined) return experienceOutline(collection, conversation.title);
@@ -220,11 +219,6 @@ export function callExperienceTool(name: string, conversation: Conversation, inp
     return { revision: collection.revision, items, ...(questions.length && { questions }), ...(experiments.length && { experiments }),
       ...(thoughts.length && { thoughts }), ...(continuations.length && { continuations }),
       missing: input.ids.filter((id) => !found.has(id)) };
-  }
-  // Saved runs can resume a tool batch from before questions joined the edit tool.
-  if (name === "ask_canvas_question") {
-    const { changes } = editExperiences(conversation, collection, { questions: [input] }, true);
-    return { questionId: changes[0].id, question: changes[0].label };
   }
   if (name !== "edit_experiences") throw new ApiError(400, "unknown_tool", "模型请求了未注册的经历工具。");
   const writeMode = input?.writeMode;
@@ -251,7 +245,7 @@ export function callExperienceTool(name: string, conversation: Conversation, inp
   };
 }
 
-function editExperiences(conversation: Conversation, collection: ExperienceCollection, input?: Record<string, unknown>, legacyQuestion = false) {
+function editExperiences(conversation: Conversation, collection: ExperienceCollection, input?: Record<string, unknown>) {
   const warnings: string[] = [], added: string[] = [], updated: string[] = [], removed: string[] = [];
   const changes: ExperienceChange[] = [];
   const layoutAliases = new Map<ExperienceBlockRef, ExperienceBlockRef>();
@@ -397,7 +391,6 @@ function editExperiences(conversation: Conversation, collection: ExperienceColle
       changes.push({ kind: "question", operation, status: "success", id: question.id, label: question.question,
         ...(changed && { fields: changed }) });
     } catch (error) {
-      if (legacyQuestion) throw error;
       skip({ kind: "question", operation, label: text(value?.question) || existing?.question || "问题",
         ...(existing && { id: existing.id }) }, error);
     }

@@ -1,8 +1,6 @@
 import type { CanvasSubmission } from "./canvas-interactions";
 import type { ModelSelection, ReasoningOption } from "./model-options";
-import type { SimulationView } from "./simulation";
 import type { ExperienceCollection, ExperienceDraftPath } from "./experiences";
-import type { PendingQuestions, ResearchCanvas } from "./research-document";
 import type { ModelCost, PromptCache } from "./model-usage";
 
 export type ProbeError = { code: string; message: string };
@@ -43,7 +41,6 @@ export type ModelStreamEvent = {
     | { kind: "reasoning"; text: string }
     | { kind: "phase"; phase: "answer" | "tool_arguments" | "finishing" }
     | { kind: "card_progress"; index: number; progress: CardDraftProgress; paths?: ExperienceDraftPath[] }
-    | { kind: "question_draft"; index: number }
     | { kind: "continuation_draft"; index: number };
 };
 
@@ -55,10 +52,7 @@ export type ProbeEvent =
   | ModelStreamEvent
   | { type: "tool.start"; id: string; modelId: string; callId: string; name: string; input: unknown }
   | { type: "tool.finish"; id: string; output?: unknown; error?: ProbeError; durationMs: number }
-  | { type: "canvas.update"; canvas: ResearchCanvas }
-  | { type: "simulation.update"; simulation: SimulationView }
   | { type: "experiences.update"; experiences: ExperienceCollection; conversation?: ConversationSummary }
-  | ({ type: "run.waiting"; elapsedMs?: number } & PendingQuestions)
   | { type: "run.end"; elapsedMs?: number }
   | { type: "run.stopped"; elapsedMs?: number }
   | { type: "run.error"; error: ProbeError; elapsedMs?: number };
@@ -68,12 +62,10 @@ export type ConversationSummary = {
   title: string;
   updatedAt: number;
   revision: number;
-  status: "ready" | "running" | "waiting";
+  status: "ready" | "running";
 };
 
 export type ConversationDetail = ConversationSummary & {
-  canvas: ResearchCanvas;
-  simulation?: SimulationView;
   experiences?: ExperienceCollection;
   modelSelection?: ModelSelection;
   activeRunId?: string;

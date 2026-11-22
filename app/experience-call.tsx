@@ -19,9 +19,6 @@ function list(value: unknown): unknown[] { return Array.isArray(value) ? value :
 
 export function writtenCanvasQuestions(call: ToolCall) {
   const output = record(call.output);
-  if (call.name === "ask_canvas_question" && typeof output?.question === "string") {
-    return [{ key: call.id, canvasId: undefined, question: output.question }];
-  }
   if (call.name !== "edit_experiences") return [];
   const questions = new Map<string, string>();
   for (const raw of list(output?.changes)) {

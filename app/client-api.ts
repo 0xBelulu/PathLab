@@ -63,7 +63,7 @@ export class ProbeRequestError extends Error {
 }
 
 export function isRunTerminal(event: ProbeEvent) {
-  return event.type === "run.end" || event.type === "run.error" || event.type === "run.waiting" || event.type === "run.stopped";
+  return event.type === "run.end" || event.type === "run.error" || event.type === "run.stopped";
 }
 
 export async function readProbe(

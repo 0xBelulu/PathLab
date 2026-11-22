@@ -3,16 +3,13 @@ import { json } from "@/lib/server/http";
 import * as conversations from "@/lib/server/routes/conversations";
 import * as llm from "@/lib/server/routes/llm";
 import * as probe from "@/lib/server/routes/probe";
-import * as expand from "@/lib/server/routes/expand";
-import * as compare from "@/lib/server/routes/compare";
 import * as search from "@/lib/server/routes/search";
 import * as session from "@/lib/server/routes/session";
 
 type Handler = (request: Request, waitUntil?: (task: Promise<void>) => void) => Promise<Response>;
 const routes = new Map<string, Record<string, Handler>>([
   ["/api/session", session], ["/api/conversations", conversations],
-  ["/api/probe", probe], ["/api/probe/expand", expand], ["/api/probe/compare", compare],
-  ["/api/llm", llm], ["/api/search", search],
+  ["/api/probe", probe], ["/api/llm", llm], ["/api/search", search],
 ]);
 
 export function onRequest({ request, env, waitUntil }: {

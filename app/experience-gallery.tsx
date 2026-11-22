@@ -7,7 +7,7 @@ import type { CanvasQuestion, QuestionDraft } from "@/lib/canvas-interactions";
 import type { CanvasDraft } from "./call-utils";
 import { CanvasContinuationCard, CanvasExperimentCard, CanvasQuestionCard, type CanvasInteractionProps } from "./canvas-interactions";
 import { CanvasThoughtCard } from "./canvas-thought";
-import { safeLink } from "./research-workspace";
+import { safeLink } from "./workspace-shared";
 import { Icon, type IconName } from "./icons";
 
 export function experienceAvatar(sourceRef: string, gender?: ExperienceGender) {
@@ -381,14 +381,14 @@ function CanvasWaiting({ activity, paused, frozen }: {
 }
 
 export function ExperienceGallery({
-  title, collection, draftPaths, draftFallbacks, draftedTitles, snapshot, paused, activity, failed, canInteract, waitingQuestion, questionJump, activeInteraction, interactionError, submitting, onSubmit, onSkip,
+  title, collection, draftPaths, draftFallbacks, draftedTitles, snapshot, paused, activity, failed, canInteract, activeInteraction, interactionError, submitting, onSubmit,
   questionDraft, onQuestionDraft,
 }: {
   title: string; collection: ExperienceCollection; activity?: string; failed: boolean; canInteract: boolean;
   draftPaths?: ExperienceDraftPath[]; draftedTitles?: Record<string, string>; snapshot?: boolean; paused?: boolean;
   draftFallbacks?: CanvasDraft[];
-  waitingQuestion?: string; questionJump: number; activeInteraction?: string; interactionError: string; submitting: boolean;
-  onSubmit: CanvasInteractionProps["onSubmit"]; onSkip: () => void;
+  activeInteraction?: string; interactionError: string; submitting: boolean;
+  onSubmit: CanvasInteractionProps["onSubmit"];
   questionDraft?: (question: CanvasQuestion) => QuestionDraft;
   onQuestionDraft?: (question: CanvasQuestion, draft: QuestionDraft) => void;
 }) {
@@ -408,7 +408,6 @@ export function ExperienceGallery({
   const person = collection.items.find((item) => item.id === personId && item.groupId === group?.id);
   const page = person ? "person-" + person.id : group ? "category-" + group.id : "categories";
   const lastPage = useRef(page);
-  const lastQuestionJump = useRef(questionJump);
 
   useLayoutEffect(() => {
     if (lastPage.current === page) return;
@@ -421,20 +420,9 @@ export function ExperienceGallery({
     returnFocus.current = undefined;
   }, [page]);
 
-  useLayoutEffect(() => {
-    if (!waitingQuestion || questionJump === lastQuestionJump.current) return;
-    if (page !== "categories") {
-      setPersonId(undefined);
-      setGroupId(undefined);
-      return;
-    }
-    lastQuestionJump.current = questionJump;
-    document.getElementById("canvas-question-" + waitingQuestion)?.focus();
-  }, [page, questionJump, waitingQuestion]);
-
   function interactionProps(id: string): CanvasInteractionProps {
     return {
-      disabled: !canInteract || Boolean(waitingQuestion && waitingQuestion !== id),
+      disabled: !canInteract,
       submitting: submitting && activeInteraction === id, error: activeInteraction === id ? interactionError : "", onSubmit,
     };
   }
@@ -448,8 +436,7 @@ export function ExperienceGallery({
     const ref = `question:${question.id}` as const;
     blocks.set(ref, <CanvasQuestionCard key={ref} question={question} {...interactionProps(question.id)}
       draft={questionDraft?.(question)}
-      onDraftChange={onQuestionDraft ? (draft) => onQuestionDraft(question, draft) : undefined}
-      onSkip={waitingQuestion === question.id ? onSkip : undefined} />);
+      onDraftChange={onQuestionDraft ? (draft) => onQuestionDraft(question, draft) : undefined} />);
   }
   groups.forEach((category, index) => {
     const ref = `path:${category.id}` as const;

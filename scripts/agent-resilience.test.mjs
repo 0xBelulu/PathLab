@@ -12,17 +12,13 @@ const { CardDraftTracker } = require("../lib/card-draft-progress.ts");
 const { modelStream } = require("../lib/server/agent/model-stream.ts");
 const { recordProbe } = require("../lib/server/agent/probe-recording.ts");
 const { replayPlayer, replayTimeline } = require("../app/replay-player.ts");
-const { callSimulationTool, newSimulation, parseScene, snapshot } = require("../lib/server/agent/simulation.ts");
 const { parseQuestions, validateQuestionAnswers } = require("../lib/server/agent/tools.ts");
 const { createConversation } = require("../lib/server/agent/conversations.ts");
 const { callExperienceTool, experienceContext } = require("../lib/server/agent/experiences.ts");
 const { resolveCanvasAction } = require("../lib/server/agent/canvas-interactions.ts");
 const { registerSources } = require("../lib/server/agent/sources.ts");
-const { expandChoice, compareExperience } = require("../lib/server/agent/simulation-jobs.ts");
 const { callModel, runProbe } = require("../lib/server/agent/run.ts");
-const { QuestionsForm } = require("../app/research-workspace.tsx");
-const { ExperiencePanel } = require("../app/simulation-workspace.tsx");
-const { HistoryPanel } = require("../app/research-workspace.tsx");
+const { HistoryPanel, QuestionsForm } = require("../app/workspace-shared.tsx");
 const { api, readProbe } = require("../app/client-api.ts");
 const localHistory = require("../app/local-history.ts");
 const { Workbench, InlineCall, applyReplayStep } = require("../app/workbench.tsx");
@@ -40,10 +36,6 @@ const settings = {
   LLM_MODELS: "working", LLM_WORKING_API_KEY: "test-only-key", LLM_WORKING_MODEL: "fixture",
   LLM_WORKING_BASE_URL: "https://model.example/v1", ZHIHU_ACCESS_SECRET: "test-search-key",
 };
-const opening = { title: "开场", scene: "你打开一封邮件，准备作出决定。", profile: "已确认的情况", choices: [
-  { label: "先谈安排", preview: "接下来要确认见面时间。", query: "异地见面安排" },
-  { label: "推迟入职", preview: "招聘方等你提出日期。", query: "推迟入职" },
-] };
 const source = { id: "source", title: "相似经历", author: "作者", excerpt: "两个人轮流奔波。", url: "https://example.com/source" };
 const searchOutput = { Code: 0, Data: { Items: [{ Title: source.title, ContentText: source.excerpt, Url: source.url }] } };
 
@@ -181,18 +173,6 @@ test("seeking rebuilds earlier canvas placeholders from the frames before the pl
   assert.equal(kindsAt(7), undefined, "画布快照推进后由真实卡片接替");
 });
 
-function completion(content, toolCalls) {
-  return Response.json({ choices: [{ finish_reason: toolCalls ? "tool_calls" : "stop", message: {
-    role: "assistant", content, reasoning_content: "fixture reasoning", ...(toolCalls && { tool_calls: toolCalls }),
-  } }] });
-}
-
-function simulationConversation() {
-  const conversation = createConversation("test-owner", crypto.randomUUID(), "用户原话", "simulation");
-  callSimulationTool("start_simulation", conversation.simulation, opening);
-  return conversation;
-}
-
 async function withFetch(fetch, callback, extra = {}) {
   const original = globalThis.fetch;
   globalThis.fetch = fetch;
@@ -201,7 +181,7 @@ async function withFetch(fetch, callback, extra = {}) {
 }
 
 test("experience cards bind actual sources, keep IDs and support partial CRUD and targeted reads", () => {
-  const conversation = createConversation("owner", crypto.randomUUID(), "外地工作", "experiences");
+  const conversation = createConversation("owner", crypto.randomUUID(), "外地工作");
   const excerpt = "真实来源里的经历。".repeat(500);
   const { items: [{ ref }] } = registerSources(conversation.sources, { scope: "zhihu", hasMore: false, items: [{
     id: "first", title: "作者亲历", summary: excerpt, url: "https://example.com/person", author: "来源作者",
@@ -247,7 +227,7 @@ test("experience cards bind actual sources, keep IDs and support partial CRUD an
 });
 
 test("one article can supply distinct people, a question and an experiment in one edit", () => {
-  const conversation = createConversation("owner", crypto.randomUUID(), "工作以后读研", "experiences");
+  const conversation = createConversation("owner", crypto.randomUUID(), "工作以后读研");
   const excerpt = "一位物流员工辞职跨考。另一位运营边工作边读非全。";
   const { items: [{ ref }] } = registerSources(conversation.sources, { scope: "zhihu", hasMore: false, items: [{
     id: "article", title: "工作后读研的两个人", summary: excerpt, url: "https://example.com/two-people",
@@ -346,7 +326,7 @@ test("Zhihu spaces upstream search starts while responses overlap", { timeout: 3
 });
 
 test("person labels and fact tags survive partial edits without overwriting the story or source", () => {
-  const conversation = createConversation("owner", crypto.randomUUID(), "工作与关系", "experiences");
+  const conversation = createConversation("owner", crypto.randomUUID(), "工作与关系");
   const { items: [{ ref }] } = registerSources(conversation.sources, { scope: "zhihu", hasMore: false, items: [{
     id: "person", title: "亲历来源", summary: "我去外地工作，每月回去见伴侣。", url: "https://example.com/card-tags", author: "原始作者昵称",
   }] });
@@ -373,7 +353,7 @@ test("person labels and fact tags survive partial edits without overwriting the 
 });
 
 test("reading nicknames and optional gender persist across edits, reads and source upserts", () => {
-  const conversation = createConversation("owner", crypto.randomUUID(), "读取昵称", "experiences");
+  const conversation = createConversation("owner", crypto.randomUUID(), "读取昵称");
   const { items: [{ ref }] } = registerSources(conversation.sources, { scope: "zhihu", hasMore: false, items: [{
     id: "nicknamed", title: "来源", summary: "当事人说自己是男性，每月往返两座城。", url: "https://example.com/nickname", author: "作者的原网名",
   }] });
@@ -498,7 +478,7 @@ test("card edits show named actions and confirmed outcomes instead of raw JSON",
 });
 
 test("ordinary cards keep the saved order and start a new section at an explicit break", () => {
-  const conversation = createConversation("owner", "layout", "怎么调整一周的安排？", "experiences");
+  const conversation = createConversation("owner", "layout", "怎么调整一周的安排？");
   const saved = callExperienceTool("edit_experiences", conversation, {
     questions: [
       { ref: "one", question: "周六能留几个小时？", type: "text" },
@@ -573,7 +553,7 @@ test("Thought has its own section between saved cards and streamed drafts", () =
 });
 
 test("Thought validation identifies the card, branch and field to fix", () => {
-  const conversation = createConversation("owner", "thought-validation", "怎么安排休息？", "experiences");
+  const conversation = createConversation("owner", "thought-validation", "怎么安排休息？");
   const thought = { title: "怎么休息", intro: "先选一个想聊的方向。" };
   const leaf = { id: "rest", label: "留一点空档" };
   const cases = [
@@ -599,7 +579,7 @@ test("Thought validation identifies the card, branch and field to fix", () => {
 });
 
 test("canvas edit checks leave the title and cards untouched until an atomic batch passes", () => {
-  const conversation = createConversation("owner", "edit-checks", "怎么安排休息？", "experiences");
+  const conversation = createConversation("owner", "edit-checks", "怎么安排休息？");
   const input = {
     title: "周末怎么休息",
     questions: [{ ref: "shift", type: "text", question: "周末哪天有空？" }],
@@ -646,7 +626,7 @@ test("canvas edit checks leave the title and cards untouched until an atomic bat
 });
 
 test("short canvas edits preserve existing question options and Thought branches", () => {
-  const conversation = createConversation("owner", "short-edits", "怎么安排休息？", "experiences");
+  const conversation = createConversation("owner", "short-edits", "怎么安排休息？");
   const edit = (fields) => callExperienceTool("edit_experiences", conversation, fields);
   const collection = conversation.experiences;
   const branches = [{ id: "quiet", label: "安静休息", question: "哪里适合待一会儿？" }];
@@ -682,8 +662,6 @@ test("conversation shows successful question writes and reads archived question 
     { ...question, id: "unchanged", operation: "update", fields: [], label: "重复的题" },
   ] } };
   assert.deepEqual(writtenCanvasQuestions(call), [{ key: "edit/saved", canvasId: "saved", question: "准备哪天出发？" }]);
-  assert.deepEqual(writtenCanvasQuestions({ id: "older", name: "ask_canvas_question", output: { question: "原先存的题" } }),
-    [{ key: "older", canvasId: undefined, question: "原先存的题" }]);
 });
 
 test("shared question drafts compose the same answers for canvas and conversation", () => {
@@ -789,29 +767,6 @@ test("model rows keep thoughts and errors while the separate draft area describe
   assert.match(failure, /模型请求超时/);
 });
 
-test("a usable scene survives missing fields, duplicate actions and long confirmed facts", () => {
-  const simulation = newSimulation("原始条件");
-  const profile = "已确认的事实。".repeat(130);
-  const result = callSimulationTool("start_simulation", simulation, { scene: opening.scene, profile, choices: [
-    { label: "先谈安排" }, null, { label: "先谈安排！", preview: "重复行动" },
-    { label: "推迟入职", preview: "同一个难题。", query: "推迟入职" },
-    { label: "留在本地", preview: "同一个难题。", query: "本地工作" },
-  ] });
-  const root = simulation.nodes.get("root");
-  assert.equal(root.choices.length, 3);
-  assert.equal(root.choices[0].query, "先谈安排");
-  assert.equal(root.choices[0].preview, "");
-  assert.equal(snapshot(simulation).profile, profile);
-  assert.ok(result.warnings.length);
-  assert.equal(result.profile, profile);
-  assert.equal(result.choices[0].preview, "");
-  callSimulationTool("update_context", simulation, { scope: "global", audience: "both", text: profile + "还有一条。" });
-  assert.equal(snapshot(simulation).profile, profile + "还有一条。");
-  const empty = newSimulation("原话");
-  assert.throws(() => callSimulationTool("start_simulation", empty, { scene: opening.scene, choices: [null, {}] }), { code: "invalid_choices" });
-  assert.equal(empty.nodes.size, 0);
-});
-
 test("question normalization keeps usable questions and lets users answer partially or skip", () => {
   const questions = parseQuestions({ questions: [
     { id: "q", question: "已知什么？", type: "text", options: [] },
@@ -902,10 +857,6 @@ test("live model events publish the first thought and phases immediately and bat
   assert.equal(drafts[1].progress.people, 1);
   assert.equal(drafts[1].progress.field, "summary");
   assert.deepEqual(drafts[1].paths, [{ index: 0, title: "同城重新找", people: [{ index: 0, sourceRef: "src", nickname: "小禾", complete: true }] }]);
-  const beforeQuestion = events.length;
-  tool(2, "", "ask_canvas_question");
-  tool(2, '{"question":"这个条件', "ask_canvas_question");
-  assert.deepEqual(events.slice(beforeQuestion).map(({ update }) => update), [{ kind: "question_draft", index: 2 }]);
   const beforeContinuation = events.length;
   tool(3, '{"invitation":"要不要', "offer_continuation");
   assert.deepEqual(events.slice(beforeContinuation).map(({ update }) => update), [{ kind: "continuation_draft", index: 3 }]);
@@ -940,138 +891,6 @@ test("a malformed Zhihu item does not discard valid items later in the list", as
   });
 });
 
-test("branch generation repairs once, preserves reasoning and commits a single scene", async () => {
-  let calls = 0;
-  const conversation = simulationConversation();
-  const root = conversation.simulation.nodes.get("root");
-  await withFetch(async (url, init) => {
-    if (new URL(url).hostname === "developer.zhihu.com") return Response.json(searchOutput);
-    const input = JSON.parse(init.body);
-    calls++;
-    if (calls === 1) return completion('{"scene":');
-    assert.ok(input.messages.some(({ reasoning_content }) => reasoning_content === "fixture reasoning"));
-    assert.ok(input.messages.at(-1).content.includes("JSON"));
-    return completion("下面是场景。\n" + JSON.stringify(opening));
-  }, async () => {
-    const job = expandChoice(conversation, "root", root.choices[0].id, llmSettings());
-    await job.scene;
-    await job.done;
-    assert.equal(calls, 2);
-    assert.equal(conversation.simulation.nodes.size, 2);
-    assert.equal(conversation.simulation.traces.filter(({ role, error }) => role === "branch" && error).length, 1);
-  }, { LLM_WORKING_PROFILE: "deepseek" });
-});
-
-test("comparison repair merges valid portions and incomplete comparisons remain retryable", async () => {
-  const conversation = simulationConversation();
-  conversation.simulation.nodes.get("root").experiences.push(source);
-  let calls = 0;
-  await withFetch(async () => {
-    calls++;
-    return completion(JSON.stringify(calls === 1 ? { transferable: "轮流奔波。" } : { limit: "城市和预算不同。" }));
-  }, async () => {
-    await compareExperience(conversation, "root", source.id, llmSettings());
-    const comparison = snapshot(conversation.simulation).nodes[0].experiences[0].comparison;
-    assert.deepEqual(comparison, { transferable: "轮流奔波。", limit: "城市和预算不同。" });
-    await compareExperience(conversation, "root", source.id, llmSettings());
-    assert.equal(calls, 2);
-  });
-  conversation.simulation.comparisons.clear();
-  calls = 0;
-  await withFetch(async () => {
-    calls++;
-    return completion(JSON.stringify(calls <= 2 ? { transferable: "已生成的内容。" } : { limit: "完整限制。" }));
-  }, async () => {
-    await compareExperience(conversation, "root", source.id, llmSettings());
-    assert.equal(snapshot(conversation.simulation).nodes[0].experiences[0].comparison.incomplete, true);
-    await compareExperience(conversation, "root", source.id, llmSettings());
-    assert.equal(snapshot(conversation.simulation).nodes[0].experiences[0].comparison.incomplete, undefined);
-    assert.equal(snapshot(conversation.simulation).nodes[0].experiences[0].comparison.transferable, "已生成的内容。");
-    assert.equal(calls, 3);
-  });
-});
-
-test("context changes during a branch trigger regeneration against the latest notes", async () => {
-  const conversation = simulationConversation();
-  let calls = 0;
-  await withFetch(async (url, init) => {
-    if (new URL(url).hostname === "developer.zhihu.com") return Response.json(searchOutput);
-    calls++;
-    if (calls === 1) callSimulationTool("update_context", conversation.simulation, { scope: "global", audience: "both", text: "最新确认只能异地两个月。" });
-    else assert.ok(JSON.parse(init.body).messages[1].content.includes("最新确认只能异地两个月"));
-    return completion(JSON.stringify({ ...opening, scene: calls === 1 ? "旧条件" : "新条件" }));
-  }, async () => {
-    const job = expandChoice(conversation, "root", conversation.simulation.nodes.get("root").choices[0].id, llmSettings());
-    await job.scene;
-    await job.done;
-    assert.equal(calls, 2);
-    assert.equal([...conversation.simulation.nodes.values()][1].scene, "新条件");
-  });
-});
-
-test("stopping a branch suppresses automatic retries and prevents a scene commit", async () => {
-  const conversation = simulationConversation();
-  let stopped = false;
-  let calls = 0;
-  await withFetch(async (url) => {
-    if (new URL(url).hostname === "developer.zhihu.com") return Response.json(searchOutput);
-    calls++;
-    stopped = true;
-    return completion('{"scene":');
-  }, async () => {
-    const job = expandChoice(conversation, "root", conversation.simulation.nodes.get("root").choices[0].id, llmSettings(), undefined,
-      async () => { if (stopped) throw new ApiError(409, "operation_interrupted", "已停止"); });
-    await assert.rejects(job.scene, { code: "operation_interrupted" });
-    await job.done;
-    assert.equal(calls, 1);
-    assert.equal(conversation.simulation.nodes.size, 1);
-  });
-});
-
-test("an unreadable comparison retry still preserves the first valid portion", async () => {
-  const conversation = simulationConversation();
-  conversation.simulation.nodes.get("root").experiences.push(source);
-  let calls = 0;
-  await withFetch(async () => completion(++calls === 1 ? JSON.stringify({ transferable: "已经生成的做法。" }) : '{"broken":'), async () => {
-    await compareExperience(conversation, "root", source.id, llmSettings());
-    const comparison = snapshot(conversation.simulation).nodes[0].experiences[0].comparison;
-    assert.equal(comparison.transferable, "已经生成的做法。");
-    assert.equal(comparison.incomplete, true);
-    assert.equal(calls, 2);
-  });
-});
-
-test("a failed opening cannot finish with a misleading instruction to select a path", async () => {
-  const conversation = createConversation("owner", "new", "用户想开始", "simulation");
-  const run = { modelId: "working", modelCalls: 0, messages: [{ role: "user", content: "用户想开始" }] };
-  conversation.history.push({ message: "用户想开始", events: [] });
-  let calls = 0;
-  await withFetch(async () => {
-    calls++;
-    if (calls === 1) return completion("选择一条路吧。");
-    if (calls === 2) return completion(null, [{ id: "open", type: "function", function: { name: "start_simulation", arguments: JSON.stringify(opening) } }]);
-    return completion("现在可以选择了。");
-  }, async () => {
-    assert.equal(await runProbe(conversation, run, llmSettings(), () => {}, new AbortController().signal,
-      async () => {}, async () => {}, async () => {}), "done");
-    assert.equal(conversation.simulation.nodes.size, 1);
-    assert.equal(calls, 3);
-  });
-});
-
-test("question forms expose skipping and incomplete comparison panels retain generated text", () => {
-  const form = renderToStaticMarkup(React.createElement(QuestionsForm, { pending: { id: "q", questions: [
-    { id: "one", type: "text", question: "已知条件" }, { id: "two", type: "text", question: "未知条件" },
-  ] }, submitting: false, error: "", onAnswer() {} }));
-  assert.ok(form.includes("暂时跳过，继续"));
-  assert.ok(!form.includes("required="));
-  const panel = renderToStaticMarkup(React.createElement(ExperiencePanel, { experience: {
-    ...source, comparison: { transferable: "已保留的做法", limit: "", incomplete: true },
-  }, pending: false, onRetry() {} }));
-  assert.ok(panel.includes("已保留的做法"));
-  assert.ok(panel.includes("补全对比"));
-});
-
 test("model streams reset the idle timer on reasoning and tool arguments, but not keepalives", { timeout: 2000 }, async ({ mock }) => {
   mock.timers.enable({ apis: ["setTimeout"] });
   const encoder = new TextEncoder();
@@ -1085,7 +904,7 @@ test("model streams reset the idle timer on reasoning and tool arguments, but no
     const settings = llmSettings();
     settings.profile = { ...settings.profile, streamProbe: true, modelTimeoutMs: 60 };
     const start = () => callModel(settings, [{ role: "user", content: "找亲历" }], { modelCalls: 1 },
-      () => {}, new AbortController().signal, "experiences");
+      () => {}, new AbortController().signal);
     const advance = async (ms) => {
       mock.timers.tick(ms);
       await new Promise(setImmediate);
@@ -1119,7 +938,7 @@ test("model streams reset the idle timer on reasoning and tool arguments, but no
 });
 
 test("a terminal probe event finishes immediately even if the connection stays open", { timeout: 2000 }, async () => {
-  for (const type of ["run.waiting", "run.end", "run.stopped", "run.error"]) {
+  for (const type of ["run.end", "run.stopped", "run.error"]) {
     let canceled = false;
     const events = [];
     await withFetch(async () => new Response(new ReadableStream({
@@ -1276,7 +1095,7 @@ test("offline deletion survives stale history, late details and confirmation", a
   const previous = globalThis.indexedDB;
   globalThis.indexedDB = memoryIndexedDB();
   try {
-    const conversation = { id: "deleted", title: "测试", updatedAt: 1, revision: 2, status: "running", turns: [], canvas: { nodes: [] } };
+    const conversation = { id: "deleted", title: "测试", updatedAt: 1, revision: 2, status: "running", turns: [] };
     const replay = { version: 1, runs: [{ runId: "recorded" }] };
     await localHistory.saveManifest("account", { version: 1, conversations: [conversation] });
     await localHistory.saveLocalConversation("account", conversation);

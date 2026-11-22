@@ -277,7 +277,6 @@ h2.canvas-section-break {
 .canvas-saved-answer { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--paper-rule); line-height: 1.65; white-space: pre-wrap; }
 .canvas-continuation .questions-form { margin-top: 13px; gap: 8px; }
 .canvas-continuation .research-question textarea { width: 100%; }
-.canvas-question-link { margin: 0 12px 10px; }
 .canvas-question-message { padding-inline-start: 12px; border-inline-start: 2px solid #71836c; white-space: pre-wrap; }
 
 .canvas-thought {

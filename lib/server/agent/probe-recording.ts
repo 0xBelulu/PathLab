@@ -2,8 +2,7 @@ import type { RecordedProbe } from "@/lib/probe-replay";
 
 const maxRecordingBytes = 4 * 1024 * 1024;
 const encoder = new TextEncoder();
-const requestFields = ["conversationId", "message", "modelId", "reasoningLevel", "mode", "nodeId",
-  "questionId", "answers", "canvasAction", "streamDetails"] as const;
+const requestFields = ["conversationId", "message", "modelId", "reasoningLevel", "canvasAction", "streamDetails"] as const;
 
 export function recordProbe(run: Omit<RecordedProbe, "frames">, payload: Record<string, unknown>, operationId: string) {
   const body: Record<string, unknown> = { operationId };

@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ResearchSource } from "@/lib/research-document";
-import type { SearchResponse } from "@/lib/search-types";
+import type { ResearchSource, SearchResponse } from "@/lib/search-types";
 import type { Conversation } from "./conversations";
 
 export function sourceRef({ scope, url }: ResearchSource) {

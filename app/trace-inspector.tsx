@@ -179,7 +179,7 @@ function RequestContext({ call, position, ended }: { call: ModelCall; position: 
   );
 }
 
-export function AgentStatus({ turns, modelUsage, onShowQuestion }: { turns: TraceTurn[]; modelUsage: UsageSummary; onShowQuestion?: () => void }) {
+export function AgentStatus({ turns, modelUsage }: { turns: TraceTurn[]; modelUsage: UsageSummary }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [selectedTurn, setSelectedTurn] = useState<number | null>(null);
   const [inspectedCallId, setInspectedCallId] = useState<string | null>(null);
@@ -216,9 +216,6 @@ export function AgentStatus({ turns, modelUsage, onShowQuestion }: { turns: Trac
         </div>
         <UsageNumbers usage={modelUsage} />
       </section>}
-      {onShowQuestion && <button type="button" className="secondary" onClick={onShowQuestion}>
-        查看待答问题 <Icon name="arrow" size={14} />
-      </button>}
       {turn && (turns.length > 1 || selectedTurn !== null) && (
         <label className="turn-selector">
           <span className="visually-hidden">查看对话轮次</span>

@@ -41,6 +41,4 @@ jobs:
       - run: npm ci
       # probe-smoke is self-contained: mock LLM/Zhihu, local D1 and Wrangler
       # Pages on loopback. It never touches real API quota.
-      - run: npm run smoke:probe
-      - run: npm run smoke:probe -- --experiences --multi
-      - run: npm run smoke:probe -- --simulation --multi
+      - run: npm run smoke:probe -- --multi

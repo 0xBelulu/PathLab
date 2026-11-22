@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { ConversationSummary } from "@/lib/probe-events";
-import type { PendingQuestions, QuestionAnswer, QuestionAnswers } from "@/lib/research-document";
+import type { QuestionAnswer, QuestionAnswers, UserQuestion } from "@/lib/canvas-interactions";
 import type { QuestionDraft } from "@/lib/canvas-interactions";
 import { Icon } from "./icons";
 
@@ -16,9 +16,9 @@ export function safeLink(value: unknown): string | undefined {
   }
 }
 
-export function QuestionsForm({ pending, error, submitting, disabled = false, onAnswer, canvas = false, onSkip, draft, onDraftChange }: {
-  pending: PendingQuestions; error: string; submitting: boolean; disabled?: boolean; onAnswer: (answers: QuestionAnswers) => void;
-  canvas?: boolean; onSkip?: () => void;
+export function QuestionsForm({ pending, error, submitting, disabled = false, onAnswer, draft, onDraftChange }: {
+  pending: { id: string; questions: UserQuestion[] }; error: string; submitting: boolean; disabled?: boolean;
+  onAnswer: (answers: QuestionAnswers) => void;
   draft?: QuestionDraft; onDraftChange?: (draft: QuestionDraft) => void;
 }) {
   const namePrefix = useId();
@@ -27,7 +27,7 @@ export function QuestionsForm({ pending, error, submitting, disabled = false, on
   const controlled = draft !== undefined && onDraftChange !== undefined && pending.questions.length === 1;
   const controlledId = controlled ? pending.questions[0].id : undefined;
 
-  function valueFor(id: string, type: PendingQuestions["questions"][number]["type"]): string | string[] | undefined {
+  function valueFor(id: string, type: UserQuestion["type"]): string | string[] | undefined {
     if (controlled && controlledId === id) {
       if (type === "text") return draft!.custom;
       return type === "single_choice" ? draft!.choices[0] ?? "" : draft!.choices;
@@ -77,7 +77,7 @@ export function QuestionsForm({ pending, error, submitting, disabled = false, on
     setCustom((previous) => new Map(previous).set(id, text));
   }
 
-  function answerFor(id: string, type: PendingQuestions["questions"][number]["type"]): QuestionAnswer | undefined {
+  function answerFor(id: string, type: UserQuestion["type"]): QuestionAnswer | undefined {
     const value = valueFor(id, type);
     const text = customFor(id).trim();
     if (type !== "text" && text) return { choices: Array.isArray(value) ? value : [], custom: text };
@@ -103,7 +103,7 @@ export function QuestionsForm({ pending, error, submitting, disabled = false, on
         <legend>{item.question}</legend>
         {item.type === "text" ? <textarea
           aria-label={item.question} value={typeof value === "string" ? value : ""}
-          placeholder="填写你的回答，也可暂时留空" maxLength={500} rows={2}
+          placeholder="填写你的回答，也可暂时留空" maxLength={500} rows={1}
           onChange={(event) => setText(item.id, event.target.value)} />
           : <>
             {item.type === "multiple_choice" && <p className="question-hint">可多选</p>}
@@ -119,7 +119,7 @@ export function QuestionsForm({ pending, error, submitting, disabled = false, on
               </label>)}
             </div>
             <textarea aria-label={`自定义回答 · ${item.question}`} className="question-custom"
-              placeholder="补充自己的回答" maxLength={500} rows={canvas ? 1 : 2} value={customFor(item.id)}
+              placeholder="补充自己的回答" maxLength={500} rows={1} value={customFor(item.id)}
               onChange={(event) => setCustomText(item.id, event.target.value, item.type === "single_choice")} />
           </>}
       </fieldset>
@@ -128,16 +128,12 @@ export function QuestionsForm({ pending, error, submitting, disabled = false, on
 
   return (
     <form className="call-content questions-form" aria-label="确认问题" onSubmit={submit}>
-      {canvas ? <div className="canvas-question-body">{fields}</div> : <>
-        <p className="question-hint">可以先回答已知的部分，也可以暂时跳过。</p>{fields}
-      </>}
+      <div className="canvas-question-body">{fields}</div>
       {error && <p className="call-error" role="alert">{error}</p>}
       <button type="submit" disabled={!answers.length || submitting || disabled}>
         {submitting ? <><span className="spinner" aria-hidden="true" />正在提交…</>
-          : <>{canvas ? "提交回答" : "提交已填内容并继续"} <Icon name="arrow" size={14} /></>}
+          : <>提交回答 <Icon name="arrow" size={14} /></>}
       </button>
-      {(!canvas || onSkip) && <button type="button" className="secondary" disabled={submitting || disabled}
-        onClick={onSkip ?? (() => onAnswer({}))}>暂时跳过，继续</button>}
     </form>
   );
 }
@@ -213,7 +209,7 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, readOn
                 {editing.mode === "rename" ? <label>探索名称
                   <input type="text" value={title} maxLength={100} required disabled={working} autoFocus
                     onChange={(event) => setTitle(event.target.value)} />
-                </label> : <p>删除「{item.title}」及其导图？</p>}
+                </label> : <p>删除「{item.title}」及其画布内容？</p>}
                 {actionError && <p className="call-error" role="alert">{actionError}</p>}
                 <div className="history-actions">
                   <button className="secondary" type="button" disabled={working} onClick={() => setEditing(undefined)}>取消</button>
@@ -229,7 +225,6 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, readOn
               <div className="history-row-footer">
                 <div className="history-meta">
                   <time dateTime={new Date(item.updatedAt).toISOString()}>{timestamp.format(item.updatedAt)}</time>
-                  {item.status === "waiting" && <span className="history-state">等待回答</span>}
                   {item.status === "running" && <span className="history-state" data-status="running">探索中</span>}
                 </div>
                 <div className="history-actions">

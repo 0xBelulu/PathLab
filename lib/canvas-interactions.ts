@@ -1,4 +1,9 @@
-import type { QuestionAnswer, UserQuestion } from "./research-document";
+export type UserQuestion = { id: string; question: string } & (
+  | { type: "text" }
+  | { type: "single_choice" | "multiple_choice"; options: string[] }
+);
+export type QuestionAnswer = string | string[] | { choices: string[]; custom: string } | null;
+export type QuestionAnswers = Record<string, QuestionAnswer>;
 
 export type CanvasQuestion = UserQuestion & { version: number; answer?: NonNullable<QuestionAnswer> };
 

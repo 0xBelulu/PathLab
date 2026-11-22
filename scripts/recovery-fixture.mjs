@@ -1,18 +1,11 @@
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 
-const interrupted = "测试中断上下文，先确认我能接受多久异地。";
+const interrupted = "测试中断上下文，先想清楚能接受的安排。";
 const disconnected = "测试网页断线后继续生成。";
 const crashed = "测试执行进程退出后恢复。";
-const partial = "我会按你确认的两个月继续分析，先看";
-const answer = "最多两个月，超过就重新商量。";
+const partial = "我先看你们各自能接受的时间安排，再";
 const finished = "已经接上保存的进度。";
-const opening = {
-  title: "先谈两个月的安排", scene: "你打开日历，准备讨论未来两个月。", profile: answer,
-  choices: ["谈见面安排", "争取晚点入职", "先留在本地"].map((label, index) => ({
-    label, preview: "下一步要确认安排 " + index, query: "测试异地恢复 " + index,
-  })),
-};
 
 function checkProtocol(messages) {
   const pending = new Set();
@@ -28,43 +21,34 @@ function checkProtocol(messages) {
 }
 
 export function recoveryResponse(input, index, toolCall) {
+  if (!input.messages[0]?.content?.startsWith("你是 PathLab 的探索搭档")) return;
   const last = input.messages.at(-1);
   let content = null;
   let calls = [];
   let finishReason = "stop";
   let holdStream = false;
   if (last.role === "user" && last.content.startsWith(interrupted)) {
-    calls = [toolCall("recover-question", "ask_user_questions", { questions: [
-      { id: "duration", type: "text", question: "最多接受多久异地？" },
-    ] })];
-  } else if (last.tool_call_id === "recover-question") {
-    assert.equal(JSON.parse(last.content).answers.duration, answer);
-    calls = [toolCall("recover-opening", "start_simulation", opening)];
-  } else if (last.tool_call_id === "recover-opening") {
-    calls = [toolCall("recover-error", "update_context", { scope: "global", audience: "typo", text: "条件" })];
-  } else if (last.tool_call_id === "recover-error") {
-    assert.equal(JSON.parse(last.content).error.code, "invalid_context");
+    calls = [toolCall("recover-write", "edit_experiences", { questions: [{ question: "你们各自能接受多久？" }] })];
+  } else if (last.tool_call_id === "recover-write") {
     content = partial;
     finishReason = "length";
   } else if (last.role === "user" && [disconnected, crashed].some((text) => last.content.startsWith(text))) {
-    calls = [toolCall("recover-before-stream", "start_simulation", opening)];
+    calls = [toolCall("recover-before-stream", "edit_experiences", { questions: [{ question: "先确认时间安排。" }] })];
   } else if (last.tool_call_id === "recover-before-stream") {
     content = "断线期间也会保存完整的回复。";
     holdStream = true;
-  } else if (last.role === "user" && last.content.startsWith("继续中断的预演")) {
+  } else if (last.role === "user" && last.content.startsWith("继续中断的探索")) {
     checkProtocol(input.messages);
-    const history = input.messages.slice(1, -1);
-    const serialized = JSON.stringify(history);
-    for (const text of [interrupted, answer, partial, "llm_length", "invalid_context", "start_simulation", "上轮运行未完成"]) {
+    const serialized = JSON.stringify(input.messages.slice(1, -1));
+    for (const text of [interrupted, partial, "llm_length", "edit_experiences", "上轮运行未完成"]) {
       assert.ok(serialized.includes(text), "Missing saved progress " + text);
     }
-    assert.ok(last.content.includes("预演已开始"));
     content = finished;
-  } else if (last.role === "user" && last.content.startsWith("继续断线的预演")) {
+  } else if (last.role === "user" && last.content.startsWith("继续断线的探索")) {
     checkProtocol(input.messages);
     assert.ok(input.messages.some(({ role, content }) => role === "assistant" && content === "断线期间也会保存完整的回复。"));
     content = finished;
-  } else if (last.role === "user" && last.content.startsWith("继续进程退出的预演")) {
+  } else if (last.role === "user" && last.content.startsWith("继续进程退出的探索")) {
     checkProtocol(input.messages);
     assert.ok(input.messages.some(({ content }) => content?.includes(crashed)));
     assert.ok(input.messages.some(({ role, content }) => role === "assistant" && content.includes("未完成")));
@@ -102,24 +86,22 @@ async function firstText(response) {
 
 export async function verifyRecovery({ origin, cookie, calls, post, request, readProbeStream, multi, restart, shortenLease, expire }) {
   const detail = async (id) => (await (await request(origin, "/api/conversations?id=" + id, cookie)).json()).conversation;
-  const waiting = await readProbeStream(origin, cookie, { mode: "simulation", message: interrupted });
-  const id = waiting[0].conversationId;
-  const failed = await readProbeStream(origin, cookie, { conversationId: id, questionId: waiting.at(-1).id, answers: { duration: answer } });
+  const failed = await readProbeStream(origin, cookie, { message: interrupted });
   assert.equal(failed.at(-1).type, "run.error");
   assert.equal(failed.at(-1).error.code, "llm_length");
+  const id = failed[0].conversationId;
   const saved = await detail(id);
-  assert.equal(saved.status, "ready", "Accepted answers must not require resubmission");
-  assert.equal(saved.simulation.nodes.length, 1);
-  assert.ok(saved.turns[0].events.some(({ type, output }) => type === "tool.finish" && output?.answers?.duration === answer));
+  assert.equal(saved.status, "ready", "An interrupted run must not keep the conversation locked");
+  assert.equal(saved.experiences.questions.length, 1, "Cards written before the truncation stay saved");
   assert.equal(saved.turns[0].events.filter(({ type }) => type === "assistant.delta").map(({ text }) => text).join(""), partial);
-  const continuation = await readProbeStream(origin, cookie, { conversationId: id, message: "继续中断的预演", ...(multi && { modelId: "spark" }) });
+  const continuation = await readProbeStream(origin, cookie, { conversationId: id, message: "继续中断的探索", ...(multi && { modelId: "spark" }) });
   assert.equal(continuation.at(-1).type, "run.end");
-  assert.equal((await detail(id)).simulation.nodes.length, 1, "A committed opening must not be recreated");
-  console.log("PASS  截断后保留用户原话、已提交答案、工具错误和半截回复，换模型续聊且复用已写入画布");
+  assert.equal((await detail(id)).experiences.questions.length, 1, "A committed question must not be recreated");
+  console.log("PASS  截断后保留用户原话、已写入卡片、工具错误和半截回复，换模型续聊且复用已写入画布");
 
-  for (const [message, followup] of [[disconnected, "继续断线的预演"], [crashed, "继续进程退出的预演"]]) {
+  for (const [message, followup] of [[disconnected, "继续断线的探索"], [crashed, "继续进程退出的探索"]]) {
     const before = calls.length;
-    const fragment = await firstText(await post(origin, "/api/probe", { mode: "simulation", message }, cookie));
+    const fragment = await firstText(await post(origin, "/api/probe", { message }, cookie));
     const held = calls.slice(before).find(({ holdStream }) => holdStream);
     assert.equal(typeof held.releaseStream, "function");
     let current = await detail(fragment.conversationId);
