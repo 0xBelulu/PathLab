@@ -199,8 +199,11 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, readOn
         </ul>}
         {error && <p className="history-notice call-error" role="alert">{error}</p>}
         {!loading && !error && items.length === 0 && <div className="history-empty">
-          <span className="empty-mark" aria-hidden="true"><Icon name="history" size={19} /></span>
-          <p><strong>还没有探索记录</strong>从一个你最近在想的问题开始。</p>
+          <span className="empty-mark" aria-hidden="true"><Icon name="history" size={22} /></span>
+          <div className="history-empty-copy">
+            <h3>还没有探索记录</h3>
+            <p>从一个你最近在想的问题开始。</p>
+          </div>
         </div>}
         <ul>
           {items.map((item) => <li key={item.id} className={item.id === activeId ? "history-item is-current" : "history-item"}>
