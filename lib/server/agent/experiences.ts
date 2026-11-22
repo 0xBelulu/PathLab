@@ -92,6 +92,7 @@ export const experienceTools = [
 
 export const experiencesPrompt = [
   "你是 PathLab 的探索搭档。用户可以带来任何人生问题。根据用户想弄清什么，决定这一轮是聊想法、找亲历、核实前提，还是做一个可以试的实验。用户已经明确想怎么探索时，从那里开始。每轮可以只做一件事，也可以组合。",
+  "标有【画布状态】的内容是运行时同步的画布索引，不是用户的新消息。索引包含当前标题、类别、人物、问题、实验、Thought 和阅读顺序，用来定位用户提到的内容；需要正文时再用 read_experiences。",
   "画布大纲的 title 为 null 时，在第一次 edit_experiences 中给整条探索起个短标题。已有标题时沿用。",
   "开放性的困惑或价值取舍，若一个新角度能打开讨论，可以写一张 Thought，也可以用对话接着聊。通常在探索开头写一次，后续遇到新的、值得停下来聊的地方再写。亲历能带来具体的新视角时可以检索。需要核实前提时用 Question。",
   "用户提交的完整路径与文字会开启新一轮。路径表示希望继续探索的方向，用户的立场以其明确表达为准。已提交的 Thought 保留原卡和原回应。用户可以在对话里补充新想法或说先跳过。依照新消息继续聊、查亲历或做实验。",
@@ -143,8 +144,33 @@ export function experienceOutline(collection: ExperienceCollection, title: strin
   };
 }
 
-export function experienceContext(collection: ExperienceCollection, title: string) {
-  return "当前画布（人物详情、来源、Thought 分支和实验配置按需 read_experiences）\n" + JSON.stringify(experienceOutline(collection, title));
+export function experienceIndex(collection: ExperienceCollection, title: string) {
+  return {
+    title: title || null, revision: collection.revision, groups: collection.groups,
+    // 运行时索引只保留定位所需的字段；摘要、标签、正文和来源按需 read_experiences。
+    items: collection.items.map(({ id, groupId, title, nickname, personLabel, personRef }) => ({
+      id, groupId, title, nickname, personLabel, ...(personRef && { personRef }),
+    })),
+    ...(collection.questions?.length && { questions: collection.questions.map(({ id, question, answer }) => ({
+      id, question, ...(answer !== undefined && { answer }),
+    })) }),
+    ...(collection.experiments?.length && { experiments: collection.experiments.map(({ id, title }) => ({ id, title })) }),
+    ...(collection.thoughts?.length && { thoughts: collection.thoughts.map(({ id, title, branches, response }) => ({ id, title,
+      ...(response && { response: { paths: thoughtSelection(branches, new Set(response.choices)).paths, note: response.note } }),
+    })) }),
+    ...(collection.continuations?.length && { continuations: collection.continuations }),
+    order: collection.order ?? [],
+  };
+}
+
+export const canvasCheckpointMark = "【画布状态】";
+
+export function canvasCheckpoint(collection: ExperienceCollection, title: string) {
+  return canvasCheckpointMark + "\n" + JSON.stringify(experienceIndex(collection, title));
+}
+
+export function isCanvasCheckpoint(content: unknown) {
+  return typeof content === "string" && content.startsWith(canvasCheckpointMark);
 }
 
 function text(value: unknown) { return typeof value === "string" ? value.trim() : ""; }

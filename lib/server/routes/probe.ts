@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { runProbe } from "@/lib/server/agent/run";
 import { assertIdle, createConversation, summarize, type ActiveRun } from "@/lib/server/agent/conversations";
+import { canvasCheckpoint } from "@/lib/server/agent/experiences";
+import { conversationHistory } from "@/lib/server/agent/conversation-history";
 import { ConversationStore } from "../agent/conversation-store";
 import { recordProbe } from "../agent/probe-recording";
 import { serverEnvironment } from "../environment";
@@ -43,16 +45,20 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
   if (existing) assertIdle(existing);
   limit(`probe:${session}`, 6, 60);
   const conversation = existing ?? createConversation(session, operationId, input);
-  recordSubmission();
-  const origin = continuation && input !== continuation.request ? "\n\n发起这条补充的画布邀请\n" + continuation.invitation : "";
-  const run: ActiveRun = {
-    modelId: settings.id, reasoning, messages: [{ role: "user", content: input + origin }], modelCalls: 0,
-    userTextLength: input.length,
-    // 工作台状态不进归档消息，由 runProbe 在每次请求组装时现拼（见 run.ts 的接缝注入）。
-    seamWorkbench: true,
-  };
   const archive = { message: input, events: [] as ProbeEvent[] };
   conversation.history.push(archive);
+  // 最近一个已完成轮次已经覆盖的画布版本。中断轮次没有记录，会按旧值重新注入。
+  const covered = conversationHistory(conversation).reduce((state, turn) => turn.canvasRevision === undefined ? state
+    : { revision: turn.canvasRevision, title: turn.canvasTitle ?? "" }, { revision: -1, title: "" });
+  recordSubmission();
+  const origin = continuation && input !== continuation.request ? "\n\n发起这条补充的画布邀请\n" + continuation.invitation : "";
+  // 画布索引只在版本前进时并入本轮用户消息；之后整轮不再改写，保证前缀稳定。
+  const checkpoint = conversation.experiences.revision !== covered.revision || conversation.title !== covered.title
+    ? "\n\n" + canvasCheckpoint(conversation.experiences, conversation.title) : "";
+  const run: ActiveRun = {
+    modelId: settings.id, reasoning, messages: [{ role: "user", content: input + origin + checkpoint }], modelCalls: 0,
+    userTextLength: input.length, canvasRevision: conversation.experiences.revision, canvasTitle: conversation.title,
+  };
   conversation.modelSelection = { modelId: settings.id, reasoningLevel: reasoning?.id ?? null };
   const submitted = submission && { message: submission.message, canvasSubmission: submission.canvasSubmission };
   return { conversation, run, settings, archive, submitted, newTurn: true };

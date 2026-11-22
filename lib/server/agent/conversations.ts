@@ -17,15 +17,16 @@ export type ModelMessage =
   | { role: "assistant"; content: string | null; tool_calls?: ToolCall[]; reasoning_content?: string }
   | { role: "tool"; tool_call_id: string; content: string };
 
-export type Turn = { modelId: string; messages: ModelMessage[]; historyIndex?: number };
+export type Turn = { modelId: string; messages: ModelMessage[]; historyIndex?: number; canvasRevision?: number; canvasTitle?: string };
 export type ActiveRun = Turn & {
   reasoning?: ReasoningOption;
   userTextLength?: number;
   modelCalls: number;
   elapsedMs?: number;
   offeredContinuationId?: string;
-  // 工作台状态改为接缝注入后，新运行在请求组装时现拼画布状态；旧档等待中的运行没有该标记，沿用已烘焙的后缀。
-  seamWorkbench?: true;
+  // 上下文里最后一份画布索引对应的 revision 和标题；变化时在工具结果后追加新的检查点。
+  canvasRevision?: number;
+  canvasTitle?: string;
   toolBatch?: { modelId: string; results: ModelMessage[]; index: number };
 };
 

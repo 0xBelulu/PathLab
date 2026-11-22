@@ -6,6 +6,10 @@ const disconnected = "测试网页断线后继续生成。";
 const crashed = "测试执行进程退出后恢复。";
 const partial = "我先看你们各自能接受的时间安排，再";
 const finished = "已经接上保存的进度。";
+const canvasMark = "【画布状态】";
+const isCanvas = (message) => message.role === "user" && typeof message.content === "string" &&
+  message.content.startsWith(canvasMark);
+const lastMessage = (messages) => messages.findLast((message) => !isCanvas(message));
 
 function checkProtocol(messages) {
   const pending = new Set();
@@ -22,7 +26,7 @@ function checkProtocol(messages) {
 
 export function recoveryResponse(input, index, toolCall) {
   if (!input.messages[0]?.content?.startsWith("你是 PathLab 的探索搭档")) return;
-  const last = input.messages.at(-1);
+  const last = lastMessage(input.messages);
   let content = null;
   let calls = [];
   let finishReason = "stop";

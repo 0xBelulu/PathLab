@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 
 const usageTime = Date.parse("2026-11-20T10:00:00+08:00");
+const canvasMark = "【画布状态】";
+const isCanvas = (message) => message.role === "user" && typeof message.content === "string" &&
+  message.content.startsWith(canvasMark);
+const lastMessage = (messages) => messages.findLast((message) => !isCanvas(message));
+const canvasIndex = (content) => typeof content === "string" && content.includes(canvasMark)
+  ? JSON.parse(content.split("\n").at(-1)) : undefined;
+const latestCanvas = (messages) => {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const parsed = canvasIndex(messages[index]?.content);
+    if (parsed) return parsed;
+  }
+};
 
 export const experienceSearchItems = [
   {
@@ -108,7 +120,7 @@ export function experiencesResponse(input, index, toolCall) {
   assert.ok(addSchema.required.includes("nickname"));
   assert.ok(addSchema.properties.gender && !addSchema.required.includes("gender"));
   assert.equal(addSchema.properties.tags.maxItems, 3);
-  const last = input.messages.at(-1);
+  const last = lastMessage(input.messages);
   const truncation = input.messages[1]?.content?.startsWith("测试经历截断");
   let content = null, tools = [], finishReason;
   const holdStream = last.role === "user" && last.content.startsWith(stopPrompt);
@@ -169,7 +181,7 @@ export function experiencesResponse(input, index, toolCall) {
     assert.deepEqual(JSON.parse(last.content).changes.map(({ kind, status }) => [kind, status]), [["title", "success"], ["thought", "success"]]);
     content = "我把两种可以同时成立的方向放在画布上了。";
   } else if (last.role === "user" && last.content.startsWith("画布 Thought｜")) {
-    const { thoughts } = JSON.parse(last.content.split("\n").at(-1));
+    const { thoughts } = latestCanvas(input.messages);
     assert.match(last.content, /让热爱指路 → 做很久也还想做 → 固定留一点时间/);
     assert.match(last.content, /把热爱留在日常 → 留在工作之外/);
     assert.deepEqual(thoughts[0].response.paths, [["让热爱指路", "做很久也还想做", "固定留一点时间"], ["把热爱留在日常", "留在工作之外"]]);
@@ -192,16 +204,15 @@ export function experiencesResponse(input, index, toolCall) {
     assert.ok(JSON.parse(last.content).changes.some(({ kind, status }) => kind === "question" && status === "success"));
     content = "画布上留了一个问题。";
   } else if (last.role === "user" && last.content.startsWith("测试先聊")) {
-    const outline = JSON.parse(last.content.split("\n").at(-1));
+    const outline = latestCanvas(input.messages);
     assert.equal(outline.questions[0].answer, undefined);
     content = "我们可以先聊别的。";
   } else if (last.role === "user" && last.content.startsWith("画布问答｜每周必须去另一座城吗？")) {
-    const outline = JSON.parse(last.content.split("\n").at(-1));
+    const outline = latestCanvas(input.messages);
     assert.equal(outline.questions[0].answer, "只在需要时去");
     tools = [toolCall("canvas-materials", "search_zhihu", { query: "卡片样例 异地工作" })];
   } else if (last.tool_call_id === "canvas-materials") {
-    const user = input.messages.findLast(({ role }) => role === "user");
-    const { questions } = JSON.parse(user.content.split("\n").at(-1));
+    const { questions } = latestCanvas(input.messages);
     const { items } = JSON.parse(last.content);
     tools = [toolCall("canvas-experiment", "edit_experiences", {
       groups: [
@@ -226,7 +237,7 @@ export function experiencesResponse(input, index, toolCall) {
       [["question", "success"], ["question", "skipped"], ["experiment", "success"], ["experiment", "skipped"], ["layout", "success"]]);
     content = "可以在画布上试排时间。有想法时，也可以在那里留下回答。";
   } else if (last.role === "user" && last.content.startsWith("画布问答｜")) {
-    const outline = JSON.parse(last.content.split("\n").at(-1));
+    const outline = latestCanvas(input.messages);
     const question = outline.questions.find((item) => item.question === timeQuestion);
     assert.deepEqual(question.answer, ["周六下午"]);
     const section = outline.order.find((entry) => typeof entry === "object");
@@ -262,8 +273,9 @@ export function experiencesResponse(input, index, toolCall) {
     finishReason = "length";
   } else if (last.role === "user") {
     if (last.content.startsWith("测试经历修改")) {
-      assert.match(last.content, /"nickname":"阿舟"/, "the saved nickname must be in the follow-up context");
-      assert.ok(last.content.includes(`"title":"${renamedExplorationTitle}"`));
+      const index = JSON.stringify(latestCanvas(input.messages));
+      assert.match(index, /"nickname":"阿舟"/, "the saved nickname must be in the follow-up context");
+      assert.ok(index.includes(`"title":"${renamedExplorationTitle}"`));
       tools = [toolCall("people-read", "read_experiences", {})];
     }
     else tools = [toolCall("people-search", "search_zhihu", { query: last.content.startsWith("测试经历空结果") ? "测试经历空结果" : "卡片样例 异地工作" })];

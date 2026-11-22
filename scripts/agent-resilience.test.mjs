@@ -14,7 +14,7 @@ const { recordProbe } = require("../lib/server/agent/probe-recording.ts");
 const { replayPlayer, replayTimeline } = require("../app/replay-player.ts");
 const { parseQuestions, validateQuestionAnswers } = require("../lib/server/agent/tools.ts");
 const { createConversation } = require("../lib/server/agent/conversations.ts");
-const { callExperienceTool, experienceContext } = require("../lib/server/agent/experiences.ts");
+const { callExperienceTool, canvasCheckpoint } = require("../lib/server/agent/experiences.ts");
 const { resolveCanvasAction } = require("../lib/server/agent/canvas-interactions.ts");
 const { registerSources } = require("../lib/server/agent/sources.ts");
 const { callModel, runProbe } = require("../lib/server/agent/run.ts");
@@ -365,7 +365,7 @@ test("reading nicknames and optional gender persist across edits, reads and sour
   assert.equal(conversation.experiences.items[0].nickname, "阿舟");
   assert.equal(conversation.experiences.items[0].gender, "male");
   assert.equal(conversation.experiences.items[0].source.author, "作者的原网名");
-  assert.match(experienceContext(conversation.experiences, conversation.title), /"nickname":"阿舟"/);
+  assert.match(canvasCheckpoint(conversation.experiences, conversation.title), /"nickname":"阿舟"/);
   const outline = callExperienceTool("read_experiences", conversation).items[0];
   assert.equal(outline.nickname, "阿舟");
   assert.ok(!("gender" in outline) && !("identity" in outline), "the outline stays navigation-only");

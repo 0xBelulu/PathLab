@@ -71,6 +71,8 @@ npm.cmd run account -- reset judge-01
 
 新探索由一个 Agent 完成，使用 `search_zhihu`、`read_experiences`、`edit_experiences` 和 `offer_continuation`。经历模式每轮最多发起 20 次模型调用，第 20 次只收尾。单次调用采用模型供应商的默认生成预算。供应商返回长度截断时，本轮结束并保留已写入画布的内容和已输出的正文，用户可以从侧栏继续。
 
+画布状态以只追加的检查点进入模型上下文：新一轮在版本或标题变化时把一份紧凑索引并入用户消息，工具批次改变画布后再追加独立检查点，同一版本不重复注入。索引包含标题、类别、人物、问题、实验、Thought 和阅读顺序，不带摘要、标签和来源正文；详情仍由 `read_experiences` 读取。检查点随轮次归档且不改写，同模型的旧检查点保留在原位，便于供应商复用请求前缀的提示缓存。
+
 Agent 的正文显示在「探索对话」，通过工具写好的卡片在画布上可直接阅读。写好卡片后，最终回复先接住用户这轮明确说过的一件事。有必要时用一句话说明如何勾选并提交，或在对话里继续聊。需要说两件事时分成两小段。卡片内容留在画布，用户明确要求看细节、分析、总结或比较时按问题展开。Thought 的勾选表示想继续看的方向，用户的立场以明确表达为准。
 
 Agent 按用户的意图选择探索方式。开放性话题可以先写一张 Thought 观点专栏，由用户决定往哪里聊。亲历能提供新视角时可以检索。画布问题用来核实会改变方向的事实、限制或偏好，实验用来亲手试一种设定。展开分支、勾选和试调参数留在本地，侧栏消息和明确提交的内容才进入 Agent 上下文。
@@ -89,7 +91,7 @@ Agent 第一次写画布时一并生成简短的探索标题，画布抬头和�
 
 打开探索记录时先显示已保存的结果。有录制的探索可从画布右上角进入「任务回放」，按顺序查看消息、已提交的问答和实验分享、Agent 响应、画布状态更新及主动停止。每轮按原节奏播放，轮次之间最多等待 600 毫秒。展开时拖动标题，收起时拖动回放按钮，均可移动控件，松手后贴着右缘（约 160px 内）停靠的随侧栏开合移动，其余位置固定不动。拖动进度条并松开即可跳转。收起控件会保留播放状态，退出后返回保存的结果。首次联网读取后，可在同一浏览器离线回放。
 
-`read_experiences({})` 返回探索标题 `title`（未命名时为 `null`）、类别列表、人物大纲、问答、Thought 标题及已提交的回应、实验标题、继续邀请、已保存的阅读顺序 `order` 和画布版本。人物大纲只保留定位与复用所需的字段（ID、类别、title、nickname、personLabel、tags、summary、来源引用），`identity` 与 `gender` 属于详情内容，按需读取。传 `ids` 可读取指定卡片的完整内容及人物来源，来源摘录返回约 200 字节选，全文保留在检索结果与服务端存储中；未命中项通过 `missing` 返回。画布大纲在每轮请求组装时附在当前轮用户消息尾部，不随历史重复归档。
+`read_experiences({})` 返回探索标题 `title`（未命名时为 `null`）、类别列表、人物大纲、问答、Thought 标题及已提交的回应、实验标题、继续邀请、已保存的阅读顺序 `order` 和画布版本。人物大纲只保留定位与复用所需的字段（ID、类别、title、nickname、personLabel、tags、summary、来源引用），`identity` 与 `gender` 属于详情内容，按需读取。传 `ids` 可读取指定卡片的完整内容及人物来源，来源摘录返回约 200 字节选，全文保留在检索结果与服务端存储中；未命中项通过 `missing` 返回。运行时的画布索引只在版本或标题变化时进入上下文：新一轮并入用户消息，工具批次改变画布后追加独立检查点；检查点随轮次归档且不改写。
 
 `edit_experiences` 支持一起提交多种改动。
 
@@ -146,7 +148,7 @@ Thought 用短标题点题，引子默认只用一句短话，从用户明确说
 
 可以在提交、运行和恢复进度期间新建、切换或删除对话。删除会先从本机视图移除，再同步服务端，迟到的请求和缓存结果会被忽略。服务端删除直接撤销运行中的写入权限，同时保留操作去重记录，确保尚未确认的创建请求和迟到的模型结果也无法恢复已删除对话。
 
-输入框下方显示本对话累计估算模型费用和最近有完整用量的聊天请求的上下文占用，以 K 表示千 token。点开「Agent 状态」可查看对话累计用量、所选轮次和请求的输入、输出、缓存命中和费用。累计命中率按报告缓存数据的请求计算。上下文占用用供应商返回的输入与输出 token 相加，Flash 窗口为 1,048,576 token。上下文构成色条按消息和工具定义的 UTF-8 JSON 字节计算，用户原文与本轮工作台状态按服务端拼接的位置拆分。
+输入框下方显示本对话累计估算模型费用和最近有完整用量的聊天请求的上下文占用，以 K 表示千 token。点开「Agent 状态」可查看对话累计用量、所选轮次和请求的输入、输出、缓存命中和费用。累计命中率按报告缓存数据的请求计算。上下文占用用供应商返回的输入与输出 token 相加，Flash 窗口为 1,048,576 token。上下文构成色条按消息和工具定义的 UTF-8 JSON 字节计算，用户原文、画布索引和工具批次后的检查点按服务端拼接的位置拆分。
 服务端随 `model.finish` 归档 Flash 的估算费用 `cost`，其中 `units` 是人民币元的一亿分之一，`at` 是请求时间（Unix 毫秒），`period` 和 `rates` 记录使用的时段及人民币元／百万 token 单价。空闲价的命中输入、未命中输入和输出依次为 ¥0.02、¥1、¥4，高峰价依次为 ¥0.04、¥2、¥8。按北京时间周一至周五 09:00–12:00、14:00–18:00 计算高峰，周末和法定假期用空闲价。假期表已录入 2026、2027 年，未录入年份的潜在高峰请求会显示费用缺失。历史响应若保留 Flash 型号、时间和完整用量，可按适用费率回填。停止或供应商未返回完整用量时，对话显示部分统计。费用仅涵盖已估算的模型请求。 [DeepSeek 价格](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)
 
 浏览器会记住上次选择的模型和各模型的具体思考档位。已有研究会恢复此前保存的档位或尚未发送的改动。旧记录若只有模型的缺省设置，会显示该模型在 PathLab 中配置的档位。
@@ -222,7 +224,7 @@ npm.cmd run smoke
 
 画布提交开启新轮时，`run.start` 带 `message` 文本和可选的 `canvasSubmission` 快照。快照含原卡 `id`、`version` 和 `type`。`thought` 带 `title`、选中的 `branches`（节点含 `id`、`label` 和可选 `children`）及可选 `note`。`question` 带 `question`、`questionType` 和已校验的 `answer`。`experiment` 带 `title`、`settings`（`id`、`label`、格式化后的 `value`）和 `results`（`id`、`label`、数值或 `null` 的 `value`、可选 `unit`、`meterMax` 和 `feedback`）。`continuation` 带 `invitation`、实际发送的 `response` 和表示是否接受邀请的 `accepted`。开场事件在普通历史和录制中保留这份快照。
 
-主流程的 `model.start` 事件包含实际发送给模型的请求正文 `input` 和可选的 `contextBytes`。后者记录 `system`、`history`、`user`、`workbench`、`exchange` 和 `tools` 各段的 JSON 字节数。两者随调用事件一同归档。
+主流程的 `model.start` 事件包含实际发送给模型的请求正文 `input` 和可选的 `contextBytes`。后者记录 `system`、`history`、`user`、`workbench`、`exchange` 和 `tools` 各段的 JSON 字节数，其中 `workbench` 包含本轮用户消息里的画布索引和工具批次后追加的检查点。两者随调用事件一同归档。
 
 流式模型支持在 `POST /api/probe` 请求中传 `streamDetails: true`。连接会收到 `model.stream`，其中 `id` 对应 `model.start`。`update.kind` 可为 `reasoning`（`text` 增量）、`phase`（`phase` 为 `answer`、`tool_arguments` 或 `finishing`），或 `card_progress`（工具 `index` 和 `progress` 快照）。快照含 `argumentChars`、`groups`、`people` 及可选的 `operation`、`group`、`person`、`section`、`field`。写问题时 `operation` 为 `questions`，可带当前 `question` 序号和问题草稿数 `questions`。写 Thought 时 `operation` 为 `thoughts`，可带草稿数 `thoughts`。写实验时 `operation` 为 `experiments`，可带 `experiment`、`experimentField` 和实验草稿数 `experiments`。写编排时 `operation` 为 `layout`。序号从 1 开始。普通历史从 `model.finish` 读取完整思考，人物卡录制另外保存实际发布的流式事件。草稿进度统计模型输出，工具执行仍使用完整参数。
 

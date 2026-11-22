@@ -16,7 +16,7 @@ import { modelStream, type PublishModelStream } from "./model-stream";
 import { deepSeekVisibleLength, deepSeekToolMarkup } from "./deepseek-calls";
 import { registerSources } from "./sources";
 import { searchTools } from "./tools";
-import { callExperienceTool, experienceContext, experiencesPrompt, experienceTools } from "./experiences";
+import { callExperienceTool, canvasCheckpoint, experiencesPrompt, experienceTools, isCanvasCheckpoint } from "./experiences";
 
 const modelBudget = 20;
 
@@ -59,14 +59,17 @@ function measureContext(input: { messages: ModelMessage[]; tools?: unknown },
   const userIndex = 1 + historyLength;
   const user = input.messages[userIndex];
   // Charge the message wrapper and string quotes to the user, and the escaped suffix to the workbench.
-  const workbench = user.role === "user" && userTextLength !== undefined
+  const suffix = user.role === "user" && userTextLength !== undefined
     ? jsonBytes(user.content.slice(userTextLength)) - 2 : 0;
+  const exchange = input.messages.slice(userIndex + 1);
+  // Standalone canvas checkpoints are runtime state, not part of the tool exchange.
+  const checkpointBytes = messageBytes(exchange.filter((message) => isCanvasCheckpoint(message.content)));
   return {
     system: jsonBytes(input.messages[0]),
     history: messageBytes(input.messages.slice(1, userIndex)),
-    user: jsonBytes(user) - workbench,
-    workbench,
-    exchange: messageBytes(input.messages.slice(userIndex + 1)),
+    user: jsonBytes(user) - suffix,
+    workbench: suffix + checkpointBytes,
+    exchange: messageBytes(exchange) - checkpointBytes,
     tools: input.tools === undefined ? 0 : jsonBytes(input.tools),
   };
 }
@@ -297,8 +300,12 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
     // Tool exchanges and reasoning stay with the model that produced them.
     const origin = turn.modelId;
     if (origin === settings.id) return turn.messages;
+    // Other models keep user text and final answers. Only the last canvas checkpoint is still useful state.
+    const lastCheckpoint = turn.messages.findLast((message) => isCanvasCheckpoint(message.content));
     return turn.messages.flatMap((message): ModelMessage[] => {
-      if (message.role === "user") return [message];
+      if (message.role === "user") {
+        return isCanvasCheckpoint(message.content) && message !== lastCheckpoint ? [] : [message];
+      }
       if (message.role === "assistant" && !message.tool_calls?.length && message.content) {
         return [{ role: "assistant", content: message.content }];
       }
@@ -317,17 +324,16 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
       if (!await runToolBatch(latest.tool_calls, run.toolBatch, conversation, run, emit, signal, checkpoint)) return;
       continue;
     }
-    // 工作台状态是运行时投影：每次请求按当前画布现拼在当前轮首条用户消息尾部，归档里只保留用户原文，
-    // 这样历史前缀保持字节稳定，换模型或缓存过期时也不会重复携带旧快照。
-    const [first, ...rest] = run.messages;
-    const seam = !run.seamWorkbench ? ""
-      : experienceContext(conversation.experiences, conversation.title);
-    const seamMessage: ModelMessage = seam && first.role === "user"
-      ? { role: "user", content: first.content + "\n\n本轮工作台状态\n" + seam } : first;
+    // 画布检查点只追加、不改写：工具批次推进 revision 后补一份最新索引，
+    // 之前的搜索结果、工具回执和推理保持字节稳定，下一次调用可以直接复用前缀。
+    if (run.canvasRevision !== conversation.experiences.revision || run.canvasTitle !== conversation.title) {
+      run.messages.push({ role: "user", content: canvasCheckpoint(conversation.experiences, conversation.title) });
+      run.canvasRevision = conversation.experiences.revision;
+      run.canvasTitle = conversation.title;
+    }
     const messages: ModelMessage[] = [
-      { role: "system", content: experiencesPrompt }, ...previous, seamMessage, ...rest,
+      { role: "system", content: experiencesPrompt }, ...previous, ...run.messages,
     ];
-    if (retryToolFormat) messages.push({ role: "user", content: "上条回复中的工具调用未被处理。请使用正式工具调用重试。" });
     run.modelCalls += 1;
     let result: Awaited<ReturnType<typeof callModel>>;
     try {
@@ -337,6 +343,8 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
       if (!(error instanceof ApiError) || run.modelCalls >= modelBudget) throw error;
       if (error.code !== "llm_tool_format" || retryToolFormat) throw error;
       retryToolFormat = true;
+      // 纠正消息进入归档消息，重试前后的请求前缀保持一致。
+      run.messages.push({ role: "user", content: "上条回复中的工具调用未被处理。请使用正式工具调用重试。" });
       continue;
     }
     retryToolFormat = false;
@@ -346,5 +354,7 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
     if (!message.tool_calls?.length) break;
     run.toolBatch = { modelId: result.id, results: [], index: 0 };
   }
-  conversation.turns.push({ modelId: settings.id, messages: run.messages, historyIndex: conversation.history.length - 1 });
+  conversation.turns.push({ modelId: settings.id, messages: run.messages, historyIndex: conversation.history.length - 1,
+    ...(run.canvasRevision !== undefined && { canvasRevision: run.canvasRevision }),
+    ...(run.canvasTitle !== undefined && { canvasTitle: run.canvasTitle }) });
 }

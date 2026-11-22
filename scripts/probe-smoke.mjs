@@ -45,11 +45,18 @@ const questions = [
 ];
 // 这些提示词由本文件的通用响应脚本负责；experiences-fixture 的 catch-all 分支不得接管。
 const smokePrompts = new Set([...Object.values(prompts), "我想先知道下一步。"]);
-const seamMark = "\n\n本轮工作台状态\n";
-const seamText = (content) => content.split(seamMark)[0];
+const canvasMark = "【画布状态】";
+const toolRetryMark = "上条回复中的工具调用未被处理";
+const isCanvas = (message) => message.role === "user" && typeof message.content === "string" &&
+  message.content.startsWith(canvasMark);
+const isRuntimeUser = (message) => message.role === "user" && typeof message.content === "string" &&
+  (message.content.startsWith(canvasMark) || message.content.startsWith(toolRetryMark));
+const lastMessage = (messages) => messages.findLast((message) => !isCanvas(message));
+const lastUser = (messages) => messages.findLast((message) => message.role === "user" && !isRuntimeUser(message));
+const seamText = (content) => content.split(canvasMark)[0].trimEnd();
 
 function isSmokePrompt(input) {
-  const user = input.messages.findLast(({ role }) => role === "user")?.content ?? "";
+  const user = lastUser(input.messages)?.content ?? "";
   const text = seamText(user);
   return smokePrompts.has(text) || text === "测试截断" || text.startsWith("测试星火业务错误")
     || text.startsWith("上条回复中的工具调用未被处理");
@@ -65,8 +72,8 @@ function searchCall(id, name, query) {
 
 function modelResponse(input, index) {
   const spark = input.model === "spark-x2.6";
-  const last = input.messages.at(-1);
-  const user = seamText(input.messages.findLast(({ role }) => role === "user").content);
+  const last = lastMessage(input.messages);
+  const user = seamText(lastUser(input.messages).content);
   let calls = [];
   let rawToolMarkup;
   if (user === prompts.stopSearch && last.role === "user") {
@@ -116,7 +123,7 @@ function modelResponse(input, index) {
 
 async function sendModelStream(response, call) {
   const { input, output } = call;
-  const prompt = seamText(input.messages.at(-1).content);
+  const prompt = seamText(lastUser(input.messages).content);
   const spark = input.model === "spark-x2.6";
   const { choices: [{ message, finish_reason }], usage, ...metadata } = output;
   const frame = (choices, extra) => `data: ${JSON.stringify({ ...metadata, ...extra,
@@ -214,7 +221,7 @@ function createModelMock(calls, searches) {
       const spark = input.model === "spark-x2.6";
       assert.equal(request.url, spark ? "/v2/chat/completions" : "/v1/chat/completions");
       assert.equal(request.headers.authorization, spark ? "Bearer pathlab-test-spark" : "Bearer pathlab-test-llm");
-      const prompt = seamText(input.messages.at(-1).content);
+      const prompt = seamText(lastUser(input.messages).content);
       // deletion/recovery 只认各自的前缀，其余返回 undefined；experiences-fixture 的
       // catch-all 分支必须放在最后，避免接管其他 fixture 的提示词。
       const simulated = isSmokePrompt(input) ? undefined : deletionResponse(input, calls.length, toolCall)
@@ -516,14 +523,23 @@ async function readProbe(origin, cookie, input, onEvent) {
   return events;
 }
 
+function assertPrefix(before, after, label) {
+  assert.ok(after.length >= before.length, label + ": the next request must extend the previous one");
+  before.forEach((message, index) => assert.deepEqual(after[index], message,
+    label + ": message " + index + " must stay byte-identical for prompt caching"));
+}
+
 function checkTrace(events, calls) {
   const requests = events.filter(({ type }) => type === "model.start");
   assert.equal(requests.length, calls.length);
+  for (let index = 1; index < calls.length; index++) {
+    assertPrefix(calls[index - 1].input.messages, calls[index].input.messages, "call " + index);
+  }
   requests.forEach(({ id, input, contextBytes }, index) => {
     const actual = calls[index];
     assert.deepEqual(input, actual.input, "Inspector model input must equal mock model's actual request");
     const jsonBytes = (value) => Buffer.byteLength(JSON.stringify(value));
-    assert.ok(contextBytes.workbench > 0);
+    assert.ok(contextBytes.workbench >= 0);
     assert.equal(Object.values(contextBytes).reduce((sum, bytes) => sum + bytes, 0),
       input.messages.reduce((sum, message) => sum + jsonBytes(message), jsonBytes(input.tools)));
     assert.ok(input.messages.some(({ role, content }) => role === "system" &&
@@ -586,9 +602,9 @@ async function checkStop(origin, cookie, otherCookie, calls) {
     calls.length = 0;
     await readProbe(origin, cookie, { message: prompts.followUp, conversationId: target.conversationId });
     const nextMessages = calls[0].input.messages;
-    assert.equal(nextMessages[1].content, message, "The next turn must retain the stopped user input");
+    assert.equal(seamText(nextMessages[1].content), message, "The next turn must retain the stopped user input");
     assert.ok(nextMessages.some(({ content }) => content?.includes("上轮运行未完成")));
-    assert.equal(seamText(nextMessages.at(-1).content), prompts.followUp);
+    assert.equal(seamText(lastUser(nextMessages).content), prompts.followUp);
     calls.length = 0;
   }
   console.log("PASS  停止模型与搜索、保留已提交的画布写入，并立即允许发送新一轮");
@@ -715,7 +731,8 @@ async function main() {
       assert.ok(calls.every(({ input }) => !("reasoning_effort" in input) &&
         !("max_tokens" in input) && !("max_completion_tokens" in input)));
     }
-    checkTrace(normal, calls.splice(0));
+    const normalCalls = calls.splice(0);
+    checkTrace(normal, normalCalls);
     const tool = normal.find(({ type }) => type === "tool.start");
     assert.equal(tool?.name, "search_zhihu");
     assert.deepEqual(tool.input, { query: "校园二手 微信群" });
@@ -730,7 +747,8 @@ async function main() {
     });
     assert.equal(continued[0].conversationId, normal[0].conversationId);
     assert.deepEqual(
-      calls[0].input.messages.filter(({ role }) => role === "user").map(({ content }) => content.split("\n\n本轮工作台状态\n")[0]),
+      calls[0].input.messages.filter((message) => message.role === "user" && !isCanvas(message))
+        .map(({ content }) => seamText(content)),
       [prompts.success, prompts.followUp],
     );
     if (deepseek) {
@@ -744,7 +762,9 @@ async function main() {
       conversationId: normal[0].conversationId,
     }, otherCookie);
     assert.equal(foreign.status, 404);
-    checkTrace(continued, calls.splice(0));
+    const continuedCalls = calls.splice(0);
+    assertPrefix(normalCalls.at(-1).input.messages, continuedCalls[0].input.messages, "follow-up turn");
+    checkTrace(continued, continuedCalls);
     console.log("PASS  追问沿用先前会话；其他登录会话无法访问");
 
     let sawPendingTimeout = false;
