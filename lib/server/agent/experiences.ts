@@ -55,10 +55,12 @@ export const experienceTools = [
     type: "function" as const,
     function: {
       name: "edit_experiences",
-      description: "局部维护画布。同一次可用 title 为探索起名，groups 写路径亲历，update 改人物，questions 增改提问，thoughts 增改观点专栏，experiments 增改实验，layout 调整指定卡片顺序或添加分段，remove 按 ID 删除。已提交的问答和 Thought 只读。有效改动保留，跳过项返回 warnings。",
+      description: "局部维护画布。同一次可用 title 为探索起名，groups 写路径亲历，update 改人物，questions 增改提问，thoughts 增改观点专栏，experiments 增改实验，layout 调整指定卡片顺序或添加分段，remove 按 ID 删除。已提交的问答和 Thought 只读。可用 writeMode 试运行或整批写入。",
       parameters: {
         type: "object",
         properties: {
+          writeMode: { ...string, enum: ["partial", "preview", "atomic"],
+            description: "默认 partial，保存有效项。preview 只校验，返回 valid、checks 和 warnings。atomic 在全批通过时写入，出现任何 warning 时整批不写入。preview 和 atomic 拒绝时都通过 outcome 标明未写入，只有 changes 确认正式写入。" },
           title: { ...string, maxLength: maxExplorationTitleLength, description: "整条探索的标题。画布大纲的 title 为 null 时，首次写画布一并填写。通常 8–16 字，用一行短话概括取舍，如「周末要不要再找一份兼职」。" },
           groups: {
             type: "array", items: {
@@ -104,6 +106,7 @@ export const experiencesPrompt = [
   "缺了关键前提就无法推进时，写下问题后结束本轮。有进展时也可以与路径或实验一起写。用户在对话里继续聊或选择先跳过时，按新消息推进，未提交的答案仍视为未知。已提交的问答原样保留，用户可以在对话里补充或改变看法。",
   "实验用来试一个具体条件变化后的结果，把主观感受留给用户判断。写入前用初始值和边界值核对输出名称、公式和单位。用户明确分享时才会收到设置和结果。",
   "新建卡片时省略 id。需要在本次调用里编排时，用 ref 起简称。id 只在修改或移动已保存内容时使用，取自当前画布或写入回执。若回执跳过一项，只修那一项。",
+  "Thought 分支的 question 和 children 各自可选，第三层叶子也能单独写追问。标题和卡片需要一起生效时，给 edit_experiences 传 writeMode: \"atomic\"，一轮提交即可。结构不确定时可用 writeMode: \"preview\" 试运行，按 warnings 里的参数位置修正后再正式写入。",
   "Thought 默认自成一段，用 thought:<id> 或 thought:<ref> 参与阅读顺序。以 Thought 开场时把它放在最前面，中途出现时接在引出它的内容后。从 Thought 转入亲历或实验时，把后续内容排进下一段。前端会在 Thought 与相邻内容之间补无标题分隔。只有下一段值得一个具体的小标题时，才用 layout.place 明确写入 section，已有的分段可以直接沿用。",
   "画布按阅读顺序连续排卡，前端决定列数，实验自动通栏。普通补充直接追加。一次写入多种卡片且先后会影响理解时，用 layout.place 指定顺序。",
   "Thought 之外，只有内容确实进入另一个主题或阶段时，才在两张卡之间用 {\"section\":\"\"} 另起一段。短标题能帮助理解下一段时才写标题。一般的经历类别卡直接连续排，避免按内容类型分段、给每张卡单独分段，或加「他们走过的路」之类的通用标题。",
@@ -219,9 +222,36 @@ export function callExperienceTool(name: string, conversation: Conversation, inp
       missing: input.ids.filter((id) => !found.has(id)) };
   }
   // Saved runs can resume a tool batch from before questions joined the edit tool.
-  const legacyQuestion = name === "ask_canvas_question";
-  if (legacyQuestion) input = { questions: [input] };
-  else if (name !== "edit_experiences") throw new ApiError(400, "unknown_tool", "模型请求了未注册的经历工具。");
+  if (name === "ask_canvas_question") {
+    const { changes } = editExperiences(conversation, collection, { questions: [input] }, true);
+    return { questionId: changes[0].id, question: changes[0].label };
+  }
+  if (name !== "edit_experiences") throw new ApiError(400, "unknown_tool", "模型请求了未注册的经历工具。");
+  const writeMode = input?.writeMode;
+  if (writeMode === undefined || writeMode === "partial") return editExperiences(conversation, collection, input);
+  if (writeMode !== "preview" && writeMode !== "atomic") {
+    throw new ApiError(400, "invalid_input", "writeMode 需要是 partial、preview 或 atomic。");
+  }
+
+  const draft = structuredClone(collection);
+  const draftConversation = { ...conversation, experiences: draft };
+  const result = editExperiences(draftConversation, draft, input);
+  const valid = !result.warnings?.length;
+  if (writeMode === "atomic" && valid) {
+    Object.assign(collection, draft);
+    conversation.title = draftConversation.title;
+    return result;
+  }
+  return {
+    outcome: writeMode === "preview" ? "preview" : "rejected",
+    revision: collection.revision,
+    valid,
+    checks: result.changes.map(({ id: _id, status, ...check }) => ({ ...check, status: status === "success" ? "valid" : status })),
+    ...(result.warnings && { warnings: result.warnings }),
+  };
+}
+
+function editExperiences(conversation: Conversation, collection: ExperienceCollection, input?: Record<string, unknown>, legacyQuestion = false) {
   const warnings: string[] = [], added: string[] = [], updated: string[] = [], removed: string[] = [];
   const changes: ExperienceChange[] = [];
   const layoutAliases = new Map<ExperienceBlockRef, ExperienceBlockRef>();
@@ -401,14 +431,15 @@ export function callExperienceTool(name: string, conversation: Conversation, inp
     changes.push({ operation: "remove", status: "success", id: item.id, label: experienceName(item) });
   };
 
-  for (const raw of input?.thoughts as unknown[] ?? []) {
+  for (const [index, raw] of (input?.thoughts as unknown[] ?? []).entries()) {
+    const path = `thoughts[${index}]`;
     const value = asRecord(raw);
     const existing = collection.thoughts?.find(({ id }) => id === value?.id);
     const alias = value && newBlockAlias(value, existing);
     const operation = value?.id === undefined || alias ? "add" : "update";
     try {
-      if (!value) throw new ApiError(400, "invalid_thought", "Thought 需要是配置对象。");
-      const { thought, changed } = saveCanvasThought(collection, alias ? { ...value, id: undefined } : value);
+      if (!value) throw new ApiError(400, "invalid_thought", `${path} 需要是对象，包含 title 和 intro。`);
+      const { thought, changed } = saveCanvasThought(collection, alias ? { ...value, id: undefined } : value, path);
       linkLayoutRef("thought", alias ?? value.ref, thought.id);
       changes.push({ kind: "thought", operation, status: "success", id: thought.id, label: thought.title,
         ...(changed && { fields: changed }) });
@@ -485,7 +516,6 @@ export function callExperienceTool(name: string, conversation: Conversation, inp
   collection.order = order;
   if (changes.some(({ status, kind, operation, fields }) => status === "success" &&
       !((kind === "question" || kind === "thought") && operation === "update" && !fields?.length))) collection.revision += 1;
-  if (legacyQuestion) return { questionId: changes[0].id, question: changes[0].label };
   return { revision: collection.revision, added, updated, removed, count: collection.items.length, groupCount: collection.groups.length, changes,
     ...(input?.layout !== undefined && { order }),
     ...(warnings.length && { warnings }) };

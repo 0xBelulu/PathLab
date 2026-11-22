@@ -109,7 +109,7 @@ export function toolLabel(call: ToolCall) {
   if (call.name === "update_context") return "更新预演笔记";
   if (call.name === "read_path") return "读取一条路径";
   if (call.name === "read_experiences") return "读取画布";
-  if (call.name === "edit_experiences") return "整理画布";
+  if (call.name === "edit_experiences") return record(call.input)?.writeMode === "preview" ? "试运行画布编辑" : "整理画布";
   if (call.name === "offer_continuation") return "留下继续邀请";
   if (call.name === "read_canvas") return "读取导图";
   if (call.name === "edit_canvas") return "编辑导图";
@@ -146,8 +146,10 @@ export function statusText(call: Call, ended: boolean) {
   if (call.error) return call.error.code.includes("timeout") ? "超时" : "失败";
   if (call.kind === "tool" && call.questions && !ended && call.durationMs === undefined) return "等待回答";
   if (call.durationMs === undefined) return ended ? "中断" : "进行中";
-  const warnings = call.kind === "tool" && record(call.output)?.warnings;
-  if (Array.isArray(warnings) && warnings.length) return "完成 · 有提示";
+  const output = call.kind === "tool" ? record(call.output) : undefined;
+  if (output?.outcome === "preview") return output.valid ? "校验通过" : "校验有提示";
+  if (output?.outcome === "rejected") return "整批未写入";
+  if (Array.isArray(output?.warnings) && output.warnings.length) return "完成 · 有提示";
   const items = call.kind === "tool" ? resultItems(call.output) : undefined;
   return items ? `${items.length} 条结果` : "完成";
 }

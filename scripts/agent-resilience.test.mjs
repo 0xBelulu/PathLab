@@ -572,6 +572,79 @@ test("Thought has its own section between saved cards and streamed drafts", () =
   assert.match(drafted[1], /class="postcard group-postcard"/);
 });
 
+test("Thought validation identifies the card, branch and field to fix", () => {
+  const conversation = createConversation("owner", "thought-validation", "怎么安排休息？", "experiences");
+  const thought = { title: "怎么休息", intro: "先选一个想聊的方向。" };
+  const leaf = { id: "rest", label: "留一点空档" };
+  const cases = [
+    [[leaf, { ...leaf, children: [] }], /thoughts\[1\]\.branches\[1\]\.id.*thoughts\[1\]\.branches\[0\]\.id.*重复/],
+    [[{ ...leaf, children: "rest" }], /thoughts\[1\]\.branches\[0\]\.children.*需要是数组/],
+    [[{ ...leaf, children: [{ id: "later", label: "周末", question: " " }] }],
+      /thoughts\[1\]\.branches\[0\]\.children\[0\]\.question/],
+    [[{ ...leaf, children: [{ id: "later", label: "周末", children: [
+      { id: "day", label: "星期六", children: [{ id: "morning", label: "上午" }] },
+    ] }] }], /thoughts\[1\]\.branches\[0\]\.children\[0\]\.children\[0\]\.children.*第三层/],
+  ];
+  for (const [branches, message] of cases) {
+    const result = callExperienceTool("edit_experiences", conversation, {
+      writeMode: "preview", thoughts: [thought, { ...thought, branches }],
+    });
+    assert.equal(result.valid, false);
+    assert.deepEqual(result.checks.map(({ status }) => status), ["valid", "skipped"]);
+    assert.match(result.checks[1].message, message);
+    assert.match(result.warnings[0], message);
+    assert.equal(conversation.experiences.thoughts, undefined);
+    assert.equal(conversation.experiences.revision, 0);
+  }
+});
+
+test("canvas edit checks leave the title and cards untouched until an atomic batch passes", () => {
+  const conversation = createConversation("owner", "edit-checks", "怎么安排休息？", "experiences");
+  const input = {
+    title: "周末怎么休息",
+    questions: [{ ref: "shift", type: "text", question: "周末哪天有空？" }],
+    thoughts: [{ ref: "rest", title: "留一点空档", intro: "有一段不用做计划的时间。",
+      branches: [{ id: "later", label: "周末", question: "你想留出哪一段时间？", children: [] }] }],
+    layout: { after: null, place: ["question:shift", "thought:rest"] },
+  };
+  const collection = conversation.experiences;
+  const before = structuredClone(collection);
+  const edit = (writeMode, fields = input) => callExperienceTool("edit_experiences", conversation, { ...fields, writeMode });
+  const preview = edit("preview");
+  assert.deepEqual([preview.outcome, preview.valid, preview.revision], ["preview", true, 0]);
+  assert.ok(preview.checks.every(({ id, status }) => id === undefined && status === "valid"));
+  assert.equal(preview.changes, undefined);
+  const rendered = (output) => renderToStaticMarkup(React.createElement(InlineCall, { ended: true, call: {
+    kind: "tool", id: "edit", modelId: "model", callId: "tool-call", name: "edit_experiences", durationMs: 1,
+    input: { ...input, writeMode: "preview" }, output,
+  } }));
+  assert.match(rendered(preview), /试运行通过，画布未改动/);
+  assert.deepEqual(writtenCanvasQuestions({ id: "edit", name: "edit_experiences", output: preview }), []);
+  const rejected = edit("atomic", { ...input, layout: { place: ["question:shift", "thought:missing"] } });
+  assert.deepEqual([rejected.outcome, rejected.valid, rejected.revision], ["rejected", false, 0]);
+  assert.match(rejected.warnings[0], /thought:missing/);
+  assert.match(rendered(rejected), /整批校验未通过，画布未改动/);
+  assert.deepEqual(collection, before);
+  assert.equal(conversation.title, "");
+
+  const saved = edit("atomic");
+  assert.equal(saved.revision, 1);
+  assert.equal(conversation.title, input.title);
+  const [thought] = collection.thoughts;
+  assert.deepEqual(saved.order, ["question:" + collection.questions[0].id, "thought:" + thought.id]);
+  assert.deepEqual(thought.branches, [{ id: "later", label: "周末", question: "你想留出哪一段时间？" }]);
+  const cardWithThought = (value) => renderToStaticMarkup(React.createElement(ExperienceGallery, {
+    title: input.title, collection: { ...collection, thoughts: [value] },
+  }));
+  assert.match(cardWithThought(thought), /aria-expanded="false".*thought-branch-reveal.*data-open="false".*你想留出哪一段时间？/);
+  assert.match(cardWithThought({ ...thought, response: { choices: ["later"] } }), /thought-branch-question">你想留出哪一段时间？/);
+
+  const partial = edit(undefined, { questions: [{ type: "text", question: "周六能留几个小时？" }], thoughts: [{}] });
+  assert.deepEqual(partial.changes.map(({ status }) => status), ["success", "skipped"]);
+  assert.match(partial.warnings[0], /thoughts\[0\]\.title/);
+  assert.equal(collection.revision, 2);
+});
+
 test("conversation shows successful question writes and reads archived question receipts", () => {
   const question = { kind: "question", operation: "add", status: "success" };
   const call = { id: "edit", name: "edit_experiences", output: { changes: [

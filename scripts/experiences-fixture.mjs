@@ -75,12 +75,14 @@ const thoughtDraft = {
   branches: [
     { id: "passion", label: "让热爱指路", question: "什么样的喜欢值得你改变方向？", children: [
       { id: "persist", label: "做很久也还想做", question: "如果还没有回报，你愿意怎么继续？", children: [
-        { id: "time", label: "固定留一点时间" }, { id: "trial", label: "先做一次小尝试" },
+        { id: "time", label: "固定留一点时间", question: "这一周你会先留出哪一段时间？" },
+        { id: "trial", label: "先做一次小尝试" },
       ] },
     ] },
-    { id: "daily", label: "把热爱留在日常", question: "你愿意给它留在哪里？", children: [
+    { id: "daily", label: "把热爱留在日常", children: [
       { id: "outside", label: "留在工作之外" },
     ] },
+    { id: "unsure", label: "暂时说不清", question: "最近有哪件小事让你想做第二次？" },
   ],
 };
 
@@ -93,6 +95,11 @@ export function experiencesResponse(input, index, toolCall) {
   assert.deepEqual([fields.title.type, fields.title.maxLength], ["string", 20]);
   assert.ok(!Object.hasOwn(fields.questions.items.properties, "wait"));
   assert.deepEqual(fields.thoughts.items.required, ["title", "intro"]);
+  assert.deepEqual(fields.writeMode.enum, ["partial", "preview", "atomic"]);
+  const branch = fields.thoughts.items.properties.branches.items;
+  const leafFields = branch.properties.children.items.properties.children.items.properties;
+  assert.equal(leafFields.question.type, "string");
+  assert.ok(!Object.hasOwn(leafFields, "children"));
   assert.ok(fields.layout.properties.place && !Object.hasOwn(fields.layout.properties, "rows"));
   assert.match(input.messages[0].content, /只有内容确实进入另一个主题或阶段时/);
   const people = fields.groups.items.properties.people;
@@ -142,9 +149,25 @@ export function experiencesResponse(input, index, toolCall) {
     last.role === "user" && last.content.startsWith(weekendOffer.request)) {
     content = "先把这些方向留在画布上。";
   } else if (last.role === "user" && last.content.startsWith("测试 Thought 开场")) {
-    tools = [toolCall("thought-create", "edit_experiences", { thoughts: [thoughtDraft], layout: { after: null, place: ["thought:love"] } })];
+    const title = "给热爱留空间";
+    tools = [
+      toolCall("thought-preview", "edit_experiences", { writeMode: "preview", title, thoughts: [thoughtDraft] }),
+      toolCall("thought-reject", "edit_experiences", { writeMode: "atomic", title, thoughts: [
+        { ...thoughtDraft, branches: [...thoughtDraft.branches, { id: "too-many", label: "第四个方向" }] },
+      ] }),
+    ];
+  } else if (last.tool_call_id === "thought-reject") {
+    const preview = JSON.parse(input.messages.findLast(({ tool_call_id }) => tool_call_id === "thought-preview").content);
+    assert.deepEqual([preview.outcome, preview.valid, preview.revision], ["preview", true, 0]);
+    assert.ok(preview.checks.every(({ status, id }) => status === "valid" && id === undefined));
+    const rejected = JSON.parse(last.content);
+    assert.deepEqual([rejected.outcome, rejected.valid, rejected.revision], ["rejected", false, 0]);
+    assert.match(rejected.warnings[0], /thoughts\[0\]\.branches.*最多可填 3/);
+    tools = [toolCall("thought-create", "edit_experiences", {
+      writeMode: "atomic", title: "给热爱留空间", thoughts: [thoughtDraft], layout: { after: null, place: ["thought:love"] },
+    })];
   } else if (last.tool_call_id === "thought-create") {
-    assert.deepEqual(JSON.parse(last.content).changes.map(({ kind, status }) => [kind, status]), [["thought", "success"]]);
+    assert.deepEqual(JSON.parse(last.content).changes.map(({ kind, status }) => [kind, status]), [["title", "success"], ["thought", "success"]]);
     content = "我把两种可以同时成立的方向放在画布上了。";
   } else if (last.role === "user" && last.content.startsWith("画布 Thought｜")) {
     const { thoughts } = JSON.parse(last.content.split("\n").at(-1));
@@ -586,7 +609,9 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   const thoughtCanvas = collectionOf(thoughtStart);
   const [thought] = thoughtCanvas.thoughts;
   assert.deepEqual(thoughtCanvas.order, ["thought:" + thought.id]);
-  assert.deepEqual(thoughtStart.filter(({ type }) => type === "tool.start").map(({ name }) => name), ["edit_experiences"]);
+  assert.deepEqual(thought.branches, thoughtDraft.branches);
+  assert.deepEqual(thoughtStart.filter(({ type }) => type === "experiences.update").map(({ experiences }) => experiences.revision), [0, 1]);
+  assert.equal(thoughtStart.findLast(({ type }) => type === "experiences.update").conversation.title, "给热爱留空间");
   if (streaming) assert.ok(thoughtStart.some(({ type, update }) => type === "model.stream" && update.kind === "card_progress" &&
     (update.progress.operation === "thoughts" || update.progress.thoughts > 0)));
 
@@ -618,7 +643,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   assert.deepEqual(reloadedThought.turns[1].events[0], thoughtAnswered[0]);
   const [, thoughtReplay] = await verifyReplay(otherCookie, [thoughtStart, thoughtAnswered]);
   assert.deepEqual(thoughtReplay.frames[0].body.canvasAction, response);
-  console.log("PASS  Thought 不必搜索即可写入，分支可多选，提交开启新轮并锁定，可恢复和回放");
+  console.log("PASS  Thought 支持叶子追问、试运行和整批写入，提交开启新轮并锁定，可恢复和回放");
 
   await restart();
   const continuationStart = await readEvents(await post(origin, "/api/probe", {

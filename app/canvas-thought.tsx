@@ -21,23 +21,25 @@ function ThoughtBranchItem({ branch, root, alternate, ...state }: BranchState & 
   const panel = useId();
   const { id, label, question, children } = branch;
   const checked = state.selected.has(id);
-  const inline = !root && Boolean(children);
+  const childBranches = children?.length ? children : undefined;
+  const hasFollowup = Boolean(question || childBranches);
+  const inline = !root && hasFollowup;
   const mark = inline
     ? <Icon name={state.locked ? "check" : "chevron"} size={13} className="thought-branch-chevron" />
     : <span className="thought-choice-mark" aria-hidden="true">{checked && <Icon name="check" size={12} />}</span>;
   const choice = <><span className="thought-choice-label">{label}</span>{mark}</>;
-  const followup = children && <>
-    <p className="thought-branch-question">{question}</p>
-    <ThoughtBranchList branches={children} {...state} />
-  </>;
+  const followup = <div className="thought-followup">
+    {question && <p className="thought-branch-question">{question}</p>}
+    {childBranches && <ThoughtBranchList branches={childBranches} {...state} />}
+  </div>;
   return <li className="thought-branch" data-inline={inline} data-checked={checked} data-alternate={alternate || undefined}>
     {state.locked ? <span className="thought-choice">{choice}</span>
       : <button className="thought-choice" type="button" aria-pressed={checked} disabled={state.disabled}
-        aria-expanded={children ? checked : undefined} aria-controls={children ? panel : undefined}
+        aria-expanded={hasFollowup ? checked : undefined} aria-controls={hasFollowup ? panel : undefined}
         onClick={() => state.toggle(id)}>{choice}</button>}
-    {followup && (state.locked
-      ? children.some((child) => state.selected.has(child.id)) && <div className="thought-followup">{followup}</div>
-      : <Reveal id={panel} className="thought-branch-reveal" open={checked}><div className="thought-followup">{followup}</div></Reveal>)}
+    {hasFollowup && (state.locked
+      ? (!childBranches || childBranches.some((child) => state.selected.has(child.id))) && followup
+      : <Reveal id={panel} className="thought-branch-reveal" open={checked}>{followup}</Reveal>)}
   </li>;
 }
 

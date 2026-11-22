@@ -11,7 +11,7 @@ const fieldNames: Record<string, string> = {
 };
 const kindNames = { title: "探索标题", group: "类别", question: "问题", experiment: "实验", thought: "Thought", section: "分段", layout: "布局" };
 type ChangeRow = Omit<ExperienceChange, "status"> & {
-  status: ExperienceChange["status"] | "pending" | "unknown" | "failed";
+  status: ExperienceChange["status"] | "valid" | "pending" | "unknown" | "failed";
   count?: number;
 };
 function text(value: unknown) { return typeof value === "string" ? value : ""; }
@@ -37,10 +37,11 @@ export function writtenCanvasQuestions(call: ToolCall) {
 
 function changeRows(call: ToolCall, ended: boolean): ChangeRow[] {
   const output = record(call.output), input = record(call.input);
-  if (Array.isArray(output?.changes)) return output.changes.flatMap((raw) => {
+  const receipts = output?.changes ?? output?.checks;
+  if (Array.isArray(receipts)) return receipts.flatMap((raw) => {
     const row = record(raw);
     if (!row || !(row.operation === "add" || row.operation === "update" || row.operation === "remove") ||
-      !(row.status === "success" || row.status === "skipped")) return [];
+      !(row.status === "success" || row.status === "skipped" || row.status === "valid")) return [];
     return [{ operation: row.operation, status: row.status, label: text(row.label) || "人物卡片",
       ...(typeof row.kind === "string" && Object.hasOwn(kindNames, row.kind) ? { kind: row.kind as keyof typeof kindNames } : {}),
       fields: list(row.fields).filter((field): field is string => typeof field === "string"), message: text(row.message) }];
@@ -138,8 +139,11 @@ export function ExperienceToolPreview({ call, ended }: { call: ToolCall; ended: 
   }).join(" · ");
   const warnings = list(output?.warnings).filter((warning): warning is string => typeof warning === "string" &&
     !rows.some((row) => row.message && warning === `${row.label}：${row.message}`));
+  const batchSummary = output?.outcome === "preview"
+    ? (output.valid ? "试运行通过，画布未改动" : "试运行发现问题，画布未改动")
+    : output?.outcome === "rejected" ? "整批校验未通过，画布未改动" : "";
   return <div className="experience-tool-preview">
-    <p className="experience-change-summary">{summary || (waiting ? "正在整理画布…"
+    <p className="experience-change-summary">{batchSummary || summary || (waiting ? "正在整理画布…"
       : call.error ? "本次整理未完成" : rows.some((row) => row.status === "unknown") || !output ? "整理结果未确认" : "本次没有改动画布")}</p>
     {rows.length > 0 && <ul className="experience-change-list">{rows.map((row, index) => {
       const fields = row.fields?.map((field) => row.kind && field === "title" ? kindNames[row.kind] + "标题" : fieldNames[field]).filter(Boolean);
@@ -147,8 +151,8 @@ export function ExperienceToolPreview({ call, ended }: { call: ToolCall; ended: 
         <div className="experience-change-heading">
           <span className="experience-change-action" data-operation={row.operation}>{actions[row.operation]}</span>
           <strong>{row.kind ? kindNames[row.kind] + " · " : ""}{row.label}</strong>
-          <span className="experience-change-status"><Icon name={row.status === "success" ? "check" : row.status === "skipped" || row.status === "failed" ? "close" : "clock"} size={12} />
-            {row.status === "success" ? "成功" : row.status === "pending" ? "处理中" : row.status === "unknown" ? "未确认" : "未成功"}</span>
+          <span className="experience-change-status"><Icon name={row.status === "success" || row.status === "valid" ? "check" : row.status === "skipped" || row.status === "failed" ? "close" : "clock"} size={12} />
+            {row.status === "success" ? "成功" : row.status === "valid" ? "校验通过" : row.status === "pending" ? "处理中" : row.status === "unknown" ? "未确认" : "未成功"}</span>
         </div>
         {row.operation === "update" && row.status === "success" && row.fields && <p>{fields?.length ? `已更新：${fields.join("、")}` : "内容没有变化"}</p>}
         {row.message && <p className="experience-change-warning">{row.message}</p>}

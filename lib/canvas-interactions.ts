@@ -16,10 +16,7 @@ export function confirmsContinuation(message: string) {
   return /^(?:好(?:的)?(?:[，, ]*继续)?|继续|是)[。！!]*$/u.test(message.trim());
 }
 
-export type ThoughtBranch = { id: string; label: string } & (
-  | { question: string; children: ThoughtBranch[] }
-  | { question?: never; children?: never }
-);
+export type ThoughtBranch = { id: string; label: string; question?: string; children?: ThoughtBranch[] };
 
 export const thoughtNoteLimit = 500;
 export type ThoughtResponse = { choices: string[]; note?: string };
