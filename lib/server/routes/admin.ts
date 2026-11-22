@@ -57,12 +57,27 @@ export async function review(request: Request) {
   try {
     requireAdmin(request);
     const { id, action } = await readJson(request);
-    if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id)
-      || typeof action !== "string" || !Object.hasOwn(transitions, action)) {
+    if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id) || typeof action !== "string"
+      || (!Object.hasOwn(transitions, action) && action !== "delete")) {
       throw new ApiError(400, "invalid_review", "无法识别该账号或操作。");
     }
-    const { from, to } = transitions[action as AccountDecision];
     const { DB } = serverEnvironment();
+    if (action === "delete") {
+      const deletable = "EXISTS (SELECT 1 FROM accounts WHERE id = ? AND username IS NOT NULL AND status = 'disabled')";
+      const results = await DB.batch([
+        DB.prepare(`DELETE FROM account_reviews WHERE account_id = ? AND ${deletable}`).bind(id, id),
+        DB.prepare(`DELETE FROM login_cooldowns WHERE username IN (SELECT username FROM accounts WHERE id = ? AND status = 'disabled')`).bind(id),
+        DB.prepare(`DELETE FROM model_usage_calls WHERE owner = ? AND ${deletable}`).bind(id, id),
+        DB.prepare(`DELETE FROM operations WHERE owner = ? AND ${deletable}`).bind(id, id),
+        DB.prepare(`DELETE FROM conversations WHERE owner = ? AND ${deletable}`).bind(id, id),
+        DB.prepare(`DELETE FROM accounts WHERE id = ? AND username IS NOT NULL AND status = 'disabled'`).bind(id),
+      ]);
+      if (!results[results.length - 1].meta.changes) {
+        throw new ApiError(409, "account_changed", "仅已停用的账号可以删除，请刷新后重试。");
+      }
+      return json({ ok: true });
+    }
+    const { from, to } = transitions[action as AccountDecision];
     const result = await DB.prepare(`UPDATE accounts
       SET status = ?, status_changed_at = ?, status_changed_by_label = '后台密钥', session_version = session_version + 1
       WHERE id = ? AND username IS NOT NULL AND status = ?`)

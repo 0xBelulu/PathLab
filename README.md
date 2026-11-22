@@ -58,7 +58,7 @@ npm.cmd run dev -- --ip 127.0.0.1
 npm.cmd run --silent admin:key
 ```
 
-持有密钥的人都可以通过、拒绝或停用账号，也可以查看用量。新审核记录显示为「后台密钥」。更换 `ADMIN_ACCESS_KEY` 并应用到部署后，原后台会话失效。评委账号和密码重置通过本地命令完成，命令生成随机密码。
+持有密钥的人都可以通过、拒绝或停用账号，也可以删除已停用的账号，并查看用量。删除会一并清除该账号的对话和用量记录，无法恢复。新审核记录显示为「后台密钥」。更换 `ADMIN_ACCESS_KEY` 并应用到部署后，原后台会话失效。评委账号和密码重置通过本地命令完成，命令生成随机密码。
 
 ```powershell
 npm.cmd run account -- create judge-01 "评委一"
@@ -204,7 +204,7 @@ npm.cmd run smoke
 | `/api/session` | `POST {"username":"…","password":"…"}` 为已开通账号签发 Cookie。冷却时返回 `429`、`login_cooldown` 和 `Retry-After` 秒数。 `GET` 返回当前账号摘要、模型配置和知乎可用状态。 `DELETE {}` 退出。 |
 | `/api/applications` | `POST {"username":"…","password":"…","name":"队内称呼"}` 创建待审核申请，返回 `201`。 |
 | `/api/admin/session` | `POST {"key":"…"}` 签发后台 Cookie，`GET` 校验会话，`DELETE {}` 退出后台。 |
-| `/api/admin/accounts` | 管理员 `GET` 获取账号清单，`POST {"id":"…","action":"approve"}` 审核，另支持 `reject` 和 `disable`。 |
+| `/api/admin/accounts` | 管理员 `GET` 获取账号清单，`POST {"id":"…","action":"approve"}` 审核，另支持 `reject`、`disable`，以及删除已停用账号的 `delete`。 |
 | `/api/admin/usage` | 管理员 `GET ?range=7d` 获取总计与账号明细。范围可用 `today`、`7d`、`30d`。金额单位为一亿分之一元。 |
 | `/api/llm` | `POST {"prompt":"…","modelId":"spark"}`，省略 `modelId` 使用默认模型。提示词最多 1500 字，每账号每分钟 8 次、全实例每小时 120 次。返回模型名和文本。 |
 | `/api/llm` | 请求体加 `"stream":true` 可读取 NDJSON。将各行 `assistant.delta` 的 `text` 依次拼接，成功时以包含 `model` 的 `llm.end` 结束，模型请求失败时以包含 `error` 的 `llm.error` 结束。 |

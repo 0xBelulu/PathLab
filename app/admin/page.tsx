@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import type { AccountDecision, ManagedAccount, UsageDashboard, UsageRange } from "@/lib/account";
+import type { AccountAction, ManagedAccount, UsageDashboard, UsageRange } from "@/lib/account";
 import { api, ApiRequestError } from "../client-api";
 import { formatCost, formatTokens } from "../usage-stats";
 
 const statusText = { pending: "待审核", active: "已开通", rejected: "未通过", disabled: "已停用" };
+const actionText: Record<AccountAction, string> = { approve: "已开通", reject: "未通过", disable: "已停用", delete: "已删除" };
 const sessionPath = "/api/admin/session";
 const dateTime = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Shanghai" });
 const ranges: { key: UsageRange; label: string }[] = [
@@ -134,15 +135,17 @@ function AccountsPanel({ onSessionError }: PanelProps) {
     return () => controller.abort();
   }, [onSessionError, version]);
 
-  async function review(account: ManagedAccount, action: AccountDecision) {
-    if (action !== "approve" && !window.confirm(`确定${action === "reject" ? "拒绝" : "停用"} ${account.username}？`)) return;
+  async function review(account: ManagedAccount, action: AccountAction) {
+    if (action !== "approve" && !window.confirm(action === "delete"
+      ? `确定删除 ${account.username}？该账号的对话记录和用量数据会一并删除，无法恢复。`
+      : `确定${action === "reject" ? "拒绝" : "停用"} ${account.username}？`)) return;
     setHandling(true);
     setNotice("");
     setError("");
     try {
       await api("/api/admin/accounts", { id: account.id, action }, "POST");
       setAccounts(undefined);
-      setNotice(`${account.username} ${action === "approve" ? "已开通" : action === "reject" ? "未通过" : "已停用"}。`);
+      setNotice(`${account.username} ${actionText[action]}。`);
       refresh();
     } catch (cause) {
       if (!onSessionError(cause)) setError(errorMessage(cause));
@@ -181,6 +184,8 @@ function AccountsPanel({ onSessionError }: PanelProps) {
                 </>}
                 {account.status === "active" &&
                   <button className="secondary" type="button" disabled={handling} onClick={() => void review(account, "disable")}>停用</button>}
+                {account.status === "disabled" &&
+                  <button className="secondary" type="button" disabled={handling} onClick={() => void review(account, "delete")}>删除</button>}
               </div></td>
             </tr>)}
           </tbody>

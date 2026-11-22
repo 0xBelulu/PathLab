@@ -379,18 +379,22 @@ async function checkApproval(origin, adminCookie, memberCookie) {
   const approved = await signIn(origin, { ...credentials, id: member.id });
   assert.equal((await list()).find(({ id }) => id === member.id).changedBy, "后台密钥");
   assert.equal((await request(origin, "/api/conversations", approved)).status, 200);
+  assert.equal((await decide(member.id, "delete")).status, 409);
   assert.equal((await decide(member.id, "disable")).status, 200);
   assert.equal((await request(origin, "/api/conversations", approved)).status, 401);
   assert.equal((await post(origin, "/api/probe", { message: "停用后无法发起" }, approved)).status, 401);
   const disabled = await post(origin, "/api/session", credentials);
   assert.equal((await disabled.json()).error.code, "account_disabled");
+  assert.equal((await decide(member.id, "delete")).status, 200);
+  assert.equal((await decide(member.id, "delete")).status, 409);
+  assert.equal((await list()).some(({ id }) => id === member.id), false);
 
   const rejected = { ...credentials, username: "rejected-member" };
   assert.equal((await apply("未通过成员", rejected)).status, 201);
   const application = (await list()).find(({ username }) => username === rejected.username);
   assert.equal((await decide(application.id, "reject")).status, 200);
   assert.equal((await (await post(origin, "/api/session", rejected)).json()).error.code, "account_rejected");
-  console.log("PASS  网页申请、账号唯一性、管理员权限、通过与拒绝、停用撤销会话");
+  console.log("PASS  网页申请、账号唯一性、管理员权限、通过与拒绝、停用撤销会话、删除停用账号");
 }
 
 async function checkLoginCooldown({ origin, account, expireCooldown }) {
