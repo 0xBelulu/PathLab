@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type Ref } from "react";
+import { newExplorationTitle } from "@/lib/experiences";
 import type { ConversationDetail, ConversationSummary } from "@/lib/probe-events";
 import { AtlasPlaceDetail } from "./atlas-place-detail";
 import { Icon } from "./icons";
@@ -161,22 +162,23 @@ export function ExplorationAtlas({
               {index === 0 && <span className="atlas-compass" aria-hidden="true"><Icon name="compass" size={46} /></span>}
               {!hasPlaces && !pendingTopic && !loading && <p className="atlas-empty">选一个问题，留下你的第一个地点。</p>}
               {region.map((item) => {
-                const { id, atlas: { slot, question }, status } = item;
+                const { id, title, atlas: { slot, question }, status } = item;
+                const label = title && title !== newExplorationTitle ? title : question;
                 const expanded = id === selectedId;
                 const panelId = `atlas-place-detail-${slot}`;
                 return <div key={id} className="atlas-place" {...placePosition(slot)} data-tone={slot % 5}
                   data-expanded={expanded || undefined}>
                   <button type="button" className="atlas-place-label" ref={expanded ? selectedTrigger : undefined}
-                    disabled={opening} title={question} aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
+                    disabled={opening} title={label} aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
                     onClick={() => {
                       setSelectedTopic(undefined);
                       setSelectedId(expanded ? undefined : id);
                     }}>
                     <span className="atlas-marker" aria-hidden="true" />
-                    <span className="atlas-place-question">{question}</span>
+                    <span className="atlas-place-text">{label}</span>
                     {status === "running" && <span className="atlas-place-status">探索中</span>}
                   </button>
-                  {expanded && <AtlasPlaceDetail panelId={panelId} item={item} accountId={accountId}
+                  {expanded && <AtlasPlaceDetail panelId={panelId} item={item} question={question} accountId={accountId}
                     offline={offline} opening={opening} onLoad={onLoadDetail} onOpen={onOpen} onRename={onRename}
                     onDelete={async (id) => {
                       await onDelete(id);
@@ -188,7 +190,7 @@ export function ExplorationAtlas({
                 <button className="atlas-place-label" type="button" ref={previewLabel} disabled={opening}
                   aria-label={`待探索：${preview}`} aria-expanded="true" aria-controls="atlas-topic-confirm" onClick={cancelTopic}>
                   <span className="atlas-marker" aria-hidden="true" />
-                  <span className="atlas-place-question">{preview}</span>
+                  <span className="atlas-place-text">{preview}</span>
                 </button>
                 <section className="atlas-place-detail atlas-place-confirm" id="atlas-topic-confirm"
                   aria-labelledby="atlas-topic-confirm-title">

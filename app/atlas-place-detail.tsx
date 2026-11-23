@@ -27,9 +27,10 @@ function previewCards(collection: ExperienceCollection) {
   return preview;
 }
 
-export function AtlasPlaceDetail({ panelId, item, accountId, offline, opening, onLoad, onOpen, onRename, onDelete }: {
+export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, opening, onLoad, onOpen, onRename, onDelete }: {
   panelId: string;
   item: ConversationSummary;
+  question: string;
   accountId: string;
   offline: boolean;
   opening: boolean;
@@ -120,7 +121,8 @@ export function AtlasPlaceDetail({ panelId, item, accountId, offline, opening, o
 
   return <section id={panelId} className="atlas-place-detail" aria-labelledby={panelId + "-title"}>
     <div className="atlas-detail-copy">
-      <h2 id={panelId + "-title"}>{title}</h2>
+      <p className="atlas-detail-label">原始问题</p>
+      <h2 id={panelId + "-title"}>{question}</h2>
       <p className="atlas-detail-time"><Icon name="clock" size={14} />
         最近更新 <time dateTime={new Date(updatedAt).toISOString()}>{updatedTime.format(updatedAt)}</time>
       </p>

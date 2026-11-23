@@ -148,7 +148,7 @@
   translate: -50% 0;
 }
 .atlas-place[data-preview] .atlas-marker { border: 1px solid var(--place-ink); background: var(--place-paper); }
-.atlas-place-question {
+.atlas-place-text {
   display: -webkit-box;
   max-width: 100%;
   overflow: hidden;
@@ -180,9 +180,11 @@
 .atlas-place[data-side="left"] > .atlas-place-detail { right: calc(100% + 12px); left: auto; }
 .atlas-place[data-vertical="above"] > .atlas-place-detail { top: auto; bottom: 0; }
 .atlas-detail-copy { min-width: 0; overflow-wrap: anywhere; }
+.atlas-detail-label { margin-bottom: 4px; color: var(--ink-faint); font-size: .73rem; }
 .atlas-detail-copy h2 {
-  font: 600 clamp(1.05rem, 2.15cqw, 1.62rem)/1.35 var(--font-serif-cn);
+  font: 600 clamp(1.03rem, 1.9cqw, 1.35rem)/1.45 var(--font-serif-cn);
   letter-spacing: -.025em;
+  white-space: pre-wrap;
 }
 .atlas-detail-time {
   display: flex;
