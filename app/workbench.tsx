@@ -40,7 +40,7 @@ import { runFirstSendTransition } from "./motion";
 import { DebugPanel } from "./debug-panel";
 
 type SidebarView = "conversation" | "agent";
-type ConversationEntry = "link" | "history" | "atlas";
+type ConversationEntry = "link" | "atlas";
 
 type Turn = {
   id: number;
@@ -607,7 +607,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const workspaceMain = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const agentStatusToggle = useRef<HTMLButtonElement>(null);
-  const historyToggle = useRef<HTMLButtonElement>(null);
+  const manageRecords = useRef<HTMLButtonElement>(null);
   const atlasToggle = useRef<HTMLButtonElement>(null);
   const atlasHeading = useRef<HTMLHeadingElement>(null);
   const conversationToggle = useRef<HTMLButtonElement>(null);
@@ -979,15 +979,21 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
 
   function closeHistory() {
     setHistoryOpen(false);
-    historyToggle.current?.focus();
+    cancelAtlasOpening();
+    window.requestAnimationFrame(() => manageRecords.current?.focus());
   }
 
-  function closeAtlas(focus = true) {
+  function cancelAtlasOpening() {
     if (pendingAtlasDetail.current === detailRequest.current) {
       ++detailRequest.current;
       setOpening(false);
     }
     pendingAtlasDetail.current = undefined;
+  }
+
+  function closeAtlas(focus = true) {
+    cancelAtlasOpening();
+    setHistoryOpen(false);
     setAtlasOpen(false);
     if (focus) atlasToggle.current?.focus();
   }
@@ -1000,7 +1006,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     window.requestAnimationFrame(() => atlasHeading.current?.focus());
   }
 
-  async function openConversation(id: string, entry: ConversationEntry = "history") {
+  async function openConversation(id: string, entry: ConversationEntry) {
     if (isDebugConversation(id) || deletedConversations.current.has(id)) return;
     const fromAtlas = entry === "atlas";
     if (fromAtlas && liveChat.conversationId === id) {
@@ -1031,7 +1037,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
         window.requestAnimationFrame(() => workspaceMain.current?.focus());
       }
       restore(conversation);
-      if (entry === "history") closeHistory();
     }
 
     try {
@@ -1058,9 +1063,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       const message = hasLocal && !missing
         ? "同步失败，正在显示本机已保存的历史。"
         : error instanceof Error ? error.message : "无法打开这条探索记录。";
-      if (fromAtlas && missing) showAtlas(message);
-      else if (fromAtlas && !hasLocal) setAtlasError(message);
-      else if (entry === "history" && !hasLocal) setHistoryError(message);
+      if (fromAtlas && missing && hasLocal) showAtlas(message);
+      else if (fromAtlas && !hasLocal) {
+        setAtlasError(message);
+        if (missing) void refreshHistory();
+      }
       else setLoadError(message);
     } finally {
       if (pendingAtlasDetail.current === attempt) pendingAtlasDetail.current = undefined;
@@ -1417,7 +1424,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       else if (sidebarOpen) collapseSidebar();
       else if (readOnly) exitReplay();
     }}>
-      <header className="workbench-header">
+      <header className="workbench-header" inert={historyOpen}>
         <div className="workspace-nav">
           <a className="wordmark" href="/" aria-label="PathLab 首页">PathLab<span>.</span></a>
           <span className="wordmark-cn">路径实验室</span>
@@ -1426,16 +1433,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             aria-expanded={atlasOpen} aria-controls={atlasOpen ? "exploration-atlas" : undefined}
             aria-label="探索地图" title="探索地图" onClick={() => atlasOpen ? closeAtlas() : showAtlas()}>
             <Icon name="map" /> <span>探索地图</span>
-          </button>
-          <button className="toolbar-button history-toggle" type="button" ref={historyToggle}
-            aria-expanded={historyOpen} aria-controls="research-history" aria-label="探索记录" title="探索记录" onClick={() => {
-              if (historyOpen) closeHistory();
-              else {
-                setHistoryOpen(true);
-                void refreshHistory();
-              }
-            }}>
-            <Icon name="history" /> <span>探索记录</span>
           </button>
         </div>
         <div className="top-actions">
@@ -1465,9 +1462,15 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
         </div>
       </header>
       <div className="workbench-layout">
-        {historyOpen && <button type="button" className="drawer-scrim" aria-label="关闭探索记录" onClick={closeHistory} />}
-        {atlasOpen && <ExplorationAtlas items={historyItems} headingRef={atlasHeading} loading={historyLoading}
+        {historyOpen && <button type="button" className="drawer-scrim" tabIndex={-1} aria-label="关闭记录管理" onClick={closeHistory} />}
+        {atlasOpen && <ExplorationAtlas items={historyItems} accountId={accountId} headingRef={atlasHeading} loading={historyLoading}
           opening={opening} error={atlasError || historyError} offline={!connected}
+          onLoadDetail={downloadConversation} onRename={renameConversation} onDelete={deleteConversation}
+          manageRef={manageRecords} managing={historyOpen} onManage={() => {
+            setAtlasError("");
+            setHistoryOpen(true);
+            void refreshHistory();
+          }}
           onOpen={(id) => { void openConversation(id, "atlas"); }} onTopic={startAtlasTopic} onClose={() => closeAtlas()} />}
         <main className="workbench-main" ref={workspaceMain} tabIndex={-1} hidden={atlasOpen} aria-busy={busy}>
           {inResearch && <div className="experience-pane">
@@ -1675,9 +1678,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           </section>
           </WorkspaceSidebar>
         </main>
-        {historyOpen && <HistoryPanel items={historyView} activeId={historyConversationId} loading={historyLoading} error={historyError}
-          disabled={false} readOnly={!connected} notice={[deletionNotice || (!connected ? "当前显示本机历史。可删除本机记录，联网后同步删除。" : ""), localError || cacheError].filter(Boolean).join(" ")}
-          onClose={closeHistory} onOpen={(id) => { closeAtlas(false); void openConversation(id); }}
+        {historyOpen && <HistoryPanel items={historyView} activeId={historyConversationId} loading={historyLoading} error={atlasError || historyError}
+          disabled={opening} readOnly={!connected} notice={[deletionNotice || (!connected ? "当前显示本机历史。可删除本机记录，联网后同步删除。" : ""), localError || cacheError].filter(Boolean).join(" ")}
+          onClose={closeHistory} onOpen={(id) => { void openConversation(id, "atlas"); }}
           onRename={renameConversation} onDelete={deleteConversation} />}
       </div>
       {debugMode && !atlasOpen && <DebugPanel slow={motionSlow} onSlow={() => setMotionSlow((slow) => !slow)} onRestart={restartDebug} />}

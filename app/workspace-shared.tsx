@@ -158,7 +158,7 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, readOn
   const [working, setWorking] = useState(false);
   const [actionError, setActionError] = useState("");
   const closeButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => { closeButton.current?.focus(); }, []);
+  useEffect(() => { if (!editing) closeButton.current?.focus(); }, [editing]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -183,16 +183,17 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, readOn
   }
 
   return (
-    <aside className="history-panel" id="research-history" aria-labelledby="history-title">
+    <aside className="history-panel" id="research-history" role="dialog" aria-modal="true" aria-labelledby="history-title">
       <div className="panel-heading">
         <div>
-          <h2 id="history-title">探索记录</h2>
+          <h2 id="history-title">管理记录</h2>
         </div>
-        <button className="icon-button panel-close" type="button" aria-label="关闭探索记录" title="关闭探索记录"
+        <button className="icon-button panel-close" type="button" aria-label="关闭记录管理" title="关闭记录管理"
           ref={closeButton} onClick={onClose}><Icon name="close" size={18} /></button>
       </div>
       <div className="history-list">
         {notice && <p className="history-notice" role="status">{notice}</p>}
+        {disabled && <p className="history-notice" role="status">正在打开画布…</p>}
         {loading && <span className="visually-hidden" role="status">正在读取探索记录…</span>}
         {loading && items.length === 0 && <ul className="history-skeleton" aria-hidden="true">
           {[0, 1, 2, 3].map((item) => <li key={item} />)}
@@ -215,7 +216,8 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, readOn
                 </label> : <p>删除「{item.title}」及其画布内容？</p>}
                 {actionError && <p className="call-error" role="alert">{actionError}</p>}
                 <div className="history-actions">
-                  <button className="secondary" type="button" disabled={working} onClick={() => setEditing(undefined)}>取消</button>
+                  <button className="secondary" type="button" disabled={working} autoFocus={editing.mode === "delete"}
+                    onClick={() => setEditing(undefined)}>取消</button>
                   <button type="submit" className={editing.mode === "delete" ? "destructive" : "primary"}
                     disabled={working || (editing.mode === "rename" && (readOnly || !title.trim()))}>{editing.mode === "rename" ? "保存" : "确认删除"}</button>
                 </div>

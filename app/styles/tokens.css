@@ -213,7 +213,6 @@ textarea { resize: vertical; }
 }
 
 .drawer-scrim {
-  display: none;
   position: absolute;
   inset: 0;
   z-index: 2;
