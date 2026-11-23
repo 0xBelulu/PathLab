@@ -24,6 +24,7 @@
 }
 .workspace-nav { display: flex; align-items: center; gap: clamp(8px, 1.6vw, 17px); min-width: 0; }
 .workspace-nav .wordmark { flex: none; font-size: 1.58rem; }
+.workspace-sections { display: flex; align-items: center; gap: 4px; }
 .offline-label { color: var(--ink-faint); white-space: nowrap; font-size: .75rem; }
 .wordmark-cn {
   color: var(--ink-faint);
@@ -81,6 +82,12 @@
   color: var(--ink);
 }
 .toolbar-button[aria-expanded="true"] { background: var(--accent-wash); color: var(--accent); }
+.workspace-sections .toolbar-button[aria-current="page"] {
+  background: var(--sage-wash);
+  color: var(--sage);
+  font-weight: 600;
+}
+.current-canvas { display: flex; margin: 10px auto 0; }
 .agent-status-toggle { border-color: var(--line); background: var(--paper-raised); }
 .agent-status-toggle[aria-expanded="true"] { border-color: rgb(179 34 42 / .25); background: var(--accent-wash); color: var(--accent); }
 .experience-pane {
@@ -1522,7 +1529,11 @@ details[open] > summary > .expand-icon,
 }
 @media (max-width: 620px) {
   .agent-status-toggle span, .new-chat span { display: none; }
+  .workspace-nav { flex: none; }
   .workspace-nav .wordmark { font-size: 1.34rem; }
+  .workspace-sections .toolbar-button { min-width: 44px; }
+  .workspace-sections svg { display: none; }
+  .top-actions { flex-wrap: wrap; justify-content: flex-end; padding-block: 5px; }
   .agent-status-toggle { width: 34px; padding: 0; }
   .composer { padding: 11px 11px 9px 14px; border-radius: 18px; }
   .composer-options { justify-content: flex-start; }

@@ -1,10 +1,5 @@
 .workbench-main[hidden] { display: none; }
 
-.atlas-toggle[aria-expanded="true"] {
-  background: var(--sage-wash);
-  color: var(--sage);
-}
-
 .exploration-atlas {
   flex: 1;
   min-width: 0;
@@ -34,10 +29,7 @@
   letter-spacing: -.055em;
 }
 .atlas-heading h1:focus { outline: none; }
-.atlas-heading-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .atlas-manage { border-color: var(--line); background: var(--paper-raised); }
-.atlas-return { padding-inline: 8px; }
-.atlas-return svg { rotate: 180deg; }
 .atlas-notice { margin-block: -8px 16px; color: var(--ink-faint); font-size: .88rem; }
 .atlas-notice.error { color: var(--error); }
 
@@ -346,8 +338,4 @@
 @container atlas-map (max-width: 310px) {
   .atlas-place-detail { grid-template-columns: minmax(0, 1fr); max-height: min(65dvh, 350px); }
   .atlas-detail-controls { padding: 8px 0 0; border-inline-start: 0; border-top: 1px solid var(--line); }
-}
-
-@media (max-width: 620px) {
-  .atlas-toggle span { display: none; }
 }

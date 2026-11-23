@@ -39,7 +39,7 @@ type Place = ConversationSummary & { atlas: NonNullable<ConversationSummary["atl
 
 export function ExplorationAtlas({
   items, accountId, headingRef, manageRef, managing, loading, opening, error, offline,
-  onManage, onLoadDetail, onOpen, onRename, onDelete, onTopic, onClose,
+  onManage, onLoadDetail, onOpen, onRename, onDelete, onTopic,
 }: {
   items: ConversationSummary[];
   accountId: string;
@@ -56,7 +56,6 @@ export function ExplorationAtlas({
   onRename: (id: string, title: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onTopic: (question: string) => void;
-  onClose: () => void;
 }) {
   const [selectedId, setSelectedId] = useState<string>();
   const [selectedTopic, setSelectedTopic] = useState<string>();
@@ -110,16 +109,11 @@ export function ExplorationAtlas({
     <div className="atlas-content">
       <header className="atlas-heading">
         <h1 id="atlas-title" ref={headingRef} tabIndex={-1}>我的探索地图</h1>
-        <div className="atlas-heading-actions">
-          <button className="toolbar-button atlas-manage" type="button" ref={manageRef}
-            aria-haspopup="dialog" aria-expanded={managing} aria-controls={managing ? "research-history" : undefined}
-            disabled={opening} onClick={() => { setSelectedTopic(undefined); onManage(); }}>
-            <Icon name="history" />管理记录
-          </button>
-          <button className="toolbar-button atlas-return" type="button" onClick={onClose}>
-            <Icon name="arrow" />返回工作台
-          </button>
-        </div>
+        <button className="toolbar-button atlas-manage" type="button" ref={manageRef}
+          aria-haspopup="dialog" aria-expanded={managing} aria-controls={managing ? "research-history" : undefined}
+          disabled={opening} onClick={() => { setSelectedTopic(undefined); onManage(); }}>
+          <Icon name="history" />管理记录
+        </button>
       </header>
       {error && <p className="atlas-notice error" role="alert">{error}</p>}
       {loading && !hasPlaces && <p className="atlas-notice" role="status">正在读取探索地图…</p>}
