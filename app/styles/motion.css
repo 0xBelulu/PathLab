@@ -54,6 +54,9 @@
   html[data-motion-fallback] :is(.experience-pane, .workspace-sidebar) {
     animation: fade-in 320ms var(--ease-out) both;
   }
+  /* 板块切换：地图挂载时淡入，主区从 hidden 恢复显示时动画重新开始。 */
+  .exploration-atlas { animation: fade-up var(--dur-2) var(--ease-out); }
+  .workbench-main:not([hidden]) { animation: fade-in var(--dur-2) var(--ease-out); }
 }
 
 /* 首轮发送只做一次短淡入淡出；没有任何缩放、模糊或跨屏位移。 */

@@ -24,7 +24,19 @@
 }
 .workspace-nav { display: flex; align-items: center; gap: clamp(8px, 1.6vw, 17px); min-width: 0; }
 .workspace-nav .wordmark { flex: none; font-size: 1.58rem; }
-.workspace-sections { display: flex; align-items: center; gap: 4px; }
+.workspace-sections { position: relative; display: flex; align-items: center; gap: 4px; }
+.workspace-tab-indicator {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 0;
+  border-radius: 8px;
+  background: var(--sage-wash);
+  opacity: 0;
+  pointer-events: none;
+}
+.workspace-tab-indicator[data-visible="true"] { opacity: 1; }
+.workspace-sections .toolbar-button { position: relative; z-index: 1; }
 .offline-label { color: var(--ink-faint); white-space: nowrap; font-size: .75rem; }
 .wordmark-cn {
   color: var(--ink-faint);
@@ -83,9 +95,20 @@
 }
 .toolbar-button[aria-expanded="true"] { background: var(--accent-wash); color: var(--accent); }
 .workspace-sections .toolbar-button[aria-current="page"] {
-  background: var(--sage-wash);
   color: var(--sage);
   font-weight: 600;
+}
+.workspace-sections .toolbar-button[aria-current="page"]:hover:not(:disabled) {
+  background: transparent;
+  color: var(--sage);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-tab-indicator[data-ready="true"] {
+    transition:
+      transform var(--dur-3) var(--ease-spring),
+      width var(--dur-3) var(--ease-spring),
+      opacity var(--dur-2) var(--ease-out);
+  }
 }
 .current-canvas { display: flex; margin: 10px auto 0; }
 .agent-status-toggle { border-color: var(--line); background: var(--paper-raised); }
