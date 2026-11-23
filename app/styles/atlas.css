@@ -187,8 +187,10 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* 稍等再淡入，避免极快的读取只在屏幕上闪一帧。 */
-  .atlas-survey { animation: atlas-survey-in .3s var(--ease-out) .12s both; }
+  /* 跟地图整体一样等首帧绘制后再淡入，挂载耗时不会吃掉这段动画。 */
+  .exploration-atlas[data-reveal="playing"] .atlas-survey {
+    animation: atlas-survey-in .3s var(--ease-out) .12s both;
+  }
   .atlas-survey-route.is-drawing { animation: atlas-survey-draw 3.6s var(--ease-in-out) both; }
   .atlas-survey-ping {
     animation: atlas-survey-ping 2.8s var(--ease-out) infinite;

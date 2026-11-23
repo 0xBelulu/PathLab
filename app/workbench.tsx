@@ -633,6 +633,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const [historyOpen, setHistoryOpen] = useState(false);
   const [section, setSection] = useState<"start" | "map" | "canvas">("start");
   const atlasOpen = section === "map";
+  const activeTab = section === "start" || section === "map" ? section : undefined;
   const [atlasError, setAtlasError] = useState("");
   const [historyItems, setHistoryItems] = useState<ConversationSummary[]>([]);
   const [historyError, setHistoryError] = useState("");
@@ -747,7 +748,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
 
   // 信纸动画不只在首次挂载时播放：每次回到「开始」页都重新触发，
   // 而不是依赖 workbench 重新挂载。
-  const previousSection = useRef<string | undefined>(undefined);
+  const previousSection = useRef<typeof section | undefined>(undefined);
   useLayoutEffect(() => {
     const previous = previousSection.current;
     previousSection.current = section;
@@ -1518,7 +1519,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           <span className="wordmark-cn">路径实验室</span>
           <span className="header-divider" aria-hidden="true" />
           <WorkspaceTabs
-            active={section === "map" ? "map" : section === "start" ? "start" : undefined}
+            active={activeTab}
             startRef={startNav}
             onSelect={(next) => { if (next === "start") showStart(); else showAtlas(); }} />
         </div>
