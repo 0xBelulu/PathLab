@@ -127,7 +127,7 @@ export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, 
         最近更新 <time dateTime={new Date(updatedAt).toISOString()}>{updatedTime.format(updatedAt)}</time>
       </p>
       {!!counts.length && <p className="atlas-detail-counts">{counts.join(" · ")}</p>}
-      {loading && !detail && <p className="atlas-detail-notice" role="status">正在读取画布详情…</p>}
+      {loading && !detail && <p className="atlas-detail-notice" role="status"><span className="ink-loader" aria-hidden="true" />正在读取画布详情…</p>}
       {loadNotice && <p className="atlas-detail-notice" role="status">{loadNotice}</p>}
       {!!preview.length && <div className="atlas-detail-preview">
         <h3>画布预览</h3>

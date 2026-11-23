@@ -745,10 +745,21 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       revision: titleInfo?.revision ?? 0, status: streaming || remoteRunning ? "running" : "ready" }, ...historyItems];
   }
 
+  // 信纸动画不只在首次挂载时播放：每次回到「开始」页都重新触发，
+  // 而不是依赖 workbench 重新挂载。
+  const previousSection = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
-    if (!new URLSearchParams(window.location.search).has("conversation") &&
-        window.matchMedia("(prefers-reduced-motion: no-preference)").matches) setLetterEntering(true);
-  }, []);
+    const previous = previousSection.current;
+    previousSection.current = section;
+    if (section !== "start") {
+      setLetterEntering(false);
+      return;
+    }
+    if (previous === "start") return;
+    // 首次进入且链接直接指向某条对话时，首页只是过渡，不播信纸动画。
+    if (previous === undefined && new URLSearchParams(window.location.search).has("conversation")) return;
+    if (window.matchMedia("(prefers-reduced-motion: no-preference)").matches) setLetterEntering(true);
+  }, [section]);
 
   useEffect(() => {
     setDebugMode(debugEnabled());
@@ -1657,7 +1668,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             </div>
           </div>
           <section className="compose-area" aria-label="发送消息">
-            {opening && !inResearch && <p className="load-notice muted" role="status">正在打开探索记录…</p>}
+            {opening && !inResearch && <p className="load-notice muted" role="status"><span className="ink-loader" aria-hidden="true" />正在打开探索记录…</p>}
             {!readOnly && loadError && (inResearch || !hasCanvas) && <p className="load-notice call-error" role="alert">{loadError}</p>}
             {inResearch && !readOnly && loadError && chat.conversationId && !busy && <button className="secondary" type="button" disabled={!connected}
               onClick={() => { void reconcile(chat.conversationId!); }}>重新同步进度</button>}

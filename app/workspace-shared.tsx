@@ -193,7 +193,7 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, readOn
       </div>
       <div className="history-list">
         {notice && <p className="history-notice" role="status">{notice}</p>}
-        {disabled && <p className="history-notice" role="status">正在打开画布…</p>}
+        {disabled && <p className="history-notice" role="status"><span className="ink-loader" aria-hidden="true" />正在打开画布…</p>}
         {loading && <span className="visually-hidden" role="status">正在读取探索记录…</span>}
         {loading && items.length === 0 && <ul className="history-skeleton" aria-hidden="true">
           {[0, 1, 2, 3].map((item) => <li key={item} />)}

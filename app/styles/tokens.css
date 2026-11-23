@@ -171,6 +171,24 @@ textarea { resize: vertical; }
   white-space: nowrap;
 }
 
+/* 行进式加载点：像地图上的虚线路径，用于短暂的载入提示。 */
+.ink-loader {
+  display: inline-block;
+  width: 24px;
+  height: 8px;
+  margin-inline-end: 7px;
+  vertical-align: -1px;
+  color: var(--sage);
+  background-image: radial-gradient(circle, currentColor 1.2px, transparent 1.5px);
+  background-size: 8px 8px;
+  background-repeat: repeat-x;
+  opacity: .7;
+}
+@keyframes ink-loader-walk { to { background-position: 8px 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .ink-loader { animation: ink-loader-walk 1.1s linear infinite; }
+}
+
 .kicker {
   color: var(--ink-faint);
   font-family: var(--font-mono);

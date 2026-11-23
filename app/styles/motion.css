@@ -54,8 +54,10 @@
   html[data-motion-fallback] :is(.experience-pane, .workspace-sidebar) {
     animation: fade-in 320ms var(--ease-out) both;
   }
-  /* 板块切换：地图挂载时淡入，主区从 hidden 恢复显示时动画重新开始。 */
-  .exploration-atlas { animation: fade-up var(--dur-2) var(--ease-out); }
+  /* 板块切换：首帧绘制后由组件挂上 data-reveal="playing" 再淡入，
+     这样反复切换时动画不会被地图挂载耗时吃掉。 */
+  .exploration-atlas[data-reveal="pending"] { opacity: 0; }
+  .exploration-atlas[data-reveal="playing"] { animation: fade-in var(--dur-2) var(--ease-out); }
   .workbench-main:not([hidden]) { animation: fade-in var(--dur-2) var(--ease-out); }
 }
 

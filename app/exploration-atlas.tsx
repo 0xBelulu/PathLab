@@ -38,6 +38,29 @@ function placePosition(slot: number) {
 
 type Place = ConversationSummary & { atlas: NonNullable<ConversationSummary["atlas"]> };
 
+const surveyRoute = "M-30 398C88 372 150 306 268 310S406 352 470 274S596 148 706 186S782 214 830 196";
+const surveyPins = [[268, 310], [470, 274], [706, 186]] as const;
+
+function AtlasSurveying() {
+  return <div className="atlas-survey" role="status">
+    <svg className="atlas-survey-map" viewBox="0 0 800 480" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <path className="atlas-survey-route is-base" vectorEffect="non-scaling-stroke" d={surveyRoute} />
+      <path className="atlas-survey-route is-drawing" pathLength={1} vectorEffect="non-scaling-stroke" d={surveyRoute} />
+      {surveyPins.map(([x, y], index) => <g key={x} className="atlas-survey-pin"
+        style={{ "--pin-delay": `${index * .7}s` } as CSSProperties}>
+        <circle className="atlas-survey-ping" cx={x} cy={y} r="8" />
+        <circle className="atlas-survey-dot" cx={x} cy={y} r="3" />
+      </g>)}
+    </svg>
+    <div className="atlas-survey-legend">
+      <span className="atlas-survey-kicker" aria-hidden="true">SURVEYING · 测绘中</span>
+      <p>正在读取探索地图…</p>
+      <span className="atlas-survey-bar" aria-hidden="true"><i /></span>
+    </div>
+    <span className="atlas-survey-compass" aria-hidden="true"><Icon name="compass" size={42} /></span>
+  </div>;
+}
+
 export function ExplorationAtlas({
   items, accountId, headingRef, manageRef, managing, loading, opening, error, offline,
   onManage, onLoadDetail, onOpen, onRename, onDelete, onTopic,
@@ -61,6 +84,8 @@ export function ExplorationAtlas({
   const [selectedId, setSelectedId] = useState<string>();
   const [selectedTopic, setSelectedTopic] = useState<string>();
   const [topicOrder, setTopicOrder] = useState(topics);
+  // 等首帧真正绘制后再启动淡入，避免挂载耗时把动画时间吃掉，导致反复切换时偶尔看不到动画。
+  const [reveal, setReveal] = useState<"pending" | "playing">("pending");
   const selectedTrigger = useRef<HTMLButtonElement>(null);
   const topicTrigger = useRef<HTMLButtonElement>(null);
   const previewLabel = useRef<HTMLButtonElement>(null);
@@ -77,6 +102,7 @@ export function ExplorationAtlas({
   const regions: Place[][] = Array.from({ length: lastRegion + 1 }, () => []);
   for (const place of places) regions[Math.floor(place.atlas.slot / positions.length)].push(place);
   const hasPlaces = places.length > 0;
+  const surveying = loading && !hasPlaces;
 
   useEffect(() => {
     if (!pendingTopic || !previewLabel.current) return;
@@ -84,12 +110,24 @@ export function ExplorationAtlas({
     previewLabel.current.scrollIntoView({ block: "nearest" });
   }, [pendingTopic, previewSlot]);
 
+  useEffect(() => {
+    let inner = 0;
+    const outer = requestAnimationFrame(() => {
+      inner = requestAnimationFrame(() => setReveal("playing"));
+    });
+    return () => {
+      cancelAnimationFrame(outer);
+      cancelAnimationFrame(inner);
+    };
+  }, []);
+
   function cancelTopic() {
     setSelectedTopic(undefined);
     topicTrigger.current?.focus();
   }
 
   return <main className="exploration-atlas" id="exploration-atlas" aria-labelledby="atlas-title" inert={managing}
+    data-reveal={reveal}
     onClick={(event) => {
       if (opening || (!selectedId && !pendingTopic)) return;
       if (!(event.target instanceof Element) || event.target.closest(".atlas-place, button, a")) return;
@@ -117,8 +155,7 @@ export function ExplorationAtlas({
         </button>
       </header>
       {error && <p className="atlas-notice error" role="alert">{error}</p>}
-      {loading && !hasPlaces && <p className="atlas-notice" role="status">正在读取探索地图…</p>}
-      {opening && <p className="atlas-notice" role="status">正在打开画布…</p>}
+      {opening && <p className="atlas-notice" role="status"><span className="ink-loader" aria-hidden="true" />正在打开画布…</p>}
       {offline && !loading && items.some(({ atlas }) => !atlas) &&
         <p className="atlas-notice" role="status">部分记录将在联网同步后显示在地图上。已缓存的画布可从「管理记录」打开。</p>}
       <div className="atlas-layout">
@@ -159,7 +196,8 @@ export function ExplorationAtlas({
             return <div className="atlas-region atlas-terrain" key={index}
               data-expanded={Boolean(preview || region.some(({ id }) => id === selectedId)) || undefined}
               style={{ "--atlas-narrow-height": `${narrowHeight}px` } as CSSProperties}>
-              {index === 0 && <span className="atlas-compass" aria-hidden="true"><Icon name="compass" size={46} /></span>}
+              {index === 0 && !surveying && <span className="atlas-compass" aria-hidden="true"><Icon name="compass" size={46} /></span>}
+              {index === 0 && surveying && <AtlasSurveying />}
               {!hasPlaces && !pendingTopic && !loading && <p className="atlas-empty">选一个问题，留下你的第一个地点。</p>}
               {region.map((item) => {
                 const { id, title, atlas: { slot, question }, status } = item;
