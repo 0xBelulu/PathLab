@@ -632,6 +632,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const [preferencesReady, setPreferencesReady] = useState(false);
   const browserSelection = useRef<ModelSelection | undefined>(selection);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyClosing, setHistoryClosing] = useState(false);
   const [section, setSection] = useState<"start" | "map" | "canvas">("start");
   const atlasOpen = section === "map";
   const activeTab = section === "start" || section === "map" ? section : undefined;
@@ -1048,6 +1049,12 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   }
 
   function closeHistory() {
+    if (historyClosing) return;
+    setHistoryClosing(true);
+  }
+
+  function finishHistoryClose() {
+    setHistoryClosing(false);
     setHistoryOpen(false);
     cancelAtlasOpening();
     window.requestAnimationFrame(() => manageRecords.current?.focus());
@@ -1552,12 +1559,13 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
         </div>
       </header>
       <div className="workbench-layout">
-        {historyOpen && <button type="button" className="drawer-scrim" tabIndex={-1} aria-label="关闭记录管理" onClick={closeHistory} />}
+        {historyOpen && <button type="button" className={historyClosing ? "drawer-scrim is-closing" : "drawer-scrim"} tabIndex={-1} aria-label="关闭记录管理" onClick={closeHistory} />}
         {atlasOpen && <ExplorationAtlas items={historyItems} accountId={accountId} headingRef={atlasHeading} loading={historyLoading}
           opening={opening} error={atlasError || historyError} offline={!connected}
           onLoadDetail={downloadConversation} onRename={renameConversation} onDelete={deleteConversation}
           manageRef={manageRecords} managing={historyOpen} onManage={() => {
             setAtlasError("");
+            setHistoryClosing(false);
             setHistoryOpen(true);
             void refreshHistory();
           }}
@@ -1775,7 +1783,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
         </main>
         {historyOpen && <HistoryPanel items={historyView} activeId={historyConversationId} loading={historyLoading} error={atlasError || historyError}
           disabled={opening} readOnly={!connected} notice={[deletionNotice || (!connected ? "当前显示本机历史。可删除本机记录，联网后同步删除。" : ""), localError || cacheError].filter(Boolean).join(" ")}
-          onClose={closeHistory} onOpen={(id) => { void openConversation(id, "atlas"); }}
+          closing={historyClosing} onClose={closeHistory} onClosed={finishHistoryClose} onOpen={(id) => { void openConversation(id, "atlas"); }}
           onRename={renameConversation} onDelete={deleteConversation} />}
       </div>
       {debugMode && !atlasOpen && <DebugPanel slow={motionSlow} onSlow={() => setMotionSlow((slow) => !slow)} onRestart={restartDebug} />}

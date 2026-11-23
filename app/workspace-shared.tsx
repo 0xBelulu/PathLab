@@ -140,7 +140,7 @@ export function QuestionsForm({ pending, error, submitting, disabled = false, on
 
 const timestamp = new Intl.DateTimeFormat("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
-export function HistoryPanel({ items, activeId, loading, error, disabled, readOnly, notice, onClose, onOpen, onRename, onDelete }: {
+export function HistoryPanel({ items, activeId, loading, error, disabled, readOnly, notice, closing, onClose, onClosed, onOpen, onRename, onDelete }: {
   items: ConversationSummary[];
   activeId?: string;
   loading: boolean;
@@ -148,7 +148,9 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, readOn
   disabled: boolean;
   readOnly: boolean;
   notice: string;
+  closing: boolean;
   onClose: () => void;
+  onClosed: () => void;
   onOpen: (id: string) => void;
   onRename: (id: string, title: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
@@ -183,7 +185,8 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, readOn
   }
 
   return (
-    <aside className="history-panel" id="research-history" role="dialog" aria-modal="true" aria-labelledby="history-title">
+    <aside className={closing ? "history-panel is-closing" : "history-panel"} id="research-history" role="dialog" aria-modal="true" aria-labelledby="history-title"
+      onAnimationEnd={(event) => { if (closing && event.target === event.currentTarget) onClosed(); }}>
       <div className="panel-heading">
         <div>
           <h2 id="history-title">管理记录</h2>

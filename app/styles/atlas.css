@@ -29,7 +29,13 @@
   letter-spacing: -.055em;
 }
 .atlas-heading h1:focus { outline: none; }
-.atlas-manage { border-color: var(--line); background: var(--paper-raised); }
+/* 展开态也保持白纸按钮：抽屉关闭时按钮会随遮罩一起露出，避免闪出一块强调红。 */
+.atlas-manage,
+.toolbar-button.atlas-manage[aria-expanded="true"] {
+  border-color: var(--line);
+  background: var(--paper-raised);
+  color: var(--ink-soft);
+}
 .atlas-notice { margin-block: -8px 16px; color: var(--ink-faint); font-size: .88rem; }
 .atlas-notice.error { color: var(--error); }
 

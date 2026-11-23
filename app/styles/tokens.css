@@ -237,14 +237,19 @@ textarea { resize: vertical; }
   border: 0;
   border-radius: 0;
   padding: 0;
-  background: rgb(24 22 18 / .3);
-  backdrop-filter: blur(2px);
-  animation: fade-in var(--dur-2) var(--ease-out);
+  /* 暖色薄纱从抽屉一侧向外淡出，避免整页被压成一块深灰 */
+  background: radial-gradient(120% 120% at 100% 50%, rgb(45 38 28 / .26), rgb(45 38 28 / .12) 62%, rgb(45 38 28 / .07));
+  backdrop-filter: blur(2.5px) saturate(105%);
+  animation: fade-in var(--dur-3) var(--ease-out);
 }
-.drawer-scrim:hover:not(:disabled) { background: rgb(24 22 18 / .34); }
+.drawer-scrim.is-closing {
+  animation: fade-out var(--dur-3) var(--ease-out) both;
+  pointer-events: none;
+}
 
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fade-out { to { opacity: 0; } }
 @keyframes fade-up {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
@@ -260,6 +265,9 @@ textarea { resize: vertical; }
 @keyframes slide-in-right {
   from { opacity: 0; transform: translateX(18px); }
   to { opacity: 1; transform: translateX(0); }
+}
+@keyframes slide-out-right {
+  to { opacity: 0; transform: translateX(18px); }
 }
 @keyframes slide-in-left {
   from { opacity: 0; transform: translateX(-18px); }
