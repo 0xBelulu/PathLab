@@ -23,7 +23,7 @@ import {
 import { Icon } from "./icons";
 import { AgentStatus, DataBlock } from "./trace-inspector";
 import { ExperienceGallery } from "./experience-gallery";
-import { HomeKanshan } from "./kanshan";
+import { KanshanGreeting } from "./kanshan";
 import { ExplorationAtlas } from "./exploration-atlas";
 import { ExperienceToolPreview, writtenCanvasQuestions } from "./experience-call";
 import { ModelDraftRows, ModelInlineCall, modelDraftActivity } from "./model-call";
@@ -1573,6 +1573,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
               snapshot={replayView?.seekSnapshot} paused={replayView?.status === "paused"}
               activity={pending && latest?.status === "running"
                 ? draftActivity ?? experienceActivity(latest.entries, activeModel) : undefined}
+              finished={!atlasOpen && !pending && latest?.status === "done"}
               failed={latest?.status === "error" || latest?.status === "stopped"}
               canInteract={!readOnly && !busy && canSend}
               activeInteraction={replayView ? replayView.answer?.interactionId : activeInteraction}
@@ -1690,7 +1691,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                 onAnimationEnd={letterEntering ? (event) => {
                   if (event.target === event.currentTarget) setLetterEntering(false);
                 } : undefined}>
-                {!inResearch && <HomeKanshan />}
+                {!inResearch && <KanshanGreeting pose="home" active={!atlasOpen} />}
                 <label className="visually-hidden" htmlFor="idea-message">你的消息</label>
                 <textarea id="idea-message" ref={inputRef} value={readOnly ? "" : draft} maxLength={2000} rows={2} required disabled={opening || readOnly}
                   onChange={(event) => setDraft(event.target.value)}

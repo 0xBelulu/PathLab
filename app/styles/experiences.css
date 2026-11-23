@@ -32,8 +32,19 @@
 .people-query summary { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .people-query p { margin-top: 10px; padding-left: 23px; white-space: pre-wrap; }
 .canvas-board { margin-top: clamp(86px, 7.6cqw, 92px); }
-.canvas-card-grid { align-items: start; }
+.canvas-card-grid { position: relative; align-items: start; }
 .canvas-card-grid > :is(.canvas-experiment, .canvas-section-break, .canvas-thought) { grid-column: 1 / -1; }
+.canvas-finished-kanshan {
+  grid-row-start: var(--canvas-seat-row);
+  grid-column: 1 / calc(min(var(--canvas-seat-span, var(--postcard-columns)), var(--postcard-columns)) + 1);
+  inset-block-start: 0;
+  inset-inline-end: clamp(6px, 1.6cqw, 20px);
+  z-index: 1;
+  inline-size: clamp(72px, 11.43cqw, 123px);
+  block-size: auto;
+  /* The seat in the artwork is three quarters of the way down the image. */
+  translate: 0 -75%;
+}
 @media (prefers-reduced-motion: no-preference) {
   .canvas-card-grid > .group-postcard { animation: canvas-group-enter .44s var(--ease-out) both; }
   .canvas-card-grid > :is(.canvas-question, .canvas-thought, .canvas-experiment) { animation: canvas-block-enter .42s var(--ease-out) both; }
@@ -41,6 +52,7 @@
   .canvas-card-grid > :nth-child(3) { animation-delay: 100ms; }
   .canvas-card-grid > :nth-child(4) { animation-delay: 150ms; }
   .canvas-card-grid > :nth-child(5) { animation-delay: 200ms; }
+  .canvas-card-grid > .canvas-finished-kanshan { animation: fade-in .2s var(--ease-out) .2s both; }
   @keyframes canvas-group-enter {
     from { opacity: 0; transform: translateY(10px) rotate(calc(var(--card-tilt) - .6deg)); }
   }
@@ -728,8 +740,9 @@ button.conversation-question-head:hover { background: var(--paper-sunken); }
 .people-shelf-label > span:first-child { font: 500 15px var(--font-serif-cn); letter-spacing: .08em; }
 .people-shelf-label > span:last-child { display: inline-flex; align-items: center; gap: 7px; color: var(--ink-faint); font-size: 11px; }
 .postcard-grid {
+  --postcard-columns: 3;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--postcard-columns), minmax(0, 1fr));
   gap: clamp(20px, 3cqw, 32px) clamp(16px, 2.5cqw, 26px);
   padding: 4px 3px 12px;
 }
@@ -906,7 +919,7 @@ button.conversation-question-head:hover { background: var(--paper-sunken); }
 .people-workspace[data-replay-paused] .canvas-preview-ghost i { animation-play-state: paused; }
 .people-workspace[data-replay-paused] :is(.canvas-card-grid > .group-postcard, .canvas-card-grid > .canvas-question,
   .canvas-card-grid > .canvas-thought, .canvas-card-grid > .canvas-experiment, .group-card-portrait,
-  .group-card-count, .canvas-live-count) { animation: none; }
+  .group-card-count, .canvas-live-count, .canvas-card-grid > .canvas-finished-kanshan) { animation: none; }
 .group-card-preview {
   display: grid;
   gap: 4px;
@@ -1200,11 +1213,11 @@ button.conversation-question-head:hover { background: var(--paper-sunken); }
 }
 @media (max-width: 850px) { .experience-workbench .conversation-rail { flex: 0 0 36px; border-inline-start: 1px solid var(--line); border-block-start: 0; } .experience-workbench .conversation-rail button { flex-direction: column; padding: 14px 4px; } .experience-workbench .conversation-rail button > span:not(.conversation-rail-chevron) { writing-mode: vertical-rl; } .experience-workbench .conversation-rail-chevron { transform: rotate(180deg); } }
 @container (max-width: 825px) {
-  .postcard-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .postcard-grid { --postcard-columns: 2; }
   .canvas-preview-carousel { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @container (max-width: 488px) {
-  .postcard-grid { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .postcard-grid { --postcard-columns: 1; gap: 18px; }
   .group-postcard { min-height: 172px; }
   .canvas-preview-carousel, .canvas-preview-list { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .canvas-preview-card, .canvas-preview-list .canvas-preview-card { min-height: 96px; padding: 14px 16px; }

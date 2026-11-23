@@ -3,6 +3,7 @@ import { newExplorationTitle } from "@/lib/experiences";
 import type { ConversationDetail, ConversationSummary } from "@/lib/probe-events";
 import { AtlasPlaceDetail } from "./atlas-place-detail";
 import { Icon } from "./icons";
+import { KanshanGreeting } from "./kanshan";
 
 const topics = [
   "人一定要找到自己热爱的事情吗？",
@@ -185,6 +186,7 @@ export function ExplorationAtlas({
               换一换
             </button>}
           </> : <p>这组精选问题都探索过了。</p>}
+          <KanshanGreeting pose="atlas" active={reveal === "playing"} />
         </section>
         <section className="atlas-map" aria-label="已走过的地方" aria-busy={opening || loading}>
           {regions.map((region, index) => {

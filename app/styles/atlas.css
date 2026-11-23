@@ -34,6 +34,7 @@
 .atlas-notice.error { color: var(--error); }
 
 .atlas-layout {
+  --atlas-region-height: clamp(470px, 51vw, 572px);
   display: grid;
   grid-template-areas: "map topics";
   grid-template-columns: minmax(0, 1fr) clamp(205px, 25cqw, 275px);
@@ -78,7 +79,7 @@
     126% -38px / 65% 80% no-repeat;
   mask-image: radial-gradient(ellipse at 90% 10%, #000 5%, transparent 54%);
 }
-.atlas-region { height: clamp(470px, 51vw, 572px); }
+.atlas-region { height: var(--atlas-region-height); }
 .atlas-region:first-child { border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0; }
 .atlas-region:last-child { border-end-start-radius: calc(var(--radius-md) - 1px); border-end-end-radius: calc(var(--radius-md) - 1px); }
 .atlas-region[data-expanded] { z-index: 2; }
@@ -395,9 +396,17 @@
 
 .atlas-topics {
   grid-area: topics;
+  position: relative;
   min-width: 0;
+  min-block-size: calc(var(--atlas-region-height) + 2px);
   border-top: 1px solid var(--line);
-  padding-top: 13px;
+  padding-block: 13px 112px;
+}
+.atlas-kanshan {
+  inset-inline-start: 18px;
+  inset-block-end: 0;
+  inline-size: 112px;
+  block-size: auto;
 }
 .atlas-topics h2 {
   font: 600 clamp(1.24rem, 2.6cqw, 1.65rem)/1.25 var(--font-serif-cn);
@@ -442,6 +451,9 @@
   }
   .atlas-topic-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .atlas-topic-list button { gap: 4px; padding-inline: 9px; }
+  .atlas-topics { min-block-size: 0; padding-block-end: 0; }
+  .atlas-topics > :is(h2, p) { padding-inline-end: 60px; }
+  .atlas-kanshan { inset: 0 0 auto auto; inline-size: 56px; }
 }
 
 @container atlas-map (max-width: 640px) {

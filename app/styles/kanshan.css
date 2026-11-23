@@ -14,9 +14,12 @@
   transform: translate(-21%, 1.6%);
 }
 .kanshan-greeting, .kanshan-work-clip { position: absolute; inset: 0; visibility: hidden; }
+.kanshan[data-greeting] > picture { visibility: hidden; }
+.kanshan-greeting[data-ready] { visibility: visible; }
 .kanshan-work-clip[data-ready] { visibility: visible; }
 .kanshan-work-clip[data-ready] ~ .kanshan-work-still { visibility: hidden; }
 .kanshan-hover { display: none; }
+.canvas-finished-kanshan .kanshan-hover { inset-block-end: 25%; }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .kanshan-hover {
@@ -25,6 +28,4 @@
     inset: 12% 16% 2% 17%;
     pointer-events: auto;
   }
-  .home-kanshan[data-greeting] > picture { visibility: hidden; }
-  .home-kanshan[data-greeting] .kanshan-greeting { visibility: visible; }
 }

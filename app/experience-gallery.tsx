@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { experienceName, experiencePersonKey, type Experience, type ExperienceBlockRef, type ExperienceCollection,
   type ExperienceDraftPath, type ExperienceDraftPerson, type ExperienceGender, type ExperienceGroup } from "@/lib/experiences";
 import type { CanvasQuestion, QuestionDraft } from "@/lib/canvas-interactions";
@@ -9,7 +9,7 @@ import { CanvasContinuationCard, CanvasExperimentCard, CanvasQuestionCard, type 
 import { CanvasThoughtCard } from "./canvas-thought";
 import { safeLink } from "./workspace-shared";
 import { Icon, type IconName } from "./icons";
-import { WorkingKanshan } from "./kanshan";
+import { KanshanGreeting, WorkingKanshan } from "./kanshan";
 
 export function experienceAvatar(sourceRef: string, gender?: ExperienceGender) {
   if (gender === "female") return "/avatars/line-bob.png";
@@ -377,10 +377,10 @@ function CanvasPreviews({ paused, frozen }: {
 }
 
 export function ExperienceGallery({
-  title, collection, draftPaths, draftFallbacks, draftedTitles, snapshot, paused, activity, failed, canInteract, activeInteraction, interactionError, submitting, onSubmit,
+  title, collection, draftPaths, draftFallbacks, draftedTitles, snapshot, paused, activity, finished, failed, canInteract, activeInteraction, interactionError, submitting, onSubmit,
   questionDraft, onQuestionDraft,
 }: {
-  title: string; collection: ExperienceCollection; activity?: string; failed: boolean; canInteract: boolean;
+  title: string; collection: ExperienceCollection; activity?: string; finished: boolean; failed: boolean; canInteract: boolean;
   draftPaths?: ExperienceDraftPath[]; draftedTitles?: Record<string, string>; snapshot?: boolean; paused?: boolean;
   draftFallbacks?: CanvasDraft[];
   activeInteraction?: string; interactionError: string; submitting: boolean;
@@ -461,15 +461,15 @@ export function ExperienceGallery({
       continuation={continuation} {...interactionProps(continuation.id)} />);
   }
   // 旧记录中未列出的卡片仍追加到末尾。
-  const orderedBlocks: ReactNode[] = [];
+  const orderedBlocks: { node: ReactNode; layout: "single" | "wide" | "section" }[] = [];
   const seen = new Set<ExperienceBlockRef>();
   let previous: "card" | "thought" | "section" | undefined;
   function appendCard(ref: ExperienceBlockRef, node: ReactNode) {
     const kind = ref.startsWith("thought:") ? "thought" : "card";
     if (previous && previous !== "section" && (previous === "thought" || kind === "thought")) {
-      orderedBlocks.push(<hr key={"thought-section-before-" + ref} className="canvas-section-break" />);
+      orderedBlocks.push({ layout: "section", node: <hr key={"thought-section-before-" + ref} className="canvas-section-break" /> });
     }
-    orderedBlocks.push(node);
+    orderedBlocks.push({ node, layout: kind === "thought" || ref.startsWith("experiment:") ? "wide" : "single" });
     previous = kind;
   }
   for (const entry of collection.order ?? blocks.keys()) {
@@ -481,9 +481,9 @@ export function ExperienceGallery({
       }
       continue;
     }
-    orderedBlocks.push(entry.section
+    orderedBlocks.push({ layout: "section", node: entry.section
       ? <h2 key={entry.id} className="canvas-section-break">{entry.section}</h2>
-      : <hr key={entry.id} className="canvas-section-break" />);
+      : <hr key={entry.id} className="canvas-section-break" /> });
     previous = "section";
   }
   for (const [ref, node] of blocks) if (!seen.has(ref)) appendCard(ref, node);
@@ -530,6 +530,14 @@ export function ExperienceGallery({
     appendCard(`${entry.kind}:fallback`, <CanvasDraftCard key={"fallback:" + entry.kind} kind={entry.kind} />);
   }
 
+  // A section heading takes a full row. A run of narrow cards can fill up to
+  // the current column count before the next wide card or section begins.
+  const firstCard = finished && !showingPreviews ? orderedBlocks.findIndex(({ layout }) => layout !== "section") : -1;
+  const firstRowEnd = firstCard >= 0
+    ? orderedBlocks.findIndex(({ layout }, index) => index >= firstCard && layout !== "single")
+    : -1;
+  const firstRowSpan = (firstRowEnd < 0 ? orderedBlocks.length : firstRowEnd) - firstCard;
+
   return <section className="people-workspace" ref={scrollRef} aria-label="探索画布" data-replay-paused={paused || undefined}>
     {person ? <ExperienceDetail item={person} headingRef={headingRef} onBack={() => {
       returnFocus.current = "person-" + person.id;
@@ -562,7 +570,11 @@ export function ExperienceGallery({
         </div>
         {showingPreviews ? <div className="canvas-wait-layer" data-collecting={collecting || undefined}>
           <CanvasPreviews paused={paused} frozen={collecting} />
-        </div> : <div className="postcard-grid canvas-card-grid">{orderedBlocks}</div>}
+        </div> : <div className="postcard-grid canvas-card-grid">
+          {orderedBlocks.map(({ node }) => node)}
+          {firstCard >= 0 && <KanshanGreeting pose="finished" active={page === "categories" && !paused}
+            style={{ "--canvas-seat-row": firstCard + 1, "--canvas-seat-span": firstRowSpan || undefined } as CSSProperties} />}
+        </div>}
       </div> : <div className="people-empty"><Icon name="search" size={30} />
         <h2>{failed ? "这轮探索还没完成" : "这轮还没有画布内容"}</h2>
         <p>{failed ? "可以打开「探索对话」查看进度，或发条消息继续。" : "可以打开「探索对话」，从你在意的地方接着聊。"}</p>

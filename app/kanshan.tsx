@@ -1,27 +1,82 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 
-export function HomeKanshan() {
-  const [greeting, setGreeting] = useState<"idle" | "loading" | "playing">("idle");
-  const [animationFailed, setAnimationFailed] = useState(false);
+const poses = {
+  home: { className: "home-kanshan", still: "idle.png", idle: "idle.gif", wave: "greeting", duration: 4000 },
+  atlas: { className: "atlas-kanshan", still: "atlas.webp", idle: "atlas-idle.gif", wave: "atlas-wave", duration: 1270 },
+  finished: { className: "canvas-finished-kanshan", still: "finished.webp", idle: undefined, wave: "finished-wave", duration: 1340 },
+} as const;
+type KanshanPose = keyof typeof poses;
+const greetingAssets = new Map<string, Blob>();
+
+function useKanshanMotion() {
+  const [allowed, setAllowed] = useState(false);
 
   useEffect(() => {
-    if (greeting !== "playing") return;
-    const timer = window.setTimeout(() => setGreeting("idle"), 4000);
-    return () => window.clearTimeout(timer);
-  }, [greeting]);
+    const motion = window.matchMedia("(prefers-reduced-motion: no-preference)");
+    const update = () => setAllowed(motion.matches && !document.hidden);
+    update();
+    motion.addEventListener("change", update);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      motion.removeEventListener("change", update);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, []);
 
-  return <span className="kanshan home-kanshan" aria-hidden="true" data-greeting={greeting === "playing" || undefined}>
+  return allowed;
+}
+
+export function KanshanGreeting({ pose, active, style }: { pose: KanshanPose; active: boolean; style?: CSSProperties }) {
+  const { className, still, idle, wave, duration } = poses[pose];
+  const [greeting, setGreeting] = useState<"idle" | "loading" | "playing">("idle");
+  const [animationFailed, setAnimationFailed] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const welcomed = useRef(false);
+  const motionAllowed = useKanshanMotion();
+  const canAnimate = active && motionAllowed;
+  const welcome = pose !== "finished";
+  const settle = useCallback((_: number, ready: boolean) => {
+    setGreeting((current) => current === "loading" ? ready ? "playing" : "idle" : current);
+  }, []);
+
+  useEffect(() => {
+    if (!active) welcomed.current = false;
+    if (!canAnimate) {
+      setGreeting("idle");
+      setHovered(false);
+    } else if (welcome && !welcomed.current) {
+      welcomed.current = true;
+      setGreeting("loading");
+    }
+  }, [active, canAnimate, welcome]);
+
+  useEffect(() => {
+    if (!canAnimate || greeting !== "playing") return;
+    const timer = window.setTimeout(() => setGreeting("idle"), duration);
+    return () => window.clearTimeout(timer);
+  }, [canAnimate, duration, greeting]);
+
+  useEffect(() => {
+    if (!canAnimate || welcome || greeting !== "idle") return;
+    const timer = window.setTimeout(() => setGreeting("loading"), hovered ? 4500 : 20000);
+    return () => window.clearTimeout(timer);
+  }, [canAnimate, greeting, hovered, welcome]);
+
+  const waving = canAnimate && greeting === "playing";
+  return <span className={`kanshan ${className}`} style={style} aria-hidden="true" data-greeting={waving || undefined}>
     <picture>
-      {!animationFailed && <source media="(prefers-reduced-motion: no-preference)" srcSet="/kanshan/idle.gif" />}
-      <img src="/kanshan/idle.png" alt="" width={320} height={320} onError={() => setAnimationFailed(true)} />
+      {idle && !animationFailed && <source media="(prefers-reduced-motion: no-preference)" srcSet={`/kanshan/${idle}`} />}
+      <img src={`/kanshan/${still}`} alt="" width={320} height={320} onError={() => setAnimationFailed(true)} />
     </picture>
-    {greeting !== "idle" && <img className="kanshan-greeting" src="/kanshan/greeting.gif" alt="" width={320} height={320}
-      onLoad={() => setGreeting("playing")} onError={() => setGreeting("idle")} />}
+    {canAnimate && greeting !== "idle" && <KanshanClip file={wave} className="kanshan-greeting"
+      visible={waving} assets={greetingAssets} onSettled={settle} />}
     <span className="kanshan-hover" onPointerEnter={(event) => {
-      if (event.pointerType === "mouse" && greeting === "idle") setGreeting("loading");
-    }} />
+      if (!canAnimate || event.pointerType !== "mouse") return;
+      setHovered(true);
+      setGreeting((current) => current === "idle" ? "loading" : current);
+    }} onPointerLeave={() => setHovered(false)} />
   </span>;
 }
 
@@ -32,8 +87,10 @@ const workClips = [
   { file: "dozing", duration: 5700 },
 ];
 
-function KanshanWorkImage({ index, visible, assets, onSettled }: {
-  index: number;
+function KanshanClip({ file, className, index = 0, visible, assets, onSettled }: {
+  file: string;
+  className: string;
+  index?: number;
   visible: boolean;
   assets: Map<string, Blob>;
   onSettled: (index: number, ready: boolean) => void;
@@ -45,7 +102,6 @@ function KanshanWorkImage({ index, visible, assets, onSettled }: {
     let url: string | undefined;
 
     async function prepare() {
-      const file = workClips[index].file;
       let asset = assets.get(file);
       if (!asset) {
         const response = await fetch(`/kanshan/${file}.gif`, { signal: controller.signal });
@@ -66,9 +122,9 @@ function KanshanWorkImage({ index, visible, assets, onSettled }: {
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [assets, index, onSettled]);
+  }, [assets, file, index, onSettled]);
 
-  return src ? <img className="kanshan-work-clip" data-ready={visible || undefined}
+  return src ? <img className={className} data-ready={visible || undefined}
     src={src} alt="" width={320} height={320}
     onLoad={() => onSettled(index, true)} onError={() => onSettled(index, false)} /> : null;
 }
@@ -95,25 +151,12 @@ function KanshanWorkCycle() {
 
   // Keep the preceding clip's last frame visible while the next one loads.
   const clips = visible !== null && visible !== next ? [visible, next] : [next];
-  return clips.map((index) => <KanshanWorkImage key={index} index={index}
+  return clips.map((index) => <KanshanClip key={index} index={index} file={workClips[index].file} className="kanshan-work-clip"
     visible={visible === index} assets={assets} onSettled={settle} />);
 }
 
 export function WorkingKanshan({ active, paused }: { active: boolean; paused?: boolean }) {
-  const [motionAllowed, setMotionAllowed] = useState(false);
-
-  useEffect(() => {
-    const motion = window.matchMedia("(prefers-reduced-motion: no-preference)");
-    const update = () => setMotionAllowed(motion.matches && !document.hidden);
-    update();
-    motion.addEventListener("change", update);
-    document.addEventListener("visibilitychange", update);
-    return () => {
-      motion.removeEventListener("change", update);
-      document.removeEventListener("visibilitychange", update);
-    };
-  }, []);
-
+  const motionAllowed = useKanshanMotion();
   const playing = active && !paused && motionAllowed;
   return <span className="kanshan canvas-kanshan" aria-hidden="true">
     {playing && <KanshanWorkCycle />}
