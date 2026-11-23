@@ -61,23 +61,24 @@ h2.canvas-section-break {
 }
 .canvas-board-head {
   --canvas-wait-row: 32px;
-  --canvas-xiaoxun-width: clamp(45px, 6.7cqw, 72px);
-  --canvas-xiaoxun-inset: 6px;
+  --canvas-kanshan-size: clamp(76px, 11.43cqw, 123px);
+  --canvas-kanshan-inset: 6px;
   position: relative;
   min-block-size: 0;
   transition: min-block-size .32s var(--ease-out);
 }
 .canvas-board-head[data-active] { min-block-size: var(--canvas-wait-row); }
 .canvas-board-head[data-active] + .canvas-card-grid { margin-block-start: 10px; }
-.canvas-xiaoxun {
+.canvas-kanshan {
   z-index: 1;
-  inset-inline-end: var(--canvas-xiaoxun-inset);
+  inset-inline-end: var(--canvas-kanshan-inset);
   inset-block-end: calc(var(--canvas-wait-row) / 2);
-  inline-size: var(--canvas-xiaoxun-width);
+  inline-size: var(--canvas-kanshan-size);
+  transform: translateY(9%);
   opacity: 0;
   transition: opacity .24s var(--ease-out);
 }
-.canvas-board-head[data-active] .canvas-xiaoxun { opacity: 1; }
+.canvas-board-head[data-active] .canvas-kanshan { opacity: 1; }
 .canvas-wait-head {
   display: flex;
   align-items: center;
@@ -85,7 +86,7 @@ h2.canvas-section-break {
   min-block-size: var(--canvas-wait-row);
 }
 .canvas-board-head:not([data-preview]) .canvas-wait-head {
-  padding-inline-end: calc(var(--canvas-xiaoxun-width) + var(--canvas-xiaoxun-inset) + 8px);
+  padding-inline-end: calc(var(--canvas-kanshan-size) * .92 + var(--canvas-kanshan-inset) + 8px);
 }
 .canvas-wait-signal {
   position: relative;
@@ -135,7 +136,7 @@ h2.canvas-section-break {
   align-items: center;
   gap: clamp(8px, 2cqw, 20px);
   block-size: var(--canvas-wait-row);
-  padding-inline-end: calc(var(--canvas-xiaoxun-width) / 2 + var(--canvas-xiaoxun-inset));
+  padding-inline-end: calc(var(--canvas-kanshan-size) / 2 + var(--canvas-kanshan-inset));
   overflow: hidden;
   transition: block-size .38s var(--ease-out), opacity .22s var(--ease-out);
 }
@@ -899,7 +900,7 @@ button.conversation-question-head:hover { background: var(--paper-sunken); }
   to { transform: translate(var(--paper-exit-x), 88px) rotate(calc(var(--paper-angle) * -1.65)) scale(.76); }
 }
 .people-workspace[data-replay-paused] :is(.group-draft-paper, .group-draft-paper-body, .canvas-preview-card, .canvas-preview-icon, .canvas-wait-signal, .canvas-wait-dots i, .canvas-wait-track) { animation-play-state: paused; }
-.people-workspace[data-replay-paused] :is(.canvas-board-head, .canvas-xiaoxun, .canvas-wait-expect) { transition: none; }
+.people-workspace[data-replay-paused] :is(.canvas-board-head, .canvas-kanshan, .canvas-wait-expect) { transition: none; }
 .people-workspace[data-replay-paused] :is(.canvas-preview-icon, .canvas-wait-signal, .canvas-wait-track)::after,
 .people-workspace[data-replay-paused] .canvas-wait-signal::before,
 .people-workspace[data-replay-paused] .canvas-preview-ghost i { animation-play-state: paused; }
@@ -1238,7 +1239,7 @@ button.conversation-question-head:hover { background: var(--paper-sunken); }
   .person-postcard-front, .person-postcard-preview,
   .group-page, .experience-letter { animation: none; transition: none; }
   .group-draft-paper-body[data-filing] { visibility: hidden; animation-duration: 1ms; }
-  .canvas-board-head, .canvas-xiaoxun, .canvas-wait-expect { transition: none; }
+  .canvas-board-head, .canvas-kanshan, .canvas-wait-expect { transition: none; }
   .canvas-card-grid > :is(.group-postcard, .canvas-question, .canvas-thought, .canvas-experiment),
   .group-card-portrait[data-arrived], .group-card-count[data-bump], .canvas-live-count { animation: none; }
 }

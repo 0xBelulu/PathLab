@@ -9,7 +9,7 @@ import { CanvasContinuationCard, CanvasExperimentCard, CanvasQuestionCard, type 
 import { CanvasThoughtCard } from "./canvas-thought";
 import { safeLink } from "./workspace-shared";
 import { Icon, type IconName } from "./icons";
-import { Xiaoxun } from "./xiaoxun";
+import { WorkingKanshan } from "./kanshan";
 
 export function experienceAvatar(sourceRef: string, gender?: ExperienceGender) {
   if (gender === "female") return "/avatars/line-bob.png";
@@ -558,7 +558,7 @@ export function ExperienceGallery({
             <p className="canvas-wait-expect-lead">稍后，画布上会铺开这些</p>
             <span className="canvas-wait-track" aria-hidden="true" />
           </div>}
-          <Xiaoxun className="canvas-xiaoxun" working />
+          <WorkingKanshan active={Boolean(activity)} paused={paused} />
         </div>
         {showingPreviews ? <div className="canvas-wait-layer" data-collecting={collecting || undefined}>
           <CanvasPreviews paused={paused} frozen={collecting} />

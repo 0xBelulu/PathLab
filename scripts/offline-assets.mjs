@@ -10,7 +10,8 @@ const files = (await readdir(build, { recursive: true, withFileTypes: true }))
   .map((file) => relative(build, join(file.parentPath, file.name)).replaceAll("\\", "/"))
   .sort();
 const portraits = (await readdir(new URL("avatars/", root))).filter((file) => /\.(png|svg)$/.test(file)).sort();
-const assets = ["/", "/icon.svg", ...files.map((file) => "/_next/static/" + file), ...portraits.map((file) => "/avatars/" + file)];
+const assets = ["/", "/icon.svg", "/kanshan/idle.png", "/kanshan/working.png",
+  ...files.map((file) => "/_next/static/" + file), ...portraits.map((file) => "/avatars/" + file)];
 const html = await readFile(new URL("index.html", root));
 const hash = createHash("sha256").update(html).update(JSON.stringify(assets)).digest("hex").slice(0, 16);
 await writeFile(new URL("sw.js", root), `

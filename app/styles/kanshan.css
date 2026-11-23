@@ -1,0 +1,30 @@
+.kanshan {
+  position: absolute;
+  display: block;
+  aspect-ratio: 1;
+  pointer-events: none;
+}
+.kanshan img { display: block; inline-size: 100%; block-size: auto; }
+
+.home-kanshan {
+  inset-block-end: 100%;
+  inset-inline-start: clamp(15px, 5.4vw, 56px);
+  inline-size: clamp(84px, 12.65vw, 128px);
+  /* Align the visible feet and left edge inside the GIF's transparent padding. */
+  transform: translate(-21%, 1.6%);
+}
+.kanshan-greeting, .kanshan-work-clip { position: absolute; inset: 0; visibility: hidden; }
+.kanshan-work-clip[data-ready] { visibility: visible; }
+.kanshan-work-clip[data-ready] ~ .kanshan-work-still { visibility: hidden; }
+.kanshan-hover { display: none; }
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .kanshan-hover {
+    display: block;
+    position: absolute;
+    inset: 12% 16% 2% 17%;
+    pointer-events: auto;
+  }
+  .home-kanshan[data-greeting] > picture { visibility: hidden; }
+  .home-kanshan[data-greeting] .kanshan-greeting { visibility: visible; }
+}
