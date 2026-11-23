@@ -9,6 +9,7 @@ import { CanvasContinuationCard, CanvasExperimentCard, CanvasQuestionCard, type 
 import { CanvasThoughtCard } from "./canvas-thought";
 import { safeLink } from "./workspace-shared";
 import { Icon, type IconName } from "./icons";
+import { Xiaoxun } from "./xiaoxun";
 
 export function experienceAvatar(sourceRef: string, gender?: ExperienceGender) {
   if (gender === "female") return "/avatars/line-bob.png";
@@ -334,8 +335,8 @@ function CanvasDraftCard({ kind }: { kind: CanvasDraft["kind"] }) {
   </section>;
 }
 
-function CanvasWaiting({ activity, paused, frozen }: {
-  activity: string; paused?: boolean; frozen?: boolean;
+function CanvasPreviews({ paused, frozen }: {
+  paused?: boolean; frozen?: boolean;
 }) {
   const [step, setStep] = useState(0);
 
@@ -358,11 +359,6 @@ function CanvasWaiting({ activity, paused, frozen }: {
   }, [paused, frozen]);
 
   return <>
-    <CanvasWaitHead activity={activity} />
-    <div className="canvas-wait-expect">
-      <p className="canvas-wait-expect-lead">稍后，画布上会铺开这些</p>
-      <span className="canvas-wait-track" aria-hidden="true" />
-    </div>
     <ul className="postcard-grid canvas-preview-carousel" aria-hidden="true">
       {previewSlots.map((slot) => {
         // Keep the latest three previews in place and replace the oldest slot on each tick.
@@ -520,6 +516,9 @@ export function ExperienceGallery({
     return () => window.clearTimeout(timer);
   }, [phase]);
 
+  const showingPreviews = phase !== "cards" || !hasCards;
+  const collecting = phase === "collecting";
+
   for (const entry of fallbacksBefore) {
     appendCard(`${entry.kind}:fallback`, <CanvasDraftCard key={"fallback:" + entry.kind} kind={entry.kind} />);
   }
@@ -551,14 +550,19 @@ export function ExperienceGallery({
         <details className="people-query"><summary><Icon name="search" size={15} />从你的问题出发</summary><p>{collection.query}</p></details>
       </header>
       {hasCards || activity ? <div className="canvas-board">
-        {phase !== "cards" || !hasCards ? <div className={"canvas-wait-layer " + (phase === "collecting" ? "canvas-wait-collecting" : "canvas-waiting")}>
-          <CanvasWaiting activity={hasCards ? liveActivity || "正在整理画布" : activity ?? "正在整理画布"}
-            paused={paused} frozen={phase === "collecting"} />
-        </div> : null}
-        {phase === "cards" && hasCards && <div className="canvas-live-head" data-active={activity ? true : undefined}>
-          {activity && <CanvasWaitHead activity={liveActivity} count={cardCount || undefined} />}
-        </div>}
-        {phase === "cards" && hasCards && <div className="postcard-grid canvas-card-grid">{orderedBlocks}</div>}
+        <div className="canvas-board-head" data-active={Boolean(activity) || undefined}
+          data-preview={showingPreviews || undefined} data-collecting={collecting || undefined}>
+          {(showingPreviews || activity) && <CanvasWaitHead activity={liveActivity || "正在整理画布"}
+            count={showingPreviews ? undefined : cardCount || undefined} />}
+          {showingPreviews && <div className="canvas-wait-expect" aria-hidden={collecting || undefined}>
+            <p className="canvas-wait-expect-lead">稍后，画布上会铺开这些</p>
+            <span className="canvas-wait-track" aria-hidden="true" />
+          </div>}
+          <Xiaoxun className="canvas-xiaoxun" working />
+        </div>
+        {showingPreviews ? <div className="canvas-wait-layer" data-collecting={collecting || undefined}>
+          <CanvasPreviews paused={paused} frozen={collecting} />
+        </div> : <div className="postcard-grid canvas-card-grid">{orderedBlocks}</div>}
       </div> : <div className="people-empty"><Icon name="search" size={30} />
         <h2>{failed ? "这轮探索还没完成" : "这轮还没有画布内容"}</h2>
         <p>{failed ? "可以打开「探索对话」查看进度，或发条消息继续。" : "可以打开「探索对话」，从你在意的地方接着聊。"}</p>

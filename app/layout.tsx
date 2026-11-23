@@ -6,6 +6,7 @@ import "./styles/workbench.css";
 import "./styles/atlas.css";
 import "./styles/canvas.css";
 import "./styles/experiences.css";
+import "./styles/xiaoxun.css";
 import "./styles/motion.css";
 import "./styles/admin.css";
 
