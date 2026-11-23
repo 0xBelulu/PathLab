@@ -5,6 +5,7 @@ import "./styles/entry.css";
 import "./styles/workbench.css";
 import "./styles/canvas.css";
 import "./styles/experiences.css";
+import "./styles/motion.css";
 import "./styles/admin.css";
 
 export const metadata: Metadata = {

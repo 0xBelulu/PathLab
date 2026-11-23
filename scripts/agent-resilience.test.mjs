@@ -12,6 +12,7 @@ const { CardDraftTracker } = require("../lib/card-draft-progress.ts");
 const { modelStream } = require("../lib/server/agent/model-stream.ts");
 const { recordProbe } = require("../lib/server/agent/probe-recording.ts");
 const { replayPlayer, replayTimeline } = require("../app/replay-player.ts");
+const { createDebugSession, debugEnabled } = require("../app/debug-probe.ts");
 const { parseQuestions, validateQuestionAnswers } = require("../lib/server/agent/tools.ts");
 const { createConversation } = require("../lib/server/agent/conversations.ts");
 const { callExperienceTool, canvasCheckpoint } = require("../lib/server/agent/experiences.ts");
@@ -172,6 +173,39 @@ test("seeking rebuilds earlier canvas placeholders from the frames before the pl
   assert.deepEqual(kindsAt(5), [{ kind: "thought", beforeGroups: true }], "后面的经历卡片不会冲掉念头占位");
   assert.deepEqual(kindsAt(6), [{ kind: "thought", beforeGroups: true }, { kind: "continuation", beforeGroups: false }]);
   assert.equal(kindsAt(7), undefined, "画布快照推进后由真实卡片接替");
+});
+
+test("debug mode only opens with an explicit query value", () => {
+  const previous = globalThis.window;
+  try {
+    globalThis.window = { location: { search: "" } };
+    assert.equal(debugEnabled(), false);
+    globalThis.window = { location: { search: "?debug=1" } };
+    assert.equal(debugEnabled(), true);
+    globalThis.window = { location: { search: "?debug" } };
+    assert.equal(debugEnabled(), true);
+  } finally {
+    if (previous === undefined) delete globalThis.window;
+    else globalThis.window = previous;
+  }
+});
+
+test("debug first-send script stays source-bound and ends cleanly", () => {
+  const session = createDebugSession("测试异地工作", "调试模型", 1);
+  const frames = session.frames;
+  const events = [session.start, session.initial, ...frames.map(({ event }) => event)];
+  assert.equal(session.start.type, "run.start");
+  assert.equal("message" in session.start, false, "run.start must not submit a second user message");
+  assert.equal(events.at(-1)?.type, "run.end");
+  const revisions = events.filter(({ type }) => type === "experiences.update").map(({ experiences }) => experiences.revision);
+  assert.deepEqual(revisions, [...revisions].sort((a, b) => a - b), "canvas revisions must move forward");
+  const sourceRefs = new Set(frames.flatMap(({ event }) => event.type === "tool.finish" && event.id === "debug-tool-search"
+    ? event.output.items.map(({ ref }) => ref) : []));
+  const paths = frames.flatMap(({ event }) => event.type === "model.stream" && event.update.kind === "card_progress"
+    ? event.update.paths ?? [] : []);
+  assert.ok(paths.length > 0);
+  assert.ok(paths.every((path) => path.people.every(({ sourceRef }) => sourceRefs.has(sourceRef))),
+    "every draft person must come from an earlier search result");
 });
 
 async function withFetch(fetch, callback, extra = {}) {

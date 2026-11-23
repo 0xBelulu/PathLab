@@ -1,0 +1,79 @@
+.motion-debug {
+  position: fixed;
+  z-index: 40;
+  left: 16px;
+  bottom: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  max-width: calc(100vw - 32px);
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgb(255 252 245 / .94);
+  box-shadow: var(--shadow-sm);
+  backdrop-filter: blur(8px);
+  color: var(--ink-soft);
+  font-size: .74rem;
+}
+.motion-debug-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0 2px 0 0;
+  white-space: nowrap;
+}
+.motion-debug-title span { color: var(--ink-faint); font-size: .68rem; }
+.motion-debug-slow,
+.motion-debug-replay {
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper-raised);
+  color: var(--ink-soft);
+  font-size: .72rem;
+}
+.motion-debug-slow:hover,
+.motion-debug-replay:hover { background: var(--paper-sunken); color: var(--ink); }
+.motion-debug-slow[aria-pressed="true"] {
+  border-color: #d3b477;
+  background: var(--amber-wash);
+  color: var(--amber);
+  font-weight: 600;
+}
+.motion-debug-note { flex-basis: 100%; margin: 2px 2px 0; color: var(--ink-faint); font-size: .68rem; line-height: 1.5; }
+
+@media (max-width: 620px) {
+  .motion-debug { left: 10px; bottom: 10px; gap: 5px; padding: 6px 7px; }
+  .motion-debug-title span { display: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-motion-fallback] :is(.experience-pane, .workspace-sidebar) {
+    animation: fade-in 320ms var(--ease-out) both;
+  }
+}
+
+/* 首轮发送只做一次短淡入淡出；没有任何缩放、模糊或跨屏位移。 */
+html[data-vt] { --vt-speed: 1; }
+html[data-motion-slow] { --vt-speed: 6; }
+
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root) {
+    animation: vt-simple-out calc(180ms * var(--vt-speed)) ease-out both;
+  }
+  ::view-transition-new(root) {
+    animation: vt-simple-in calc(260ms * var(--vt-speed)) ease-out both;
+  }
+}
+
+@keyframes vt-simple-out { to { opacity: 0; } }
+@keyframes vt-simple-in { from { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) { animation: none !important; }
+}

@@ -33,6 +33,9 @@ import {
 import { ConversationQuestion } from "./conversation-question";
 import { CanvasSubmissionCard } from "./canvas-submission";
 import { completedModelCalls, contextTokens, formatCost, formatK, summarizeModelUsage } from "./usage-stats";
+import { createDebugSession, debugEnabled, isDebugConversation, playDebugProbe, type DebugSession } from "./debug-probe";
+import { runFirstSendTransition } from "./motion";
+import { DebugPanel } from "./debug-panel";
 
 type SidebarView = "conversation" | "agent";
 
@@ -583,6 +586,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const [answerError, setAnswerError] = useState("");
   const [activeInteraction, setActiveInteraction] = useState<string>();
   const [streaming, setStreaming] = useState(false);
+  const [debugMode, setDebugMode] = useState(false);
+  const [motionSlow, setMotionSlow] = useState(false);
   const [answerSubmitting, setAnswerSubmitting] = useState(false);
   const [questionDrafts, setQuestionDrafts] = useState<Record<string, QuestionDraft>>({});
   const [stopping, setStopping] = useState(false);
@@ -606,6 +611,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const nextTurn = useRef(0);
   const sending = useRef(false);
   const localRun = useRef<{ controller: AbortController; conversationId?: string; runId?: string; stopRequested?: boolean } | null>(null);
+  const debugRun = useRef<DebugSession | null>(null);
+  const lastDebugMessage = useRef("");
   const follow = useRef(true);
   const latest = chat.turns.at(-1);
   const answeredInConversation = useMemo(() => new Set(chat.turns.flatMap(({ canvasSubmission }) =>
@@ -632,25 +639,31 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     };
   }, [chat.turns]);
   const experiences = chat.experiences;
-  const canStop = replayView ? visibleStreaming : connected && (streaming || remoteRunning || Boolean(liveChat.activeRunId));
+  const canStop = replayView ? visibleStreaming : (debugMode || connected) && (streaming || remoteRunning || Boolean(liveChat.activeRunId));
   const visibleStopping = replayView ? replayView.stopping : stopping;
   const inResearch = Boolean(replayView || latest);
   const model = modelCatalog.models.find(({ id }) => id === selection?.modelId);
   const reasoningOptions = model?.reasoningLevels.length ? model : undefined;
   const reasoningLevel = selection?.reasoningLevel ?? null;
   const invalidReasoning = reasoningLevel !== null && !model?.reasoningLevels.some(({ id }) => id === reasoningLevel);
-  const canSend = !readOnly && connected && preferencesReady && Boolean(model) && !invalidReasoning;
+  const debugConversation = isDebugConversation(chat.conversationId);
+  const debugFirstSend = debugMode && !chat.conversationId;
+  const canSend = !readOnly && preferencesReady && Boolean(model) && !invalidReasoning
+    && (debugMode ? !chat.conversationId : connected);
   const selectionLocked = readOnly || !preferencesReady || opening || pending;
   const busy = pending || opening;
-  const sendBlockedReason = readOnly ? "" : !connected
-    ? checkingConnection ? "正在确认连接和登录状态，确认后即可发送。" : connectionError || "连接尚未确认，请重新连接后发送。"
-    : !preferencesReady ? "正在读取模型偏好…"
-      : !model ? modelCatalog.error ?? (modelCatalog.models.length ? "请选择一个可用模型后发送。" : "模型尚未配置。")
-        : invalidReasoning ? "原来的思考档位已不可用，请选择新的档位。"
-          : opening ? "正在打开对话，请稍候。" : "";
-  const composerNotice = readOnly ? "" : sendBlockedReason || connectionError;
+  const sendBlockedReason = readOnly ? "" : debugMode && chat.conversationId
+    ? "调试模式只模拟首轮发送，点左下角「重播」再看一次。"
+    : !connected && !debugFirstSend
+      ? checkingConnection ? "正在确认连接和登录状态，确认后即可发送。" : connectionError || "连接尚未确认，请重新连接后发送。"
+      : !preferencesReady ? "正在读取模型偏好…"
+        : !model ? modelCatalog.error ?? (modelCatalog.models.length ? "请选择一个可用模型后发送。" : "模型尚未配置。")
+          : invalidReasoning ? "原来的思考档位已不可用，请选择新的档位。"
+            : opening ? "正在打开对话，请稍候。" : "";
+  const composerNotice = readOnly ? "" : sendBlockedReason || (debugFirstSend ? "" : connectionError);
   const runState = pending ? "running" : undefined;
-  const historyConversationId = liveChat.conversationId ?? localRun.current?.conversationId;
+  const historyConversationId = isDebugConversation(liveChat.conversationId) ? undefined
+    : liveChat.conversationId ?? localRun.current?.conversationId;
   const historyItem = historyItems.find(({ id }) => id === historyConversationId);
   const titleInfo = liveChat.titleInfo;
   const explorationTitle = titleInfo && (!historyItem || titleInfo.revision >= historyItem.revision)
@@ -669,6 +682,17 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     if (!new URLSearchParams(window.location.search).has("conversation") &&
         window.matchMedia("(prefers-reduced-motion: no-preference)").matches) setLetterEntering(true);
   }, []);
+
+  useEffect(() => {
+    setDebugMode(debugEnabled());
+  }, []);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (motionSlow) root.dataset.motionSlow = "";
+    else delete root.dataset.motionSlow;
+    return () => { delete root.dataset.motionSlow; };
+  }, [motionSlow]);
 
   useEffect(() => {
     const saved = preferredModel();
@@ -708,6 +732,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     const request = localRun.current;
     localRun.current = null;
     request?.controller.abort();
+    const debug = debugRun.current;
+    debugRun.current = null;
+    debug?.controller.abort();
   }, []);
 
   useEffect(() => {
@@ -869,7 +896,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   }
 
   async function reconcile(id: string) {
-    if (!connected) return;
+    if (!connected || isDebugConversation(id)) return;
     const attempt = detailRequest.current;
     try {
       const conversation = await downloadConversation(id);
@@ -891,7 +918,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   }
 
   function applyDetail(conversation: ConversationDetail) {
-    if (deletedConversations.current.has(conversation.id) || viewId.current !== conversation.id || conversation.revision < viewRevision.current) return;
+    if (isDebugConversation(conversation.id) || deletedConversations.current.has(conversation.id) ||
+        viewId.current !== conversation.id || conversation.revision < viewRevision.current) return;
     viewRevision.current = conversation.revision;
     dispatch({ type: "restore", detail: conversation });
     nextTurn.current = conversation.turns.length;
@@ -945,7 +973,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   }
 
   async function openConversation(id: string, fromHistory = true) {
-    if (deletedConversations.current.has(id)) return;
+    if (isDebugConversation(id) || deletedConversations.current.has(id)) return;
     startOver(false);
     viewId.current = id;
     viewRevision.current = -1;
@@ -986,6 +1014,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   }
 
   async function renameConversation(id: string, newTitle: string) {
+    if (isDebugConversation(id)) return;
     const { conversation } = await accountApi<{ conversation: ConversationSummary }>("/api/conversations", { id, title: newTitle }, "PATCH");
     dispatch({ type: "rename", conversation });
     setHistoryItems((items) => items.map((item) => item.id === id ? conversation : item)
@@ -994,6 +1023,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   }
 
   async function deleteConversation(id: string) {
+    if (isDebugConversation(id)) return;
     deletedConversations.current.add(id);
     queuedDeletions.current.add(id);
     ++historyRequest.current;
@@ -1112,8 +1142,33 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     }
   }
 
+  async function streamDebugTurn(session: DebugSession) {
+    setStreaming(true);
+    try {
+      await playDebugProbe(session.frames, session.controller.signal, (event) => {
+        if (debugRun.current !== session) return;
+        dispatch({ type: "event", id: session.turnId, event });
+      });
+    } finally {
+      if (debugRun.current === session) {
+        debugRun.current = null;
+        sending.current = false;
+        setStreaming(false);
+        setStopping(false);
+      }
+    }
+  }
+
   async function stopRun() {
     if (stopping || replaySession.current) return;
+    const debug = debugRun.current;
+    if (debug) {
+      setStopping(true);
+      setLoadError("");
+      dispatch({ type: "event", id: debug.turnId, event: { type: "run.stopped" } });
+      debug.controller.abort();
+      return;
+    }
     const attempt = detailRequest.current;
     const request = localRun.current;
     const conversationId = request?.conversationId ?? chat.conversationId;
@@ -1142,13 +1197,43 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     }
   }
 
-  async function startTurn(message: string) {
+  async function startTurn(message: string, clearDraft?: () => void) {
     if (!message || !model || !canSend || replaySession.current || sending.current || remoteRunning || opening) return;
     const id = ++nextTurn.current;
-    follow.current = true;
-    setLoadError("");
-    setSidebarOpen(Boolean(chat.conversationId) || !window.matchMedia("(max-width: 850px)").matches);
-    dispatch({ type: "submit", id, message });
+    const firstSend = !chat.conversationId && chat.turns.length === 0;
+    const session = debugMode && firstSend ? createDebugSession(message, model.name, id) : undefined;
+    if (session) {
+      debugRun.current = session;
+      lastDebugMessage.current = message;
+    }
+    sending.current = true;
+    const update = () => {
+      clearDraft?.();
+      follow.current = true;
+      setLetterEntering(false);
+      setLoadError("");
+      setSidebarView("conversation");
+      setSidebarOpen(Boolean(chat.conversationId) || !window.matchMedia("(max-width: 850px)").matches);
+      setStreaming(true);
+      dispatch({ type: "submit", id, message });
+      if (session) {
+        dispatch({ type: "event", id, event: session.start });
+        dispatch({ type: "event", id, event: session.initial });
+      }
+    };
+    try {
+      if (firstSend) await runFirstSendTransition(update);
+      else update();
+    } catch {
+      sending.current = false;
+      setStreaming(false);
+      if (session && debugRun.current === session) debugRun.current = null;
+      return;
+    }
+    if (session) {
+      await streamDebugTurn(session);
+      return;
+    }
     await streamTurn(id, {
       message, conversationId: chat.conversationId, modelId: model.id, reasoningLevel: reasoningLevel ?? undefined,
       ...(!chat.conversationId && { mode: "experiences" }),
@@ -1159,13 +1244,13 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     event.preventDefault();
     const message = draft.trim();
     if (!message || !canSend || busy) return;
-    setDraft("");
     const continuation = experiences?.continuations?.findLast(({ response }) => response === undefined);
     if (continuation && confirmsContinuation(message)) {
+      setDraft("");
       submitCanvasAction({ type: "continue_exploration", id: continuation.id, version: continuation.version });
       return;
     }
-    void startTurn(message);
+    void startTurn(message, () => setDraft(""));
   }
 
   function collapseSidebar() {
@@ -1180,7 +1265,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   }
 
   function submitCanvasAction(action: CanvasAction) {
-    if (replaySession.current || !chat.conversationId || !latest || !connected || busy || sending.current || !canSend) return;
+    if (debugMode || replaySession.current || !chat.conversationId || !latest || !connected || busy || sending.current || !canSend) return;
     setActiveInteraction(action.id);
     setAnswerError("");
     follow.current = true;
@@ -1205,6 +1290,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   }
 
   function startOver(focus = true) {
+    const debug = debugRun.current;
+    debugRun.current = null;
+    debug?.controller.abort();
     exitReplay(false);
     cancelCurrentRequests();
     ++detailRequest.current;
@@ -1233,7 +1321,14 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     if (selectionLocked || sending.current) return;
     setSelection(next);
     browserSelection.current = next;
-    rememberModel(next, chat.conversationId);
+    rememberModel(next, debugConversation ? undefined : chat.conversationId);
+  }
+
+  function restartDebug() {
+    const message = lastDebugMessage.current || examples[0].draft;
+    startOver(false);
+    setDraft(message);
+    window.requestAnimationFrame(() => inputRef.current?.focus());
   }
 
   function openAgentStatus() {
@@ -1292,7 +1387,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
         {historyOpen && <button type="button" className="drawer-scrim" aria-label="关闭探索记录" onClick={closeHistory} />}
         <main className="workbench-main" aria-busy={busy}>
           {inResearch && <div className="experience-pane">
-            <ExperienceGallery key={replayView ? "replay-" + replayView.pass : chat.conversationId ?? "new"}
+            <ExperienceGallery key={replayView ? "replay-" + replayView.pass : "live"}
               collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [], order: [] }}
               title={replayView ? chat.titleInfo?.title ?? newExplorationTitle : explorationTitle}
               draftPaths={draftPaths}
@@ -1501,6 +1596,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           onClose={closeHistory} onOpen={(id) => { void openConversation(id); }}
           onRename={renameConversation} onDelete={deleteConversation} />}
       </div>
+      {debugMode && <DebugPanel slow={motionSlow} onSlow={() => setMotionSlow((slow) => !slow)} onRestart={restartDebug} />}
     </div>
   );
 }
