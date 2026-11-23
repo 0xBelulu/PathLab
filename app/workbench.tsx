@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from "react";
+import { flushSync } from "react-dom";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ConversationDetail, ConversationSummary, ProbeError, ProbeEvent } from "@/lib/probe-events";
@@ -22,6 +23,7 @@ import {
 import { Icon } from "./icons";
 import { AgentStatus, DataBlock } from "./trace-inspector";
 import { ExperienceGallery } from "./experience-gallery";
+import { ExplorationAtlas } from "./exploration-atlas";
 import { ExperienceToolPreview, writtenCanvasQuestions } from "./experience-call";
 import { ModelDraftRows, ModelInlineCall, modelDraftActivity } from "./model-call";
 import { CallDisclosure, Disclosure } from "./disclosure";
@@ -38,6 +40,7 @@ import { runFirstSendTransition } from "./motion";
 import { DebugPanel } from "./debug-panel";
 
 type SidebarView = "conversation" | "agent";
+type ConversationEntry = "link" | "history" | "atlas";
 
 type Turn = {
   id: number;
@@ -576,6 +579,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const [preferencesReady, setPreferencesReady] = useState(false);
   const browserSelection = useRef<ModelSelection | undefined>(selection);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [atlasOpen, setAtlasOpen] = useState(false);
+  const [atlasError, setAtlasError] = useState("");
   const [historyItems, setHistoryItems] = useState<ConversationSummary[]>([]);
   const [historyError, setHistoryError] = useState("");
   const [localError, setLocalError] = useState("");
@@ -599,17 +604,22 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const [sidebarView, setSidebarView] = useState<SidebarView>("conversation");
   const agentStatusOpen = sidebarView === "agent";
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const workspaceMain = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const agentStatusToggle = useRef<HTMLButtonElement>(null);
   const historyToggle = useRef<HTMLButtonElement>(null);
+  const atlasToggle = useRef<HTMLButtonElement>(null);
+  const atlasHeading = useRef<HTMLHeadingElement>(null);
   const conversationToggle = useRef<HTMLButtonElement>(null);
   const conversationCollapse = useRef<HTMLButtonElement>(null);
   const historyRequest = useRef(0);
   const detailRequest = useRef(0);
+  const pendingAtlasDetail = useRef<number | undefined>(undefined);
   const viewId = useRef<string | undefined>(undefined);
   const viewRevision = useRef(-1);
   const nextTurn = useRef(0);
   const sending = useRef(false);
+  const sendVersion = useRef(0);
   const localRun = useRef<{ controller: AbortController; conversationId?: string; runId?: string; stopRequested?: boolean } | null>(null);
   const debugRun = useRef<DebugSession | null>(null);
   const lastDebugMessage = useRef("");
@@ -715,7 +725,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
 
   useEffect(() => {
     const id = new URL(window.location.href).searchParams.get("conversation");
-    if (id && viewId.current !== id && !sending.current) void openConversation(id, false);
+    if (id && viewId.current !== id && !sending.current) void openConversation(id, "link");
     else {
       setOpening(false);
       if (id && connected && !sending.current) void reconcile(id);
@@ -907,7 +917,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     } catch (error) {
       if (attempt !== detailRequest.current || viewId.current !== id || sending.current) return;
       if (error instanceof ApiRequestError && error.status === 404) {
-        startOver(false);
+        startOver();
         setLoadError("这条探索记录已删除。");
       } else {
         setRemoteRunning(false);
@@ -972,23 +982,65 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     historyToggle.current?.focus();
   }
 
-  async function openConversation(id: string, fromHistory = true) {
+  function closeAtlas(focus = true) {
+    if (pendingAtlasDetail.current === detailRequest.current) {
+      ++detailRequest.current;
+      setOpening(false);
+    }
+    pendingAtlasDetail.current = undefined;
+    setAtlasOpen(false);
+    if (focus) atlasToggle.current?.focus();
+  }
+
+  function showAtlas(error = "") {
+    setHistoryOpen(false);
+    setAtlasError(error);
+    setAtlasOpen(true);
+    void refreshHistory();
+    window.requestAnimationFrame(() => atlasHeading.current?.focus());
+  }
+
+  async function openConversation(id: string, entry: ConversationEntry = "history") {
     if (isDebugConversation(id) || deletedConversations.current.has(id)) return;
-    startOver(false);
-    viewId.current = id;
-    viewRevision.current = -1;
-    const attempt = ++detailRequest.current;
+    const fromAtlas = entry === "atlas";
+    if (fromAtlas && liveChat.conversationId === id) {
+      exitReplay(false);
+      closeAtlas(false);
+      window.requestAnimationFrame(() => workspaceMain.current?.focus());
+      return;
+    }
+    if (!fromAtlas) {
+      startOver();
+      viewId.current = id;
+    }
+    let attempt = ++detailRequest.current;
+    if (fromAtlas) {
+      pendingAtlasDetail.current = attempt;
+      setAtlasError("");
+    }
     setOpening(true);
     setHistoryError("");
     let hasLocal = false;
+
+    function present(conversation: ConversationDetail) {
+      if (fromAtlas) {
+        closeAtlas(false);
+        startOver();
+        attempt = detailRequest.current;
+        setOpening(true);
+        window.requestAnimationFrame(() => workspaceMain.current?.focus());
+      }
+      restore(conversation);
+      if (entry === "history") closeHistory();
+    }
+
     try {
       const local = await localConversation(accountId, id).catch(() => undefined);
-      if (attempt !== detailRequest.current) return;
+      if (attempt !== detailRequest.current || deletedConversations.current.has(id)) return;
       if (local) {
         hasLocal = true;
         setLoadError("");
-        restore(local);
-        if (fromHistory) closeHistory();
+        present(local);
       }
       if (!connected) {
         if (!local) throw new Error("这条探索记录尚未保存到本机，联网后可打开。");
@@ -998,17 +1050,20 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       if (attempt !== detailRequest.current) return;
       setLoadError("");
       if (hasLocal) applyDetail(conversation);
-      else restore(conversation);
-      if (fromHistory) closeHistory();
+      else present(conversation);
     } catch (error) {
       if (attempt !== detailRequest.current) return;
-      if (hasLocal && error instanceof ApiRequestError && error.status === 404) startOver(false);
-      const message = hasLocal && !(error instanceof ApiRequestError && error.status === 404)
+      const missing = error instanceof ApiRequestError && error.status === 404;
+      if (hasLocal && missing) startOver();
+      const message = hasLocal && !missing
         ? "同步失败，正在显示本机已保存的历史。"
         : error instanceof Error ? error.message : "无法打开这条探索记录。";
-      if (fromHistory && !hasLocal) setHistoryError(message);
+      if (fromAtlas && missing) showAtlas(message);
+      else if (fromAtlas && !hasLocal) setAtlasError(message);
+      else if (entry === "history" && !hasLocal) setHistoryError(message);
       else setLoadError(message);
     } finally {
+      if (pendingAtlasDetail.current === attempt) pendingAtlasDetail.current = undefined;
       if (attempt === detailRequest.current) setOpening(false);
     }
   }
@@ -1017,7 +1072,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     if (isDebugConversation(id)) return;
     const { conversation } = await accountApi<{ conversation: ConversationSummary }>("/api/conversations", { id, title: newTitle }, "PATCH");
     dispatch({ type: "rename", conversation });
-    setHistoryItems((items) => items.map((item) => item.id === id ? conversation : item)
+    setHistoryItems((items) => items.map((item) => item.id === id ? { ...item, ...conversation } : item)
       .sort((a, b) => b.updatedAt - a.updatedAt));
     await Promise.all([reconcile(id), refreshHistory()]);
   }
@@ -1029,7 +1084,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     ++historyRequest.current;
     clearPendingModel(id);
     setHistoryItems((items) => items.filter((item) => item.id !== id));
-    if (chat.conversationId === id || viewId.current === id || localRun.current?.conversationId === id) startOver(false);
+    if (chat.conversationId === id || viewId.current === id || localRun.current?.conversationId === id) startOver();
     setDeletionNotice(connected ? "已从本机移除，正在同步删除。" : "已从本机移除，联网后同步删除。");
     void deleteLocalConversation(accountId, id).catch(() => {
       setLocalError("删除请求暂存在当前页面，本机存储恢复后可保存。请保持页面打开至同步完成。");
@@ -1063,6 +1118,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   }
 
   function cancelCurrentRequests() {
+    ++sendVersion.current;
     const request = localRun.current;
     localRun.current = null;
     request?.controller.abort();
@@ -1100,6 +1156,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           viewId.current = update.conversationId;
           if ((!answering || update.message) && selection) clearPendingModel(update.conversationId, selection);
           replaceActiveConversation(update.conversationId);
+          void refreshHistory();
         }
         if (update.type === "run.error") setSidebarOpen(true);
         dispatch({ type: "event", id: turnId, event: update });
@@ -1199,6 +1256,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
 
   async function startTurn(message: string, clearDraft?: () => void) {
     if (!message || !model || !canSend || replaySession.current || sending.current || remoteRunning || opening) return;
+    const version = ++sendVersion.current;
     const id = ++nextTurn.current;
     const firstSend = !chat.conversationId && chat.turns.length === 0;
     const session = debugMode && firstSend ? createDebugSession(message, model.name, id) : undefined;
@@ -1208,6 +1266,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     }
     sending.current = true;
     const update = () => {
+      if (version !== sendVersion.current) return;
       clearDraft?.();
       follow.current = true;
       setLetterEntering(false);
@@ -1225,11 +1284,13 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       if (firstSend) await runFirstSendTransition(update);
       else update();
     } catch {
+      if (version !== sendVersion.current) return;
       sending.current = false;
       setStreaming(false);
       if (session && debugRun.current === session) debugRun.current = null;
       return;
     }
+    if (version !== sendVersion.current) return;
     if (session) {
       await streamDebugTurn(session);
       return;
@@ -1251,6 +1312,17 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       return;
     }
     void startTurn(message, () => setDraft(""));
+  }
+
+  function startAtlasTopic(question: string) {
+    flushSync(() => {
+      closeAtlas(false);
+      startOver();
+      setDraft(question);
+    });
+    // Reuse the composer after the new conversation and its model selection are rendered.
+    inputRef.current?.focus();
+    inputRef.current?.form?.requestSubmit();
   }
 
   function collapseSidebar() {
@@ -1289,7 +1361,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     });
   }
 
-  function startOver(focus = true) {
+  function startOver() {
     const debug = debugRun.current;
     debugRun.current = null;
     debug?.controller.abort();
@@ -1314,7 +1386,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     setLetterEntering(false);
     nextTurn.current = 0;
     follow.current = true;
-    if (focus) inputRef.current?.focus();
   }
 
   function changeSelection(next: ModelSelection) {
@@ -1326,7 +1397,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
 
   function restartDebug() {
     const message = lastDebugMessage.current || examples[0].draft;
-    startOver(false);
+    startOver();
     setDraft(message);
     window.requestAnimationFrame(() => inputRef.current?.focus());
   }
@@ -1342,6 +1413,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     <div className={inResearch ? "workbench canvas-workbench experience-workbench" : "workbench"} onKeyDown={(event) => {
       if (event.key !== "Escape") return;
       if (historyOpen) closeHistory();
+      else if (atlasOpen) closeAtlas();
       else if (sidebarOpen) collapseSidebar();
       else if (readOnly) exitReplay();
     }}>
@@ -1350,6 +1422,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           <a className="wordmark" href="/" aria-label="PathLab 首页">PathLab<span>.</span></a>
           <span className="wordmark-cn">路径实验室</span>
           <span className="header-divider" aria-hidden="true" />
+          <button className="toolbar-button atlas-toggle" type="button" ref={atlasToggle}
+            aria-expanded={atlasOpen} aria-controls={atlasOpen ? "exploration-atlas" : undefined}
+            aria-label="探索地图" title="探索地图" onClick={() => atlasOpen ? closeAtlas() : showAtlas()}>
+            <Icon name="map" /> <span>探索地图</span>
+          </button>
           <button className="toolbar-button history-toggle" type="button" ref={historyToggle}
             aria-expanded={historyOpen} aria-controls="research-history" aria-label="探索记录" title="探索记录" onClick={() => {
               if (historyOpen) closeHistory();
@@ -1366,11 +1443,15 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             <span className="run-dot" aria-hidden="true" />
             <span className="run-text">{modelActivity ?? "正在探索"}</span>
           </span>}
-          {(inResearch || loadError) && <button className="toolbar-button new-chat" type="button" onClick={() => startOver()}
+          {(atlasOpen || inResearch || loadError) && <button className="toolbar-button new-chat" type="button" onClick={() => {
+            closeAtlas(false);
+            startOver();
+            window.requestAnimationFrame(() => inputRef.current?.focus());
+          }}
             aria-label="新建探索" title="新建探索">
             <Icon name="new" /> <span>新建探索</span>
           </button>}
-          <button className="toolbar-button agent-status-toggle" type="button" ref={agentStatusToggle} aria-expanded={agentStatusOpen}
+          {!atlasOpen && <button className="toolbar-button agent-status-toggle" type="button" ref={agentStatusToggle} aria-expanded={agentStatusOpen}
             aria-controls="agent-status-panel" aria-label="Agent 状态" title="Agent 状态"
             onClick={() => {
               setLetterEntering(false);
@@ -1378,14 +1459,17 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
               else openAgentStatus();
             }}>
             <Icon name="trace" /> <span>Agent 状态</span>
-          </button>
+          </button>}
           {!connected && <span className="offline-label" role="status">{checkingConnection ? "正在连接" : sessionExpired ? "登录已失效" : "连接未确认"}</span>}
           <SignOut onLogout={() => { exitReplay(false); onLogout(); }} />
         </div>
       </header>
       <div className="workbench-layout">
         {historyOpen && <button type="button" className="drawer-scrim" aria-label="关闭探索记录" onClick={closeHistory} />}
-        <main className="workbench-main" aria-busy={busy}>
+        {atlasOpen && <ExplorationAtlas items={historyItems} headingRef={atlasHeading} loading={historyLoading}
+          opening={opening} error={atlasError || historyError} offline={!connected}
+          onOpen={(id) => { void openConversation(id, "atlas"); }} onTopic={startAtlasTopic} onClose={() => closeAtlas()} />}
+        <main className="workbench-main" ref={workspaceMain} tabIndex={-1} hidden={atlasOpen} aria-busy={busy}>
           {inResearch && <div className="experience-pane">
             <ExperienceGallery key={replayView ? "replay-" + replayView.pass : "live"}
               collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [], order: [] }}
@@ -1593,10 +1677,10 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
         </main>
         {historyOpen && <HistoryPanel items={historyView} activeId={historyConversationId} loading={historyLoading} error={historyError}
           disabled={false} readOnly={!connected} notice={[deletionNotice || (!connected ? "当前显示本机历史。可删除本机记录，联网后同步删除。" : ""), localError || cacheError].filter(Boolean).join(" ")}
-          onClose={closeHistory} onOpen={(id) => { void openConversation(id); }}
+          onClose={closeHistory} onOpen={(id) => { closeAtlas(false); void openConversation(id); }}
           onRename={renameConversation} onDelete={deleteConversation} />}
       </div>
-      {debugMode && <DebugPanel slow={motionSlow} onSlow={() => setMotionSlow((slow) => !slow)} onRestart={restartDebug} />}
+      {debugMode && !atlasOpen && <DebugPanel slow={motionSlow} onSlow={() => setMotionSlow((slow) => !slow)} onRestart={restartDebug} />}
     </div>
   );
 }

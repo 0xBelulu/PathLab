@@ -593,6 +593,10 @@ async function checkStop(origin, cookie, otherCookie, calls) {
     assert.equal(conversation.status, "ready");
     assert.equal(conversation.activeRunId, undefined);
     assert.equal(conversation.turns.at(-1).events.at(-1).type, "run.stopped");
+    const { conversations } = await (await request(origin, "/api/conversations", cookie)).json();
+    const location = conversations.find(({ id }) => id === target.conversationId);
+    assert.equal(location.status, "ready");
+    assert.equal(location.atlas.question, message);
     const started = events.find(({ type }) => type === "model.start");
     assert.ok(started.contextBytes.user > 0);
     assert.deepEqual(conversation.turns.at(-1).events.find(({ type }) => type === "model.start"), started);
@@ -608,6 +612,24 @@ async function checkStop(origin, cookie, otherCookie, calls) {
     calls.length = 0;
   }
   console.log("PASS  停止模型与搜索、保留已提交的画布写入，并立即允许发送新一轮");
+}
+
+async function checkAtlasGrowth(origin, cookie) {
+  const history = async () => (await (await request(origin, "/api/conversations", cookie)).json()).conversations;
+  const explore = () => readProbe(origin, cookie, { mode: "experiences", message: prompts.followUp });
+  const streams = await Promise.all([explore(), explore()]);
+  assert.notEqual(streams[0][0].conversationId, streams[1][0].conversationId);
+  const [first, second] = (await history()).sort((a, b) => a.atlas.slot - b.atlas.slot);
+  assert.deepEqual([first.atlas, second.atlas], [
+    { slot: 0, question: prompts.followUp }, { slot: 1, question: prompts.followUp },
+  ]);
+  assert.equal((await request(origin, "/api/conversations", cookie, "DELETE", { id: first.id })).status, 200);
+  const [{ conversationId }] = await explore();
+  const remaining = await history();
+  assert.deepEqual(remaining.map(({ id }) => id).sort(), [second.id, conversationId].sort());
+  assert.equal(remaining.find(({ id }) => id === second.id).atlas.slot, 1);
+  assert.equal(remaining.find(({ id }) => id === conversationId).atlas.slot, 2);
+  console.log("PASS  同时新建的探索获得不同地点，删除后其余地点保持原位");
 }
 
 async function checkStreaming(origin, cookie, calls) {
@@ -861,7 +883,8 @@ async function main() {
       await checkStreaming(origin, extraCookie, calls);
     }
 
-    await verifyDeletion({ origin, cookie: await signIn(origin, deletion), otherCookie, post, request, readEvents, calls,
+    const deletionCookie = await signIn(origin, deletion);
+    await verifyDeletion({ origin, cookie: deletionCookie, otherCookie, post, request, readEvents, calls,
       initialize: (id) => cli(dir, ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--command",
         `INSERT INTO conversations (id, owner, title, updated_at, active_run, lease_until) VALUES ('${id}', '${deletion.id}', 'Initializing', ${Date.now()}, '${randomUUID()}', ${Date.now() + 240000})`]),
     });
@@ -873,6 +896,7 @@ async function main() {
     });
     await checkStop(origin, await signIn(origin, stop), otherCookie, calls);
     await checkAccountRecovery({ origin, account, other, cookie, restart, dir, state });
+    await checkAtlasGrowth(origin, deletionCookie);
   } finally {
     await stopApp(app);
     mock.closeAllConnections();

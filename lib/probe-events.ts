@@ -63,6 +63,7 @@ export type ConversationSummary = {
   updatedAt: number;
   revision: number;
   status: "ready" | "running";
+  atlas?: { slot: number; question: string };
 };
 
 export type ConversationDetail = ConversationSummary & {

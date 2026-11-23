@@ -11,6 +11,7 @@ type Row = {
   active_run: string | null; lease_until: number | null; waiting: number;
   has_replay?: number;
 };
+type ListedRow = Row & { atlas_slot: number | null; original_question: string | null };
 type Part = { section: string; ordinal: number; body: string };
 type Entries<T> = T extends Map<infer K, infer V> ? [K, V][] : never;
 type State = Pick<Conversation, "modelSelection" | "run" | "experiences"> & {
@@ -71,12 +72,22 @@ export class ConversationStore {
   async list() {
     const [account, records] = await this.db.batch([
       this.db.prepare("SELECT history_version FROM accounts WHERE id = ?").bind(this.owner),
-      this.db.prepare(`SELECT ${columns} FROM conversations WHERE owner = ? AND ${currentFilter}
+      this.db.prepare(`SELECT ${columns}, atlas_slot,
+        CASE WHEN atlas_slot IS NOT NULL THEN (
+          SELECT json_extract(body, '$') FROM conversation_parts WHERE conversation_id = conversations.id
+            AND section = 'message' AND ordinal = 0 AND chunk = 0
+        ) END AS original_question
+        FROM conversations WHERE owner = ? AND ${currentFilter}
         ORDER BY updated_at DESC`).bind(this.owner),
     ]);
     return {
       version: (account.results[0] as { history_version: number }).history_version,
-      conversations: (records.results as Row[]).map(summary),
+      conversations: (records.results as ListedRow[]).map((row) => ({
+        ...summary(row),
+        ...(row.atlas_slot !== null && row.original_question && {
+          atlas: { slot: row.atlas_slot, question: row.original_question },
+        }),
+      })),
     };
   }
 
@@ -228,8 +239,13 @@ export class ConversationStore {
     const token = crypto.randomUUID();
     const now = Date.now();
     const guard = "EXISTS (SELECT 1 FROM conversations WHERE id = ? AND owner = ? AND commit_id = ?)";
+    const atlasAssignment = !this.parts.has("message:0") && next.has("message:0") ? `,
+      atlas_slot = COALESCE(atlas_slot, (
+        SELECT COALESCE(MAX(placed.atlas_slot), -1) + 1 FROM conversations AS placed
+          WHERE placed.owner = conversations.owner AND placed.atlas_slot IS NOT NULL
+      ))` : "";
     const changes = [this.db.prepare(`UPDATE conversations SET revision = revision + 1,
-      title = ?, updated_at = ?, waiting = 0, active_run = ?, lease_until = ?, commit_id = ?
+      title = ?, updated_at = ?, waiting = 0, active_run = ?, lease_until = ?, commit_id = ?${atlasAssignment}
       WHERE id = ? AND owner = ? AND active_run = ? AND lease_until > ?`)
       .bind(title, now, finished ? null : this.lease, finished ? null : now + leaseMs,
         token, id, this.owner, this.lease, now)];

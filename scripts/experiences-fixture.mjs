@@ -450,13 +450,17 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   assert.deepEqual(detail.turns[0].events.filter(({ type, output }) => type === "tool.finish" && output?.changes).flatMap(({ output }) => output.changes), changes,
     "readable receipts survive restart with their original names and outcomes");
   const historyPath = "/api/conversations";
-  const historyTitle = async () => (await (await request(origin, historyPath, cookie)).json())
-    .conversations.find((item) => item.id === id).title;
-  assert.equal(await historyTitle(), explorationTitle);
+  const history = async (owner = cookie) => (await (await request(origin, historyPath, owner)).json()).conversations;
+  const historyItem = async () => (await history()).find((item) => item.id === id);
+  const atlas = { slot: 0, question: initial.message };
+  assert.equal((await historyItem()).title, explorationTitle);
+  assert.deepEqual((await historyItem()).atlas, atlas);
+  assert.ok(!(await history(otherCookie)).some((item) => item.id === id));
   const rename = await request(origin, historyPath, cookie, "PATCH", { id, title: renamedExplorationTitle });
   assert.equal(rename.status, 200, await rename.clone().text());
   assert.equal((await rename.json()).conversation.title, renamedExplorationTitle);
-  assert.equal(await historyTitle(), renamedExplorationTitle);
+  assert.equal((await historyItem()).title, renamedExplorationTitle);
+  assert.deepEqual((await historyItem()).atlas, atlas);
   const changed = await readEvents(await post(origin, "/api/probe", { conversationId: id, streamDetails: true,
     message: "测试经历修改：读一下阿舟的详情，修改他的标签并删除小禾。", ...(multi && { modelId: "spark", reasoningLevel: "auto" }) }, cookie));
   assert.equal(changed.at(-1).type, "run.end");
@@ -489,7 +493,8 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
     ["update", "success", "阿舟"], ["remove", "success", "小禾"], ["remove", "success", "留下来，在同城重新找"],
   ]);
   assert.deepEqual(changedReceipt[1].fields, ["title", "personLabel", "tags"]);
-  assert.equal(await historyTitle(), renamedExplorationTitle);
+  assert.equal((await historyItem()).title, renamedExplorationTitle);
+  assert.deepEqual((await historyItem()).atlas, atlas);
   const empty = await readEvents(await post(origin, "/api/probe", { mode: "experiences", message: "测试经历空结果" }, cookie));
   assert.ok(!empty.some(({ type }) => type === "model.stream"));
   assert.equal(empty.at(-1).type, "run.end");
@@ -505,6 +510,8 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
     ...(multi && { modelId: "deepseek", reasoningLevel: "off" }) }, cookie));
   assert.equal(truncated.at(-1).type, "run.error");
   assert.equal(truncated.at(-1).error.code, "llm_length");
+  assert.deepEqual((await history()).find((item) => item.id === truncated[0].conversationId).atlas,
+    { slot: 3, question: "测试经历截断" });
   await verifyReplay(cookie, [truncated]);
   assert.equal(truncated.filter(({ type }) => type === "model.start").length, 3, "a length stop must not start another model call");
   assert.equal(truncated.filter(({ type, error }) => type === "model.finish" && error?.code === "llm_length").length, 1);

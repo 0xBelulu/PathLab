@@ -3,6 +3,7 @@ import { instrumentSans, instrumentSerif, plexMono } from "./fonts";
 import "./styles/tokens.css";
 import "./styles/entry.css";
 import "./styles/workbench.css";
+import "./styles/atlas.css";
 import "./styles/canvas.css";
 import "./styles/experiences.css";
 import "./styles/motion.css";
