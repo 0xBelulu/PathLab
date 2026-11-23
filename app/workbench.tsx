@@ -1529,7 +1529,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             <span className="run-dot" aria-hidden="true" />
             <span className="run-text">{modelActivity ?? "正在探索"}</span>
           </span>}
-          {(atlasOpen || inResearch || loadError) && <button className="toolbar-button new-chat" type="button" onClick={() => {
+          <button className="toolbar-button new-chat" type="button" onClick={() => {
             closeAtlas(false);
             startOver();
             setHomeDraft("");
@@ -1537,8 +1537,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           }}
             aria-label="新建探索" title="新建探索">
             <Icon name="new" /> <span>新建探索</span>
-          </button>}
-          {!atlasOpen && <button className="toolbar-button agent-status-toggle" type="button" ref={agentStatusToggle} aria-expanded={agentStatusOpen}
+          </button>
+          {!atlasOpen && inResearch && <button className="toolbar-button agent-status-toggle" type="button" ref={agentStatusToggle} aria-expanded={agentStatusOpen}
             aria-controls="agent-status-panel" aria-label="Agent 状态" title="Agent 状态"
             onClick={() => {
               setLetterEntering(false);
