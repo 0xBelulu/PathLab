@@ -2,7 +2,7 @@
 
 import { useId, useState, type FormEvent } from "react";
 import {
-  answerFromDraft, formatQuestionAnswer,
+  answerFromDraft, applyChoice, applyCustom, formatQuestionAnswer,
   type CanvasAction, type CanvasQuestion, type QuestionDraft,
 } from "@/lib/canvas-interactions";
 import { Reveal } from "./disclosure";
@@ -75,25 +75,14 @@ export function ConversationQuestion({ question, answeredInConversation, draft, 
                   <input type={question.type === "single_choice" ? "radio" : "checkbox"}
                     name={panelId + "-options"} value={option}
                     checked={draft.choices.includes(option)}
-                    onChange={(event) => {
-                      if (question.type === "single_choice") {
-                        onDraftChange({ choices: [option], custom: "" });
-                        return;
-                      }
-                      const choices = event.target.checked
-                        ? [...draft.choices, option]
-                        : draft.choices.filter((choice) => choice !== option);
-                      onDraftChange({ ...draft, choices });
-                    }} />
+                    onChange={(event) => onDraftChange(applyChoice(draft, question.type, option,
+                      question.type === "single_choice" ? undefined : event.target.checked))} />
                   <span>{option}</span>
                 </label>)}
               </div>
               <textarea className="cq-custom" rows={1} maxLength={500} placeholder="补充自己的回答"
                 aria-label={`补充回答 · ${question.question}`} value={draft.custom}
-                onChange={(event) => {
-                  const text = event.target.value;
-                  onDraftChange({ choices: question.type === "single_choice" && text.trim() ? [] : draft.choices, custom: text });
-                }} />
+                onChange={(event) => onDraftChange(applyCustom(draft, question.type, event.target.value))} />
             </>}
         </fieldset>
         {error && <p className="call-error" role="alert">{error}</p>}

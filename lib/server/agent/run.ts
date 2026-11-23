@@ -1,17 +1,17 @@
+import { toolNames } from "@/lib/tool-names";
 import { randomUUID } from "node:crypto";
 import { readModelUsage } from "@/lib/model-usage";
 import type { ContextBytes, ProbeError, ProbeEvent } from "@/lib/probe-events";
 import { ApiError, asRecord, requiredText } from "../http";
 import { checkCompletionError, type llmSettings } from "../llm";
-import { isEventStream, readChatStream } from "../llm-stream";
 import { limit } from "../rate-limit";
-import { invalidUpstream, upstreamDetail, upstreamStatus } from "../upstream";
-import { recordModelUsage } from "../usage";
+import { invalidUpstream } from "../upstream";
 import { search } from "../zhihu";
 import { summarize, type ActiveRun, type Conversation, type ModelMessage, type ToolCall } from "./conversations";
 import { conversationHistory } from "./conversation-history";
 import { parseModelJson } from "./model-json";
 import { flashModelCost, modelUsageTime } from "./model-cost";
+import { recordModelCall, requestModel, type ModelExchange } from "./model-call";
 import { modelStream, type PublishModelStream } from "./model-stream";
 import { deepSeekVisibleLength, deepSeekToolMarkup } from "./deepseek-calls";
 import { registerSources } from "./sources";
@@ -57,7 +57,7 @@ function measureContext(input: { messages: ModelMessage[]; tools?: unknown },
   const messageBytes = (messages: ModelMessage[]) =>
     messages.reduce((total, message) => total + jsonBytes(message), 0);
   const userIndex = 1 + historyLength;
-  const user = input.messages[userIndex];
+  const user = input.messages[userIndex] ?? { role: "user" as const, content: "" };
   // Charge the message wrapper and string quotes to the user, and the escaped suffix to the workbench.
   const suffix = user.role === "user" && userTextLength !== undefined
     ? jsonBytes(user.content.slice(userTextLength)) - 2 : 0;
@@ -80,7 +80,7 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
     owner?: string; historyLength?: number; onStart?: (event: ModelStart) => Promise<void>; publishStream?: PublishModelStream;
   } = {}) {
   limit("llm:all", 120, 3600);
-  const { model, endpoint, key, profile } = settings;
+  const { model, profile } = settings;
   const { reasoning } = run;
   const toolsAvailable = run.modelCalls < modelBudget;
   const hideToolMarkup = profile.recoverCanvasCalls;
@@ -94,23 +94,15 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
   };
   const id = randomUUID();
   const start = performance.now();
-  const timeout = new AbortController();
-  const deadline = AbortSignal.any([signal, timeout.signal]);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const resetTimeout = () => {
-    clearTimeout(timer);
-    timer = setTimeout(() => timeout.abort(), profile.modelTimeoutMs);
-  };
-  let output: unknown;
+  const exchange: ModelExchange = {};
   let requestedAt = 0;
-  let httpStatus: number | undefined;
-  let finishReason: string | undefined;
   let modelFinished = false;
   const finishModel = async (error?: ProbeError) => {
-    const usage = readModelUsage(output);
+    const usage = readModelUsage(exchange.output);
     const cache = usage && (usage.hit !== undefined || usage.miss !== undefined) ? { hit: usage.hit, miss: usage.miss } : undefined;
-    const pricedAt = modelUsageTime(output, requestedAt);
-    await emit({ type: "model.finish", id, output, httpStatus, finishReason, error,
+    const pricedAt = modelUsageTime(exchange.output, requestedAt);
+    await emit({ type: "model.finish", id, output: exchange.output, httpStatus: exchange.httpStatus,
+      finishReason: exchange.finishReason, error,
       ...(cache && { cache }), ...(usage && { cost: flashModelCost(model, pricedAt, usage) ?? null }),
       durationMs: Math.round(performance.now() - start) });
     modelFinished = true;
@@ -125,56 +117,25 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
   const event: ModelStart = { type: "model.start", id, model, input, reasoning, contextBytes, historyLength, role: "main" };
   if (onStart) await onStart(event);
   else await emit(event);
+  const live = input.stream && publishStream ? modelStream(id, publishStream, true) : undefined;
   try {
-    resetTimeout();
     requestedAt = Date.now();
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json",
-        ...(input.stream && { Accept: "text/event-stream" }) },
-      body: JSON.stringify(input),
-      cache: "no-store",
-      redirect: "manual",
-      signal: deadline,
+    await requestModel(settings, input, signal, exchange, {
+      checkPayload: (payload) => checkCompletionError(profile, payload),
+      onText: async (_, text) => {
+        await publishText(text, hideToolMarkup ? deepSeekVisibleLength(text) : text.length);
+      },
+      onDelta: live?.receive,
     });
-    httpStatus = response.status;
-    if (!response.ok) {
-      const detail = await upstreamDetail(response);
-      if (detail) console.error(`LLM responded ${response.status}: ${detail}`);
-      throw upstreamStatus("LLM", response.status);
-    }
-    if (input.stream && isEventStream(response)) {
-      const live = publishStream && modelStream(id, publishStream, true);
-      try {
-        output = await readChatStream(response, (chunk) => {
-          try {
-            checkCompletionError(profile, chunk);
-          } catch (error) {
-            output = chunk;
-            throw error;
-          }
-        }, async (_, text) => {
-          deadline.throwIfAborted();
-          await publishText(text, hideToolMarkup ? deepSeekVisibleLength(text) : text.length);
-        }, resetTimeout, live?.receive);
-      } finally {
-        live?.flush();
-      }
-    } else {
-      output = await response.json();
-    }
-    deadline.throwIfAborted();
-    const payload = asRecord(output);
+    const payload = asRecord(exchange.output);
     if (!payload) throw invalidUpstream("LLM");
-    checkCompletionError(profile, payload);
     const choices = payload.choices;
     const choice = Array.isArray(choices) ? asRecord(choices[0]) : undefined;
-    if (typeof choice?.finish_reason === "string") finishReason = choice.finish_reason;
     const rawMessage = asRecord(choice?.message);
     const content = rawMessage?.content;
     const markup = hideToolMarkup && typeof content === "string" ? deepSeekToolMarkup(content) : undefined;
     const hasToolCalls = Array.isArray(rawMessage?.tool_calls) && rawMessage.tool_calls.length > 0;
-    const truncated = finishReason === "length";
+    const truncated = exchange.finishReason === "length";
     if (markup && !hasToolCalls && !truncated) {
       throw new ApiError(502, "llm_tool_format", "模型把工具调用写成了正文，工具未执行。");
     }
@@ -191,25 +152,19 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
     if (message.content) await publishText(message.content);
     return { id, message };
   } catch (cause) {
-    if (signal.aborted && !modelFinished && readModelUsage(output)) await finishModel();
+    if (signal.aborted && !modelFinished && readModelUsage(exchange.output)) await finishModel();
     signal.throwIfAborted();
     const error = cause instanceof ApiError ? cause
-      : timeout.signal.aborted ? new ApiError(504, "upstream_timeout", input.stream ? "长时间没有收到模型输出，本次请求已超时。" : "模型请求超时。")
-      : cause instanceof SyntaxError ? invalidUpstream("LLM")
       : new ApiError(502, "upstream_unreachable", "服务端无法连接模型，请检查接入地址和网络。");
     if (!modelFinished) await finishModel(describeError(error));
     throw error;
   } finally {
-    clearTimeout(timer);
-    if (owner && requestedAt) {
-      const usage = readModelUsage(output);
-      await recordModelUsage(owner, id, model, requestedAt, usage, flashModelCost(model, modelUsageTime(output, requestedAt), usage));
-    }
+    live?.flush();
+    if (owner && requestedAt) await recordModelCall(owner, id, model, requestedAt, exchange.output);
   }
 }
-
 function searchScope(name: string) {
-  return name === "search_zhihu" ? "zhihu" : undefined;
+  return name === toolNames.searchZhihu ? "zhihu" : undefined;
 }
 
 function toolResult(callId: string, output: unknown): ModelMessage {
@@ -231,7 +186,7 @@ function parseToolArguments(args: string): { fields: Record<string, unknown>; er
 }
 
 async function callTool(call: ToolCall, modelId: string, conversation: Conversation, run: ActiveRun,
-  emit: Emit, signal: AbortSignal): Promise<ModelMessage | undefined> {
+  emit: Emit, signal: AbortSignal): Promise<ModelMessage> {
   signal.throwIfAborted();
   const { name, arguments: args } = call.function;
   const parsed = parseToolArguments(args);
@@ -280,7 +235,6 @@ async function runToolBatch(calls: ToolCall[], batch: NonNullable<ActiveRun["too
     }
     const revision = conversation.experiences.revision;
     const result = await callTool(call, batch.modelId, conversation, run, emit, signal);
-    if (!result) return false;
     batch.results.push(result);
     batch.index += 1;
     if (conversation.experiences.revision !== revision) {
@@ -290,7 +244,6 @@ async function runToolBatch(calls: ToolCall[], batch: NonNullable<ActiveRun["too
   }
   run.messages.push(...batch.results);
   run.toolBatch = undefined;
-  return true;
 }
 
 export async function runProbe(conversation: Conversation, run: ActiveRun, settings: ReturnType<typeof llmSettings>,
@@ -321,7 +274,7 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
       if (latest?.role !== "assistant" || !latest.tool_calls?.length) {
         throw new ApiError(500, "invalid_run", "工具调用状态不完整。");
       }
-      if (!await runToolBatch(latest.tool_calls, run.toolBatch, conversation, run, emit, signal, checkpoint)) return;
+      await runToolBatch(latest.tool_calls, run.toolBatch, conversation, run, emit, signal, checkpoint);
       continue;
     }
     // 画布检查点只追加、不改写：工具批次推进 revision 后补一份最新索引，

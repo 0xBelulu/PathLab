@@ -1,0 +1,74 @@
+import type { ProbeEvent } from "@/lib/probe-events";
+import { ApiError } from "../http";
+import type { ActiveRun, Conversation } from "./conversations";
+
+export type Row = {
+  id: string; title: string; updated_at: number; revision: number;
+  active_run: string | null; lease_until: number | null; waiting: number;
+  has_replay?: number;
+};
+export type Part = { section: string; ordinal: number; body: string };
+type Entries<T> = T extends Map<infer K, infer V> ? [K, V][] : never;
+type State = Pick<Conversation, "modelSelection" | "run" | "experiences"> & {
+  sources: Entries<Conversation["sources"]>;
+};
+
+export const partSize = 64 * 1024;
+
+export function* bodyChunks(body: string) {
+  for (let offset = 0; offset < body.length;) {
+    let end = Math.min(body.length, offset + partSize);
+    // Do not split a UTF-16 surrogate pair across database values.
+    if (end < body.length && /[\ud800-\udbff]/.test(body[end - 1])) end--;
+    yield { offset, text: body.slice(offset, end) };
+    offset = end;
+  }
+}
+
+export function serializeState(conversation: Conversation, run?: ActiveRun) {
+  const { modelSelection, sources, experiences } = conversation;
+  return JSON.stringify({ modelSelection, sources: [...sources], run, experiences });
+}
+
+function fixInterruptedHistory(conversation: Conversation, row: Row) {
+  if (!row.active_run || conversation.busy) return;
+  const events = conversation.history.at(-1)?.events;
+  const last = events?.at(-1);
+  if (!events || !last || ["run.end", "run.error", "run.stopped"].includes(last.type)) return;
+  events.push(row.lease_until === 0 ? { type: "run.stopped" }
+    : { type: "run.error", error: { code: "run_interrupted", message: "操作已中断，可以重试。" } });
+  conversation.run = undefined;
+}
+
+function readSeries<T>(parts: Map<string, string>, section: string, parse: (body: string) => T): T[] {
+  const series: T[] = [];
+  for (let i = 0; parts.has(`${section}:${i}`); i++) series.push(parse(parts.get(`${section}:${i}`)!));
+  return series;
+}
+
+export function deserializeConversation(parts: Map<string, string>, id: string, owner: string, row: Row,
+  rememberEvent?: (event: ProbeEvent, body: string) => void): Conversation {
+  const state = parts.get("state:0");
+  if (!state) throw new ApiError(409, "conversation_busy", "探索仍在初始化，请稍后再打开。");
+  const saved = JSON.parse(state) as State;
+  if (!saved.experiences) {
+    throw new ApiError(404, "conversation_legacy", "这条记录来自旧版导图或预演流程，已不再支持。");
+  }
+  const { sources, ...rest } = saved;
+  const conversation: Conversation = {
+    ...rest, id, session: owner, title: row.title, updatedAt: row.updated_at,
+    revision: row.revision, busy: Boolean(row.active_run && row.lease_until && row.lease_until > Date.now()),
+    sources: new Map(sources),
+    history: readSeries(parts, "message", JSON.parse).map((message, index) => ({
+      message,
+      events: readSeries(parts, `event-${index}`, (body) => {
+        const event = JSON.parse(body) as ProbeEvent;
+        rememberEvent?.(event, body);
+        return event;
+      }),
+    })),
+    turns: readSeries(parts, "turn", JSON.parse),
+  };
+  fixInterruptedHistory(conversation, row);
+  return conversation;
+}

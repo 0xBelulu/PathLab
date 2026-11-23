@@ -1,9 +1,10 @@
+import { toolNames } from "@/lib/tool-names";
 import { randomUUID } from "node:crypto";
 import type { QuestionAnswers, UserQuestion } from "@/lib/canvas-interactions";
 import { ApiError, asRecord, requiredText } from "../http";
 
 export const searchTools = [
-  { name: "search_zhihu", description: "在知乎站内搜索问题、回答和文章，寻找真实经历和有来由的分歧。结果的 ref 可用来引用。"},
+  { name: toolNames.searchZhihu, description: "在知乎站内搜索问题、回答和文章，寻找真实经历和有来由的分歧。结果的 ref 可用来引用。"},
   { name: "search_web", description: "在全网搜索网页、案例和公开资料。结果的 ref 可用来引用。"},
 ].map((tool) => ({
   type: "function" as const,

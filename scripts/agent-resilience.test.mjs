@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { withFetch as withFetchImpl } from "./helpers/mock-fetch.mjs";
 import { transpiledRequire } from "./helpers/transpile.mjs";
 
 const { require, restore } = transpiledRequire(import.meta.url);
@@ -208,11 +209,8 @@ test("debug first-send script stays source-bound and ends cleanly", () => {
     "every draft person must come from an earlier search result");
 });
 
-async function withFetch(fetch, callback, extra = {}) {
-  const original = globalThis.fetch;
-  globalThis.fetch = fetch;
-  try { return await environment.run({ ...settings, ...extra }, callback); }
-  finally { globalThis.fetch = original; }
+function withFetch(fetch, callback, extra = {}) {
+  return withFetchImpl(fetch, () => environment.run({ ...settings, ...extra }, callback));
 }
 
 test("experience cards bind actual sources, keep IDs and support partial CRUD and targeted reads", () => {

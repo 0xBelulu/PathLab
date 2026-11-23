@@ -1,3 +1,4 @@
+import { toolNames } from "@/lib/tool-names";
 import { randomUUID } from "node:crypto";
 import { confirmsContinuation, continuationTextLimit, type CanvasContinuation, type CanvasSubmission } from "@/lib/canvas-interactions";
 import type { ExperienceCollection } from "@/lib/experiences";
@@ -10,7 +11,7 @@ const invitationLimit = 160;
 export const offerContinuationTool = {
   type: "function" as const,
   function: {
-    name: "offer_continuation",
+    name: toolNames.offerContinuation,
     description: "本轮交付后，在画布末尾留一个可确认的下一步。用户接受或提交自己的想法时才开启新一轮。",
     parameters: {
       type: "object", required: ["request"], additionalProperties: false,

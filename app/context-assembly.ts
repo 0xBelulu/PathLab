@@ -1,3 +1,4 @@
+import { toolNames } from "@/lib/tool-names";
 import type { CanvasSubmission } from "@/lib/canvas-interactions";
 import { record, responseMessage, type AssistantText, type Call, type ModelCall } from "./call-utils";
 
@@ -64,10 +65,10 @@ function toolDetail(content: unknown) {
 }
 
 function toolName(name: string) {
-  if (name === "search_zhihu") return "知乎搜索";
-  if (name === "read_experiences") return "读取画布";
-  if (name === "edit_experiences") return "整理画布";
-  if (name === "offer_continuation") return "继续邀请";
+  if (name === toolNames.searchZhihu) return "知乎搜索";
+  if (name === toolNames.readExperiences) return "读取画布";
+  if (name === toolNames.editExperiences) return "整理画布";
+  if (name === toolNames.offerContinuation) return "继续邀请";
   return name;
 }
 

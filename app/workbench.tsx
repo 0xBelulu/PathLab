@@ -1,35 +1,41 @@
 "use client";
 
-import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from "react";
+import { toolNames } from "@/lib/tool-names";
+import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react";
 import { flushSync } from "react-dom";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { ConversationDetail, ConversationSummary, ProbeError, ProbeEvent } from "@/lib/probe-events";
-import type { ProbeReplay } from "@/lib/probe-replay";
+import type { ConversationDetail, ConversationSummary } from "@/lib/probe-events";
 import { newExplorationTitle } from "@/lib/experiences";
-import { readModelUsage } from "@/lib/model-usage";
-import { concreteSelection, configuredSelection, type ModelCatalog, type ModelOptions, type ModelSelection } from "@/lib/model-options";
+import { concreteSelection, configuredSelection, type ModelCatalog, type ModelSelection } from "@/lib/model-options";
 import { HistoryPanel, safeLink } from "./workspace-shared";
 import { clearPendingModel, pendingModel, preferredForModel, preferredModel, rememberModel } from "./model-preferences";
 import { SignOut } from "./auth";
-import { api, ApiRequestError, isRunTerminal, ProbeRequestError, readProbe } from "./client-api";
-import { confirmConversationDeletion, deleteLocalConversation, localConversation, localManifest, localReplay, saveLocalConversation, saveLocalReplay, saveManifest, type HistoryManifest } from "./local-history";
-import { replayPlayer, replayTimeline, type PlaybackStatus, type ReplayStep } from "./replay-player";
+import { api, ApiRequestError, conversationPath, ProbeRequestError, readProbe } from "./client-api";
+import { confirmConversationDeletion, deleteLocalConversation, localConversation, localManifest, saveLocalConversation, saveManifest, type HistoryManifest } from "./local-history";
 import { ReplayControls } from "./replay-controls";
 import {
-  addContinuationDraft, callState, elapsedLabel, modelThought, observeCardProgress, record, responseMessage, resultItems, statusText,
-  thinkingText, toolLabel, toolQuery, type AssistantText, type Call, type CanvasDrafts, type ModelCall, type ToolCall,
+  callState, elapsedLabel, modelThought, record, responseMessage, resultItems, statusText,
+  toolLabel, toolQuery, type Call, type ModelCall, type ToolCall,
 } from "./call-utils";
 import { Icon } from "./icons";
 import { AgentStatus, DataBlock } from "./trace-inspector";
 import { ExperienceGallery } from "./experience-gallery";
 import { KanshanGreeting } from "./kanshan";
 import { ExplorationAtlas } from "./exploration-atlas";
-import { ExperienceToolPreview, writtenCanvasQuestions } from "./experience-call";
+import { ExperienceToolPreview } from "./experience-call";
+import { ModelPicker, ReasoningPicker } from "./model-pickers";
+import { WorkspaceTabs } from "./workspace-tabs";
+import { useReplay, type SidebarView } from "./use-replay";
+import {
+  applyReplayStep, experienceActivity, reduceChat, turnCanvasQuestions, visibleDraftPaths,
+  type Chat, type ReplayView, type Turn,
+} from "./chat-state";
+export { applyReplayStep };
 import { ModelDraftRows, ModelInlineCall, modelDraftActivity } from "./model-call";
 import { CallDisclosure, Disclosure } from "./disclosure";
 import { WorkspaceSidebar } from "./workspace-sidebar";
-import type { ExperienceCollection, ExperienceDraftPath } from "@/lib/experiences";
+import type { ExperienceCollection } from "@/lib/experiences";
 import {
   confirmsContinuation, emptyQuestionDraft, questionDraftKey, type CanvasAction, type CanvasQuestion, type CanvasSubmission, type QuestionDraft,
 } from "@/lib/canvas-interactions";
@@ -40,254 +46,15 @@ import { createDebugSession, debugEnabled, isDebugConversation, playDebugProbe, 
 import { runFirstSendTransition } from "./motion";
 import { DebugPanel } from "./debug-panel";
 
-type SidebarView = "conversation" | "agent";
 type ConversationEntry = "link" | "atlas";
-
-type Turn = {
-  id: number;
-  message: string;
-  canvasSubmission?: CanvasSubmission;
-  status: "running" | "done" | "stopped" | "error";
-  elapsedMs?: number;
-  error?: ProbeError;
-  entries: (Call | AssistantText)[];
-};
-type Chat = { turns: Turn[]; conversationId?: string; activeRunId?: string; experiences?: ExperienceCollection; hasReplay?: boolean;
-  titleInfo?: Pick<ConversationSummary, "title" | "revision">;
-  draftPaths?: Record<number, ExperienceDraftPath[]>; draftedTitles?: Record<string, string>; canvasDrafts?: CanvasDrafts };
-type Action =
-  | { type: "submit"; id: number; message: string }
-  | { type: "event"; id: number; event: ProbeEvent }
-  | { type: "restore"; detail: ConversationDetail }
-  | { type: "rename"; conversation: ConversationSummary }
-  | { type: "recover"; conversationId?: string }
-  | { type: "reset" };
-
-function reduceTurn(turn: Turn, event: ProbeEvent): Turn {
-  switch (event.type) {
-    case "run.start":
-      return { ...turn, status: "running",
-        ...(event.canvasSubmission && { canvasSubmission: event.canvasSubmission }) };
-    case "run.error":
-      return { ...turn, status: "error", elapsedMs: event.elapsedMs, error: event.error };
-    case "run.end":
-      return { ...turn, status: "done", elapsedMs: event.elapsedMs };
-    case "run.stopped":
-      return { ...turn, status: "stopped", elapsedMs: event.elapsedMs };
-    case "model.start":
-    case "tool.start": {
-      const call: Call = event.type === "model.start"
-        ? { kind: "model", id: event.id, name: event.model, input: event.input, reasoning: event.reasoning, contextBytes: event.contextBytes,
-            historyLength: event.historyLength }
-        : { kind: "tool", id: event.id, modelId: event.modelId, callId: event.callId, name: event.name, input: event.input };
-      return { ...turn, entries: [...turn.entries, call] };
-    }
-    case "model.finish":
-    case "tool.finish": {
-      const kind = event.type === "model.finish" ? "model" : "tool";
-      return {
-        ...turn,
-        entries: turn.entries.map((entry) => entry.kind === kind && entry.id === event.id
-          ? { ...entry, durationMs: event.durationMs, output: event.output, error: event.error,
-              ...(event.type === "model.finish" && { httpStatus: event.httpStatus, finishReason: event.finishReason, cache: event.cache,
-                usage: readModelUsage(event.output, event.cache), cost: event.cost ?? undefined,
-                streamPhase: undefined, drafts: undefined,
-                streamedThought: entry.kind === "model" && !thinkingText(responseMessage(event.output)) ? entry.streamedThought : undefined }) }
-          : entry),
-      };
-    }
-    case "model.stream": {
-      const { update } = event;
-      return {
-        ...turn,
-        entries: turn.entries.map((entry) => {
-          if (entry.kind !== "model" || entry.id !== event.id || entry.durationMs !== undefined) return entry;
-          if (update.kind === "reasoning") return { ...entry, streamedThought: (entry.streamedThought ?? "") + update.text };
-          if (update.kind === "phase") return { ...entry, streamPhase: update.phase };
-          if (update.kind === "continuation_draft") {
-            return { ...entry, drafts: { ...entry.drafts, [update.index]: { kind: "continuation" as const } } };
-          }
-          const draft = { kind: "cards" as const, progress: update.progress };
-          return { ...entry, drafts: { ...entry.drafts, [update.index]: draft } };
-        }),
-      };
-    }
-    case "assistant.delta": {
-      const last = turn.entries.at(-1);
-      if (last?.kind === "assistant" && last.id === event.id) {
-        return { ...turn, entries: [...turn.entries.slice(0, -1), { ...last, text: last.text + event.text }] };
-      }
-      return { ...turn, entries: [...turn.entries, { kind: "assistant", id: event.id, text: event.text }] };
-    }
-    default:
-      return turn;
-  }
-}
-
-function retainStreamedThought(turn: Turn, previous?: Turn) {
-  const thoughts = new Map<string, string>();
-  for (const entry of previous?.entries ?? []) {
-    if (entry.kind === "model" && entry.streamedThought) thoughts.set(entry.id, entry.streamedThought);
-  }
-  if (!thoughts.size) return turn;
-  return {
-    ...turn,
-    entries: turn.entries.map((entry) => entry.kind === "model" && thoughts.has(entry.id) && !thinkingText(responseMessage(entry.output))
-      ? { ...entry, streamedThought: thoughts.get(entry.id) } : entry),
-  };
-}
-
-function visibleDraftPaths(chat: Chat) {
-  if (!chat.draftPaths) return;
-  const refs = new Set<string>();
-  for (const { entries } of chat.turns) {
-    for (const entry of entries) {
-      if (entry.kind !== "tool" || record(entry.output)?.scope !== "zhihu") continue;
-      for (const item of resultItems(entry.output) ?? []) {
-        const ref = record(item)?.ref;
-        if (typeof ref === "string") refs.add(ref);
-      }
-    }
-  }
-  return Object.values(chat.draftPaths).flat().map((path) => ({ ...path,
-    people: path.people.filter(({ sourceRef }) => sourceRef && refs.has(sourceRef)),
-  }));
-}
-
-function experienceActivity(entries: Turn["entries"], activeModel?: ModelCall) {
-  if (entries.some((entry) => entry.kind === "tool" && entry.name === "search_zhihu" && entry.durationMs === undefined)) {
-    return "正在找遇到过类似问题的人";
-  }
-  if (activeModel?.streamPhase === "answer") return "正在回复你的问题";
-  if (activeModel?.drafts || entries.some((entry) => entry.kind === "tool" && entry.name === "edit_experiences" && entry.durationMs === undefined)) {
-    return "正在准备画布上的内容";
-  }
-  if (entries.some((entry) => entry.kind === "tool" && entry.name === "search_zhihu" && resultItems(entry.output)?.length)) {
-    return "正在阅读和整理找到的经历";
-  }
-  return "正在看你的问题";
-}
-
-function turnCanvasQuestions(entries: Turn["entries"]) {
-  const found = new Map<string, { key: string; canvasId?: string; question: string }>();
-  for (const entry of entries) {
-    if (entry.kind !== "tool") continue;
-    for (const item of writtenCanvasQuestions(entry)) {
-      found.set(item.canvasId ?? item.key, item);
-    }
-  }
-  return Array.from(found.values());
-}
-
-function reduceChat(chat: Chat, action: Action): Chat {
-  if (action.type === "reset") return { turns: [] };
-  if (action.type === "recover") return { ...chat, conversationId: action.conversationId };
-  if (action.type === "rename") {
-    const { id, title, revision } = action.conversation;
-    if (chat.conversationId !== id || (chat.titleInfo?.revision ?? -1) > revision) return chat;
-    return { ...chat, titleInfo: { title, revision } };
-  }
-  if (action.type === "restore") {
-    const { title, revision } = action.detail;
-    return {
-      conversationId: action.detail.id,
-      titleInfo: chat.conversationId === action.detail.id && chat.titleInfo && chat.titleInfo.revision > revision
-        ? chat.titleInfo : { title, revision },
-      activeRunId: action.detail.activeRunId,
-      hasReplay: action.detail.hasReplay,
-      draftedTitles: chat.conversationId === action.detail.id ? chat.draftedTitles : undefined,
-      experiences: chat.conversationId === action.detail.id && (chat.experiences?.revision ?? -1) > (action.detail.experiences?.revision ?? -1)
-        ? chat.experiences : action.detail.experiences,
-      turns: action.detail.turns.map(({ message, events }, index) => {
-        const turn = events.reduce<Turn>(reduceTurn, { id: index + 1, message, status: "running", entries: [] });
-        return chat.conversationId === action.detail.id ? retainStreamedThought(turn, chat.turns[index]) : turn;
-      }),
-    };
-  }
-  if (action.type === "submit") {
-    return {
-      ...chat,
-      turns: [...chat.turns, { id: action.id, message: action.message, status: "running", entries: [] }],
-    };
-  }
-
-  const { event, id } = action;
-  if (event.type === "experiences.update") {
-    if ((chat.experiences?.revision ?? -1) > event.experiences.revision) return chat;
-    const draftTitles = new Set(Object.values(chat.draftPaths ?? {}).flat().filter(({ id }) => id === undefined).map(({ title }) => title));
-    let draftedTitles = chat.draftedTitles;
-    for (const { id, title } of event.experiences.groups) {
-      if (draftTitles.has(title) && !chat.experiences?.groups.some((group) => group.id === id)) {
-        draftedTitles = { ...draftedTitles, [id]: title };
-      }
-    }
-    const titleInfo = event.conversation && event.conversation.revision >= (chat.titleInfo?.revision ?? -1)
-      ? event.conversation : chat.titleInfo;
-    // 画布快照推进说明占位对应的内容已经落盘，真实卡片会接替占位。
-    const staleDrafts = chat.canvasDrafts ? chat.canvasDrafts.revision !== event.experiences.revision : false;
-    return { ...chat, experiences: event.experiences, draftedTitles, titleInfo, ...(staleDrafts && { canvasDrafts: undefined }) };
-  }
-
-  const revision = chat.experiences?.revision ?? 0;
-  const canvasDrafts = event.type === "model.stream" && event.update.kind === "card_progress"
-    ? observeCardProgress(chat.canvasDrafts, event.update.progress, revision)
-    : event.type === "model.stream" && event.update.kind === "continuation_draft"
-      ? addContinuationDraft(chat.canvasDrafts, revision) : chat.canvasDrafts;
-
-  return {
-    ...chat,
-    ...(event.type === "run.start" && { conversationId: event.conversationId, activeRunId: event.runId }),
-    ...(isRunTerminal(event) && { activeRunId: undefined, canvasDrafts: undefined }),
-    ...(canvasDrafts !== chat.canvasDrafts && { canvasDrafts }),
-    ...((event.type === "model.start" || (event.type === "model.finish" && event.error) || isRunTerminal(event)) && { draftPaths: undefined }),
-    ...(event.type === "model.stream" && event.update.kind === "card_progress" && event.update.paths && {
-      draftPaths: { ...chat.draftPaths, [event.update.index]: event.update.paths },
-    }),
-    turns: chat.turns.map((turn) => turn.id === id ? reduceTurn(turn, event) : turn),
-  };
-}
-
-export type ReplayView = {
-  chat: Chat;
-  pass: number;
-  status: PlaybackStatus;
-  seekSnapshot?: boolean;
-  streaming?: boolean;
-  stopping?: boolean;
-  answer?: { interactionId?: string };
-};
-
-// 导出供 tests 直接重放（agent-resilience.test.mjs）。
-export function applyReplayStep(view: ReplayView, { frame, turnId, message }: ReplayStep): ReplayView {
-  let { chat } = view;
-  if (frame.type === "stop") return { ...view, stopping: true };
-  const last = chat.turns.at(-1);
-  const hasTurn = last?.id === turnId;
-  if (frame.type === "request") {
-    const canvasAction = record(frame.body.canvasAction);
-    const answering = Boolean(canvasAction);
-    if (!hasTurn && !answering) chat = reduceChat(chat, { type: "submit", id: turnId, message });
-    return { ...view, chat, streaming: true, answer: answering ? {
-      interactionId: typeof canvasAction?.id === "string" ? canvasAction.id : undefined,
-    } : undefined };
-  }
-  const { event } = frame;
-  if (event.type === "run.start" && !hasTurn) chat = reduceChat(chat, { type: "submit", id: turnId, message: event.message ?? message });
-  const terminal = isRunTerminal(event);
-  return {
-    ...view, chat: reduceChat(chat, { type: "event", id: turnId, event }),
-    ...(event.type === "run.start" && { answer: undefined }),
-    ...(terminal && { streaming: false, stopping: false, answer: undefined }),
-  };
-}
 
 // 导出供 tests 直接渲染（agent-resilience.test.mjs）。
 export function InlineCall({ call, ended, live = false, children, ref }: {
   call: Call; ended: boolean; live?: boolean; children?: ReactNode; ref?: Ref<HTMLDivElement>;
 }) {
   if (call.kind === "model") return <ModelInlineCall call={call} ended={ended} live={live} />;
-  const experienceTool = call.name === "read_experiences" || call.name === "edit_experiences";
-  const continuation = call.name === "offer_continuation";
+  const experienceTool = call.name === toolNames.readExperiences || call.name === toolNames.editExperiences;
+  const continuation = call.name === toolNames.offerContinuation;
   const offer = continuation ? record(call.output ?? call.input) : undefined;
   const search = call.name.startsWith("search_");
   const query = toolQuery(call);
@@ -370,235 +137,6 @@ const examples = [
   },
 ];
 
-function ModelPicker({ models, value, disabled, onChange }: {
-  models: ModelOptions[];
-  value?: string;
-  disabled: boolean;
-  onChange: (id: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const current = models.find(({ id }) => id === value);
-  const label = current?.name ?? (value ? "原模型已不可用" : "选择模型");
-
-  useEffect(() => {
-    if (!open) return;
-    const options = menu.current?.querySelectorAll<HTMLButtonElement>("[role=option]");
-    const selected = options?.[models.findIndex(({ id }) => id === value)];
-    (selected ?? options?.[0])?.focus();
-  }, [open, models, value]);
-
-  function choose(id: string) {
-    setOpen(false);
-    trigger.current?.focus();
-    if (id !== value) onChange(id);
-  }
-
-  return <div className="model-picker-wrap" onBlur={(event) => {
-    if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-  }} onKeyDown={(event) => {
-    if (event.key !== "Escape" || !open) return;
-    event.stopPropagation();
-    trigger.current?.focus();
-    setOpen(false);
-  }}>
-    <button type="button" ref={trigger} className="model-picker" aria-label="选择模型" aria-haspopup="listbox"
-      aria-expanded={open} aria-controls="model-picker-menu" disabled={disabled}
-      onClick={() => setOpen((currentOpen) => !currentOpen)} onKeyDown={(event) => {
-        if (open || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
-        event.preventDefault();
-        setOpen(true);
-      }}>
-      <span>{label}</span><Icon name="chevron" size={12} />
-    </button>
-    <div id="model-picker-menu" ref={menu} className="model-menu" role="listbox" aria-label="选择模型"
-      hidden={!open || disabled} onKeyDown={(event) => {
-        const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=option]"));
-        const at = options.indexOf(document.activeElement as HTMLButtonElement);
-        const next = event.key === "ArrowDown" ? (at + 1) % options.length
-          : event.key === "ArrowUp" ? (at - 1 + options.length) % options.length
-            : event.key === "Home" ? 0 : event.key === "End" ? options.length - 1 : undefined;
-        if (next === undefined) return;
-        event.preventDefault();
-        options[next]?.focus();
-      }}>
-      {models.map(({ id, name }) => <button key={id} type="button" role="option" aria-selected={id === value}
-        tabIndex={-1} onClick={() => choose(id)}>
-        <span>{name}</span>
-        {id === value && <Icon name="check" size={13} />}
-      </button>)}
-    </div>
-  </div>;
-}
-
-function ReasoningPicker({ options, value, disabled, onChange }: {
-  options: ModelOptions;
-  value: string | null;
-  disabled: boolean;
-  onChange: (value: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [dragRatio, setDragRatio] = useState<number>();
-  const [dragging, setDragging] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const slider = useRef<HTMLDivElement>(null);
-  const pointerOrigin = useRef<{ x: number; y: number } | undefined>(undefined);
-  useEffect(() => {
-    if (!open) {
-      setDragRatio(undefined);
-      setDragging(false);
-    }
-  }, [open]);
-  const levels = options.reasoningLevels;
-  const selected = levels.findIndex(({ id }) => id === value);
-  const defaultIndex = levels.findIndex(({ id }) => id === options.defaultReasoningLevel);
-  const index = selected >= 0 ? selected : Math.max(0, defaultIndex);
-  const label = selected >= 0 ? levels[selected].label : "档位已不可用";
-  const steps = Math.max(1, levels.length - 1);
-  const ratio = dragRatio ?? index / steps;
-  const previewIndex = Math.round(ratio * steps);
-  const previewLevel = levels[Math.min(levels.length - 1, previewIndex)];
-
-  function ratioAt(clientX: number) {
-    const rect = slider.current?.getBoundingClientRect();
-    if (!rect || rect.width <= 28) return 0;
-    return Math.min(1, Math.max(0, (clientX - rect.left - 14) / (rect.width - 28)));
-  }
-
-  function preview(next: number) {
-    setDragRatio(next);
-    const level = levels[Math.round(next * steps)];
-    if (level && level.id !== value) onChange(level.id);
-  }
-
-  function release(event: ReactPointerEvent<HTMLDivElement>) {
-    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-    event.currentTarget.releasePointerCapture(event.pointerId);
-    pointerOrigin.current = undefined;
-    setDragging(false);
-    setDragRatio(undefined);
-  }
-
-  return (
-    <div className="reasoning-picker" onBlur={(event) => {
-      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-    }} onKeyDown={(event) => {
-      if (event.key !== "Escape" || !open) return;
-      event.stopPropagation();
-      trigger.current?.focus();
-      setOpen(false);
-    }}>
-      <button type="button" ref={trigger} className="reasoning-trigger" aria-expanded={open}
-        aria-controls="reasoning-popover" disabled={disabled} onClick={() => setOpen((current) => !current)}>
-        <span>思考强度</span><strong>{label}</strong><Icon name="chevron" size={12} />
-      </button>
-      <div id="reasoning-popover" className="reasoning-popover" hidden={!open || disabled}>
-        <div className="reasoning-heading">
-          <div><span>思考强度</span> <strong key={label} className="reasoning-value">{label}</strong></div>
-        </div>
-        {levels.length > 1 && <div id="reasoning-slider" ref={slider} className="reasoning-slider" role="slider"
-          tabIndex={disabled ? -1 : 0} aria-label="思考强度档位" aria-orientation="horizontal"
-          aria-valuemin={0} aria-valuemax={levels.length - 1} aria-valuenow={previewIndex}
-          aria-valuetext={previewLevel?.label ?? label} data-dragging={dragging}
-          onPointerDown={(event) => {
-            if (disabled) return;
-            event.currentTarget.setPointerCapture(event.pointerId);
-            pointerOrigin.current = { x: event.clientX, y: event.clientY };
-            setDragging(false);
-            preview(ratioAt(event.clientX));
-          }}
-          onPointerMove={(event) => {
-            if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-            const origin = pointerOrigin.current;
-            const distance = origin ? Math.hypot(event.clientX - origin.x, event.clientY - origin.y) : 0;
-            if (!dragging && distance > 4) {
-              setDragging(true);
-              preview(ratioAt(event.clientX));
-            } else if (dragging) {
-              preview(ratioAt(event.clientX));
-            }
-          }}
-          onPointerUp={release} onPointerCancel={release}
-          onKeyDown={(event) => {
-            const next = event.key === "Home" ? 0 : event.key === "End" ? levels.length - 1
-              : event.key === "ArrowRight" || event.key === "ArrowUp" ? Math.min(levels.length - 1, index + 1)
-                : event.key === "ArrowLeft" || event.key === "ArrowDown" ? Math.max(0, index - 1) : undefined;
-            if (next === undefined) return;
-            event.preventDefault();
-            const level = levels[next];
-            if (level) onChange(level.id);
-          }}>
-          <div className="reasoning-track" aria-hidden="true">
-            <span className="reasoning-track-fill" style={{ width: `${ratio * 100}%` }} />
-            {levels.map((level, tick) => tick > 0 && tick < levels.length - 1
-              ? <span key={level.id} className="reasoning-tick"
-                data-passed={tick / steps <= ratio} style={{ left: `${(tick / steps) * 100}%` }} />
-              : null)}
-          </div>
-          <span className="reasoning-thumb" aria-hidden="true"
-            style={{ left: `calc((100% - 28px) * ${ratio})` }} />
-        </div>}
-      </div>
-    </div>
-  );
-}
-
-function WorkspaceTabs({ active, startRef, onSelect }: {
-  active?: "start" | "map";
-  startRef: Ref<HTMLButtonElement>;
-  onSelect: (section: "start" | "map") => void;
-}) {
-  const navRef = useRef<HTMLElement>(null);
-  const indicatorRef = useRef<HTMLSpanElement>(null);
-
-  useLayoutEffect(() => {
-    const place = () => {
-      const nav = navRef.current;
-      const indicator = indicatorRef.current;
-      if (!nav || !indicator) return;
-      const current = nav.querySelector<HTMLElement>('[aria-current="page"]');
-      if (!current) {
-        indicator.dataset.visible = "false";
-        return;
-      }
-      indicator.style.width = `${current.offsetWidth}px`;
-      indicator.style.transform = `translateX(${current.offsetLeft}px)`;
-      indicator.dataset.visible = "true";
-    };
-    place();
-    // 首帧落位后再开启过渡，避免初次加载时胶囊从 0 宽度生长。
-    const frame = requestAnimationFrame(() => {
-      if (indicatorRef.current) indicatorRef.current.dataset.ready = "true";
-    });
-    window.addEventListener("resize", place);
-    void document.fonts?.ready.then(place);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener("resize", place);
-    };
-  }, [active]);
-
-  return (
-    <nav className="workspace-sections" aria-label="工作台板块" ref={navRef}>
-      <span className="workspace-tab-indicator" aria-hidden="true" ref={indicatorRef} />
-      <button className="toolbar-button" type="button" ref={startRef}
-        aria-current={active === "start" ? "page" : undefined} aria-controls="workbench-main"
-        onClick={() => { if (active !== "start") onSelect("start"); }}>
-        <Icon name="document" />开始
-      </button>
-      <button className="toolbar-button" type="button"
-        aria-current={active === "map" ? "page" : undefined} aria-controls={active === "map" ? "exploration-atlas" : undefined}
-        onClick={() => { if (active !== "map") onSelect("map"); }}>
-        <Icon name="map" />地图
-      </button>
-    </nav>
-  );
-}
-
-function conversationPath(id: string) {
-  return `/api/conversations?id=${encodeURIComponent(id)}`;
-}
 
 function replaceActiveConversation(id?: string) {
   const url = new URL(window.location.href);
@@ -614,16 +152,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
 }) {
   const configuredModel = modelCatalog.models.find(({ id }) => id === modelCatalog.defaultId) ?? modelCatalog.models[0];
   const [liveChat, dispatch] = useReducer(reduceChat, { turns: [] });
-  const [replayView, setReplayView] = useState<ReplayView>();
-  const [replayLoading, setReplayLoading] = useState(false);
-  const [replayError, setReplayError] = useState("");
-  const replaySession = useRef<{
-    controller: AbortController; player?: ReturnType<typeof replayPlayer>;
-    sidebarOpen: boolean; sidebarView: SidebarView;
-  } | null>(null);
+
   const replayToggle = useRef<HTMLButtonElement>(null);
   const replayControl = useRef<HTMLButtonElement>(null);
-  const chat = replayView?.chat ?? liveChat;
   const [homeDraft, setHomeDraft] = useState("");
   const [canvasDraft, setCanvasDraft] = useState("");
   const [letterEntering, setLetterEntering] = useState(false);
@@ -680,10 +211,20 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const debugRun = useRef<DebugSession | null>(null);
   const lastDebugMessage = useRef("");
   const follow = useRef(true);
+  const replayUi = useRef({ open: false, view: "conversation" as SidebarView });
+  replayUi.current = { open: sidebarOpen, view: sidebarView };
+  const busyRef = useRef(false);
+  const playback = useReplay({
+    connected, accountId, conversationId: liveChat.conversationId, hasReplay: liveChat.hasReplay,
+    isBusy: () => busyRef.current, getSidebar: () => replayUi.current,
+    sending, viewId, viewRevision, deletedConversations, follow,
+    setHistoryOpen, setSidebarView, setSidebarOpen, replayToggle, replayControl,
+  });
+  const chat = playback.view?.chat ?? liveChat;
   const latest = chat.turns.at(-1);
   const answeredInConversation = useMemo(() => new Set(chat.turns.flatMap(({ canvasSubmission }) =>
     canvasSubmission?.type === "question" ? [canvasSubmission.id] : [])), [chat.turns]);
-  const visibleStreaming = replayView ? Boolean(replayView.streaming) : streaming;
+  const visibleStreaming = playback.view ? Boolean(playback.view.streaming) : streaming;
   const activeModel = visibleStreaming && latest?.status === "running"
     ? latest.entries.findLast((entry): entry is ModelCall => entry.kind === "model" && entry.durationMs === undefined)
     : undefined;
@@ -693,7 +234,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const isThinking = Boolean(activeModel?.streamedThought && !activeModel.streamPhase);
   const modelActivity = liveDrafts ? modelDraftActivity(liveDrafts)
     : preparingTool ? "正在准备工具调用" : isThinking ? "正在思考" : undefined;
-  const pending = visibleStreaming || (!replayView && remoteRunning);
+  const pending = visibleStreaming || (!playback.view && remoteRunning);
   // 缓存派生草稿路径，侧栏等无关状态变化时不重算；流事件仍会触发（chat 引用变化）。
   const draftPaths = useMemo(() => (pending ? visibleDraftPaths(chat) : undefined), [pending, chat]);
   const { modelUsage, lastContext } = useMemo(() => {
@@ -705,11 +246,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     };
   }, [chat.turns]);
   const experiences = chat.experiences;
-  const canStop = replayView ? visibleStreaming : (debugMode || connected) && (streaming || remoteRunning || Boolean(liveChat.activeRunId));
-  const visibleStopping = replayView ? replayView.stopping : stopping;
-  const hasCanvas = Boolean(replayView || latest || chat.conversationId);
+  const canStop = playback.view ? visibleStreaming : (debugMode || connected) && (streaming || remoteRunning || Boolean(liveChat.activeRunId));
+  const visibleStopping = playback.view ? playback.view.stopping : stopping;
+  const hasCanvas = Boolean(playback.view || latest || chat.conversationId);
   const inResearch = section !== "start" && hasCanvas;
-  const readOnly = inResearch && Boolean(replayView || replayLoading);
+  const readOnly = inResearch && Boolean(playback.view || playback.loading);
   const draft = inResearch ? canvasDraft : homeDraft;
   const setDraft = inResearch ? setCanvasDraft : setHomeDraft;
   const model = modelCatalog.models.find(({ id }) => id === selection?.modelId);
@@ -722,6 +263,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     && (debugMode ? debugFirstSend : connected);
   const selectionLocked = readOnly || !preferencesReady || opening || pending;
   const busy = pending || opening;
+  busyRef.current = busy;
   const sendBlockedReason = readOnly ? "" : debugMode && !debugFirstSend
     ? "调试模式只模拟首轮发送，点左下角「重播」再看一次。"
     : !connected && !debugFirstSend
@@ -806,10 +348,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   }, [connected]);
 
   useEffect(() => () => {
-    const playback = replaySession.current;
-    replaySession.current = null;
-    playback?.controller.abort();
-    playback?.player?.pause();
+
     const request = localRun.current;
     localRun.current = null;
     request?.controller.abort();
@@ -839,44 +378,44 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     let failures = 0;
 
     async function update() {
-      try {
-        const conversation = await downloadConversation(id);
-        if (ignore || viewId.current !== id) return;
+      const result = await reconcile(id, true);
+      if (ignore || viewId.current !== id || result.outcome === "stale") return;
+      if (result.outcome === "applied") {
         failures = 0;
-        setLoadError("");
-        applyDetail(conversation);
-        if (conversation.status === "running") timer = setTimeout(update, 1300);
+        if (result.conversation.status === "running") timer = setTimeout(update, 1300);
         else {
           setRemoteRunning(false);
           setStopping(false);
           void refreshHistory();
         }
-      } catch (error) {
-        if (!ignore && viewId.current === id) {
-          if (error instanceof ApiRequestError && [401, 403, 404].includes(error.status)) {
-            setLoadError(error.message);
-            setRemoteRunning(false);
-            setStopping(false);
-            if (error.status === 404) {
-              viewId.current = undefined;
-              dispatch({ type: "recover" });
-              replaceActiveConversation();
-              dispatch({ type: "event", id: nextTurn.current, event: { type: "run.error", error: {
-                code: "request_unconfirmed", message: "消息尚未确认送达，请重试。",
-              } } });
-            }
-          } else {
-            failures++;
-            if (failures >= 3) {
-              setRemoteRunning(false);
-              setStopping(false);
-              setLoadError("同步进度失败，运行状态暂未确认。可以重新同步或删除对话。");
-            } else {
-              setLoadError("连接中断，正在找回已保存的进度…");
-              timer = setTimeout(update, 2500);
-            }
-          }
-        }
+        return;
+      }
+      if (result.outcome === "missing") {
+        setLoadError(result.error instanceof Error ? result.error.message : "这条探索记录已删除。");
+        setRemoteRunning(false);
+        setStopping(false);
+        viewId.current = undefined;
+        dispatch({ type: "recover" });
+        replaceActiveConversation();
+        dispatch({ type: "event", id: nextTurn.current, event: { type: "run.error", error: {
+          code: "request_unconfirmed", message: "消息尚未确认送达，请重试。",
+        } } });
+        return;
+      }
+      if (result.status !== undefined && [401, 403].includes(result.status)) {
+        setLoadError(result.error instanceof Error ? result.error.message : "登录状态已变化，请重新打开工作台。");
+        setRemoteRunning(false);
+        setStopping(false);
+        return;
+      }
+      failures++;
+      if (failures >= 3) {
+        setRemoteRunning(false);
+        setStopping(false);
+        setLoadError("同步进度失败，运行状态暂未确认。可以重新同步或删除对话。");
+      } else {
+        setLoadError("连接中断，正在找回已保存的进度…");
+        timer = setTimeout(update, 2500);
       }
     }
 
@@ -898,76 +437,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     return api<T>(path, body, method, accountId, options);
   }
 
-  async function openReplay() {
-    const id = liveChat.conversationId;
-    if (!id || !liveChat.hasReplay || busy || sending.current || replaySession.current) return;
-    const attempt = { controller: new AbortController(), sidebarOpen, sidebarView,
-      player: undefined as ReturnType<typeof replayPlayer> | undefined };
-    const revision = viewRevision.current;
-    replaySession.current = attempt;
-    setReplayLoading(true);
-    setReplayError("");
-    const current = () => replaySession.current === attempt && viewId.current === id && !deletedConversations.current.has(id);
-    try {
-      let replay: ProbeReplay | undefined;
-      let downloaded = false;
-      if (connected) {
-        try {
-          replay = await accountApi<ProbeReplay>(conversationPath(id) + "&replay=1", undefined, "GET",
-            { signal: attempt.controller.signal });
-          downloaded = true;
-        } catch (error) {
-          if (!current()) return;
-          if (error instanceof ApiRequestError && [401, 403, 404].includes(error.status)) throw error;
-          replay = await localReplay(accountId, id).catch(() => undefined);
-          if (!replay) throw error;
-        }
-      } else {
-        replay = await localReplay(accountId, id).catch(() => undefined);
-        if (!replay) throw new Error("这段回放尚未保存到本机，联网后可查看。");
-      }
-      if (!current()) return;
-      if (replay.version !== 1 || !replay.runs.length) throw new Error("这条探索暂无可播放的录制。");
-      if (downloaded) void saveLocalReplay(accountId, id, revision, replay).catch(() => {});
-      attempt.player = replayPlayer(replayTimeline(replay), (steps, reset) => {
-        if (!current()) return;
-        if (reset) follow.current = true;
-        setReplayView((view) => view && steps.reduce(applyReplayStep, reset
-          ? { chat: { turns: [] }, pass: view.pass + 1, status: view.status, seekSnapshot: true }
-          : view.seekSnapshot ? { ...view, seekSnapshot: false } : view));
-      }, (status) => {
-        if (current()) setReplayView((view) => view && { ...view, status });
-      });
-      setHistoryOpen(false);
-      setSidebarView("conversation");
-      setSidebarOpen(!window.matchMedia("(max-width: 850px)").matches);
-      follow.current = true;
-      setReplayView({ chat: { turns: [] }, pass: 1, status: "playing" });
-      attempt.player.play();
-      window.requestAnimationFrame(() => { if (current()) replayControl.current?.focus(); });
-    } catch (error) {
-      if (!current()) return;
-      exitReplay(false);
-      setReplayError(error instanceof Error ? error.message : "无法打开任务回放，请重试。");
-    } finally {
-      if (replaySession.current === attempt || !replaySession.current) setReplayLoading(false);
-    }
-  }
-
-  function exitReplay(focus = true) {
-    const attempt = replaySession.current;
-    replaySession.current = null;
-    attempt?.controller.abort();
-    attempt?.player?.pause();
-    setReplayView(undefined);
-    setReplayLoading(false);
-    setReplayError("");
-    if (!attempt) return;
-    setSidebarOpen(attempt.sidebarOpen);
-    setSidebarView(attempt.sidebarView);
-    if (focus) window.requestAnimationFrame(() => replayToggle.current?.focus());
-  }
-
   async function downloadConversation(id: string) {
     const { conversation } = await accountApi<{ conversation: ConversationDetail }>(conversationPath(id));
     if (deletedConversations.current.has(id)) throw new ApiRequestError(404, "conversation_missing", "这条对话已删除。");
@@ -976,25 +445,24 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     return conversation;
   }
 
-  async function reconcile(id: string) {
-    if (!connected || isDebugConversation(id)) return;
+  async function reconcile(id: string, silent = false) {
+    if (!connected || isDebugConversation(id)) return { outcome: "stale" as const };
     const attempt = detailRequest.current;
     try {
       const conversation = await downloadConversation(id);
-      if (attempt === detailRequest.current && viewId.current === id && !sending.current) {
-        setLoadError("");
-        applyDetail(conversation);
-      }
+      if (attempt !== detailRequest.current || viewId.current !== id || sending.current) return { outcome: "stale" as const };
+      setLoadError("");
+      applyDetail(conversation);
+      return { outcome: "applied" as const, conversation };
     } catch (error) {
-      if (attempt !== detailRequest.current || viewId.current !== id || sending.current) return;
-      if (error instanceof ApiRequestError && error.status === 404) {
-        startOver();
-        setLoadError("这条探索记录已删除。");
-      } else {
+      if (attempt !== detailRequest.current || viewId.current !== id || sending.current) return { outcome: "stale" as const };
+      if (error instanceof ApiRequestError && error.status === 404) return { outcome: "missing" as const, error, status: 404 };
+      if (!silent) {
         setRemoteRunning(false);
         setStopping(false);
         setLoadError(error instanceof Error ? error.message : "同步失败，请重试。");
       }
+      return { outcome: "error" as const, error, status: error instanceof ApiRequestError ? error.status : undefined };
     }
   }
 
@@ -1097,7 +565,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     if (isDebugConversation(id) || deletedConversations.current.has(id)) return;
     const fromAtlas = entry === "atlas";
     if (fromAtlas && liveChat.conversationId === id) {
-      exitReplay(false);
+      playback.exit(false);
       closeAtlas(false);
       showCurrentCanvas();
       return;
@@ -1312,7 +780,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   }
 
   async function stopRun() {
-    if (stopping || replaySession.current) return;
+    if (stopping || playback.session.current) return;
     const debug = debugRun.current;
     if (debug) {
       setStopping(true);
@@ -1350,7 +818,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   }
 
   async function startTurn(message: string, clearDraft?: () => void, newConversation = false) {
-    if (!message || !model || !canSend || replaySession.current || sending.current || remoteRunning || opening) return;
+    if (!message || !model || !canSend || playback.session.current || sending.current || remoteRunning || opening) return;
     const version = ++sendVersion.current;
     const id = ++nextTurn.current;
     const conversationId = newConversation ? undefined : chat.conversationId;
@@ -1440,7 +908,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   }
 
   function submitCanvasAction(action: CanvasAction) {
-    if (debugMode || replaySession.current || !chat.conversationId || !latest || !connected || busy || sending.current || !canSend) return;
+    if (debugMode || playback.session.current || !chat.conversationId || !latest || !connected || busy || sending.current || !canSend) return;
     setActiveInteraction(action.id);
     setAnswerError("");
     follow.current = true;
@@ -1468,7 +936,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     const debug = debugRun.current;
     debugRun.current = null;
     debug?.controller.abort();
-    exitReplay(false);
+    playback.exit(false);
     cancelCurrentRequests();
     ++detailRequest.current;
     viewId.current = undefined;
@@ -1512,14 +980,14 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     setSidebarOpen(true);
   }
 
-  const replay = replaySession.current?.player;
+  const replay = playback.player;
   return (
     <div className={inResearch ? "workbench canvas-workbench experience-workbench" : "workbench"} onKeyDown={(event) => {
       if (event.key !== "Escape") return;
       if (historyOpen) closeHistory();
       else if (atlasOpen) showStart();
       else if (sidebarOpen) collapseSidebar();
-      else if (readOnly) exitReplay();
+      else if (readOnly) playback.exit();
     }}>
       <header className="workbench-header" inert={historyOpen}>
         <div className="workspace-nav">
@@ -1532,7 +1000,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             onSelect={(next) => { if (next === "start") showStart(); else showAtlas(); }} />
         </div>
         <div className="top-actions">
-          {!replayView && runState && <span className="run-indicator" role="status" aria-live="polite" data-state={runState}>
+          {!playback.view && runState && <span className="run-indicator" role="status" aria-live="polite" data-state={runState}>
             <span className="run-dot" aria-hidden="true" />
             <span className="run-text">{modelActivity ?? "正在探索"}</span>
           </span>}
@@ -1555,7 +1023,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             <Icon name="trace" /> <span>Agent 状态</span>
           </button>}
           {!connected && <span className="offline-label" role="status">{checkingConnection ? "正在连接" : sessionExpired ? "登录已失效" : "连接未确认"}</span>}
-          <SignOut onLogout={() => { exitReplay(false); onLogout(); }} />
+          <SignOut onLogout={() => { playback.exit(false); onLogout(); }} />
         </div>
       </header>
       <div className="workbench-layout">
@@ -1572,26 +1040,26 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           onOpen={(id) => { void openConversation(id, "atlas"); }} onTopic={startAtlasTopic} />}
         <main className="workbench-main" id="workbench-main" ref={workspaceMain} tabIndex={-1} hidden={atlasOpen} aria-busy={busy}>
           {inResearch && <div className="experience-pane">
-            <ExperienceGallery key={replayView ? "replay-" + replayView.pass : "live"}
+            <ExperienceGallery key={playback.view ? "replay-" + playback.view.pass : "live"}
               collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [], order: [] }}
-              title={replayView ? chat.titleInfo?.title ?? newExplorationTitle : explorationTitle}
+              title={playback.view ? chat.titleInfo?.title ?? newExplorationTitle : explorationTitle}
               draftPaths={draftPaths}
               draftFallbacks={chat.canvasDrafts?.kinds}
               draftedTitles={chat.draftedTitles}
-              snapshot={replayView?.seekSnapshot} paused={replayView?.status === "paused"}
+              snapshot={playback.view?.seekSnapshot} paused={playback.view?.status === "paused"}
               activity={pending && latest?.status === "running"
                 ? draftActivity ?? experienceActivity(latest.entries, activeModel) : undefined}
               finished={!atlasOpen && !pending && latest?.status === "done"}
               failed={latest?.status === "error" || latest?.status === "stopped"}
               canInteract={!readOnly && !busy && canSend}
-              activeInteraction={replayView ? replayView.answer?.interactionId : activeInteraction}
-              interactionError={replayView ? "" : answerError} submitting={replayView ? Boolean(replayView.answer) : answerSubmitting}
+              activeInteraction={playback.view ? playback.view.answer?.interactionId : activeInteraction}
+              interactionError={playback.view ? "" : answerError} submitting={playback.view ? Boolean(playback.view.answer) : answerSubmitting}
               questionDraft={questionDraftFor} onQuestionDraft={updateQuestionDraft}
               onSubmit={submitCanvasAction} />
-            {(liveChat.hasReplay || replayView) && <ReplayControls
-              session={replayView && replay ? { player: replay, status: replayView.status } : undefined}
-              entryRef={replayToggle} playButtonRef={replayControl} loading={replayLoading} disabled={busy}
-              error={replayError} onOpen={() => { void openReplay(); }} onExit={() => exitReplay()} />}
+            {(liveChat.hasReplay || playback.view) && <ReplayControls
+              session={playback.view && replay ? { player: replay, status: playback.view.status } : undefined}
+              entryRef={replayToggle} playButtonRef={replayControl} loading={playback.loading} disabled={busy}
+              error={playback.error} onOpen={() => { void playback.open(); }} onExit={() => playback.exit()} />}
           </div>}
           {inResearch && <aside className="conversation-rail" aria-label="已收起的侧栏"
             data-collapsed={sidebarOpen ? "true" : undefined}
@@ -1626,7 +1094,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           }}>
             <div className="conversation-content">
               {(inResearch ? chat.turns : []).map((turn, turnIndex) => {
-                const turnNumber = replayView ? turn.id : turnIndex + 1;
+                const turnNumber = playback.view ? turn.id : turnIndex + 1;
                 const last = turn.entries.at(-1);
                 const reply = turn.status === "done" && last?.kind === "assistant" ? last : undefined;
                 const process = reply ? turn.entries.slice(0, -1) : turn.entries;
@@ -1655,13 +1123,13 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                       {canvasQuestions.map(({ key, canvasId, question }) => {
                         const prompt = canvasId ? experiences?.questions?.find((item) => item.id === canvasId) : undefined;
                         if (!prompt) return <p key={key} className="assistant-message canvas-question-message">{question}</p>;
-                        const submittedHere = !replayView && answerSubmitting && activeInteraction === prompt.id;
+                        const submittedHere = !playback.view && answerSubmitting && activeInteraction === prompt.id;
                         return <ConversationQuestion key={key} question={prompt}
                           answeredInConversation={answeredInConversation.has(prompt.id)}
                           draft={questionDraftFor(prompt)} onDraftChange={(next) => updateQuestionDraft(prompt, next)}
                           submitting={submittedHere}
                           disabled={readOnly || !connected || busy}
-                          error={!replayView && activeInteraction === prompt.id ? answerError : ""}
+                          error={!playback.view && activeInteraction === prompt.id ? answerError : ""}
                           onSubmit={submitCanvasAction} />;
                       })}
                       {turn.status === "running" && !(turn === latest && (liveDrafts || isThinking)) && (
@@ -1776,7 +1244,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           </section>
           </section>
           <section className="agent-status-panel" id="agent-status-panel" aria-labelledby="workspace-sidebar-heading" hidden={!agentStatusOpen}>
-            <AgentStatus key={replayView ? "replay-" + replayView.pass : chat.conversationId} turns={chat.turns}
+            <AgentStatus key={playback.view ? "replay-" + playback.view.pass : chat.conversationId} turns={chat.turns}
               modelUsage={modelUsage} />
           </section>
           </WorkspaceSidebar>

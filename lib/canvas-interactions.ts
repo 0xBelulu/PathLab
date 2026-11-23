@@ -109,6 +109,16 @@ export function answerFromDraft(question: UserQuestion, draft: QuestionDraft): Q
   return choices.length ? choices : undefined;
 }
 
+export function applyChoice(draft: QuestionDraft, type: UserQuestion["type"], option: string, checked?: boolean): QuestionDraft {
+  if (checked === undefined) return { choices: [option], custom: "" };
+  const choices = checked ? [...draft.choices, option] : draft.choices.filter((choice) => choice !== option);
+  return { ...draft, choices };
+}
+
+export function applyCustom(draft: QuestionDraft, type: UserQuestion["type"], text: string): QuestionDraft {
+  return { choices: type === "single_choice" && text.trim() ? [] : draft.choices, custom: text };
+}
+
 export function formatQuestionAnswer(answer: QuestionAnswer | undefined) {
   // 展示函数对旧记录的空值保持容错：custom 可能为空串，整体可能缺失。
   if (answer == null || typeof answer === "string") return typeof answer === "string" ? answer : "";

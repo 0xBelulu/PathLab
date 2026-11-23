@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
+import { canvasMark, isCanvas, lastMessage } from "./helpers/fixture-llm.mjs";
 
 const usageTime = Date.parse("2026-11-20T10:00:00+08:00");
-const canvasMark = "【画布状态】";
-const isCanvas = (message) => message.role === "user" && typeof message.content === "string" &&
-  message.content.startsWith(canvasMark);
-const lastMessage = (messages) => messages.findLast((message) => !isCanvas(message));
 const canvasIndex = (content) => typeof content === "string" && content.includes(canvasMark)
   ? JSON.parse(content.split("\n").at(-1)) : undefined;
 const latestCanvas = (messages) => {

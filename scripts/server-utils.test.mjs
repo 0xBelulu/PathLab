@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
 import { hashPassword } from "../lib/server/passwords.cjs";
 import { test } from "node:test";
+import { withFetch } from "./helpers/mock-fetch.mjs";
 import { transpiledRequire } from "./helpers/transpile.mjs";
 
 // Load real .ts sources through the project's alias + transpile harness so c8
@@ -27,12 +28,7 @@ function jsonRequest(body, headers = {}) {
   });
 }
 
-async function withFetch(impl, fn) {
-  const original = globalThis.fetch;
-  globalThis.fetch = impl;
-  try { return await fn(); }
-  finally { globalThis.fetch = original; }
-}
+
 
 const UP = new URL("https://upstream.example/v1");
 

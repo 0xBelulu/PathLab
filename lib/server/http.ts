@@ -1,3 +1,4 @@
+import { asRecord } from "@/lib/json";
 
 export class ApiError extends Error {
   constructor(
@@ -34,15 +35,31 @@ export function errorResponse(error: unknown) {
   return json({ error: { code: "internal_error", message: "服务暂时不可用，请稍后重试。" } }, 500);
 }
 
-export function asRecord(value: unknown): Record<string, unknown> | undefined {
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
+export async function guard(handler: () => Promise<Response>) {
+  try {
+    return await handler();
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
+export { asRecord };
+
+function sameOrigin(request: Request) {
+  const origin = request.headers.get("origin");
+  if (!origin) return true;
+  try {
+    const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+    return Boolean(host) && new URL(origin).host === host;
+  } catch {
+    return false;
   }
 }
 
 export async function readJson(request: Request) {
   const fetchSite = request.headers.get("sec-fetch-site");
-  if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") {
+  // 部分客户端不发送 sec-fetch-site，此时用 Origin 与 Host 兜底校验跨站请求。
+  if (fetchSite ? fetchSite !== "same-origin" && fetchSite !== "none" : !sameOrigin(request)) {
     throw new ApiError(403, "cross_origin", "请从本站页面发起请求。");
   }
   const mediaType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();

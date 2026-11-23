@@ -1,44 +1,19 @@
 import { newExplorationTitle } from "@/lib/experiences";
 import type { ConversationSummary, ProbeEvent } from "@/lib/probe-events";
-import type { ProbeReplay, RecordedProbe } from "@/lib/probe-replay";
+import type { ProbeReplay } from "@/lib/probe-replay";
 import type { Database, Statement } from "../environment";
 import { ApiError } from "../http";
+import { bodyChunks, deserializeConversation, serializeState, type Part, type Row } from "./conversation-codec";
+import { replayFromParts } from "./conversation-replay";
 import { assertIdle, conversationDetail, type ActiveRun, type Conversation } from "./conversations";
-import { withHistoricalModelCost } from "./model-cost";
 
-type Row = {
-  id: string; title: string; updated_at: number; revision: number;
-  active_run: string | null; lease_until: number | null; waiting: number;
-  has_replay?: number;
-};
 type ListedRow = Row & { atlas_slot: number | null; original_question: string | null };
-type Part = { section: string; ordinal: number; body: string };
-type Entries<T> = T extends Map<infer K, infer V> ? [K, V][] : never;
-type State = Pick<Conversation, "modelSelection" | "run" | "experiences"> & {
-  sources: Entries<Conversation["sources"]>;
-};
 
 const leaseMs = 240_000;
-const partSize = 64 * 1024;
 const columns = "id, title, updated_at, revision, active_run, lease_until, waiting";
 // 旧版导图/预演记录没有 experiences 状态段；列表直接过滤，打开时再给出明确报错。
 const currentFilter = `EXISTS (SELECT 1 FROM conversation_parts WHERE conversation_id = conversations.id
   AND section = 'state' AND body LIKE '%"experiences"%')`;
-
-function* bodyChunks(body: string) {
-  for (let offset = 0; offset < body.length;) {
-    let end = Math.min(body.length, offset + partSize);
-    // Do not split a UTF-16 surrogate pair across database values.
-    if (end < body.length && /[\ud800-\udbff]/.test(body[end - 1])) end--;
-    yield { offset, text: body.slice(offset, end) };
-    offset = end;
-  }
-}
-
-function serializeState(conversation: Conversation, run?: ActiveRun) {
-  const { modelSelection, sources, experiences } = conversation;
-  return JSON.stringify({ modelSelection, sources: [...sources], run, experiences });
-}
 
 function running(row: Row) {
   return Boolean(row.active_run && row.lease_until && row.lease_until > Date.now());
@@ -49,16 +24,6 @@ function summary(row: Row): ConversationSummary {
     id: row.id, title: row.title || newExplorationTitle, updatedAt: row.updated_at, revision: row.revision,
     status: running(row) ? "running" : "ready",
   };
-}
-
-function fixInterruptedHistory(conversation: Conversation, row: Row) {
-  if (!row.active_run || conversation.busy) return;
-  const events = conversation.history.at(-1)?.events;
-  const last = events?.at(-1);
-  if (!events || !last || ["run.end", "run.error", "run.stopped"].includes(last.type)) return;
-  events.push(row.lease_until === 0 ? { type: "run.stopped" }
-    : { type: "run.error", error: { code: "run_interrupted", message: "操作已中断，可以重试。" } });
-  conversation.run = undefined;
 }
 
 export class ConversationStore {
@@ -111,33 +76,8 @@ export class ConversationStore {
       const key = `${section}:${ordinal}`;
       this.parts.set(key, (this.parts.get(key) ?? "") + body);
     }
-    const state = this.parts.get("state:0");
-    if (!state) throw new ApiError(409, "conversation_busy", "探索仍在初始化，请稍后再打开。");
-    const saved = JSON.parse(state) as State;
-    if (!saved.experiences) {
-      throw new ApiError(404, "conversation_legacy", "这条记录来自旧版导图或预演流程，已不再支持。");
-    }
-    function readSeries<T>(parts: Map<string, string>, section: string, parse: (body: string) => T): T[] {
-      const series: T[] = [];
-      for (let i = 0; parts.has(`${section}:${i}`); i++) series.push(parse(parts.get(`${section}:${i}`)!));
-      return series;
-    }
-    const { sources, ...rest } = saved;
-    const conversation: Conversation = {
-      ...rest, id, session: this.owner, title: row.title, updatedAt: row.updated_at,
-      revision: row.revision, busy: running(row), sources: new Map(sources),
-      history: readSeries(this.parts, "message", JSON.parse).map((message, index) => ({
-        message,
-        events: readSeries(this.parts, `event-${index}`, (body) => {
-          const event = JSON.parse(body) as ProbeEvent;
-          this.eventBodies.set(event, body);
-          return event;
-        }),
-      })),
-      turns: readSeries(this.parts, "turn", JSON.parse),
-    };
-    fixInterruptedHistory(conversation, row);
-    return conversation;
+    return deserializeConversation(this.parts, id, this.owner, row,
+      (event, body) => this.eventBodies.set(event, body));
   }
 
   async detail(id: unknown) {
@@ -157,27 +97,7 @@ export class ConversationStore {
         ORDER BY ordinal, section, chunk`).bind(this.owner, id),
     ]);
     if (!metadata.results.length) throw new ApiError(404, "conversation_missing", "找不到这条探索记录。");
-    const recordings = new Map<string, string>();
-    const stops = new Map<string, number>();
-    for (const { section, body } of data.results as Part[]) {
-      if (section.startsWith("replay-run-")) recordings.set(section, (recordings.get(section) ?? "") + body);
-      else stops.set(section.slice("replay-stop-".length), Number(body));
-    }
-    const runs = [...recordings.values()].map((body) => {
-      const run = JSON.parse(body) as RecordedProbe;
-      for (const frame of run.frames) {
-        if (frame.type === "event") frame.event = withHistoricalModelCost(frame.event);
-      }
-      const stoppedAt = stops.get(run.runId);
-      if (stoppedAt !== undefined) {
-        const terminal = run.frames.length - 1;
-        const at = Math.min(run.frames[terminal].at, Math.max(0, stoppedAt - run.startedAt));
-        const next = run.frames.findIndex((frame) => frame.at > at);
-        run.frames.splice(next < 0 ? terminal : next, 0, { type: "stop", at, runId: run.runId });
-      }
-      return run;
-    });
-    return { version: 1, runs };
+    return replayFromParts(data.results as Part[]);
   }
 
   async saveReplay(id: string, runId: string, order: number, body: string) {

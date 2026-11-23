@@ -1,13 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { readModelUsage } from "@/lib/model-usage";
 import { ApiError, asRecord } from "./http";
-import { invalidUpstream, readUpstream, upstreamStatus } from "./upstream";
+import { invalidUpstream, upstreamStatus } from "./upstream";
 import { configuredProfile } from "./llm-profiles";
-import { isEventStream, readChatStream } from "./llm-stream";
 import type { ModelCatalog } from "@/lib/model-options";
 import { serverEnvironment, setting } from "./environment";
-import { flashModelCost, modelUsageTime } from "./agent/model-cost";
-import { recordModelUsage } from "./usage";
+import { recordModelCall, requestModel, type ModelExchange } from "./agent/model-call";
 
 type Message = { role: "system" | "user" | "assistant"; content: string };
 
@@ -105,35 +102,31 @@ export function checkCompletionError(profile: ReturnType<typeof configuredProfil
 
 export async function complete(messages: Message[], settings: ReturnType<typeof llmSettings>,
   streaming?: { onText: (delta: string) => void; signal: AbortSignal }, owner?: string) {
-  const { key, model, tokenField, endpoint, profile } = settings;
+  const { model, tokenField, profile } = settings;
   const id = randomUUID();
   const requestedAt = Date.now();
-  let output: unknown;
+  const exchange: ModelExchange = {};
   let receivedText = false;
   try {
-    output = await readUpstream("LLM", endpoint, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json",
-        ...(streaming && { Accept: "text/event-stream" }) },
-      body: JSON.stringify({ model, messages, stream: Boolean(streaming), [tokenField]: 1024 }),
-      signal: streaming?.signal,
-    }, streaming ? profile.modelTimeoutMs : 25_000, async (response) => {
-      if (!streaming || !isEventStream(response)) return await response.json() as unknown;
-      return readChatStream(response, (chunk) => checkCompletionError(profile, chunk), (delta) => {
-        streaming.signal.throwIfAborted();
+    await requestModel(settings, { model, messages, stream: Boolean(streaming), [tokenField]: 1024 }, streaming?.signal, exchange, {
+      timeoutMs: streaming ? profile.modelTimeoutMs : 25_000,
+      messages: {
+        timeout: "LLM响应超时，请稍后重试。",
+        streamTimeout: "LLM响应超时，请稍后重试。",
+        unreachable: "服务端无法连接LLM，请检查接入地址和网络。",
+      },
+      checkPayload: (payload) => checkCompletionError(profile, payload),
+      onText: (delta) => {
+        streaming!.signal.throwIfAborted();
         receivedText = true;
-        streaming.onText(delta);
-      });
+        streaming!.onText(delta);
+      },
     });
   } finally {
-    if (owner) {
-      const usage = readModelUsage(output);
-      await recordModelUsage(owner, id, model, requestedAt, usage, flashModelCost(model, modelUsageTime(output, requestedAt), usage));
-    }
+    if (owner) await recordModelCall(owner, id, model, requestedAt, exchange.output);
   }
-  const payload = asRecord(output);
+  const payload = asRecord(exchange.output);
   if (!payload) throw invalidUpstream("LLM");
-  checkCompletionError(profile, payload);
   const choice = Array.isArray(payload.choices) ? asRecord(payload.choices[0]) : undefined;
   const content = asRecord(choice?.message)?.content;
   if (typeof content !== "string" || !content.trim()) {

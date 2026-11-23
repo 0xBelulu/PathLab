@@ -1,13 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
+import { isCanvas, lastMessage } from "./helpers/fixture-llm.mjs";
 
 const deleting = "测试运行期间删除";
-const canvasMark = "【画布状态】";
-const isCanvas = (message) => message.role === "user" && typeof message.content === "string" &&
-  message.content.startsWith(canvasMark);
-const lastMessage = (messages) => messages.findLast((message) => !isCanvas(message));
-
 export function deletionResponse(input, index, toolCall) {
   if (!input.messages[0]?.content?.startsWith("你是 PathLab 的探索搭档")) return;
   const last = lastMessage(input.messages);

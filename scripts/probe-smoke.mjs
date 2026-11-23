@@ -10,6 +10,7 @@ import { setImmediate, setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { deletionResponse, verifyDeletion } from "./deletion-fixture.mjs";
 import { recoveryResponse, verifyRecovery } from "./recovery-fixture.mjs";
+import { canvasMark, isCanvas, isRuntimeUser, lastMessage, lastUser, seamText, toolCall, searchCall } from "./helpers/fixture-llm.mjs";
 import { experiencesResponse, experienceSearchItems, verifyExperiences } from "./experiences-fixture.mjs";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
@@ -45,29 +46,11 @@ const questions = [
 ];
 // 这些提示词由本文件的通用响应脚本负责；experiences-fixture 的 catch-all 分支不得接管。
 const smokePrompts = new Set([...Object.values(prompts), "我想先知道下一步。"]);
-const canvasMark = "【画布状态】";
-const toolRetryMark = "上条回复中的工具调用未被处理";
-const isCanvas = (message) => message.role === "user" && typeof message.content === "string" &&
-  message.content.startsWith(canvasMark);
-const isRuntimeUser = (message) => message.role === "user" && typeof message.content === "string" &&
-  (message.content.startsWith(canvasMark) || message.content.startsWith(toolRetryMark));
-const lastMessage = (messages) => messages.findLast((message) => !isCanvas(message));
-const lastUser = (messages) => messages.findLast((message) => message.role === "user" && !isRuntimeUser(message));
-const seamText = (content) => content.split(canvasMark)[0].trimEnd();
-
 function isSmokePrompt(input) {
   const user = lastUser(input.messages)?.content ?? "";
   const text = seamText(user);
   return smokePrompts.has(text) || text === "测试截断" || text.startsWith("测试星火业务错误")
     || text.startsWith("上条回复中的工具调用未被处理");
-}
-
-function toolCall(id, name, args) {
-  return { id, type: "function", function: { name, arguments: JSON.stringify(args) } };
-}
-
-function searchCall(id, name, query) {
-  return toolCall(id, name, { query });
 }
 
 function modelResponse(input, index) {

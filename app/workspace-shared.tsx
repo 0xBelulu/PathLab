@@ -2,9 +2,10 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { ConversationSummary } from "@/lib/probe-events";
-import type { QuestionAnswer, QuestionAnswers, UserQuestion } from "@/lib/canvas-interactions";
+import type { QuestionAnswers, UserQuestion } from "@/lib/canvas-interactions";
 import type { QuestionDraft } from "@/lib/canvas-interactions";
 import { Icon } from "./icons";
+import { useQuestionValues } from "./question-values";
 
 export function safeLink(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
@@ -22,80 +23,13 @@ export function QuestionsForm({ pending, error, submitting, disabled = false, on
   draft?: QuestionDraft; onDraftChange?: (draft: QuestionDraft) => void;
 }) {
   const namePrefix = useId();
-  const [values, setValues] = useState(() => new Map<string, string | string[]>());
-  const [custom, setCustom] = useState(() => new Map<string, string>());
-  const controlled = draft !== undefined && onDraftChange !== undefined && pending.questions.length === 1;
-  const controlledId = controlled ? pending.questions[0].id : undefined;
-
-  function valueFor(id: string, type: UserQuestion["type"]): string | string[] | undefined {
-    if (controlled && controlledId === id) {
-      if (type === "text") return draft!.custom;
-      return type === "single_choice" ? draft!.choices[0] ?? "" : draft!.choices;
-    }
-    return values.get(id);
-  }
-
-  function customFor(id: string) {
-    if (controlled && controlledId === id) return draft!.custom;
-    return custom.get(id) ?? "";
-  }
-
-  function setText(id: string, text: string) {
-    if (controlled && controlledId === id) {
-      onDraftChange!({ ...draft!, custom: text });
-      return;
-    }
-    setValues((previous) => new Map(previous).set(id, text));
-  }
-
-  function setChoice(id: string, option: string, checked?: boolean) {
-    if (controlled && controlledId === id) {
-      if (checked === undefined) {
-        onDraftChange!({ choices: [option], custom: "" });
-        return;
-      }
-      const choices = checked ? [...draft!.choices, option] : draft!.choices.filter((choice) => choice !== option);
-      onDraftChange!({ ...draft!, choices });
-      return;
-    }
-    if (checked === undefined) {
-      setValues((previous) => new Map(previous).set(id, option));
-      setCustom((previous) => new Map(previous).set(id, ""));
-      return;
-    }
-    const currentValue = values.get(id);
-    const current = Array.isArray(currentValue) ? currentValue : [];
-    setValues((previous) => new Map(previous).set(id, checked ? [...current, option] : current.filter((choice) => choice !== option)));
-  }
-
-  function setCustomText(id: string, text: string, single: boolean) {
-    if (controlled && controlledId === id) {
-      onDraftChange!({ choices: single && text.trim() ? [] : draft!.choices, custom: text });
-      return;
-    }
-    if (single && text.trim()) setValues((previous) => new Map(previous).set(id, ""));
-    setCustom((previous) => new Map(previous).set(id, text));
-  }
-
-  function answerFor(id: string, type: UserQuestion["type"]): QuestionAnswer | undefined {
-    const value = valueFor(id, type);
-    const text = customFor(id).trim();
-    if (type !== "text" && text) return { choices: Array.isArray(value) ? value : [], custom: text };
-    if (typeof value === "string") return value.trim() || undefined;
-    return value?.length ? value : undefined;
-  }
-
-  const answers = pending.questions.flatMap(({ id, type }) => {
-    const answer = answerFor(id, type);
-    return answer === undefined ? [] : [[id, answer] as const];
-  });
+  const { valueFor, customFor, setText, setChoice, setCustomText, answers } = useQuestionValues({ pending, draft, onDraftChange });
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!answers.length || submitting || disabled) return;
-    onAnswer(Object.fromEntries(answers));
+    if (!Object.keys(answers).length || submitting || disabled) return;
+    onAnswer(answers);
   }
-
   const fields = pending.questions.map((item) => {
     const value = valueFor(item.id, item.type);
     return (

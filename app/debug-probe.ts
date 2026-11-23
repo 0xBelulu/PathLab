@@ -1,3 +1,4 @@
+import { toolNames } from "@/lib/tool-names";
 import type { Experience, ExperienceCanvasEntry, ExperienceCollection, ExperienceDraftPath } from "@/lib/experiences";
 import type { ProbeEvent } from "@/lib/probe-events";
 
@@ -116,10 +117,10 @@ export function createDebugSession(message: string, modelName: string, turnId: n
     { at: 620, event: { type: "model.finish", id: modelOne, durationMs: 400, httpStatus: 200, finishReason: "tool_calls",
       output: modelOutput(modelName, {
         role: "assistant", content: "",
-        tool_calls: [toolCall("debug-call-search", "search_zhihu", { query: searchQuery, scope: "zhihu" })],
+        tool_calls: [toolCall("debug-call-search", toolNames.searchZhihu, { query: searchQuery, scope: "zhihu" })],
       }, { prompt_tokens: 420, completion_tokens: 64, prompt_cache_hit_tokens: 120, prompt_cache_miss_tokens: 300 }) } },
     { at: 680, event: { type: "tool.start", id: "debug-tool-search", modelId: modelOne, callId: "debug-call-search",
-      name: "search_zhihu", input: { query: searchQuery, scope: "zhihu" } } },
+      name: toolNames.searchZhihu, input: { query: searchQuery, scope: "zhihu" } } },
     { at: 1320, event: { type: "tool.finish", id: "debug-tool-search", durationMs: 640, output: {
       scope: "zhihu", hasMore: false,
       items: sources.map((item, index) => ({
@@ -141,7 +142,7 @@ export function createDebugSession(message: string, modelName: string, turnId: n
     { at: 2150, event: { type: "model.finish", id: modelTwo, durationMs: 750, httpStatus: 200, finishReason: "tool_calls",
       output: modelOutput(modelName, {
         role: "assistant", content: "我先整理这位分享者的经历。",
-        tool_calls: [toolCall("debug-call-edit", "edit_experiences", {
+        tool_calls: [toolCall("debug-call-edit", toolNames.editExperiences, {
           title: debugTitle,
           groups: [{ title: groupTitle, people: [{
             sourceRef: source.ref, title: person.title, nickname: person.nickname, personLabel: person.personLabel,
@@ -151,7 +152,7 @@ export function createDebugSession(message: string, modelName: string, turnId: n
         })],
       }, { prompt_tokens: 760, completion_tokens: 220, prompt_cache_hit_tokens: 240, prompt_cache_miss_tokens: 520 }) } },
     { at: 2200, event: { type: "tool.start", id: "debug-tool-edit", modelId: modelTwo, callId: "debug-call-edit",
-      name: "edit_experiences", input: { title: debugTitle, groups: [{ title: groupTitle }] } } },
+      name: toolNames.editExperiences, input: { title: debugTitle, groups: [{ title: groupTitle }] } } },
     { at: 2550, event: { type: "tool.finish", id: "debug-tool-edit", durationMs: 350, output: {
       revision: 1,
       changes: [

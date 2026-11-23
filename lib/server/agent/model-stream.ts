@@ -1,3 +1,4 @@
+import { toolNames } from "@/lib/tool-names";
 import type { CardDraftProgress, ModelStreamEvent } from "@/lib/probe-events";
 import { CardDraftTracker } from "@/lib/card-draft-progress";
 import type { ExperienceDraftPath } from "@/lib/experiences";
@@ -57,11 +58,11 @@ export function modelStream(id: string, publish: PublishModelStream, experienceM
       send({ kind: "phase", phase });
     }
     if (delta.kind !== "tool" || !experienceMode) return;
-    if (delta.name === "offer_continuation" && !continuations.has(delta.index)) {
+    if (delta.name === toolNames.offerContinuation && !continuations.has(delta.index)) {
       continuations.add(delta.index);
       send({ kind: "continuation_draft", index: delta.index });
     }
-    if (delta.name !== "edit_experiences") return;
+    if (delta.name !== toolNames.editExperiences) return;
     let tool = tools.get(delta.index);
     if (!tool) {
       tool = { tracker: new CardDraftTracker(), offset: 0 };

@@ -1,11 +1,11 @@
 import { searchLimits } from "@/lib/search-types";
-import { ApiError, errorResponse, json, readJson, requiredText } from "@/lib/server/http";
+import { ApiError, guard, json, readJson, requiredText } from "@/lib/server/http";
 import { limit } from "@/lib/server/rate-limit";
 import { requireSession } from "@/lib/server/session";
 import { search } from "@/lib/server/zhihu";
 
-export async function POST(request: Request) {
-  try {
+export function POST(request: Request) {
+  return guard(async () => {
     const session = await requireSession(request);
     const { scope, query, count = 5 } = await readJson(request);
     if (scope !== "zhihu" && scope !== "web") {
@@ -19,7 +19,5 @@ export async function POST(request: Request) {
     const fresh = request.headers.get("cache-control")?.toLowerCase().split(",")
       .some((directive) => directive.trim() === "no-cache");
     return json(await search(scope, keyword, count, { fresh }));
-  } catch (error) {
-    return errorResponse(error);
-  }
+  });
 }

@@ -1135,7 +1135,7 @@ details[open] > summary > .expand-icon,
   padding-block-end: 16px;
   border-block-end: 1px solid var(--line);
 }
-.agent-context-heading, .agent-trace-heading {
+.agent-context-heading {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
@@ -1143,8 +1143,8 @@ details[open] > summary > .expand-icon,
   gap: 4px 8px;
   margin-block-end: 10px;
 }
-.agent-context-heading h3, .agent-trace-heading h3 { font-size: .87rem; }
-.agent-request-label, .agent-trace-heading > span, .context-meta { color: var(--ink-faint); font-size: .73rem; }
+.agent-context-heading h3 { font-size: .87rem; }
+.agent-request-label, .context-meta { color: var(--ink-faint); font-size: .73rem; }
 .agent-request-label { overflow-wrap: anywhere; min-width: 0; }
 .usage-numbers {
   display: grid;

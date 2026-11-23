@@ -1,10 +1,10 @@
-import { ApiError, errorResponse, json, ndjson, readJson, requiredText } from "@/lib/server/http";
+import { ApiError, guard, json, ndjson, readJson, requiredText } from "@/lib/server/http";
 import { complete, llmSettings } from "@/lib/server/llm";
 import { limit } from "@/lib/server/rate-limit";
 import { requireSession } from "@/lib/server/session";
 
-export async function POST(request: Request) {
-  try {
+export function POST(request: Request) {
+  return guard(async () => {
     const session = await requireSession(request);
     const { prompt, modelId, stream } = await readJson(request);
     const content = requiredText(prompt, 1500, "提示词");
@@ -38,7 +38,5 @@ export async function POST(request: Request) {
       },
       cancel() { disconnected.abort(); },
     }));
-  } catch (error) {
-    return errorResponse(error);
-  }
+  });
 }

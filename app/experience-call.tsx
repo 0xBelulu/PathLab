@@ -1,3 +1,4 @@
+import { toolNames } from "@/lib/tool-names";
 import { record, type ToolCall } from "./call-utils";
 import { Icon } from "./icons";
 import type { ExperienceChange } from "@/lib/experiences";
@@ -19,7 +20,7 @@ function list(value: unknown): unknown[] { return Array.isArray(value) ? value :
 
 export function writtenCanvasQuestions(call: ToolCall) {
   const output = record(call.output);
-  if (call.name !== "edit_experiences") return [];
+  if (call.name !== toolNames.editExperiences) return [];
   const questions = new Map<string, string>();
   for (const raw of list(output?.changes)) {
     const row = record(raw);
@@ -84,7 +85,7 @@ function changeRows(call: ToolCall, ended: boolean): ChangeRow[] {
 export function ExperienceToolPreview({ call, ended }: { call: ToolCall; ended: boolean }) {
   const output = record(call.output);
   const waiting = call.durationMs === undefined && !ended && !call.error;
-  if (call.name === "read_experiences") {
+  if (call.name === toolNames.readExperiences) {
     const items = list(output?.items).map(record).filter((item) => item !== undefined);
     const groups = list(output?.groups).map(record).filter((group) => group !== undefined);
     const questions = list(output?.questions).map(record).filter((question) => question !== undefined);

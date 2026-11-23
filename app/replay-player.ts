@@ -1,3 +1,4 @@
+import { toolNames } from "@/lib/tool-names";
 import type { ProbeReplay, ReplayFrame } from "@/lib/probe-replay";
 import { CardDraftTracker } from "@/lib/card-draft-progress";
 import { record, responseMessage } from "./call-utils";
@@ -31,7 +32,7 @@ function restoreDraftPaths(frames: ReplayFrame[]): ReplayFrame[] {
     tools.forEach((tool, index) => {
       const id = key(event.id, index);
       const fn = record(record(tool)?.function);
-      if (candidates.has(id) && !nativePreviews.has(id) && fn?.name === "edit_experiences" && typeof fn.arguments === "string") {
+      if (candidates.has(id) && !nativePreviews.has(id) && fn?.name === toolNames.editExperiences && typeof fn.arguments === "string") {
         calls.set(id, { chars: Array.from(fn.arguments), offset: 0, tracker: new CardDraftTracker() });
       }
     });

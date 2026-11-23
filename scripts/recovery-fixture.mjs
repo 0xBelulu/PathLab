@@ -1,15 +1,12 @@
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
+import { isCanvas, lastMessage } from "./helpers/fixture-llm.mjs";
 
 const interrupted = "测试中断上下文，先想清楚能接受的安排。";
 const disconnected = "测试网页断线后继续生成。";
 const crashed = "测试执行进程退出后恢复。";
 const partial = "我先看你们各自能接受的时间安排，再";
 const finished = "已经接上保存的进度。";
-const canvasMark = "【画布状态】";
-const isCanvas = (message) => message.role === "user" && typeof message.content === "string" &&
-  message.content.startsWith(canvasMark);
-const lastMessage = (messages) => messages.findLast((message) => !isCanvas(message));
 
 function checkProtocol(messages) {
   const pending = new Set();

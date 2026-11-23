@@ -2,7 +2,7 @@ import type { AccountDecision, ManagedAccount } from "@/lib/account";
 import { adminSessionHeader, createAdminSession, requireAdmin } from "../admin-session";
 import { limitAuth } from "../auth-rate-limit";
 import { serverEnvironment } from "../environment";
-import { ApiError, errorResponse, json, readJson } from "../http";
+import { ApiError, guard, json, readJson } from "../http";
 import { usageDashboard } from "../usage";
 
 const fields = `id, username, name, status, created_at AS createdAt, status_changed_at AS changedAt,
@@ -14,47 +14,39 @@ const transitions = {
 } as const;
 
 export const session = {
-  async GET(request: Request) {
-    try {
+  GET(request: Request) {
+    return guard(async () => {
       requireAdmin(request);
       return json({ ok: true });
-    } catch (error) {
-      return errorResponse(error);
-    }
+    });
   },
-  async POST(request: Request) {
-    try {
+  POST(request: Request) {
+    return guard(async () => {
       const { key } = await readJson(request);
       await limitAuth(request, "admin-login");
       const session = createAdminSession(key);
       return json({ ok: true }, 200, { "Set-Cookie": adminSessionHeader(request, session.value, session.maxAge) });
-    } catch (error) {
-      return errorResponse(error);
-    }
+    });
   },
-  async DELETE(request: Request) {
-    try {
+  DELETE(request: Request) {
+    return guard(async () => {
       await readJson(request);
       return json({ ok: true }, 200, { "Set-Cookie": adminSessionHeader(request) });
-    } catch (error) {
-      return errorResponse(error);
-    }
+    });
   },
 };
 
-export async function accounts(request: Request) {
-  try {
+export function accounts(request: Request) {
+  return guard(async () => {
     requireAdmin(request);
     const { results } = await serverEnvironment().DB.prepare(`SELECT ${fields} FROM accounts WHERE username IS NOT NULL
       ORDER BY (status = 'pending') DESC, created_at DESC, username`).all<ManagedAccount>();
     return json({ accounts: results });
-  } catch (error) {
-    return errorResponse(error);
-  }
+  });
 }
 
-export async function review(request: Request) {
-  try {
+export function review(request: Request) {
+  return guard(async () => {
     requireAdmin(request);
     const { id, action } = await readJson(request);
     if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id) || typeof action !== "string"
@@ -84,20 +76,16 @@ export async function review(request: Request) {
       .bind(to, Date.now(), id, from).run();
     if (!result.meta.changes) throw new ApiError(409, "account_changed", "账号状态已变化，请刷新后重试。");
     return json({ ok: true });
-  } catch (error) {
-    return errorResponse(error);
-  }
+  });
 }
 
-export async function usage(request: Request) {
-  try {
+export function usage(request: Request) {
+  return guard(async () => {
     requireAdmin(request);
     const range = new URL(request.url).searchParams.get("range") ?? "7d";
     if (range !== "today" && range !== "7d" && range !== "30d") {
       throw new ApiError(400, "invalid_usage_range", "请选择有效的统计时间范围。");
     }
     return json(await usageDashboard(range));
-  } catch (error) {
-    return errorResponse(error);
-  }
+  });
 }

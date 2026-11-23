@@ -1,6 +1,10 @@
+import { toolNames } from "@/lib/tool-names";
 import type { CardDraftProgress, ContextBytes, ModelStreamEvent, ProbeError } from "@/lib/probe-events";
+import { asRecord as record } from "@/lib/json";
 import type { ReasoningOption } from "@/lib/model-options";
 import type { ModelCost, ModelUsage, PromptCache } from "@/lib/model-usage";
+
+export { record };
 
 type CallTrace = {
   id: string;
@@ -81,11 +85,6 @@ export type Call = ModelCall | ToolCall;
 export type AssistantText = { kind: "assistant"; id: string; text: string };
 export type CallState = "running" | "done" | "failed" | "muted";
 
-export function record(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown> : undefined;
-}
-
 export function responseMessage(output: unknown) {
   const choices = record(output)?.choices;
   const first = Array.isArray(choices) ? record(choices[0]) : undefined;
@@ -102,9 +101,9 @@ export function modelThought(call: ModelCall) {
 }
 
 export function toolLabel(call: ToolCall) {
-  if (call.name === "read_experiences") return "读取画布";
-  if (call.name === "edit_experiences") return record(call.input)?.writeMode === "preview" ? "试运行画布编辑" : "整理画布";
-  if (call.name === "offer_continuation") return "留下继续邀请";
+  if (call.name === toolNames.readExperiences) return "读取画布";
+  if (call.name === toolNames.editExperiences) return record(call.input)?.writeMode === "preview" ? "试运行画布编辑" : "整理画布";
+  if (call.name === toolNames.offerContinuation) return "留下继续邀请";
   const scope = record(call.input)?.scope ?? record(call.output)?.scope;
   if (scope === "web" || /(?:web|global)/i.test(call.name)) return "全网搜索";
   if (scope === "zhihu" || /zhihu/i.test(call.name)) return "知乎站内搜索";
@@ -119,10 +118,6 @@ export function toolQuery(call: ToolCall) {
 export function resultItems(output: unknown): unknown[] | undefined {
   const items = record(output)?.items;
   return Array.isArray(items) ? items : undefined;
-}
-
-export function formatDuration(ms: number) {
-  return ms < 1_000 ? `${ms} ms` : `${(ms / 1_000).toFixed(1)} s`;
 }
 
 export function elapsedLabel(ms: number) {

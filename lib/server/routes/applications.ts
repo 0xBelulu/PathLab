@@ -2,11 +2,11 @@ import { randomUUID } from "node:crypto";
 import { passwordMaxLength, passwordMinLength } from "@/lib/password-policy.cjs";
 import { limitAuth } from "../auth-rate-limit";
 import { serverEnvironment } from "../environment";
-import { ApiError, errorResponse, json, readJson, requiredText } from "../http";
+import { ApiError, guard, json, readJson, requiredText } from "../http";
 import { hashPassword, isCommonPassword, normalizePassword, normalizeUsername } from "../passwords.cjs";
 
-export async function POST(request: Request) {
-  try {
+export function POST(request: Request) {
+  return guard(async () => {
     const body = await readJson(request);
     await limitAuth(request, "apply");
     const name = requiredText(body.name, 40, "队内称呼");
@@ -23,7 +23,5 @@ export async function POST(request: Request) {
       .bind(randomUUID(), username, name, hash, Date.now()).first();
     if (!account) throw new ApiError(409, "username_unavailable", "该用户名不可用，请选择其他用户名。");
     return json({ status: "pending" }, 201);
-  } catch (error) {
-    return errorResponse(error);
-  }
+  });
 }

@@ -9,6 +9,10 @@ export class ApiRequestError extends Error {
 type RequestOptions = { signal?: AbortSignal; timeoutMs?: number };
 const probeIdleTimeoutMs = 60_000;
 
+export function conversationPath(id: string) {
+  return `/api/conversations?id=${encodeURIComponent(id)}`;
+}
+
 function forwardAbort(source: AbortSignal | undefined, target: AbortController) {
   const abort = () => target.abort(source?.reason);
   if (source?.aborted) abort();
