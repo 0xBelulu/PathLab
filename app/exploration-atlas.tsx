@@ -85,11 +85,16 @@ export function ExplorationAtlas({
   const [selectedId, setSelectedId] = useState<string>();
   const [selectedTopic, setSelectedTopic] = useState<string>();
   const [topicOrder, setTopicOrder] = useState(topics);
+  const [renaming, setRenaming] = useState<{ id: string; draft: string }>();
+  const [renameWorking, setRenameWorking] = useState(false);
+  const [renameError, setRenameError] = useState("");
   // 等首帧真正绘制后再启动淡入，避免挂载耗时把动画时间吃掉，导致反复切换时偶尔看不到动画。
   const [reveal, setReveal] = useState<"pending" | "playing">("pending");
   const selectedTrigger = useRef<HTMLButtonElement>(null);
   const topicTrigger = useRef<HTMLButtonElement>(null);
   const previewLabel = useRef<HTMLButtonElement>(null);
+  const renameField = useRef<HTMLTextAreaElement>(null);
+  const placeLabels = useRef(new Map<string, HTMLButtonElement>());
   const places = items.filter((item): item is Place => item.atlas !== undefined)
     .sort((a, b) => a.atlas.slot - b.atlas.slot);
   const exploredQuestions = new Set(places.map(({ atlas }) => atlas.question));
@@ -122,9 +127,66 @@ export function ExplorationAtlas({
     };
   }, []);
 
+  // 重命名时点其他地方即取消，只有卡片上的输入框和详情里的「完成」按钮除外。
+  useEffect(() => {
+    if (!renaming || renameWorking) return;
+    function cancelOnOutside(event: MouseEvent) {
+      if (!(event.target instanceof Element)) return;
+      if (event.target.closest(".atlas-place-rename, .atlas-detail-rename-done")) return;
+      setRenaming(undefined);
+      setRenameError("");
+    }
+    document.addEventListener("click", cancelOnOutside, true);
+    return () => document.removeEventListener("click", cancelOnOutside, true);
+  }, [renaming?.id, renameWorking]);
+
+  // 输入框随标题换行增高，重命名时整段名字都可见，而不是省略尾部。
+  useEffect(() => {
+    const node = renameField.current;
+    if (!node) return;
+    node.style.height = "auto";
+    node.style.height = `${node.scrollHeight}px`;
+  }, [renaming]);
+
   function cancelTopic() {
     setSelectedTopic(undefined);
     topicTrigger.current?.focus();
+  }
+
+  function focusPlaceLabel(id: string) {
+    window.requestAnimationFrame(() => placeLabels.current.get(id)?.focus());
+  }
+
+  function startRename(item: ConversationSummary) {
+    setSelectedId(item.id);
+    setRenameError("");
+    setRenameWorking(false);
+    setRenaming({ id: item.id, draft: item.title });
+  }
+
+  function cancelRename() {
+    const id = renaming?.id;
+    setRenaming(undefined);
+    setRenameError("");
+    if (id) focusPlaceLabel(id);
+  }
+
+  async function commitRename() {
+    if (!renaming || renameWorking) return;
+    const { id } = renaming;
+    const title = renaming.draft.trim();
+    if (!title) return;
+    setRenameWorking(true);
+    setRenameError("");
+    try {
+      await onRename(id, title);
+      setRenaming(undefined);
+      focusPlaceLabel(id);
+    } catch (error) {
+      setRenameError(error instanceof Error ? error.message : "操作失败，请稍后重试。");
+    } finally {
+      setRenameWorking(false);
+    }
   }
 
   return <main className="exploration-atlas" id="exploration-atlas" aria-labelledby="atlas-title" inert={managing}
@@ -144,6 +206,9 @@ export function ExplorationAtlas({
         event.stopPropagation();
         setSelectedId(undefined);
         selectedTrigger.current.focus();
+      } else if (renaming) {
+        event.stopPropagation();
+        cancelRename();
       }
     }}>
     <div className="atlas-content">
@@ -196,7 +261,7 @@ export function ExplorationAtlas({
             const spaceBelow = preview && narrowY < 364 ? 172 : 82;
             const narrowHeight = index === lastRegion ? Math.max(220, narrowY + spaceBelow) : 662;
             return <div className="atlas-region atlas-terrain" key={index}
-              data-expanded={Boolean(preview || region.some(({ id }) => id === selectedId)) || undefined}
+              data-expanded={Boolean(preview || region.some(({ id }) => id === selectedId || id === renaming?.id)) || undefined}
               style={{ "--atlas-narrow-height": `${narrowHeight}px` } as CSSProperties}>
               {index === 0 && !surveying && <span className="atlas-compass" aria-hidden="true"><Icon name="compass" size={46} /></span>}
               {index === 0 && surveying && <AtlasSurveying />}
@@ -205,10 +270,35 @@ export function ExplorationAtlas({
                 const { id, title, atlas: { slot, question }, status } = item;
                 const label = title && title !== newExplorationTitle ? title : question;
                 const expanded = id === selectedId;
+                const editing = renaming?.id === id;
                 const panelId = `atlas-place-detail-${slot}`;
                 return <div key={id} className="atlas-place" {...placePosition(slot)} data-tone={slot % 5}
-                  data-expanded={expanded || undefined}>
-                  <button type="button" className="atlas-place-label" ref={expanded ? selectedTrigger : undefined}
+                  data-expanded={expanded || editing || undefined} data-renaming={editing || undefined}>
+                  {renaming && renaming.id === id ? <form className="atlas-place-rename"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void commitRename();
+                    }}>
+                    <span className="atlas-marker" aria-hidden="true" />
+                    <textarea ref={renameField} rows={1} aria-label="探索名称" value={renaming.draft} maxLength={100}
+                      disabled={renameWorking} autoFocus
+                      onChange={(event) => setRenaming({ id, draft: event.target.value })}
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape") {
+                          event.stopPropagation();
+                          cancelRename();
+                        } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                          event.preventDefault();
+                          void commitRename();
+                        }
+                      }} />
+                    {renameError && <p role="alert">{renameError}</p>}
+                  </form> : <button type="button" className="atlas-place-label"
+                    ref={(node) => {
+                      if (node) placeLabels.current.set(id, node);
+                      else placeLabels.current.delete(id);
+                      if (expanded) selectedTrigger.current = node;
+                    }}
                     disabled={opening} title={label} aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
                     onClick={() => {
                       setSelectedTopic(undefined);
@@ -217,9 +307,11 @@ export function ExplorationAtlas({
                     <span className="atlas-marker" aria-hidden="true" />
                     <span className="atlas-place-text">{label}</span>
                     {status === "running" && <span className="atlas-place-status">探索中</span>}
-                  </button>
-                  {expanded && <AtlasPlaceDetail panelId={panelId} item={item} question={question} accountId={accountId}
-                    offline={offline} opening={opening} onLoad={onLoadDetail} onOpen={onOpen} onRename={onRename}
+                  </button>}
+                  {(expanded || editing) && <AtlasPlaceDetail panelId={panelId} item={item} question={question} accountId={accountId}
+                    offline={offline} opening={opening} onLoad={onLoadDetail} onOpen={onOpen}
+                    renaming={renaming?.id === id} renameBusy={renameWorking} renameReady={Boolean(renaming?.draft.trim())}
+                    onStartRename={() => startRename(item)} onFinishRename={() => void commitRename()}
                     onDelete={async (id) => {
                       await onDelete(id);
                       setSelectedId((current) => current === id ? undefined : current);

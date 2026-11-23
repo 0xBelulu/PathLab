@@ -283,6 +283,35 @@
 }
 .atlas-place-status { color: var(--place-ink); font: 500 .7rem/1.2 var(--font-sans); }
 
+/* 重命名就地发生在地点卡片上：详情保持展开，输入框占满卡片，点其他地方取消。 */
+.atlas-place[data-renaming] { z-index: 3; }
+.atlas-place-rename {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px 11px;
+  border: 1px solid var(--place-ink);
+  border-radius: var(--radius-xs);
+  background: var(--place-paper);
+  box-shadow: 0 4px 12px -7px rgb(52 44 29 / .4), var(--shadow-md);
+  animation: scale-in var(--dur-2) var(--ease-out);
+}
+.atlas-place-rename textarea {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid var(--place-rim);
+  border-radius: var(--radius-xs);
+  background: #fffdf6;
+  color: var(--ink);
+  font: 600 clamp(.9rem, 1.6vw, 1.05rem)/1.45 var(--font-serif-cn);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  resize: none;
+}
+.atlas-place-rename textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgb(179 34 42 / .1); }
+.atlas-place-rename p { color: var(--error); font-size: .76rem; }
+
 .atlas-place-detail {
   position: absolute;
   inset: 0 auto auto calc(100% + 12px);
@@ -369,6 +398,12 @@
   border-color: #c6cebb;
   background: #dbe2d1;
   color: #334333;
+}
+.atlas-detail-controls > .atlas-detail-rename-done {
+  border-color: #c6cebb;
+  background: #dbe2d1;
+  color: #334333;
+  font-weight: 600;
 }
 .atlas-detail-controls > .atlas-detail-delete { color: var(--error); }
 .atlas-detail-edit .history-actions { flex-wrap: wrap; justify-content: flex-start; margin-inline-start: 0; }

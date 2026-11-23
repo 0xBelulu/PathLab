@@ -27,24 +27,27 @@ function previewCards(collection: ExperienceCollection) {
   return preview;
 }
 
-export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, opening, onLoad, onOpen, onRename, onDelete }: {
+export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, opening, renaming, renameBusy, renameReady, onLoad, onOpen, onStartRename, onFinishRename, onDelete }: {
   panelId: string;
   item: ConversationSummary;
   question: string;
   accountId: string;
   offline: boolean;
   opening: boolean;
+  renaming: boolean;
+  renameBusy: boolean;
+  renameReady: boolean;
   onLoad: (id: string) => Promise<ConversationDetail>;
   onOpen: (id: string) => void;
-  onRename: (id: string, title: string) => Promise<void>;
+  onStartRename: () => void;
+  onFinishRename: () => void;
   onDelete: (id: string) => Promise<void>;
 }) {
   const { id, revision, title, updatedAt, status } = item;
   const [detail, setDetail] = useState<ConversationDetail>();
   const [loading, setLoading] = useState(true);
   const [loadNotice, setLoadNotice] = useState("");
-  const [edit, setEdit] = useState<"rename" | "delete">();
-  const [draft, setDraft] = useState("");
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [working, setWorking] = useState(false);
   const [editError, setEditError] = useState("");
   const openButton = useRef<HTMLButtonElement>(null);
@@ -92,26 +95,19 @@ export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, 
   ].filter(([count]) => count).map(([count, label]) => `${count} ${label}`) : [];
   const preview = collection ? previewCards(collection) : [];
 
-  function startEdit(mode: "rename" | "delete") {
-    setDraft(title);
-    setEditError("");
-    setEdit(mode);
-  }
-
-  function finishEdit() {
-    setEdit(undefined);
+  function cancelDelete() {
+    setConfirmingDelete(false);
     window.requestAnimationFrame(() => openButton.current?.focus());
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function remove(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!edit || working || (edit === "rename" && (offline || status === "running" || !draft.trim()))) return;
+    if (working) return;
     setWorking(true);
     setEditError("");
     try {
-      if (edit === "rename") await onRename(id, draft.trim());
-      else await onDelete(id);
-      finishEdit();
+      await onDelete(id);
+      setConfirmingDelete(false);
     } catch (error) {
       setEditError(error instanceof Error ? error.message : "操作失败，请稍后重试。");
     } finally {
@@ -137,27 +133,25 @@ export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, 
       </div>}
     </div>
     <div className="atlas-detail-controls">
-      {edit ? <form className="history-edit atlas-detail-edit" onSubmit={submit}>
-        {edit === "rename" ? <label>探索名称
-          <input value={draft} maxLength={100} required disabled={working} autoFocus
-            onChange={(event) => setDraft(event.target.value)} />
-        </label> : <p>删除「{title}」及其画布内容？</p>}
+      {confirmingDelete ? <form className="history-edit atlas-detail-edit" onSubmit={remove}>
+        <p>删除「{title}」及其画布内容？</p>
         {editError && <p className="error" role="alert">{editError}</p>}
         <div className="history-actions">
-          <button className="secondary" type="button" disabled={working} autoFocus={edit === "delete"} onClick={finishEdit}>取消</button>
-          <button className={edit === "delete" ? "destructive" : "primary"} type="submit"
-            disabled={working || (edit === "rename" && (offline || status === "running" || !draft.trim()))}>
-            {edit === "delete" ? "确认删除" : "保存"}
-          </button>
+          <button className="secondary" type="button" disabled={working} autoFocus onClick={cancelDelete}>取消</button>
+          <button className="destructive" type="submit" disabled={working}>确认删除</button>
         </div>
       </form> : <>
         <button className="atlas-detail-open" type="button" ref={openButton} disabled={opening} onClick={() => onOpen(id)}>
           打开画布<Icon name="arrow" />
         </button>
-        <button type="button" disabled={opening || offline || status === "running"} onClick={() => startEdit("rename")}>
+        {renaming ? <button type="button" className="atlas-detail-rename-done" disabled={renameBusy || !renameReady}
+          onClick={onFinishRename}>
+          <Icon name="check" />完成
+        </button> : <button type="button" disabled={opening || offline || status === "running"} onClick={onStartRename}>
           <Icon name="edit" />重命名
-        </button>
-        <button className="atlas-detail-delete" type="button" disabled={opening} onClick={() => startEdit("delete")}>
+        </button>}
+        <button className="atlas-detail-delete" type="button" disabled={opening}
+          onClick={() => { setEditError(""); setConfirmingDelete(true); }}>
           <Icon name="trash" />删除
         </button>
       </>}
