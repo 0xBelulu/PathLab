@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type Ref } from "react";
 import { newExplorationTitle } from "@/lib/experiences";
-import type { ConversationDetail, ConversationSummary } from "@/lib/probe-events";
+import type { ConversationPreview, ConversationSummary } from "@/lib/probe-events";
 import { AtlasPlaceDetail } from "@/components/atlas/atlas-place-detail";
 import { AtlasPreview, atlasPreviewConfirmId, placePosition, positions, useAtlasPreview } from "@/components/atlas/atlas-preview";
 import { Icon } from "@/components/ui/icons";
@@ -53,7 +53,7 @@ export function ExplorationAtlas({
   error: string;
   offline: boolean;
   onManage: () => void;
-  onLoadDetail: (id: string) => Promise<ConversationDetail>;
+  onLoadDetail: (id: string) => Promise<ConversationPreview>;
   onOpen: (id: string) => void;
   onRename: (id: string, title: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;

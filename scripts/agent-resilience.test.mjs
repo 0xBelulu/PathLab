@@ -1144,6 +1144,26 @@ test("regular API requests time out during both connection and JSON reading", { 
   });
 });
 
+test("gateway read errors show the HTTP status and a truncated probe logs timing without its content", async ({ mock }) => {
+  await withFetch(async () => new Response("Rate limited", { status: 429 }), async () => {
+    await assert.rejects(api("/api/conversations"), { status: 429, message: "请求失败（HTTP 429），请稍后重试。" });
+  });
+  const warn = mock.method(console, "warn", () => {});
+  await withFetch(async () => new Response('{"type":"run.start","runId":"fixture-run"}\n', {
+    headers: { "cf-ray": "fixture-ray" },
+  }), async () => {
+    await assert.rejects(readProbe({ message: "原始提问" }, new AbortController().signal, () => {}), { code: "stream_closed" });
+  });
+  const [label, detail] = warn.mock.calls[0].arguments;
+  assert.equal(label, "PathLab 探索流中断");
+  assert.equal(detail.status, 200);
+  assert.equal(detail.runId, "fixture-run");
+  assert.equal(detail.rayId, "fixture-ray");
+  assert.equal(detail.code, "stream_closed");
+  assert.ok(detail.elapsedMs >= detail.sinceLastReceivedMs && detail.sinceLastReceivedMs >= 0);
+  assert.ok(!JSON.stringify(detail).includes("原始提问"));
+});
+
 test("main probe keepalives sustain the connection beyond the former 210-second limit", { timeout: 2000 }, async ({ mock }) => {
   mock.timers.enable({ apis: ["setTimeout"] });
   const encoder = new TextEncoder();

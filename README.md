@@ -154,6 +154,8 @@ Thought 用短标题点题，引子默认只用一句短话，从用户明确说
 
 主 Agent 的流式连接每 15 秒发出 NDJSON 保活空行。浏览器在断线、60 秒未收到提交确认或连接数据，或收到网关超时及非 API 格式的 5xx 响应时，核对已保存进度。成功同步后每 2.5 秒跟进一次，直到运行结束。收到结束、停止或错误事件时立即结束读取。普通 API 请求限时 15 秒。本机缓存操作也有限时。同步遇到临时错误时会逐步延长重试间隔，连续失败六次后提供「重新同步进度」。问卷只在实际提交答案时显示「正在提交」，离线状态会明确显示。
 
+首段正文保存后立即发出，后续正文在连续输出时约每秒合成一批保存，模型完成时保存剩余正文。地图地点预览只读取画布和轮次数，打开画布时再读取调用记录。线上排障时可用浏览器控制台的「PathLab 探索流中断」查看请求总用时、距最后收到数据的时间、错误类型和可用的 `CF-Ray`。用其中的 `runId` 和时间对照 Pages Functions 实时日志。诊断记录只包含连接元数据。 [Pages 日志](https://developers.cloudflare.com/pages/functions/debugging-and-logging/)
+
 发送按钮不可用时，输入框下方会说明连接、登录、模型配置或当前操作的具体原因。启动时读取本机账号后需确认服务端登录状态；临时校验失败最多自动尝试三次，也可点击「重新连接」。已确认的登录不会因为一次后台校验的临时错误而禁用发送，明确离线或登录失效时才关闭在线操作。重新连接保留当前草稿和对话，登录失效时提供重新登录入口。
 
 可以在提交、运行和恢复进度期间新建、切换或删除对话。删除会先从本机视图移除，再同步服务端，迟到的请求和缓存结果会被忽略。服务端删除直接撤销运行中的写入权限，同时保留操作去重记录，确保尚未确认的创建请求和迟到的模型结果也无法恢复已删除对话。
@@ -233,6 +235,7 @@ npm.cmd run smoke
 | `/api/probe` | `POST {"conversationId":"…","resume":{"runId":"…"}}` 恢复最近一轮，`resume.runId` 取详情的 `resumableRunId`。恢复沿用原模型配置，无需填写 `message`、`canvasAction`、`modelId`、`reasoningLevel` 或 `mode`。两个标签同时提交时只有一个会获得执行租约。原运行仍在执行或状态已变化时返回 409。 |
 | `/api/probe` | `DELETE {"conversationId":"…","runId":"…"}` 停止 `run.start` 对应的请求。结束后会收到 `run.stopped`。 |
 | `/api/conversations` | `GET` 返回当前账号的历史清单和版本号。已保存首条消息的记录带 `atlas: {slot, question}`，分别是账号内的地点槽位和首条用户原文。 `GET ?id=…` 返回保存的结果、调用摘要和对话版本。最近一轮可恢复时带 `resumableRunId`。有录制时带 `hasReplay: true`，`GET ?id=…&replay=1` 按需读取录制。 |
+| `/api/conversations` | `GET ?id=…&preview=1` 返回 `{conversation:{revision,experiences,turnCount}}`，供地图地点读取画布预览。 |
 | `/api/conversations` | `PATCH {"id":"…","title":"…"}` 重命名，`DELETE {"id":"…"}` 删除探索及其录制，包括正在运行或初始化的对话。重复删除安全。提交确认前也可用创建请求的 `operationId` 取消创建。 |
 
 发送请求体时使用 JSON。探索记录、对话、LLM 和搜索都要求登录 Cookie。主对话的 POST 可传 `operationId` 以防同一操作重复执行。启动新对话时，该 ID 也是会话 ID。浏览器的带账号请求还会发送 `X-PathLab-Account`，账号须与 Cookie 一致。

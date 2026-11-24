@@ -196,6 +196,7 @@ function conversationsRoute({ requireSession = async () => "acct" } = {}) {
     constructor(db, session) { calls.push(["construct", session]); }
     async list() { return [{ id: "c1", title: "研究一" }]; }
     async detail(id) { return { id, title: "详情" }; }
+    async preview(id) { calls.push(["preview", id]); return { revision: 3, turnCount: 2 }; }
     async rename(id, title) { calls.push(["rename", id, title]); return { id, title }; }
     async delete(id) { calls.push(["delete", id]); }
   }
@@ -215,6 +216,10 @@ test("conversations route lists, details, renames and deletes through the store"
 
   const detail = await route.GET(new Request("http://localhost/api/conversations?id=c2"));
   assert.deepEqual(await detail.json(), { conversation: { id: "c2", title: "详情" } });
+
+  const preview = await route.GET(new Request("http://localhost/api/conversations?id=c2&preview=1"));
+  assert.deepEqual(await preview.json(), { conversation: { revision: 3, turnCount: 2 } });
+  assert.deepEqual(calls.at(-1), ["preview", "c2"]);
 
   const renamed = await route.PATCH(jsonRequest({ id: "c1", title: "  新标题  " }));
   assert.deepEqual(await renamed.json(), { conversation: { id: "c1", title: "新标题" } });

@@ -46,15 +46,18 @@ function readSeries<T>(parts: Map<string, string>, section: string, parse: (body
   return series;
 }
 
-export function deserializeConversation(parts: Map<string, string>, id: string, owner: string, row: Row,
-  rememberEvent?: (event: ProbeEvent, body: string) => void): Conversation {
-  const state = parts.get("state:0");
+export function readConversationState(state: string | undefined): State {
   if (!state) throw new ApiError(409, "conversation_busy", "探索仍在初始化，请稍后再打开。");
   const saved = JSON.parse(state) as State;
   if (!saved.experiences) {
     throw new ApiError(404, "conversation_legacy", "这条记录来自旧版导图或预演流程，已不再支持。");
   }
-  const { sources, ...rest } = saved;
+  return saved;
+}
+
+export function deserializeConversation(parts: Map<string, string>, id: string, owner: string, row: Row,
+  rememberEvent?: (event: ProbeEvent, body: string) => void): Conversation {
+  const { sources, ...rest } = readConversationState(parts.get("state:0"));
   const checkpoint = parts.get("run:0");
   const conversation: Conversation = {
     ...rest, ...(checkpoint && { run: JSON.parse(checkpoint) as ActiveRun }),

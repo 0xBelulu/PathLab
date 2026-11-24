@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
-import type { ConversationDetail } from "@/lib/probe-events";
+import type { ConversationDetail, ConversationPreview } from "@/lib/probe-events";
 import { newExplorationTitle } from "@/lib/experiences";
 import { concreteSelection, configuredSelection, type ModelCatalog, type ModelSelection } from "@/lib/model-options";
 import { HistoryPanel } from "@/components/workbench/history-panel";
@@ -351,6 +351,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     if (deletedConversations.current.has(id)) throw new ApiRequestError(404, "conversation_missing", "这条对话已删除。");
     await saveLocalConversation(accountId, conversation)
       .catch(() => setLocalError("无法保存到本机，联网后仍可查看。"));
+    return conversation;
+  }
+
+  async function downloadPreview(id: string) {
+    const { conversation } = await accountApi<{ conversation: ConversationPreview }>(conversationPath(id) + "&preview=1");
     return conversation;
   }
 
@@ -876,7 +881,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
         {historyOpen && <button type="button" className={historyClosing ? "drawer-scrim is-closing" : "drawer-scrim"} tabIndex={-1} aria-label="关闭记录管理" onClick={closeHistory} />}
         {atlasOpen && <ExplorationAtlas items={historyItems} accountId={accountId} headingRef={atlasHeading} loading={historyLoading}
           opening={opening} error={atlasError || historyError} offline={!connected}
-          onLoadDetail={downloadConversation} onRename={renameConversation} onDelete={deleteConversation}
+          onLoadDetail={downloadPreview} onRename={renameConversation} onDelete={deleteConversation}
           manageRef={manageRecords} managing={historyOpen} onManage={() => {
             setAtlasError("");
             setHistoryClosing(false);

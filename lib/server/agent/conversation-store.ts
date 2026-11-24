@@ -1,9 +1,9 @@
 import { newExplorationTitle } from "@/lib/experiences";
-import type { ConversationSummary, ProbeEvent } from "@/lib/probe-events";
+import type { ConversationPreview, ConversationSummary, ProbeEvent } from "@/lib/probe-events";
 import type { ProbeReplay } from "@/lib/probe-replay";
 import type { Database, Statement } from "../environment";
 import { ApiError } from "../http";
-import { bodyChunks, deserializeConversation, serializeState, type Part, type Row } from "./conversation-codec";
+import { bodyChunks, deserializeConversation, readConversationState, serializeState, type Part, type Row } from "./conversation-codec";
 import { replayFromParts } from "./conversation-replay";
 import { assertIdle, conversationDetail, type ActiveRun, type Conversation } from "./conversations";
 
@@ -86,6 +86,21 @@ export class ConversationStore {
       ...conversationDetail(conversation, conversation.busy ? this.row?.active_run ?? undefined : undefined),
       ...(this.row?.has_replay && { hasReplay: true }),
     };
+  }
+
+  async preview(id: string): Promise<ConversationPreview> {
+    const [metadata, state] = await this.db.batch([
+      this.db.prepare(`SELECT revision, (SELECT COUNT(*) FROM conversation_parts
+        WHERE conversation_id = conversations.id AND section = 'message' AND chunk = 0) AS turnCount
+        FROM conversations WHERE owner = ? AND id = ?`).bind(this.owner, id),
+      this.db.prepare(`SELECT body FROM conversation_parts
+        WHERE conversation_id = (SELECT id FROM conversations WHERE owner = ? AND id = ?)
+          AND section = 'state' AND ordinal = 0 ORDER BY chunk`).bind(this.owner, id),
+    ]);
+    const row = metadata.results[0] as Pick<ConversationPreview, "revision" | "turnCount"> | undefined;
+    if (!row) throw new ApiError(404, "conversation_missing", "找不到这条探索记录。");
+    const { experiences } = readConversationState((state.results as Pick<Part, "body">[]).map(({ body }) => body).join(""));
+    return { ...row, experiences };
   }
 
   async replay(id: string): Promise<ProbeReplay> {

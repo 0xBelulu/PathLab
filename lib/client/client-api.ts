@@ -51,7 +51,8 @@ export async function api<T>(path: string, body?: object, method = "GET", accoun
     }), signal);
     const data = await abortable(response.json().catch(() => null), signal);
     if (!response.ok || !data) {
-      throw new ApiRequestError(response.status, data?.error?.code ?? "request_failed", data?.error?.message || "请求失败，请稍后重试。");
+      const message = response.ok ? "服务端响应不完整，请重新同步。" : `请求失败（HTTP ${response.status}），请稍后重试。`;
+      throw new ApiRequestError(response.status, data?.error?.code ?? "request_failed", data?.error?.message || message);
     }
     return data as T;
   } finally {
@@ -78,6 +79,10 @@ export async function readProbe(
   accountId?: string,
   timeouts: { connect?: number; idle?: number; total?: number } = {},
 ) {
+  const startedAt = performance.now();
+  let lastReceivedAt: number | undefined;
+  let runId: string | undefined;
+  let response: Response | undefined;
   const deadline = new AbortController();
   const detach = forwardAbort(signal, deadline);
   const requestSignal = deadline.signal;
@@ -91,7 +96,7 @@ export async function readProbe(
     idleTimer = setTimeout(() => deadline.abort(new ProbeRequestError("stream_idle_timeout", "连接长时间没有更新，正在核对已保存的进度。")), timeouts.idle ?? probeIdleTimeoutMs);
   };
   try {
-    const response = await abortable(fetch(path, {
+    response = await abortable(fetch(path, {
       method: "POST",
       credentials: "same-origin",
       signal: requestSignal,
@@ -106,7 +111,7 @@ export async function readProbe(
       if (!data?.error?.code && (response.status === 408 || response.status >= 500)) {
         throw new ProbeRequestError("stream_gateway_error", "连接暂时不可用，正在核对已保存的进度。");
       }
-      throw new ProbeRequestError(data?.error?.code ?? "request_failed", data?.error?.message ?? "请求失败，请稍后重试。");
+      throw new ProbeRequestError(data?.error?.code ?? "request_failed", data?.error?.message ?? `请求失败（HTTP ${response.status}），请稍后重试。`);
     }
 
     reader = response.body.getReader();
@@ -118,6 +123,7 @@ export async function readProbe(
       if (!line.trim()) { clearTimeout(connectTimer); return false; }
       const event = JSON.parse(line) as ProbeEvent;
       clearTimeout(connectTimer);
+      if (event.type === "run.start") runId = event.runId;
       onEvent(event);
       return isRunTerminal(event);
     }
@@ -125,6 +131,7 @@ export async function readProbe(
     resetIdle();
     for (;;) {
       const { done, value } = await abortable(reader.read(), requestSignal);
+      if (value?.length) lastReceivedAt = performance.now();
       resetIdle();
       buffer += decoder.decode(value, { stream: !done });
       const lines = buffer.split("\n");
@@ -134,6 +141,15 @@ export async function readProbe(
     }
     if (emit(buffer)) return;
     throw new ProbeRequestError("stream_closed", "连接已中断，已收到的记录仍然可见。");
+  } catch (error) {
+    if (!signal.aborted) {
+      const now = performance.now();
+      console.warn("PathLab 探索流中断", { runId, status: response?.status, rayId: response?.headers.get("cf-ray") ?? undefined,
+        code: error instanceof ProbeRequestError ? error.code : error instanceof Error ? error.name : "stream_failed",
+        elapsedMs: Math.round(now - startedAt),
+        ...(lastReceivedAt !== undefined && { sinceLastReceivedMs: Math.round(now - lastReceivedAt) }) });
+    }
+    throw error;
   } finally {
     clearTimeout(totalTimer);
     clearTimeout(connectTimer);

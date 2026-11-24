@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
 import type { ExperienceBlockRef, ExperienceCollection } from "@/lib/experiences";
-import type { ConversationDetail, ConversationSummary } from "@/lib/probe-events";
+import type { ConversationPreview, ConversationSummary } from "@/lib/probe-events";
 import { Icon } from "@/components/ui/icons";
 import { localConversation } from "@/lib/client/local-history";
 import { ApiRequestError } from "@/lib/client/client-api";
@@ -37,14 +37,14 @@ export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, 
   renaming: boolean;
   renameBusy: boolean;
   renameReady: boolean;
-  onLoad: (id: string) => Promise<ConversationDetail>;
+  onLoad: (id: string) => Promise<ConversationPreview>;
   onOpen: (id: string) => void;
   onStartRename: () => void;
   onFinishRename: () => void;
   onDelete: (id: string) => Promise<void>;
 }) {
   const { id, revision, title, updatedAt, status } = item;
-  const [detail, setDetail] = useState<ConversationDetail>();
+  const [detail, setDetail] = useState<ConversationPreview>();
   const [loading, setLoading] = useState(true);
   const [loadNotice, setLoadNotice] = useState("");
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -60,7 +60,8 @@ export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, 
     void (async () => {
       const cached = await localConversation(accountId, id).catch(() => undefined);
       if (closed) return;
-      if (cached) setDetail((current) => !current || current.revision <= cached.revision ? cached : current);
+      if (cached) setDetail((current) => !current || current.revision <= cached.revision
+        ? { revision: cached.revision, experiences: cached.experiences, turnCount: cached.turns.length } : current);
       if (offline) {
         setLoading(false);
         if (!cached) setLoadNotice("联网后可读取这条探索的画布内容。");
@@ -75,7 +76,8 @@ export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, 
           setDetail(undefined);
           setLoadNotice(error.message);
         } else {
-          setLoadNotice(cached ? "同步失败，正在显示本机已保存的画布。" : "暂时无法读取画布详情。");
+          setLoadNotice(cached ? "同步失败，正在显示本机已保存的画布。"
+            : error instanceof ApiRequestError ? error.message : "暂时无法读取画布详情。");
         }
       } finally {
         if (!closed) setLoading(false);
@@ -91,7 +93,7 @@ export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, 
     [collection.questions?.length ?? 0, "个问题"],
     [collection.experiments?.length ?? 0, "个实验"],
     [collection.continuations?.length ?? 0, "张继续邀请"],
-    [detail.turns.length, "轮对话"],
+    [detail.turnCount, "轮对话"],
   ].filter(([count]) => count).map(([count, label]) => `${count} ${label}`) : [];
   const preview = collection ? previewCards(collection) : [];
 

@@ -433,6 +433,10 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.equal(detail.title, explorationTitle);
   assert.equal(detail.hasReplay, true);
   assert.deepEqual(detail.experiences, collection);
+  const previewPath = `/api/conversations?id=${id}&preview=1`;
+  assert.equal((await request(origin, previewPath, otherCookie)).status, 404);
+  const preview = (await (await request(origin, previewPath, cookie)).json()).conversation;
+  assert.deepEqual(preview, { revision: detail.revision, turnCount: detail.turns.length, experiences: collection });
   assert.ok(detail.turns[0].events.some(({ type }) => type === "tool.start"));
   assert.ok(!detail.turns[0].events.some(({ type }) => type === "experiences.update" || type === "model.stream"));
   const [firstRecording] = await verifyReplay(cookie, [events]);

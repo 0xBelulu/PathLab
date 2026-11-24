@@ -75,3 +75,9 @@ export type ConversationDetail = ConversationSummary & {
   hasReplay?: boolean;
   turns: { message: string; events: ProbeEvent[] }[];
 };
+
+export type ConversationPreview = {
+  revision: number;
+  experiences?: ExperienceCollection;
+  turnCount: number;
+};
