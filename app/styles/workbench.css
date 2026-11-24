@@ -1119,8 +1119,6 @@ details[open] > summary > .expand-icon,
 }
 .example-label { flex: none; color: #82604e; font-family: var(--font-mono); font-size: .66rem; letter-spacing: .06em; }
 .example-text { flex: 1; min-width: 0; text-align: start; }
-.example-button > svg { flex: none; transition: transform var(--dur-2) var(--ease-out); }
-.example-button:hover > svg { transform: translateX(3px); }
 
 .agent-status-scroll {
   flex: 1;

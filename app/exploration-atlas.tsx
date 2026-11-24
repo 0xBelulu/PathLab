@@ -238,7 +238,7 @@ export function ExplorationAtlas({
                     setSelectedId(undefined);
                     setSelectedTopic(question === pendingTopic ? undefined : question);
                   }}>
-                  <span>{question}</span><Icon name="arrow" />
+                  <span>{question}</span><Icon name="arrow" size={15} className="arrow-nudge" />
                 </button>
               </li>)}
             </ul>

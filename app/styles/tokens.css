@@ -153,6 +153,12 @@ button {
 button:active:not(:disabled) { transform: translateY(1px); }
 button:disabled { opacity: .45; cursor: not-allowed; }
 
+/* 入口箭头：鼠标悬停或键盘聚焦时向右轻推，让各处入口保持同一种方向提示。 */
+.arrow-nudge { transition: transform var(--dur-2) var(--ease-out); }
+@media (prefers-reduced-motion: no-preference) {
+  :is(button, a):is(:hover, :focus-visible):not(:disabled) .arrow-nudge { transform: translateX(3px); }
+}
+
 summary { list-style: none; cursor: pointer; }
 summary::-webkit-details-marker { display: none; }
 input, textarea, select { min-width: 0; }

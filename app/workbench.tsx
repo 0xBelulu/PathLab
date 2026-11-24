@@ -1223,7 +1223,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                   onClick={() => { setDraft(examples[exampleIndex].draft); inputRef.current?.focus(); }}>
                   <span className="example-label">试试一个例子</span>
                   <span className="example-text" aria-live="polite">{examples[exampleIndex].label}</span>
-                  <Icon name="arrow" size={14} />
+                  <Icon name="arrow" size={15} className="arrow-nudge" />
                 </button>
                 <button className="example-shuffle" type="button" aria-label="换一个例子"
                   onClick={() => {
