@@ -4,6 +4,7 @@ import "./styles/tokens.css";
 import "./styles/entry.css";
 import "./styles/workbench.css";
 import "./styles/atlas.css";
+import "./styles/atlas-motion.css";
 import "./styles/canvas.css";
 import "./styles/experiences.css";
 import "./styles/kanshan.css";
