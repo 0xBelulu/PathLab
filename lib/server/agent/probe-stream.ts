@@ -6,6 +6,10 @@ import { summarize, type ActiveRun, type Conversation } from "./conversations";
 import type { recordProbe } from "./probe-recording";
 import { runProbe } from "./run";
 
+function leaseLost(error: unknown) {
+  return error instanceof ApiError && error.code === "operation_interrupted";
+}
+
 export function createProbeStream({
   store, conversation, run, settings, started, archive, recording, runId, order, stop, signal, requestSignal, streamDetails, live, waitUntil,
 }: {
@@ -45,61 +49,70 @@ export function createProbeStream({
         };
         const send = (event: ProbeEvent) => write(capture(event));
         let saves = Promise.resolve();
-        let pending: ProbeEvent[] = [];
+        const pending: ProbeEvent[] = [];
         let lastFlush = 0;
         let lastTextId: string | undefined;
         const flush = () => {
-          const batch = pending;
-          pending = [];
           const saved = saves.then(async () => {
+            const count = pending.length;
+            if (!count) return;
             try {
               await store.save(conversation, false);
             } catch (error) {
-              // 保存失败不阻塞直播：事件照常下发，归档由下一轮 flush 或末尾保存兜底。
-              console.error("probe state save failed", error);
+              if (leaseLost(error)) throw error;
+              console.error("probe state save failed", { runId }, error);
+              throw new ApiError(503, "save_failed", "保存进度时遇到问题，请同步后继续本轮。");
             }
-            for (const event of batch) send(event);
+            for (const event of pending.splice(0, count)) send(event);
             lastFlush = performance.now();
           });
           saves = saved.catch(() => {});
           return saved;
         };
-        const emit = async (event: ProbeEvent) => {
-          // The current canvas and raw replay frames are stored separately from the transcript.
+        const emit = async (event: ProbeEvent, defer?: true) => {
+          if (event.type === "experiences.update") {
+            // tool.finish has already committed this canvas and its matching tool result.
+            send(event);
+            return;
+          }
           const last = archive.events.at(-1);
           if (event.type === "assistant.delta" && last?.type === "assistant.delta" && last.id === event.id) {
             archive.events[archive.events.length - 1] = { ...last, text: last.text + event.text };
-          } else if (event.type !== "experiences.update") {
+          } else {
             archive.events.push({ ...event });
           }
           pending.push(event);
           // Persist small text batches before publishing them to the browser.
-          if (event.type !== "assistant.delta" || event.id !== lastTextId || performance.now() - lastFlush >= 100) await flush();
+          if (!defer && (event.type !== "assistant.delta" || event.id !== lastTextId || performance.now() - lastFlush >= 100)) {
+            await flush();
+          }
           if (event.type === "assistant.delta") lastTextId = event.id;
         };
         let terminal: ProbeEvent;
         let checking = false;
-        const heartbeat = setInterval(() => {
+        // Poll D1 for cross-isolate stops and lease renewal, independently of the response heartbeat.
+        const leaseHeartbeat = setInterval(() => {
           if (checking) return;
           checking = true;
           void store.active(conversation.id, true).catch((error) => {
             // 只有确认停机（人工停止或租约失效）才中止；D1 瞬时错误跳过本次心跳。
-            if (error instanceof ApiError && error.code === "operation_interrupted") stop.abort();
-            else console.error("probe heartbeat failed", error);
+            if (leaseLost(error)) stop.abort();
+            else console.error("probe lease heartbeat failed", { runId }, error);
           }).finally(() => { checking = false; });
-        }, 1000);
+        }, 5_000);
         // Keep the browser connection alive even when the upstream has no output.
         const connectionHeartbeat = setInterval(() => write(keepalive), 15_000);
         try {
           send(started);
-          await emit({ type: "experiences.update", experiences: conversation.experiences, conversation: summarize(conversation) });
+          // The starting canvas was already saved by POST before opening the stream.
+          send({ type: "experiences.update", experiences: conversation.experiences, conversation: summarize(conversation) });
           await runProbe(conversation, run, settings, emit, signal,
-            flush, () => store.active(conversation.id), emit, streamDetails ? send : undefined);
+            () => store.active(conversation.id), streamDetails ? send : undefined);
           signal.throwIfAborted();
+          conversation.run = undefined;
           terminal = { type: "run.end", elapsedMs: elapsed() };
         } catch (error) {
-          if (signal.aborted ||
-            (error instanceof ApiError && error.code === "operation_interrupted")) {
+          if (signal.aborted || leaseLost(error)) {
             terminal = { type: "run.stopped", elapsedMs: elapsed() };
           } else {
             const detail = error instanceof ApiError ? { code: error.code, message: error.message }
@@ -110,14 +123,18 @@ export function createProbeStream({
         try {
           await saves;
           archive.events.push(terminal);
-          await store.save(conversation, true);
+          try {
+            await store.save(conversation, true);
+          } catch (error) {
+            if (leaseLost(error)) throw error;
+            await store.save(conversation, true);
+          }
           for (const event of pending) send(event);
         } catch (error) {
-          terminal = error instanceof ApiError && error.code === "operation_interrupted"
+          if (!leaseLost(error)) console.error("probe terminal save failed", { runId }, error);
+          terminal = leaseLost(error)
             ? { type: "run.stopped", elapsedMs: elapsed() }
-            : { type: "run.error", error: { code: "save_failed", message: "保存未完成，请刷新探索记录后重试。" } };
-          // 首次终态保存失败时再试一次，避免历史缺少终帧。
-          try { await store.save(conversation, true); } catch { /* 保持原兜底语义 */ }
+            : { type: "run.error", error: { code: "save_failed", message: "保存进度时遇到问题，请同步后继续本轮。" } };
         }
         try {
           const chunk = capture(terminal);
@@ -125,7 +142,7 @@ export function createProbeStream({
           if (tape) await store.saveReplay(conversation.id, runId, order, tape).catch(() => {});
           write(chunk);
         } finally {
-          clearInterval(heartbeat);
+          clearInterval(leaseHeartbeat);
           clearInterval(connectionHeartbeat);
           live.delete(runId);
           if (!closed && !requestSignal.aborted) controller.close();

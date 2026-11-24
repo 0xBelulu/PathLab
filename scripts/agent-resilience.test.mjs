@@ -25,6 +25,7 @@ const { QuestionsForm } = require("../components/canvas/questions-form.tsx");
 const { api, readProbe } = require("../lib/client/client-api.ts");
 const localHistory = require("../lib/client/local-history.ts");
 const { Workbench, applyReplayStep } = require("../components/workbench/workbench.tsx");
+const { reduceChat } = require("../lib/client/chat-state.ts");
 const { InlineCall } = require("../components/workbench/inline-call.tsx");
 const { writtenCanvasQuestions } = require("../lib/client/canvas-questions.ts");
 const { ConversationQuestion } = require("../components/canvas/conversation-question.tsx");
@@ -191,6 +192,51 @@ test("debug mode only opens with an explicit query value", () => {
     if (previous === undefined) delete globalThis.window;
     else globalThis.window = previous;
   }
+});
+
+test("resuming keeps the original turn and completed steps while hiding abandoned output", () => {
+  const events = [
+    { type: "run.start", conversationId: "chat", runId: "first" },
+    { type: "tool.start", id: "saved", callId: "saved", modelId: "complete", name: "search_zhihu", input: {} },
+    { type: "tool.finish", id: "saved", durationMs: 1 },
+    { type: "model.start", id: "unfinished", model: "fixture", input: {} },
+    { type: "assistant.delta", id: "unfinished", text: "半截内容" },
+    { type: "run.error", error: { code: "upstream_unreachable", message: "连接已断开" } },
+  ];
+  const detail = { id: "chat", title: "探索", revision: 3, resumableRunId: "first", turns: [{ message: "原始提问", events }] };
+  let chat = reduceChat({ turns: [] }, { type: "restore", detail });
+  const continuation = [
+    { type: "run.start", conversationId: "chat", runId: "retry", resume: { runId: "first", discardedModelId: "unfinished" } },
+    { type: "model.start", id: "new", model: "fixture", input: {} },
+    { type: "assistant.delta", id: "new", text: "完整回复" },
+    { type: "model.finish", id: "new", durationMs: 25 },
+    { type: "run.end" },
+  ];
+  for (const event of continuation) chat = reduceChat(chat, { type: "event", id: 1, event });
+  const [turn] = chat.turns;
+  assert.equal(chat.turns.length, 1);
+  assert.equal(chat.resumableRunId, undefined);
+  assert.equal(turn.message, "原始提问");
+  assert.equal(turn.status, "done");
+  assert.equal(turn.error, undefined);
+  assert.equal(turn.entries.find(({ id }) => id === "unfinished").interrupted, true);
+  assert.equal(turn.entries.find(({ id }) => id === "saved").interrupted, undefined);
+  assert.deepEqual(turn.entries.filter(({ kind }) => kind === "assistant").map(({ text }) => text), ["完整回复"]);
+  const restored = reduceChat({ turns: [] }, { type: "restore", detail: { ...detail, resumableRunId: undefined,
+    turns: [{ message: "原始提问", events: [...events, ...continuation] }] } });
+  assert.deepEqual(restored.turns, chat.turns);
+});
+
+test("a saved final assistant message ends the original turn without another call", async () => {
+  const conversation = createConversation("owner", "chat", "原始提问");
+  conversation.history.push({ message: "原始提问", events: [] });
+  const run = { modelId: "working", modelCalls: 1, messages: [
+    { role: "user", content: "原始提问" }, { role: "assistant", content: "已保存的完整回复" },
+  ] };
+  const unexpected = () => assert.fail("A complete checkpoint must finish without another step");
+  await environment.run(settings, () => runProbe(conversation, run, llmSettings("working"),
+    unexpected, new AbortController().signal, unexpected));
+  assert.deepEqual(conversation.turns, [{ modelId: "working", historyIndex: 0, messages: run.messages }]);
 });
 
 test("debug first-send script stays source-bound and ends cleanly", () => {
@@ -1077,6 +1123,15 @@ test("probe submission and silent streams both time out and release the reader",
     await assert.rejects(readProbe({}, new AbortController().signal, () => {}, "/api/probe", undefined,
       { connect: 100, idle: 20, total: 300 }), { code: "stream_idle_timeout" });
     assert.equal(canceled, true);
+  });
+});
+
+test("a gateway failure before run.start triggers progress recovery and preserves application errors", async () => {
+  await withFetch(async () => new Response("<h1>Gateway timeout</h1>", { status: 504 }), async () => {
+    await assert.rejects(readProbe({}, new AbortController().signal, () => {}), { code: "stream_gateway_error" });
+  });
+  await withFetch(async () => Response.json({ error: { code: "llm_not_configured", message: "模型尚未配置。" } }, { status: 503 }), async () => {
+    await assert.rejects(readProbe({}, new AbortController().signal, () => {}), { code: "llm_not_configured", message: "模型尚未配置。" });
   });
 });
 

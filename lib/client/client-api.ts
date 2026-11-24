@@ -103,6 +103,9 @@ export async function readProbe(
     }), requestSignal);
     if (!response.ok || !response.body) {
       const data = await abortable(response.json().catch(() => null), requestSignal);
+      if (!data?.error?.code && (response.status === 408 || response.status >= 500)) {
+        throw new ProbeRequestError("stream_gateway_error", "连接暂时不可用，正在核对已保存的进度。");
+      }
       throw new ProbeRequestError(data?.error?.code ?? "request_failed", data?.error?.message ?? "请求失败，请稍后重试。");
     }
 

@@ -21,7 +21,8 @@ export type Turn = {
   entries: (Call | AssistantText)[];
 };
 
-export type Chat = { turns: Turn[]; conversationId?: string; activeRunId?: string; experiences?: ExperienceCollection; hasReplay?: boolean;
+export type Chat = { turns: Turn[]; conversationId?: string; activeRunId?: string; resumableRunId?: string;
+  experiences?: ExperienceCollection; hasReplay?: boolean;
   titleInfo?: Pick<ConversationSummary, "title" | "revision">;
   draftPaths?: Record<number, ExperienceDraftPath[]>; draftedTitles?: Record<string, string>; canvasDrafts?: CanvasDrafts };
 
@@ -36,6 +37,13 @@ export type Action =
 export function reduceTurn(turn: Turn, event: ProbeEvent): Turn {
   switch (event.type) {
     case "run.start":
+      if (event.resume) {
+        const { discardedModelId } = event.resume;
+        const entries = turn.entries.filter((entry) => entry.kind !== "assistant" || entry.id !== discardedModelId)
+          .map((entry) => entry.kind !== "assistant" && (entry.id === discardedModelId || entry.durationMs === undefined)
+            ? { ...entry, interrupted: true } : entry);
+        return { ...turn, status: "running", error: undefined, elapsedMs: undefined, entries };
+      }
       return { ...turn, status: "running",
         ...(event.canvasSubmission && { canvasSubmission: event.canvasSubmission }) };
     case "run.error":
@@ -125,11 +133,11 @@ export function visibleDraftPaths(chat: Chat) {
 }
 
 export function experienceActivity(entries: Turn["entries"], activeModel?: ModelCall) {
-  if (entries.some((entry) => entry.kind === "tool" && entry.name === toolNames.searchZhihu && entry.durationMs === undefined)) {
+  if (entries.some((entry) => entry.kind === "tool" && entry.name === toolNames.searchZhihu && !entry.interrupted && entry.durationMs === undefined)) {
     return "正在找遇到过类似问题的人";
   }
   if (activeModel?.streamPhase === "answer") return "正在回复你的问题";
-  if (activeModel?.drafts || entries.some((entry) => entry.kind === "tool" && entry.name === toolNames.editExperiences && entry.durationMs === undefined)) {
+  if (activeModel?.drafts || entries.some((entry) => entry.kind === "tool" && entry.name === toolNames.editExperiences && !entry.interrupted && entry.durationMs === undefined)) {
     return "正在准备画布上的内容";
   }
   if (entries.some((entry) => entry.kind === "tool" && entry.name === toolNames.searchZhihu && resultItems(entry.output)?.length)) {
@@ -164,6 +172,7 @@ export function reduceChat(chat: Chat, action: Action): Chat {
       titleInfo: chat.conversationId === action.detail.id && chat.titleInfo && chat.titleInfo.revision > revision
         ? chat.titleInfo : { title, revision },
       activeRunId: action.detail.activeRunId,
+      resumableRunId: action.detail.resumableRunId,
       hasReplay: action.detail.hasReplay,
       draftedTitles: chat.conversationId === action.detail.id ? chat.draftedTitles : undefined,
       experiences: chat.conversationId === action.detail.id && (chat.experiences?.revision ?? -1) > (action.detail.experiences?.revision ?? -1)
@@ -177,6 +186,7 @@ export function reduceChat(chat: Chat, action: Action): Chat {
   if (action.type === "submit") {
     return {
       ...chat,
+      resumableRunId: undefined,
       turns: [...chat.turns, { id: action.id, message: action.message, status: "running", entries: [] }],
     };
   }
@@ -206,7 +216,7 @@ export function reduceChat(chat: Chat, action: Action): Chat {
 
   return {
     ...chat,
-    ...(event.type === "run.start" && { conversationId: event.conversationId, activeRunId: event.runId }),
+    ...(event.type === "run.start" && { conversationId: event.conversationId, activeRunId: event.runId, resumableRunId: undefined }),
     ...(isRunTerminal(event) && { activeRunId: undefined, canvasDrafts: undefined }),
     ...(canvasDrafts !== chat.canvasDrafts && { canvasDrafts }),
     ...((event.type === "model.start" || (event.type === "model.finish" && event.error) || isRunTerminal(event)) && { draftPaths: undefined }),

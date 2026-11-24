@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { assertIdle, createConversation, type ActiveRun } from "@/lib/server/agent/conversations";
+import { assertIdle, createConversation, resumableRunId, type ActiveRun } from "@/lib/server/agent/conversations";
 import { canvasCheckpoint } from "@/lib/server/agent/experiences";
 import { conversationHistory } from "@/lib/server/agent/conversation-history";
 import { ConversationStore } from "../agent/conversation-store";
@@ -7,7 +7,7 @@ import { createProbeStream } from "../agent/probe-stream";
 import { recordProbe } from "../agent/probe-recording";
 import { serverEnvironment } from "../environment";
 import { resolveCanvasAction } from "@/lib/server/agent/canvas-interactions";
-import { ApiError, guard, json, ndjson, readJson, requiredText } from "@/lib/server/http";
+import { ApiError, asRecord, guard, json, ndjson, readJson, requiredText } from "@/lib/server/http";
 import { limit } from "@/lib/server/rate-limit";
 import { requireSession } from "@/lib/server/session";
 import { llmSettings } from "@/lib/server/llm";
@@ -43,7 +43,6 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
   const settings = llmSettings(modelId);
   const reasoning = selectedReasoning(settings.profile, reasoningLevel);
   if (existing) assertIdle(existing);
-  limit(`probe:${session}`, 6, 60);
   const conversation = existing ?? createConversation(session, operationId, input);
   const archive = { message: input, events: [] as ProbeEvent[] };
   conversation.history.push(archive);
@@ -58,10 +57,33 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
   const run: ActiveRun = {
     modelId: settings.id, reasoning, messages: [{ role: "user", content: input + origin + checkpoint }], modelCalls: 0,
     userTextLength: input.length, canvasRevision: conversation.experiences.revision, canvasTitle: conversation.title,
+    resumeModel: { model: settings.model, endpoint: settings.endpoint.href, profileId: settings.profileId },
   };
   conversation.modelSelection = { modelId: settings.id, reasoningLevel: reasoning?.id ?? null };
-  const submitted = submission && { message: submission.message, canvasSubmission: submission.canvasSubmission };
-  return { conversation, run, settings, archive, submitted, newTurn: true };
+  const startDetails = submission && { message: submission.message, canvasSubmission: submission.canvasSubmission };
+  return { conversation, run, settings, archive, startDetails, newTurn: true };
+}
+
+async function prepareResume(store: ConversationStore, payload: Record<string, unknown>) {
+  const { conversationId, resume, message, canvasAction, modelId, reasoningLevel, mode } = payload;
+  const runId = requiredText(asRecord(resume)?.runId, 64, "原运行 ID");
+  if ([message, canvasAction, modelId, reasoningLevel, mode].some((value) => value !== undefined)) {
+    throw new ApiError(400, "invalid_resume", "请单独继续本轮探索，继续时使用原模型和思考档位。");
+  }
+  const conversation = await store.load(conversationId);
+  assertIdle(conversation);
+  const archive = conversation.history.at(-1);
+  const run = conversation.run;
+  const original = run?.resumeModel;
+  if (!archive || !run || !original || runId !== resumableRunId(conversation)) {
+    throw new ApiError(409, "resume_unavailable", "本轮的状态已变化，请同步进度。");
+  }
+  const settings = llmSettings(run.modelId);
+  if (settings.model !== original.model || settings.endpoint.href !== original.endpoint || settings.profileId !== original.profileId) {
+    throw new ApiError(409, "resume_model_changed", "原模型的配置已变化，请恢复原模型配置后继续本轮。");
+  }
+  return { conversation, run, settings, archive, newTurn: false,
+    startDetails: { resume: { runId, discardedModelId: run.pendingModelId } } };
 }
 
 export function POST(request: Request, waitUntil?: (task: Promise<void>) => void) {
@@ -72,18 +94,21 @@ export function POST(request: Request, waitUntil?: (task: Promise<void>) => void
     request.signal.throwIfAborted();
     const operationId = payload.operationId === undefined ? randomUUID() : requiredText(payload.operationId, 64, "操作 ID");
     const store = new ConversationStore(serverEnvironment().DB, session);
-    const { conversation, run, settings, archive, submitted, newTurn } = await prepareRun(session, store, payload, operationId);
+    const { conversation, run, settings, archive, startDetails, newTurn } = payload.resume === undefined
+      ? await prepareRun(session, store, payload, operationId) : await prepareResume(store, payload);
+    limit(`probe:${session}`, 6, 60);
     const runId = await store.claim(conversation, operationId, newTurn);
     conversation.run = run;
     const stop = new AbortController();
     live.set(runId, stop);
     const signal = stop.signal;
-    const started: ProbeEvent = { type: "run.start", conversationId: conversation.id, runId, ...submitted };
+    const started: ProbeEvent = { type: "run.start", conversationId: conversation.id, runId, ...startDetails };
     archive.events.push(started);
     try {
       await store.save(conversation, false);
     } catch (error) {
       live.delete(runId);
+      await store.stop(conversation.id, runId).catch(() => {});
       throw error;
     }
     const order = conversation.revision;

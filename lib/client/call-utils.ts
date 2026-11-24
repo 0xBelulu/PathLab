@@ -13,6 +13,7 @@ type CallTrace = {
   output?: unknown;
   error?: ProbeError;
   durationMs?: number;
+  interrupted?: boolean;
 };
 
 export type ModelDraft =

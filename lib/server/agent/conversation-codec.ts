@@ -25,9 +25,9 @@ export function* bodyChunks(body: string) {
   }
 }
 
-export function serializeState(conversation: Conversation, run?: ActiveRun) {
+export function serializeState(conversation: Conversation) {
   const { modelSelection, sources, experiences } = conversation;
-  return JSON.stringify({ modelSelection, sources: [...sources], run, experiences });
+  return JSON.stringify({ modelSelection, experiences, sources: [...sources] });
 }
 
 function fixInterruptedHistory(conversation: Conversation, row: Row) {
@@ -37,7 +37,7 @@ function fixInterruptedHistory(conversation: Conversation, row: Row) {
   if (!events || !last || ["run.end", "run.error", "run.stopped"].includes(last.type)) return;
   events.push(row.lease_until === 0 ? { type: "run.stopped" }
     : { type: "run.error", error: { code: "run_interrupted", message: "操作已中断，可以重试。" } });
-  conversation.run = undefined;
+  if (!conversation.run?.resumeModel) conversation.run = undefined;
 }
 
 function readSeries<T>(parts: Map<string, string>, section: string, parse: (body: string) => T): T[] {
@@ -55,8 +55,10 @@ export function deserializeConversation(parts: Map<string, string>, id: string, 
     throw new ApiError(404, "conversation_legacy", "这条记录来自旧版导图或预演流程，已不再支持。");
   }
   const { sources, ...rest } = saved;
+  const checkpoint = parts.get("run:0");
   const conversation: Conversation = {
-    ...rest, id, session: owner, title: row.title, updatedAt: row.updated_at,
+    ...rest, ...(checkpoint && { run: JSON.parse(checkpoint) as ActiveRun }),
+    id, session: owner, title: row.title, updatedAt: row.updated_at,
     revision: row.revision, busy: Boolean(row.active_run && row.lease_until && row.lease_until > Date.now()),
     sources: new Map(sources),
     history: readSeries(parts, "message", JSON.parse).map((message, index) => ({

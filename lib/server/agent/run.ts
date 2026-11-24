@@ -7,7 +7,7 @@ import { checkCompletionError, type llmSettings } from "../llm";
 import { limit } from "../rate-limit";
 import { invalidUpstream } from "../upstream";
 import { search } from "../zhihu";
-import { summarize, type ActiveRun, type Conversation, type ModelMessage, type ToolCall } from "./conversations";
+import { summarize, type ActiveRun, type Conversation, type ModelMessage, type ToolCall, type ToolResult } from "./conversations";
 import { conversationHistory } from "./conversation-history";
 import { parseModelJson } from "./model-json";
 import { flashModelCost, modelUsageTime } from "./model-cost";
@@ -15,12 +15,11 @@ import { recordModelCall, requestModel, type ModelExchange } from "./model-call"
 import { modelStream, type PublishModelStream } from "./model-stream";
 import { deepSeekVisibleLength, deepSeekToolMarkup } from "./deepseek-calls";
 import { registerSources } from "./sources";
-import { searchTools } from "./tools";
 import { callExperienceTool, canvasCheckpoint, experiencesPrompt, experienceTools, isCanvasCheckpoint } from "./experiences";
 
 const modelBudget = 20;
 
-type Emit = (event: ProbeEvent) => void | Promise<void>;
+type Emit = (event: ProbeEvent, defer?: true) => void | Promise<void>;
 type ModelStart = Extract<ProbeEvent, { type: "model.start" }>;
 type AssistantMessage = Extract<ModelMessage, { role: "assistant" }>;
 
@@ -76,27 +75,28 @@ function measureContext(input: { messages: ModelMessage[]; tools?: unknown },
 
 export async function callModel(settings: ReturnType<typeof llmSettings>, messages: ModelMessage[],
   run: Pick<ActiveRun, "modelCalls" | "reasoning" | "userTextLength">, emit: Emit, signal: AbortSignal,
-  { owner, historyLength, onStart, publishStream }: {
-    owner?: string; historyLength?: number; onStart?: (event: ModelStart) => Promise<void>; publishStream?: PublishModelStream;
+  { owner, historyLength, retry, onStart, onComplete, publishStream }: {
+    owner?: string; historyLength?: number; retry?: ModelStart; onStart?: (event: ModelStart) => Promise<void>;
+    onComplete?: (id: string, message: AssistantMessage) => void; publishStream?: PublishModelStream;
   } = {}) {
   limit("llm:all", 120, 3600);
   const { model, profile } = settings;
   const { reasoning } = run;
-  const toolsAvailable = run.modelCalls < modelBudget;
   const hideToolMarkup = profile.recoverCanvasCalls;
-  const input = {
+  const fresh = retry ? undefined : {
     model,
     messages: profile.requestMessages?.(messages) ?? messages,
     stream: profile.streamProbe ?? false,
     ...profile.requestOptions(reasoning?.id),
     tools: experienceTools,
-    tool_choice: toolsAvailable ? "auto" : "none",
+    tool_choice: run.modelCalls < modelBudget ? "auto" : "none",
   };
+  const input = fresh ?? asRecord(retry?.input);
+  if (!input) throw new ApiError(500, "invalid_run", "已保存的模型请求不完整。");
   const id = randomUUID();
   const start = performance.now();
   const exchange: ModelExchange = {};
   let requestedAt = 0;
-  let modelFinished = false;
   const finishModel = async (error?: ProbeError) => {
     const usage = readModelUsage(exchange.output);
     const cache = usage && (usage.hit !== undefined || usage.miss !== undefined) ? { hit: usage.hit, miss: usage.miss } : undefined;
@@ -105,20 +105,21 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
       finishReason: exchange.finishReason, error,
       ...(cache && { cache }), ...(usage && { cost: flashModelCost(model, pricedAt, usage) ?? null }),
       durationMs: Math.round(performance.now() - start) });
-    modelFinished = true;
   };
   let emittedChars = 0;
-  const publishText = async (text: string, end = text.length) => {
+  const publishText = async (text: string, end = text.length, defer?: true) => {
     if (end <= emittedChars) return;
-    await emit({ type: "assistant.delta", id, text: text.slice(emittedChars, end) });
+    await emit({ type: "assistant.delta", id, text: text.slice(emittedChars, end) }, defer);
     emittedChars = end;
   };
-  const contextBytes = historyLength === undefined ? undefined : measureContext(input, historyLength, run.userTextLength);
-  const event: ModelStart = { type: "model.start", id, model, input, reasoning, contextBytes, historyLength, role: "main" };
+  const contextBytes = fresh && historyLength !== undefined ? measureContext(fresh, historyLength, run.userTextLength) : retry?.contextBytes;
+  const event: ModelStart = { type: "model.start", id, model, input, reasoning, contextBytes,
+    historyLength: retry?.historyLength ?? historyLength, role: "main" };
   if (onStart) await onStart(event);
   else await emit(event);
   const live = input.stream && publishStream ? modelStream(id, publishStream, true) : undefined;
-  try {
+  const receiveMessage = async () => {
+    signal.throwIfAborted();
     requestedAt = Date.now();
     await requestModel(settings, input, signal, exchange, {
       checkPayload: (payload) => checkCompletionError(profile, payload),
@@ -145,19 +146,25 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
       throw new ApiError(502, "llm_length", "模型达到生成或上下文长度上限，回答可能不完整。");
     }
     const message = modelMessage(markup ? { ...choice, message: { ...rawMessage, content: markup.prefix || null } } : choice);
-    if (!toolsAvailable && message.tool_calls?.length) {
+    if (input.tool_choice === "none" && message.tool_calls?.length) {
       throw new ApiError(502, "tool_budget", "已达到本轮调用上限，模型未能结束调用并回答。");
     }
-    await finishModel();
-    if (message.content) await publishText(message.content);
-    return { id, message };
-  } catch (cause) {
-    if (signal.aborted && !modelFinished && readModelUsage(exchange.output)) await finishModel();
+    return message;
+  };
+  try {
+    const message = await receiveMessage().catch(async (cause: unknown) => {
+      signal.throwIfAborted();
+      const error = cause instanceof ApiError ? cause
+        : new ApiError(502, "upstream_unreachable", "服务端无法连接模型，请检查接入地址和网络。");
+      if (error.code !== "save_failed" && error.code !== "operation_interrupted") await finishModel(describeError(error));
+      throw error;
+    });
     signal.throwIfAborted();
-    const error = cause instanceof ApiError ? cause
-      : new ApiError(502, "upstream_unreachable", "服务端无法连接模型，请检查接入地址和网络。");
-    if (!modelFinished) await finishModel(describeError(error));
-    throw error;
+    // Commit the final text, validated assistant message and next phase with model.finish.
+    onComplete?.(id, message);
+    if (message.content) await publishText(message.content, message.content.length, true);
+    await finishModel();
+    return { id, message };
   } finally {
     live?.flush();
     if (owner && requestedAt) await recordModelCall(owner, id, model, requestedAt, exchange.output);
@@ -167,7 +174,7 @@ function searchScope(name: string) {
   return name === toolNames.searchZhihu ? "zhihu" : undefined;
 }
 
-function toolResult(callId: string, output: unknown): ModelMessage {
+function toolResult(callId: string, output: unknown): ToolResult {
   return { role: "tool", tool_call_id: callId, content: JSON.stringify(output) };
 }
 
@@ -185,20 +192,21 @@ function parseToolArguments(args: string): { fields: Record<string, unknown>; er
   }
 }
 
-async function callTool(call: ToolCall, modelId: string, conversation: Conversation, run: ActiveRun,
-  emit: Emit, signal: AbortSignal): Promise<ModelMessage> {
+async function callTool(call: ToolCall, batch: NonNullable<ActiveRun["toolBatch"]>, conversation: Conversation, run: ActiveRun,
+  emit: Emit, signal: AbortSignal) {
   signal.throwIfAborted();
   const { name, arguments: args } = call.function;
   const parsed = parseToolArguments(args);
   const id = randomUUID();
   const startedAt = Date.now();
-  await emit({ type: "tool.start", id, modelId, callId: call.id, name, input: parsed.fields ?? args });
+  await emit({ type: "tool.start", id, modelId: batch.modelId, callId: call.id, name, input: parsed.fields ?? args });
+  let output: unknown;
+  let error: ProbeError | undefined;
   try {
     signal.throwIfAborted();
     if (parsed.error) throw parsed.error;
     const { fields } = parsed;
     const scope = searchScope(name);
-    let output: unknown;
     if (scope) {
       const query = requiredText(fields?.query, 200, "查询词");
       const results = await search(scope, query, 8, { signal });
@@ -207,48 +215,48 @@ async function callTool(call: ToolCall, modelId: string, conversation: Conversat
     } else {
       output = callExperienceTool(name, conversation, fields, run);
     }
-    await emit({ type: "tool.finish", id, output, durationMs: Math.max(0, Date.now() - startedAt) });
-    return toolResult(call.id, output);
   } catch (cause) {
     signal.throwIfAborted();
-    const error = describeError(cause);
-    await emit({ type: "tool.finish", id, error, durationMs: Math.max(0, Date.now() - startedAt) });
-    return toolResult(call.id, { error });
+    error = describeError(cause);
   }
+  // Save the tool result in the same D1 batch as its receipt and any changed sources or canvas.
+  const result = toolResult(call.id, error ? { error } : output);
+  batch.results.push(result);
+  await emit({ type: "tool.finish", id, ...(error ? { error } : { output }), durationMs: Math.max(0, Date.now() - startedAt) });
 }
 
 async function runToolBatch(calls: ToolCall[], batch: NonNullable<ActiveRun["toolBatch"]>, conversation: Conversation,
-  run: ActiveRun, emit: Emit, signal: AbortSignal, checkpoint: () => Promise<void>) {
-  while (batch.index < calls.length) {
-    const call = calls[batch.index];
+  run: ActiveRun, emit: Emit, signal: AbortSignal) {
+  const completed = new Set(batch.results.map((result) => result.tool_call_id));
+  for (let index = 0; index < calls.length;) {
+    const call = calls[index++];
     if (searchScope(call.function.name)) {
-      // Searches can run together. Preserve the original call order around document writes.
-      let end = batch.index + 1;
-      while (end < calls.length && searchScope(calls[end].function.name)) end += 1;
-      const searches = await Promise.all(calls.slice(batch.index, end)
-        .map((entry) => callTool(entry, batch.modelId, conversation, run, emit, signal)));
-      for (const result of searches) {
-        if (result) batch.results.push(result);
-      }
-      batch.index = end;
+      // Keep parallel searches ordered around canvas writes, and drain them before finalizing on a failure.
+      const start = index - 1;
+      while (index < calls.length && searchScope(calls[index].function.name)) index += 1;
+      const searches = await Promise.allSettled(calls.slice(start, index).filter(({ id }) => !completed.has(id))
+        .map((entry) => callTool(entry, batch, conversation, run, emit, signal)));
+      for (const result of searches) if (result.status === "rejected") throw result.reason;
       continue;
     }
+    if (completed.has(call.id)) continue;
     const revision = conversation.experiences.revision;
-    const result = await callTool(call, batch.modelId, conversation, run, emit, signal);
-    batch.results.push(result);
-    batch.index += 1;
+    await callTool(call, batch, conversation, run, emit, signal);
     if (conversation.experiences.revision !== revision) {
-      await checkpoint();
       await emit({ type: "experiences.update", experiences: conversation.experiences, conversation: summarize(conversation) });
     }
   }
-  run.messages.push(...batch.results);
+  const results = new Map(batch.results.map((result) => [result.tool_call_id, result]));
+  run.messages.push(...calls.map(({ id }) => {
+    const result = results.get(id);
+    if (!result) throw new ApiError(500, "invalid_run", "已保存的工具结果不完整。");
+    return result;
+  }));
   run.toolBatch = undefined;
 }
 
 export async function runProbe(conversation: Conversation, run: ActiveRun, settings: ReturnType<typeof llmSettings>,
-  emit: Emit, signal: AbortSignal, checkpoint: () => Promise<void>, active: () => Promise<void>,
-  startModel: (event: ModelStart) => Promise<void>, publishStream?: PublishModelStream): Promise<void> {
+  emit: Emit, signal: AbortSignal, active: () => Promise<void>, publishStream?: PublishModelStream): Promise<void> {
   const previous = settings.profile.previousMessages(conversationHistory(conversation).flatMap((turn) => {
     // Tool exchanges and reasoning stay with the model that produced them.
     const origin = turn.modelId;
@@ -265,21 +273,25 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
       return [];
     });
   }));
-  let retryToolFormat = false;
+  const archive = conversation.history.at(-1)!;
   for (;;) {
     signal.throwIfAborted();
+    const latest = run.messages.at(-1);
+    if (latest?.role === "assistant" && !latest.tool_calls?.length) break;
     await active();
     if (run.toolBatch) {
-      const latest = run.messages.at(-1);
       if (latest?.role !== "assistant" || !latest.tool_calls?.length) {
         throw new ApiError(500, "invalid_run", "工具调用状态不完整。");
       }
-      await runToolBatch(latest.tool_calls, run.toolBatch, conversation, run, emit, signal, checkpoint);
+      await runToolBatch(latest.tool_calls, run.toolBatch, conversation, run, emit, signal);
       continue;
     }
+    const pendingId = run.pendingModelId;
+    const retry = pendingId ? archive.events.findLast((event): event is ModelStart => event.type === "model.start" && event.id === pendingId) : undefined;
+    if (pendingId && !retry) throw new ApiError(500, "invalid_run", "找不到已保存的模型请求。");
     // 画布检查点只追加、不改写：工具批次推进 revision 后补一份最新索引，
     // 之前的搜索结果、工具回执和推理保持字节稳定，下一次调用可以直接复用前缀。
-    if (run.canvasRevision !== conversation.experiences.revision || run.canvasTitle !== conversation.title) {
+    if (!retry && (run.canvasRevision !== conversation.experiences.revision || run.canvasTitle !== conversation.title)) {
       run.messages.push({ role: "user", content: canvasCheckpoint(conversation.experiences, conversation.title) });
       run.canvasRevision = conversation.experiences.revision;
       run.canvasTitle = conversation.title;
@@ -287,25 +299,29 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
     const messages: ModelMessage[] = [
       { role: "system", content: experiencesPrompt }, ...previous, ...run.messages,
     ];
-    run.modelCalls += 1;
-    let result: Awaited<ReturnType<typeof callModel>>;
+    if (!retry) run.modelCalls += 1;
     try {
-      result = await callModel(settings, messages, run, emit, signal,
-        { owner: conversation.session, historyLength: previous.length, onStart: startModel, publishStream });
+      await callModel(settings, messages, run, emit, signal, {
+        owner: conversation.session, historyLength: previous.length, retry, publishStream,
+        onStart: async (event) => {
+          run.pendingModelId = event.id;
+          await emit(event);
+        },
+        onComplete: (id, message) => {
+          run.pendingModelId = undefined;
+          run.retriedToolFormat = undefined;
+          run.messages.push(message);
+          if (message.tool_calls?.length) run.toolBatch = { modelId: id, results: [] };
+        },
+      });
     } catch (error) {
       if (!(error instanceof ApiError) || run.modelCalls >= modelBudget) throw error;
-      if (error.code !== "llm_tool_format" || retryToolFormat) throw error;
-      retryToolFormat = true;
+      if (error.code !== "llm_tool_format" || run.retriedToolFormat) throw error;
+      run.retriedToolFormat = true;
+      run.pendingModelId = undefined;
       // 纠正消息进入归档消息，重试前后的请求前缀保持一致。
       run.messages.push({ role: "user", content: "上条回复中的工具调用未被处理。请使用正式工具调用重试。" });
-      continue;
     }
-    retryToolFormat = false;
-    const { message } = result;
-    signal.throwIfAborted();
-    run.messages.push(message);
-    if (!message.tool_calls?.length) break;
-    run.toolBatch = { modelId: result.id, results: [], index: 0 };
   }
   conversation.turns.push({ modelId: settings.id, messages: run.messages, historyIndex: conversation.history.length - 1,
     ...(run.canvasRevision !== undefined && { canvasRevision: run.canvasRevision }),

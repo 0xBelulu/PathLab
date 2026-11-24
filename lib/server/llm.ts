@@ -30,12 +30,13 @@ function readModel(id: string, prefix: string) {
   if (!key || !model) {
     throw new ApiError(503, "llm_not_configured", `请在服务端填写 ${prefix}API_KEY 和 ${prefix}MODEL。`);
   }
-  const profile = configuredProfile(value("PROFILE"), value("REASONING_LEVELS"));
+  const profileId = value("PROFILE") ?? "generic";
+  const profile = configuredProfile(profileId, value("REASONING_LEVELS"));
   const tokenField = value("TOKEN_LIMIT_FIELD") || profile.tokenField;
   if (tokenField !== "max_tokens" && tokenField !== "max_completion_tokens") {
     throw new ApiError(503, "llm_config", `${prefix}TOKEN_LIMIT_FIELD 应为 max_completion_tokens 或 max_tokens。`);
   }
-  return { id, name: value("NAME") || model, key, model, profile, tokenField,
+  return { id, name: value("NAME") || model, key, model, profileId, profile, tokenField,
     endpoint: configuredEndpoint(value("BASE_URL") || profile.baseUrl) };
 }
 

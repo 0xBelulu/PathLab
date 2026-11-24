@@ -42,6 +42,7 @@ import { ComposerPanel } from "@/components/workbench/composer-panel";
 import { examples } from "@/lib/client/examples";
 
 type ConversationEntry = "link" | "atlas";
+const progressRetryDelaysMs = [1_500, 3_000, 6_000, 10_000, 15_000];
 
 function replaceActiveConversation(id?: string) {
   const url = new URL(window.location.href);
@@ -134,7 +135,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     canvasSubmission?.type === "question" ? [canvasSubmission.id] : [])), [chat.turns]);
   const visibleStreaming = playback.view ? Boolean(playback.view.streaming) : streaming;
   const activeModel = visibleStreaming && latest?.status === "running"
-    ? latest.entries.findLast((entry): entry is ModelCall => entry.kind === "model" && entry.durationMs === undefined)
+    ? latest.entries.findLast((entry): entry is ModelCall => entry.kind === "model" && !entry.interrupted && entry.durationMs === undefined)
     : undefined;
   const preparingTool = activeModel?.streamPhase === "tool_arguments";
   const liveDrafts = preparingTool || activeModel?.streamPhase === "finishing" ? activeModel?.drafts : undefined;
@@ -290,7 +291,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       if (ignore || viewId.current !== id || result.outcome === "stale") return;
       if (result.outcome === "applied") {
         failures = 0;
-        if (result.conversation.status === "running") timer = setTimeout(update, 1300);
+        if (result.conversation.status === "running") timer = setTimeout(update, 2_500);
         else {
           setRemoteRunning(false);
           setStopping(false);
@@ -316,14 +317,14 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
         setStopping(false);
         return;
       }
-      failures++;
-      if (failures >= 3) {
+      const retryDelay = progressRetryDelaysMs[failures++];
+      if (retryDelay === undefined) {
         setRemoteRunning(false);
         setStopping(false);
         setLoadError("同步进度失败，运行状态暂未确认。可以重新同步或删除对话。");
       } else {
         setLoadError("连接中断，正在找回已保存的进度…");
-        timer = setTimeout(update, 2500);
+        timer = setTimeout(update, retryDelay);
       }
     }
 
@@ -335,11 +336,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     function refreshOnFocus() {
       void refreshHistory();
       const id = viewId.current;
-      if (id && !sending.current) void reconcile(id);
+      if (id && !sending.current && !remoteRunning) void reconcile(id);
     }
     if (connected) window.addEventListener("focus", refreshOnFocus);
     return () => window.removeEventListener("focus", refreshOnFocus);
-  }, [connected]);
+  }, [connected, remoteRunning]);
 
   function accountApi<T>(path: string, body?: object, method?: string, options?: { signal?: AbortSignal; timeoutMs?: number }) {
     return api<T>(path, body, method, accountId, options);
@@ -366,8 +367,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       if (attempt !== detailRequest.current || viewId.current !== id || sending.current) return { outcome: "stale" as const };
       if (error instanceof ApiRequestError && error.status === 404) return { outcome: "missing" as const, error, status: 404 };
       if (!silent) {
-        setRemoteRunning(false);
-        setStopping(false);
         setLoadError(error instanceof Error ? error.message : "同步失败，请重试。");
       }
       return { outcome: "error" as const, error, status: error instanceof ApiRequestError ? error.status : undefined };
@@ -525,7 +524,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     setStopping(false);
   }
 
-  async function streamTurn(id: number, payload: { conversationId?: string } & Record<string, unknown>, answering: boolean) {
+  async function streamTurn(id: number, payload: { conversationId?: string; resume?: { runId: string } } & Record<string, unknown>, answering: boolean) {
     const viewAttempt = detailRequest.current;
     const request: NonNullable<typeof localRun.current> = { controller: new AbortController() };
     localRun.current = request;
@@ -551,7 +550,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           request.conversationId = update.conversationId;
           request.runId = update.runId;
           viewId.current = update.conversationId;
-          if ((!answering || update.message) && selection) clearPendingModel(update.conversationId, selection);
+          if (!payload.resume && (!answering || update.message) && selection) clearPendingModel(update.conversationId, selection);
           replaceActiveConversation(update.conversationId);
           void refreshHistory();
         }
@@ -561,15 +560,19 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     } catch (error) {
       if (localRun.current !== request) return;
       const message = error instanceof ProbeRequestError ? error.message : "读取调用结果失败，请检查连接。";
-      recovering = !request.stopRequested && (started || !(error instanceof ProbeRequestError) || error.code.startsWith("stream_") || error.code === "operation_duplicate");
+      const resumeConflict = payload.resume && error instanceof ProbeRequestError &&
+        ["conversation_busy", "resume_unavailable", "conversation_missing"].includes(error.code);
+      recovering = !request.stopRequested && (started || !(error instanceof ProbeRequestError) || error.code.startsWith("stream_") ||
+        error.code === "operation_duplicate" || Boolean(resumeConflict));
       if (request.stopRequested && (started || !answering)) dispatch({ type: "event", id: turnId, event: { type: "run.stopped" } });
       if (recovering) {
         viewId.current = target;
         replaceActiveConversation(target);
         dispatch({ type: "recover", conversationId: target });
         setRemoteRunning(true);
-        setLoadError("连接中断，正在找回已保存的进度…");
-      } else if (!request.stopRequested && answering) setAnswerError(message);
+        setLoadError(resumeConflict ? "正在同步本轮进度…" : "连接中断，正在找回已保存的进度…");
+      } else if (!request.stopRequested && payload.resume) setLoadError(message);
+      else if (!request.stopRequested && answering) setAnswerError(message);
       else if (!request.stopRequested) {
         setSidebarOpen(true);
         dispatch({ type: "event", id, event: { type: "run.error", error: {
@@ -752,6 +755,15 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       modelId: model?.id, reasoningLevel: reasoningLevel ?? undefined }, true);
   }
 
+  function resumeTurn() {
+    if (debugMode || playback.session.current || readOnly || !latest || !chat.conversationId || !chat.resumableRunId ||
+        !connected || busy || sending.current) return;
+    ++detailRequest.current;
+    setLoadError("");
+    follow.current = true;
+    void streamTurn(latest.id, { conversationId: chat.conversationId, resume: { runId: chat.resumableRunId } }, false);
+  }
+
   function questionDraftFor(question: CanvasQuestion) {
     return questionDrafts[questionDraftKey(question)] ?? emptyQuestionDraft;
   }
@@ -929,9 +941,10 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             <div className="conversation-content">
               {(inResearch ? chat.turns : []).map((turn, turnIndex) => {
                 const turnNumber = playback.view ? turn.id : turnIndex + 1;
-                const last = turn.entries.at(-1);
+                const visibleEntries = turn.entries.filter((entry) => entry.kind === "assistant" || !entry.interrupted);
+                const last = visibleEntries.at(-1);
                 const reply = turn.status === "done" && last?.kind === "assistant" ? last : undefined;
-                const process = reply ? turn.entries.slice(0, -1) : turn.entries;
+                const process = reply ? visibleEntries.slice(0, -1) : visibleEntries;
                 const canvasQuestions = turnCanvasQuestions(process);
                 const ended = turn.status !== "running";
                 const showSummary = ended && process.some((entry) => entry.kind !== "model" || entry.error || modelThought(entry));
@@ -971,9 +984,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                           {turn === latest && preparingTool ? "正在准备工具调用" : "正在处理"}</p>
                           : <p className="muted" role="status">进度暂未确认，已保存的内容仍可查看。</p>
                       )}
-                      {turn.status === "stopped" && <p className="muted" role="status">本轮已停止，以上回复未完成。已保存的消息和答案会带入下一轮。</p>}
+                      {turn.status === "stopped" && <p className="muted" role="status">本轮已停止，已保存的进度仍可查看。</p>}
                       {turn.error && <p className="call-error" role="alert">{turn.error.message}</p>}
-                      {turn.status === "error" && turn.error?.code !== "request_unconfirmed" && <p className="muted">本轮回复未完成。已保存的消息和答案会带入下一轮。</p>}
+                      {turn === latest && chat.resumableRunId && !debugMode && !readOnly && ended && <div>
+                        <button className="secondary" type="button" onClick={resumeTurn} disabled={!connected || busy || stopping}>继续</button>
+                      </div>}
                     </div>
                   </section>
                 );

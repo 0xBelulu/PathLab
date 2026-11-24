@@ -9,7 +9,7 @@ import { dirname, join, relative } from "node:path";
 import { setImmediate, setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { deletionResponse, verifyDeletion } from "./deletion-fixture.mjs";
-import { recoveryResponse, verifyRecovery } from "./recovery-fixture.mjs";
+import { recoveryResponse, resumeQueries, verifyRecovery, verifyResume } from "./recovery-fixture.mjs";
 import { canvasMark, isCanvas, isRuntimeUser, lastMessage, lastUser, seamText, toolCall, searchCall } from "./helpers/fixture-llm.mjs";
 import { experiencesResponse, experienceSearchItems, verifyExperiences } from "./experiences-fixture.mjs";
 
@@ -175,6 +175,7 @@ async function sendModelStream(response, call) {
       response.write(bytes.subarray(split));
     }
     if (prompt === prompts.stopModel) return;
+    if (call.breakStream) return response.end();
     response.write(deltaFrame({ content: chars.join("") }));
   }
   response.write(frame([{ index: 0, delta: {}, finish_reason }], spark ? undefined : { usage }));
@@ -182,7 +183,7 @@ async function sendModelStream(response, call) {
   response.end("data: [DONE]\r\n\r\n");
 }
 
-function createModelMock(calls, searches) {
+function createModelMock(calls, searches, resumeSearches) {
   return createServer(async (request, response) => {
     try {
       const url = new URL(request.url, "http://localhost");
@@ -190,6 +191,15 @@ function createModelMock(calls, searches) {
         searches.push(url.pathname);
         assert.equal(request.headers.authorization, "Bearer pathlab-test-zhihu");
         const query = url.searchParams.get("Query");
+        if (query === resumeQueries.saved || query === resumeQueries.pending) {
+          const repeated = resumeSearches.includes(query);
+          resumeSearches.push(query);
+          if (query === resumeQueries.pending && !repeated) return;
+          response.writeHead(200, { "Content-Type": "application/json" });
+          response.end(JSON.stringify({ Code: 0, Data: { Items: [{ Title: query, ContentText: "来源全文。",
+            Url: `https://example.com/${query === resumeQueries.saved ? "saved" : "pending"}` }], HasMore: false } }));
+          return;
+        }
         if (query === "测试中止搜索" || query === "自习室预约超时") return;
         const items = query === "卡片样例 异地工作" ? experienceSearchItems : query === "测试坏搜索结果" ? [{}, {
           Title: "容错来源一", ContentText: "容错来源里两个人轮流见面。", Url: "https://example.com/resilience-one",
@@ -213,7 +223,8 @@ function createModelMock(calls, searches) {
       // deletion/recovery 只认各自的前缀，其余返回 undefined；experiences-fixture 的
       // catch-all 分支必须放在最后，避免接管其他 fixture 的提示词。
       const simulated = isSmokePrompt(input) ? undefined : deletionResponse(input, calls.length, toolCall)
-        ?? recoveryResponse(input, calls.length, toolCall) ?? experiencesResponse(input, calls.length, toolCall);
+        ?? recoveryResponse(input, calls.length, toolCall, calls.some((call) => call.body === body))
+        ?? experiencesResponse(input, calls.length, toolCall);
       const expectedStream = simulated || input.tools ? spark || deepseek : prompt === prompts.liveChunks;
       assert.equal(input.stream, expectedStream);
       if ((prompt === prompts.stopModel || simulated?.holdStream) && !input.stream) {
@@ -228,7 +239,8 @@ function createModelMock(calls, searches) {
         return;
       }
       const output = simulated?.output ?? modelResponse(input, calls.length);
-      const call = { input, output, holdStream: simulated?.holdStream, draftCheckpoint: simulated?.draftCheckpoint };
+      const call = { body, input, output, holdStream: simulated?.holdStream, breakStream: simulated?.breakStream,
+        draftCheckpoint: simulated?.draftCheckpoint };
       calls.push(call);
       if (input.stream) {
         await sendModelStream(response, call);
@@ -700,6 +712,7 @@ async function checkStop(origin, cookie, otherCookie, calls) {
     assert.equal(conversation.status, "ready");
     assert.equal(conversation.activeRunId, undefined);
     assert.equal(conversation.turns.at(-1).events.at(-1).type, "run.stopped");
+    assert.equal(conversation.resumableRunId, target.runId);
     const { conversations } = await (await request(origin, "/api/conversations", cookie)).json();
     const location = conversations.find(({ id }) => id === target.conversationId);
     assert.equal(location.status, "ready");
@@ -782,7 +795,8 @@ async function main() {
   const state = join(dir, ".d1");
   const calls = [];
   const searches = [];
-  const mock = createModelMock(calls, searches);
+  const resumeSearches = [];
+  const mock = createModelMock(calls, searches, resumeSearches);
   let app;
   try {
     const files = ["functions", "lib", "migrations", "tsconfig.json", "wrangler.toml"];
@@ -794,7 +808,7 @@ async function main() {
       await writeFile(join(dir, "out", "index.html"), "<!doctype html><title>PathLab fixture</title>");
       await cp(join(project, "public", "_routes.json"), join(dir, "out", "_routes.json"));
     }
-    const accountsReady = Promise.all(Array.from({ length: 6 }, () => accountFixture()));
+    const accountsReady = Promise.all(Array.from({ length: 7 }, () => accountFixture()));
     mock.listen(0, host);
     await once(mock, "listening");
     const reservation = createServer().listen(0, host);
@@ -818,7 +832,7 @@ async function main() {
     ]);
     if (!warm) await cacheDatabase(state, cacheDir);
     const accounts = await accountsReady;
-    const [account, other, extra, stop, recovery, deletion] = accounts;
+    const [account, other, extra, stop, recovery, deletion, resume] = accounts;
     const seed = accounts.map(({ id, username, hash }, index) =>
       `INSERT INTO accounts (id, username, name, password_hash, status, created_at)
        VALUES ('${id}', '${username}', 'Fixture ${index + 1}', '${hash}', 'active', ${Date.now()});`).join("\n");
@@ -1005,12 +1019,17 @@ async function main() {
       initialize: (id) => d1(dir, state,
         `INSERT INTO conversations (id, owner, title, updated_at, active_run, lease_until) VALUES ('${id}', '${deletion.id}', 'Initializing', ${Date.now()}, '${randomUUID()}', ${Date.now() + 240000})`),
     });
-    await verifyRecovery({ origin, cookie: await signIn(origin, recovery), calls, post, request, readEvents, readProbeStream, multi, restart,
+    const expire = (id) => d1(dir, state, `UPDATE conversations SET lease_until = 1 WHERE id = '${id}'`);
+    await verifyRecovery({ origin, cookie: await signIn(origin, recovery), calls, post, request, readEvents, readProbeStream, multi, restart, expire,
       shortenLease: (id) => d1(dir, state,
-        `UPDATE conversations SET lease_until = (CAST(strftime('%s','now') AS INTEGER) + 3) * 1000 WHERE id = '${id}'`),
-      expire: (id) => d1(dir, state, `UPDATE conversations SET lease_until = 1 WHERE id = '${id}'`),
+        `UPDATE conversations SET lease_until = (CAST(strftime('%s','now') AS INTEGER) + 12) * 1000 WHERE id = '${id}'`),
       leaseRemaining: async (id) => (await d1First(state,
         `SELECT lease_until FROM conversations WHERE id = '${id}'`))?.lease_until,
+    });
+    await verifyResume({ origin, cookie: await signIn(origin, resume), otherCookie, calls, resumeSearches,
+      post, request, readEvents, readProbeStream, streaming: deepseek, multi, restart, expire,
+      submittedCount: async (id) => (await d1First(state,
+        `SELECT COUNT(*) AS count FROM operations WHERE conversation_id = '${id}' AND submitted_at IS NOT NULL`)).count,
     });
     await checkStop(origin, stopCookie, otherCookie, calls);
     await checkAccountRecovery({ origin, account, other, cookie, dir, state });

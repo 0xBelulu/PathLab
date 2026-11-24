@@ -18,6 +18,7 @@ export type ModelMessage =
   | { role: "tool"; tool_call_id: string; content: string };
 
 export type Turn = { modelId: string; messages: ModelMessage[]; historyIndex?: number; canvasRevision?: number; canvasTitle?: string };
+export type ToolResult = Extract<ModelMessage, { role: "tool" }>;
 export type ActiveRun = Turn & {
   reasoning?: ReasoningOption;
   userTextLength?: number;
@@ -27,7 +28,10 @@ export type ActiveRun = Turn & {
   // 上下文里最后一份画布索引对应的 revision 和标题；变化时在工具结果后追加新的检查点。
   canvasRevision?: number;
   canvasTitle?: string;
-  toolBatch?: { modelId: string; results: ModelMessage[]; index: number };
+  toolBatch?: { modelId: string; results: ToolResult[] };
+  resumeModel?: { model: string; endpoint: string; profileId: string };
+  pendingModelId?: string;
+  retriedToolFormat?: boolean;
 };
 
 export type Conversation = {
@@ -61,6 +65,20 @@ export function summarize(conversation: Conversation): ConversationSummary {
   return { id, title: title || newExplorationTitle, updatedAt, revision, status: busy ? "running" : "ready" };
 }
 
+const resumableErrors = new Set([
+  "run_interrupted", "upstream_timeout", "upstream_unreachable", "upstream_response", "upstream_error",
+  "upstream_quota", "rate_limited", "save_failed", "probe_failed",
+]);
+
+export function resumableRunId(conversation: Conversation) {
+  if (conversation.busy || !conversation.run?.resumeModel) return;
+  const events = conversation.history.at(-1)?.events;
+  const terminal = events?.at(-1);
+  if (terminal?.type === "run.stopped" || (terminal?.type === "run.error" && resumableErrors.has(terminal.error.code))) {
+    return events?.findLast((event) => event.type === "run.start")?.runId;
+  }
+}
+
 export function conversationDetail(conversation: Conversation, activeRunId?: string): ConversationDetail {
   const { run, turns, history } = conversation;
   let selection = conversation.modelSelection;
@@ -80,5 +98,6 @@ export function conversationDetail(conversation: Conversation, activeRunId?: str
     turns: history.map(({ message, events }) => ({ message, events: events.map(withHistoricalModelCost) })),
     modelSelection: selection,
     activeRunId,
+    resumableRunId: resumableRunId(conversation),
   };
 }

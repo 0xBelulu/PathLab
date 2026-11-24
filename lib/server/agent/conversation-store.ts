@@ -143,9 +143,10 @@ export class ConversationStore {
 
   async save(conversation: Conversation, finished: boolean) {
     if (!this.lease) throw new ApiError(409, "operation_interrupted", "操作已停止或超时。");
-    const { id, title, history, turns } = conversation;
+    const { id, title, history, turns, run } = conversation;
     const next = new Map<string, string>();
     next.set("state:0", serializeState(conversation));
+    if (run) next.set("run:0", JSON.stringify(run));
     history.forEach(({ message, events }, turnIndex) => {
       next.set(`message:${turnIndex}`, JSON.stringify(message));
       events.forEach((event, index) => {

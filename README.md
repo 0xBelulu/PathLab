@@ -73,7 +73,7 @@ npm.cmd run account -- reset judge-01
 
 ## 类别卡与人物经历
 
-新探索由一个 Agent 完成，使用 `search_zhihu`、`read_experiences`、`edit_experiences` 和 `offer_continuation`。经历模式每轮最多发起 20 次模型调用，第 20 次只收尾。单次调用采用模型供应商的默认生成预算。供应商返回长度截断时，本轮结束并保留已写入画布的内容和已输出的正文，用户可以从侧栏继续。
+新探索由一个 Agent 完成，使用 `search_zhihu`、`read_experiences`、`edit_experiences` 和 `offer_continuation`。经历模式每轮最多 20 个模型步骤，第 20 个只收尾。恢复时重试未完成的模型步骤会按实际调用记录用量。单次调用采用模型供应商的默认生成预算。供应商返回长度截断时，本轮结束并保留已写入画布的内容和已输出的正文，用户可以从侧栏发出追问。
 
 画布状态以只追加的检查点进入模型上下文：新一轮在版本或标题变化时把一份紧凑索引并入用户消息，工具批次改变画布后再追加独立检查点，同一版本不重复注入。索引包含标题、类别、人物、问题、实验、Thought 和阅读顺序，不带摘要、标签和来源正文；详情仍由 `read_experiences` 读取。检查点随轮次归档且不改写，同模型的旧检查点保留在原位，便于供应商复用请求前缀的提示缓存。
 
@@ -148,9 +148,11 @@ Thought 用短标题点题，引子默认只用一句短话，从用户明确说
 
 探索记录按账号保存。浏览器先从 IndexedDB 读取本机历史，再后台同步 D1。旧版导图与预演时代的记录不再列出，直接打开会返回「已不再支持」。在线打开过的探索保存在本机，缓存好应用后离线重开也可查看。离线时可查看已缓存的对话，也可从「管理记录」删除。删除请求保存在本机，联网后同步到服务端。退出后需用同一账号重新登录才能打开本机历史。新设备登录同一账号可找回服务端历史。
 
-同一对话一次执行一个 Agent 操作。人物卡写入、用户消息、工具记录和可见回复片段先保存到 D1，再通知浏览器。主 Agent 在执行期间自动续期运行锁，网页断线后服务端继续执行，浏览器恢复连接后按原会话和运行 ID 同步已保存的进度。Cloudflare 的后台执行时限或进程退出仍可能中断运行，运行锁到期后会标记中断并允许继续。
+同一对话一次执行一个 Agent 操作。人物卡写入、用户消息、工具记录和可见回复片段先保存到 D1，再通知浏览器。主 Agent 每 5 秒检查运行锁，并按需续期。网页断线后，浏览器读取原会话的已保存进度。Cloudflare 的 `waitUntil()` 最多为断线后的执行保留 30 秒。若运行被强制中断，运行锁到期后会标记中断并允许从保存的上下文继续。 [Workers 运行时限](https://developers.cloudflare.com/workers/platform/limits/#duration)
 
-主 Agent 的流式连接每 15 秒发出 NDJSON 保活空行。浏览器在 60 秒内未收到提交确认或连接数据时会核对已保存进度，成功同步后会持续跟进直到运行结束。收到结束、停止或错误事件时立即结束读取。普通 API 请求限时 15 秒。本机缓存操作也有限时。同步连续失败三次后会提供「重新同步进度」。问卷只在实际提交答案时显示「正在提交」，离线状态会明确显示。
+停止最近一轮或遇到可恢复的连接故障后，若服务端已有可用的检查点，对话会显示「继续」。点击后在原提问下继续，沿用原模型和思考档位。未完成的模型请求使用保存的同一份请求正文重新发起，半截思考、正文和工具参数只用于查看当时的调用。已提交的模型响应、工具结果和画布写入直接复用，完整回复已经保存时直接结束本轮。仍在运行的请求通过同步取回进度。旧记录可继续用普通追问。
+
+主 Agent 的流式连接每 15 秒发出 NDJSON 保活空行。浏览器在断线、60 秒未收到提交确认或连接数据，或收到网关超时及非 API 格式的 5xx 响应时，核对已保存进度。成功同步后每 2.5 秒跟进一次，直到运行结束。收到结束、停止或错误事件时立即结束读取。普通 API 请求限时 15 秒。本机缓存操作也有限时。同步遇到临时错误时会逐步延长重试间隔，连续失败六次后提供「重新同步进度」。问卷只在实际提交答案时显示「正在提交」，离线状态会明确显示。
 
 发送按钮不可用时，输入框下方会说明连接、登录、模型配置或当前操作的具体原因。启动时读取本机账号后需确认服务端登录状态；临时校验失败最多自动尝试三次，也可点击「重新连接」。已确认的登录不会因为一次后台校验的临时错误而禁用发送，明确离线或登录失效时才关闭在线操作。重新连接保留当前草稿和对话，登录失效时提供重新登录入口。
 
@@ -228,13 +230,16 @@ npm.cmd run smoke
 | `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"respond_thought","id":"Thought ID","version":1,"choices":["方向 ID","子选项 ID"],"note":"补充想法"}}` 提交 Thought。子选项要带齐上级 ID，只写文字时传 `choices:[]`，可省略 `note`。版本变化或已提交时返回 409。服务端保存回应后开启新轮，`run.start.message` 带选中的完整路径和文字。 |
 | `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"continue_exploration","id":"继续卡 ID","version":1}}` 接受继续邀请。可在 `canvasAction` 中传 `text` 提交自己的想法，最多 500 字。服务端保存消息并开启新一轮，`run.start.message` 带实际发送的内容。已处理或过期时返回 409。 |
 | `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"share_experiment","id":"实验 ID","version":1,"values":{"输入 ID":4}}}` 分享实验。按控件 ID 提交全部当前数值，新轮的 `run.start.message` 带服务端生成的消息。版本变化或问题已回答时返回 409。 |
+| `/api/probe` | `POST {"conversationId":"…","resume":{"runId":"…"}}` 恢复最近一轮，`resume.runId` 取详情的 `resumableRunId`。恢复沿用原模型配置，无需填写 `message`、`canvasAction`、`modelId`、`reasoningLevel` 或 `mode`。两个标签同时提交时只有一个会获得执行租约。原运行仍在执行或状态已变化时返回 409。 |
 | `/api/probe` | `DELETE {"conversationId":"…","runId":"…"}` 停止 `run.start` 对应的请求。结束后会收到 `run.stopped`。 |
-| `/api/conversations` | `GET` 返回当前账号的历史清单和版本号。已保存首条消息的记录带 `atlas: {slot, question}`，分别是账号内的地点槽位和首条用户原文。 `GET ?id=…` 返回保存的结果、调用摘要和对话版本。有录制时带 `hasReplay: true`，`GET ?id=…&replay=1` 按需读取录制。 |
+| `/api/conversations` | `GET` 返回当前账号的历史清单和版本号。已保存首条消息的记录带 `atlas: {slot, question}`，分别是账号内的地点槽位和首条用户原文。 `GET ?id=…` 返回保存的结果、调用摘要和对话版本。最近一轮可恢复时带 `resumableRunId`。有录制时带 `hasReplay: true`，`GET ?id=…&replay=1` 按需读取录制。 |
 | `/api/conversations` | `PATCH {"id":"…","title":"…"}` 重命名，`DELETE {"id":"…"}` 删除探索及其录制，包括正在运行或初始化的对话。重复删除安全。提交确认前也可用创建请求的 `operationId` 取消创建。 |
 
 发送请求体时使用 JSON。探索记录、对话、LLM 和搜索都要求登录 Cookie。主对话的 POST 可传 `operationId` 以防同一操作重复执行。启动新对话时，该 ID 也是会话 ID。浏览器的带账号请求还会发送 `X-PathLab-Account`，账号须与 Cookie 一致。
 
 画布提交开启新轮时，`run.start` 带 `message` 文本和可选的 `canvasSubmission` 快照。快照含原卡 `id`、`version` 和 `type`。`thought` 带 `title`、选中的 `branches`（节点含 `id`、`label` 和可选 `children`）及可选 `note`。`question` 带 `question`、`questionType` 和已校验的 `answer`。`experiment` 带 `title`、`settings`（`id`、`label`、格式化后的 `value`）和 `results`（`id`、`label`、数值或 `null` 的 `value`、可选 `unit`、`meterMax` 和 `feedback`）。`continuation` 带 `invitation`、实际发送的 `response` 和表示是否接受邀请的 `accepted`。开场事件在普通历史和录制中保留这份快照。
+
+恢复时 `run.start.runId` 是本次执行的新 ID，`resume.runId` 是先前执行的 ID。如果恢复会重试未完成的模型调用，`resume.discardedModelId` 指向先前尝试的模型调用 ID。恢复请求和先前执行在回放中共用 `turnIndex`，管理后台按原提问计一次。
 
 主流程的 `model.start` 事件包含实际发送给模型的请求正文 `input`、本轮请求前的历史消息条数 `historyLength` 和可选的 `contextBytes`。后者记录 `system`、`history`、`user`、`workbench`、`exchange` 和 `tools` 各段的 JSON 字节数，其中 `workbench` 包含本轮用户消息里的画布索引和工具批次后追加的检查点。三者随调用事件一同归档，`historyLength` 用于把上下文装配拆成历史与本轮。
 
