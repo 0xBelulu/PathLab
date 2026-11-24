@@ -319,7 +319,7 @@ export function experiencesResponse(input, index, toolCall) {
     usage: { prompt_tokens: 180, completion_tokens: 150, total_tokens: 330, prompt_cache_hit_tokens: 100, prompt_cache_miss_tokens: 80 } } };
 }
 
-export async function verifyExperiences({ origin, cookie, otherCookie, calls, searches, post, request, readEvents, multi, streaming, restart, checkTrace, adminCookie }) {
+export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCookie, continuationCookie, calls, searches, post, request, readEvents, multi, streaming, checkTrace, adminCookie }) {
   const replayPath = (id) => `/api/conversations?id=${id}&replay=1`;
   async function verifyReplay(owner, streams) {
     const count = calls.length;
@@ -435,9 +435,8 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   assert.deepEqual(detail.experiences, collection);
   assert.ok(detail.turns[0].events.some(({ type }) => type === "tool.start"));
   assert.ok(!detail.turns[0].events.some(({ type }) => type === "experiences.update" || type === "model.stream"));
-  await restart();
   const [firstRecording] = await verifyReplay(cookie, [events]);
-  assert.deepEqual(await dashboard(), firstUsage, "worker restarts and replay leave the usage ledger unchanged");
+  assert.deepEqual(await dashboard(), firstUsage, "replay leaves the usage ledger unchanged");
   assert.equal(firstRecording.frames[0].body.message, initial.message);
   assert.equal(firstRecording.frames[0].body.streamDetails, true);
   detail = (await (await request(origin, `/api/conversations?id=${id}`, cookie)).json()).conversation;
@@ -469,7 +468,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   assert.equal(changedUsage.questions, 2);
   assert.equal(changedUsage.calls, modelCalls + charges(changed).length);
   if (multi) assert.equal(changedUsage.unpriced, charges(changed).length);
-  console.log("PASS  按账号统计会话、提问、模型调用、Token 与预估费用；重启和回放不重复计费");
+  console.log("PASS  按账号统计会话、提问、模型调用、Token 与预估费用；回放不重复计费");
   checkTrace(changed, calls.splice(0));
   assert.ok(changed.filter(({ type }) => type === "experiences.update")
     .every(({ conversation }) => conversation.title === renamedExplorationTitle));
@@ -538,7 +537,6 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
     assert.ok(questionDraft >= 0 && questionDraft < savedQuestion);
   }
   assert.equal((await request(origin, `/api/conversations?id=${canvasId}`, cookie)).status, 404);
-  await restart();
   const getCanvas = async () => {
     const response = await request(origin, `/api/conversations?id=${canvasId}`, otherCookie);
     assert.equal(response.status, 200, await response.clone().text());
@@ -583,11 +581,6 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
     const savedExperiment = continued.findIndex(({ type, name }) => type === "tool.start" && name === "edit_experiences");
     assert.ok(experimentDraft >= 0 && experimentDraft < savedExperiment);
   }
-  await restart();
-  const restoredLayout = await getCanvas();
-  assert.deepEqual(restoredLayout.experiences, initialCanvas);
-  assert.equal(restoredLayout.turns.length, 3);
-  assert.deepEqual(restoredLayout.turns[2].events[0], continued[0]);
   const answered = await readEvents(await submit({ type: "answer", id: late.id, version: late.version, answer: ["周六下午"] }));
   assert.equal(answered.at(-1).type, "run.end");
   assert.match(answered[0].message, /我的回答：周六下午$/);
@@ -637,10 +630,9 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   assert.equal((await request(origin, replayPath(target.conversationId), cookie)).status, 404);
   console.log("PASS  重放录制与实时流一致，跨进程恢复，按账号隔离，支持提交和主动停止，随探索删除");
 
-  await restart();
   const thoughtStart = await readEvents(await post(origin, "/api/probe", {
     mode: "experiences", message: "测试 Thought 开场：人一定要找到自己热爱的事情吗？", streamDetails: true,
-  }, otherCookie));
+  }, thoughtCookie));
   assert.equal(thoughtStart.at(-1).type, "run.end");
   const thoughtConversationId = thoughtStart[0].conversationId;
   const thoughtCanvas = collectionOf(thoughtStart);
@@ -653,7 +645,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
     (update.progress.operation === "thoughts" || update.progress.thoughts > 0)));
 
   const respond = (canvasAction) => post(origin, "/api/probe", { conversationId: thoughtConversationId, canvasAction,
-    ...(multi && { modelId: "spark" }) }, otherCookie);
+    ...(multi && { modelId: "spark" }) }, thoughtCookie);
   const response = { type: "respond_thought", id: thought.id, version: thought.version,
     choices: ["passion", "persist", "time", "daily", "outside"], note: "我想让二者并存。" };
   assert.equal((await respond({ ...response, version: 0 })).status, 409);
@@ -674,18 +666,11 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   const thoughtSaved = collectionOf(thoughtAnswered);
   assert.equal(thoughtSaved.revision, thoughtCanvas.revision + 1);
   assert.deepEqual(thoughtSaved.thoughts[0].response, { choices: response.choices, note: response.note });
-  await restart();
-  const reloadedThought = (await (await request(origin, "/api/conversations?id=" + thoughtConversationId, otherCookie)).json()).conversation;
-  assert.deepEqual(reloadedThought.experiences, thoughtSaved);
-  assert.deepEqual(reloadedThought.turns[1].events[0], thoughtAnswered[0]);
-  const [, thoughtReplay] = await verifyReplay(otherCookie, [thoughtStart, thoughtAnswered]);
-  assert.deepEqual(thoughtReplay.frames[0].body.canvasAction, response);
   console.log("PASS  Thought 支持叶子追问、试运行和整批写入，提交开启新轮并锁定，可恢复和回放");
 
-  await restart();
   const continuationStart = await readEvents(await post(origin, "/api/probe", {
     mode: "experiences", message: "测试继续入口：异地工作后还想固定见面。",
-  }, otherCookie));
+  }, continuationCookie));
   assert.equal(continuationStart.at(-1).type, "run.end");
   const continuationId = continuationStart[0].conversationId;
   const initialContinuationCanvas = collectionOf(continuationStart);
@@ -693,7 +678,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   assert.deepEqual(initialContinuationCanvas.order, ["path:" + initialContinuationCanvas.groups[0].id, "continuation:" + offer.id]);
   assert.equal(offer.response, undefined);
   const proceed = (canvasAction) => post(origin, "/api/probe", { conversationId: continuationId, canvasAction,
-    ...(multi && { modelId: "spark" }) }, otherCookie);
+    ...(multi && { modelId: "spark" }) }, continuationCookie);
   const accept = { type: "continue_exploration", id: offer.id, version: offer.version };
   assert.equal((await proceed({ ...accept, version: 0 })).status, 409);
   const accepted = await readEvents(await proceed(accept));
@@ -722,7 +707,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   assert.equal(afterCustom.continuations[1].response, custom.text.trim());
   const movedOn = await readEvents(await post(origin, "/api/probe", {
     conversationId: continuationId, message: "这个话题先放一放。",
-  }, otherCookie));
+  }, continuationCookie));
   assert.equal(movedOn.at(-1).type, "run.end");
   assert.equal(movedOn[0].canvasSubmission, undefined);
   const afterMove = collectionOf(movedOn);
@@ -738,10 +723,6 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
   const afterThought = collectionOf(answeredThought);
   assert.deepEqual(afterThought.continuations, afterMove.continuations);
   assert.deepEqual(afterThought.order, afterMove.order);
-  await restart();
-  const reloadedContinuation = (await (await request(origin, "/api/conversations?id=" + continuationId, otherCookie)).json()).conversation;
-  assert.deepEqual(reloadedContinuation.experiences, afterThought);
-  assert.deepEqual(reloadedContinuation.turns.slice(1, 3).map(({ events }) => events[0]), [accepted[0], customized[0]]);
 
   const delayedAction = { ...accept, id: pending.id, version: pending.version };
   const acceptedLater = await readEvents(await proceed(delayedAction));
@@ -752,10 +733,32 @@ export async function verifyExperiences({ origin, cookie, otherCookie, calls, se
     ...afterCustom.continuations.slice(0, 2), { ...pending, response: weekendOffer.request }, newOffer,
   ]);
   assert.deepEqual(finalCanvas.order, afterMove.order);
-  const [, acceptedReplay, customReplay, , , delayedReplay] = await verifyReplay(otherCookie,
+  const [, acceptedReplay, customReplay, , , delayedReplay] = await verifyReplay(continuationCookie,
     [continuationStart, accepted, customized, movedOn, answeredThought, acceptedLater]);
   assert.deepEqual(acceptedReplay.frames[0].body.canvasAction, accept);
   assert.deepEqual(customReplay.frames[0].body.canvasAction, custom);
   assert.deepEqual(delayedReplay.frames[0].body.canvasAction, delayedAction);
-  console.log("PASS  继续邀请跨轮保留，重启后仍可提交，待回应和已提交状态均可恢复和回放");
+  console.log("PASS  继续邀请跨轮保留，待回应和已提交状态均可恢复和回放");
+  const usageBeforeRestart = await dashboard();
+  // 复用主流程紧接着的后台密钥重启，一次验证所有画布形态的持久化，省去每个形态单独启动。
+  // 重启会轮换后台密钥，调用方需要传入新密钥签发的后台 Cookie 来核对用量。
+  return async (adminSession) => {
+    const usage = await request(origin, "/api/admin/usage?range=7d", adminSession);
+    assert.equal(usage.status, 200, await usage.clone().text());
+    assert.deepEqual(await usage.json(), usageBeforeRestart, "worker restarts leave the usage ledger unchanged");
+    const cards = (await (await request(origin, `/api/conversations?id=${id}`, cookie)).json()).conversation;
+    assert.deepEqual(cards.experiences, next, "cards and long source material survive a worker restart");
+    const canvas = (await (await request(origin, "/api/conversations?id=" + canvasId, otherCookie)).json()).conversation;
+    assert.deepEqual(canvas.experiences, editedCanvas, "a submitted canvas survives a worker restart");
+    assert.equal(canvas.turns.length, 5);
+    assert.deepEqual(canvas.turns[2].events[0], continued[0]);
+    const thought = (await (await request(origin, "/api/conversations?id=" + thoughtConversationId, thoughtCookie)).json()).conversation;
+    assert.deepEqual(thought.experiences, thoughtSaved);
+    assert.deepEqual(thought.turns[1].events[0], thoughtAnswered[0]);
+    const [, thoughtReplay] = await verifyReplay(thoughtCookie, [thoughtStart, thoughtAnswered]);
+    assert.deepEqual(thoughtReplay.frames[0].body.canvasAction, response);
+    const reloaded = (await (await request(origin, "/api/conversations?id=" + continuationId, continuationCookie)).json()).conversation;
+    assert.deepEqual(reloaded.experiences, finalCanvas);
+    assert.deepEqual(reloaded.turns.slice(1, 3).map(({ events }) => events[0]), [accepted[0], customized[0]]);
+  };
 }

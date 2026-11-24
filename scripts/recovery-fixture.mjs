@@ -85,7 +85,7 @@ async function firstText(response) {
   }
 }
 
-export async function verifyRecovery({ origin, cookie, calls, post, request, readProbeStream, multi, restart, shortenLease, expire }) {
+export async function verifyRecovery({ origin, cookie, calls, post, request, readProbeStream, multi, restart, shortenLease, expire, leaseRemaining }) {
   const detail = async (id) => (await (await request(origin, "/api/conversations?id=" + id, cookie)).json()).conversation;
   const failed = await readProbeStream(origin, cookie, { message: interrupted });
   assert.equal(failed.at(-1).type, "run.error");
@@ -111,9 +111,15 @@ export async function verifyRecovery({ origin, cookie, calls, post, request, rea
       "Every visible fragment must already be durable");
     if (message === disconnected) {
       await shortenLease(fragment.conversationId);
-      await delay(5100);
-      assert.equal((await detail(fragment.conversationId)).activeRunId, fragment.runId,
+      // 心跳每秒续期一次；直接观察租约被延长，而不是等它过期再判断。
+      let renewed = false;
+      for (let retry = 0; retry < 50 && !renewed; retry++) {
+        await delay(100);
+        renewed = (await leaseRemaining(fragment.conversationId)) > Date.now() + 30_000;
+      }
+      assert.ok(renewed,
         "The running worker must renew an expiring lease even without visible output or a connected browser");
+      assert.equal((await detail(fragment.conversationId)).activeRunId, fragment.runId);
       held.releaseStream();
       for (let retry = 0; retry < 80 && current.status === "running"; retry++) {
         await delay(100);

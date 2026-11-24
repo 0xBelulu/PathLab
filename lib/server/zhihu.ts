@@ -10,8 +10,16 @@ const cache = new Map<string, { expiresAt: number; result: SearchResponse }>();
 type SearchFlight = { controller: AbortController; result: Promise<SearchResponse>; waiters: number };
 const pending = new Map<string, SearchFlight>();
 const cacheTtl = 5 * 60 * 1_000;
-const searchStartIntervalMs = 400;
+const defaultSearchStartIntervalMs = 400;
+const defaultTimeoutMs = 12_000;
 let nextSearchAt = 0;
+
+// 测试环境可以把发送间隔和超时调短；生产保持默认值。
+function durationSetting(key: string, fallback: number) {
+  const raw = setting(serverEnvironment(), key);
+  const value = raw === undefined ? Number.NaN : Number(raw);
+  return Number.isFinite(value) && value >= 0 ? value : fallback;
+}
 
 export function zhihuConfigured() {
   return Boolean(setting(serverEnvironment(), "ZHIHU_ACCESS_SECRET"));
@@ -62,7 +70,7 @@ async function fetchResults(scope: SearchScope, query: string, count: number, se
     await delay(nextSearchAt - Date.now(), undefined, { signal });
   }
   signal.throwIfAborted();
-  nextSearchAt = Date.now() + searchStartIntervalMs;
+  nextSearchAt = Date.now() + durationSetting("ZHIHU_SEARCH_INTERVAL_MS", defaultSearchStartIntervalMs);
   const body = asRecord(await upstreamJson("知乎", url, {
     method: "GET",
     signal,
@@ -71,7 +79,7 @@ async function fetchResults(scope: SearchScope, query: string, count: number, se
       "X-Request-Timestamp": String(Math.floor(Date.now() / 1_000)),
       "Content-Type": "application/json",
     },
-  }, 12_000));
+  }, durationSetting("ZHIHU_TIMEOUT_MS", defaultTimeoutMs)));
   if (!body || typeof body.Code !== "number") throw invalidUpstream("知乎");
   if (body.Code !== 0) {
     if ([401, 402, 403, 429].includes(body.Code)) throw upstreamStatus("知乎", body.Code);

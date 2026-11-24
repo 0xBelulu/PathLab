@@ -21,7 +21,7 @@ npm.cmd run smoke:probe -- --multi
 ```
 
 - There is no lint script, ESLint config, or pre-commit hook; `typecheck` is the static gate, so run checks locally. CI (`.github/workflows/test.yml`) runs `check` plus a real `npm run build` on main pushes and PRs, and the `--multi` smoke run on Ubuntu and Windows.
-- `smoke:probe` is self-contained. It starts mock LLM and Zhihu APIs, Wrangler Pages and an isolated local D1 under `.next/pathlab-smoke-*`. It uses generated account passwords and loopback only.
+- `smoke:probe` is self-contained. It starts mock LLM and Zhihu APIs, Wrangler Pages and an isolated local D1 under `.next/pathlab-smoke-*`. It uses generated account passwords and loopback only. Fixture SQL goes through `node:sqlite` when available (Wrangler CLI fallback), and the migrated empty D1 is cached under `node_modules/.cache/pathlab-smoke-d1` keyed by migration files plus Wrangler/miniflare versions; delete that directory to force a fresh migration. `SMOKE_TIMING=1` prints phase timings.
 - Without flags it runs the single configured model; `--multi` covers DeepSeek and Spark plus the admin approval/usage checks. Run a build before using `--serve` to keep a mock workbench running with temporary account credentials.
 - `smoke` targets an already running app and consumes real LLM and Zhihu quota. It reads `PATHLAB_USERNAME` and `PATHLAB_PASSWORD` from the shell or `.env.local`.
 - `npm run deploy:check` validates `wrangler.toml` (non-placeholder D1 IDs, `[env.preview]` bindings) and prints the required Pages secret list before deploying.

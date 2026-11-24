@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { hashPassword } from "../lib/server/passwords.cjs";
 import { once } from "node:events";
-import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { setImmediate, setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { deletionResponse, verifyDeletion } from "./deletion-fixture.mjs";
@@ -14,6 +14,11 @@ import { canvasMark, isCanvas, isRuntimeUser, lastMessage, lastUser, seamText, t
 import { experiencesResponse, experienceSearchItems, verifyExperiences } from "./experiences-fixture.mjs";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
+const startedAt = performance.now();
+if (process.env.SMOKE_TIMING) {
+  const log = console.log;
+  console.log = (...args) => log(`[+${((performance.now() - startedAt) / 1_000).toFixed(2)}s]`, ...args);
+}
 const host = "127.0.0.1";
 const testModel = "deepseek-flash";
 const multi = process.argv.includes("--multi");
@@ -143,7 +148,7 @@ async function sendModelStream(response, call) {
       ...tool, index, function: { name: tool.function.name, arguments: tool.function.arguments.slice(0, initialSplits[index]) },
     })) }));
     if (draftGate) {
-      await Promise.race([once(response, "close"), delay(700, undefined, { ref: false })]);
+      await Promise.race([once(response, "close"), delay(400, undefined, { ref: false })]);
       if (response.destroyed) return;
       response.write(deltaFrame({ tool_calls: message.tool_calls.map(({ function: fn }, index) => ({
         index, function: { arguments: fn.arguments.slice(initialSplits[index], splits[index]) },
@@ -249,23 +254,138 @@ const wranglerEnv = {
 };
 
 async function cli(dir, args) {
+  const started = performance.now();
   const child = spawn(process.execPath, [wrangler, ...args], { cwd: dir, env: wranglerEnv, stdio: ["ignore", "inherit", "inherit"] });
   const [status] = await once(child, "exit");
+  if (process.env.SMOKE_TIMING) console.log(`[timing] cli ${args.slice(0, 3).join(" ")} ${(performance.now() - started).toFixed(0)}ms`);
   assert.equal(status, 0, "Wrangler failed: " + args.slice(0, 3).join(" "));
 }
 
+// Wrangler 每条 d1 命令都要拉一次 workerd（数秒）。直接打开临时 D1 的 SQLite
+// 文件执行固定 SQL，可把逐条更新降到毫秒级；Node 不带 node:sqlite 时仍回退到 CLI。
+let databasePath;
+async function findDatabase(state) {
+  let entries;
+  try {
+    entries = await readdir(state, { recursive: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (!entry.endsWith(".sqlite") || entry.endsWith("metadata.sqlite")) continue;
+    const file = join(state, entry);
+    try {
+      const { DatabaseSync } = await import("node:sqlite");
+      const db = new DatabaseSync(file, { readOnly: true });
+      try {
+        if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'accounts'").get()) return file;
+      } finally {
+        db.close();
+      }
+    } catch {
+      // Unrelated sqlite file, or a Node version without node:sqlite.
+    }
+  }
+}
+
+async function localDatabase(state) {
+  return databasePath ??= await findDatabase(state);
+}
+
+async function d1(dir, state, command) {
+  const file = await localDatabase(state);
+  if (!file) {
+    await cli(dir, ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--command", command]);
+    return;
+  }
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(file);
+  try {
+    db.exec("PRAGMA busy_timeout = 5000");
+    db.exec(command);
+  } finally {
+    db.close();
+  }
+}
+
+async function d1First(state, sql) {
+  const file = await localDatabase(state);
+  if (!file) return;
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    db.exec("PRAGMA busy_timeout = 5000");
+    return db.prepare(sql).get();
+  } finally {
+    db.close();
+  }
+}
+
+// 迁移结果与账号无关，可按迁移文件和 Wrangler 版本缓存，重复运行时省去一次
+// 数秒的 CLI 启动。缓存只保存空库，账号和会话仍由每次运行写入临时目录。
+const migrationCacheRoot = join(project, "node_modules", ".cache", "pathlab-smoke-d1");
+
+async function migrationKey() {
+  const hash = createHash("sha256");
+  for (const entry of (await readdir(join(project, "migrations"))).filter((name) => name.endsWith(".sql")).sort()) {
+    hash.update(entry);
+    hash.update(await readFile(join(project, "migrations", entry)));
+  }
+  for (const file of ["wrangler.toml", "node_modules/wrangler/package.json", "node_modules/miniflare/package.json"]) {
+    try {
+      hash.update(await readFile(join(project, file)));
+    } catch {
+      // 可选文件缺失时只是少一段缓存键。
+    }
+  }
+  return hash.digest("hex").slice(0, 20);
+}
+
+async function restoreDatabase(cacheDir, state) {
+  const file = await findDatabase(cacheDir);
+  if (!file) return false;
+  const target = join(state, relative(cacheDir, file));
+  await mkdir(dirname(target), { recursive: true });
+  await copyFile(file, target);
+  return true;
+}
+
+async function cacheDatabase(state, cacheDir) {
+  const file = await findDatabase(state);
+  if (!file) return;
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(file);
+  try {
+    db.exec("PRAGMA busy_timeout = 5000");
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  } finally {
+    db.close();
+  }
+  const target = join(cacheDir, relative(state, file));
+  await rm(cacheDir, { recursive: true, force: true });
+  await mkdir(dirname(target), { recursive: true });
+  await copyFile(file, target);
+  // 检查点没写回完整 schema 时不留下不可用的缓存。
+  if (!await findDatabase(cacheDir)) await rm(cacheDir, { recursive: true, force: true });
+}
+
 async function startApp(dir, state, bindings, port) {
+  const started = performance.now();
   const app = spawn(process.execPath, [wrangler, "pages", "dev", "out", "--ip", host, "--port", String(port),
     "--persist-to", state, "--show-interactive-dev-session=false",
     ...Object.entries(bindings).flatMap(([key, value]) => ["--binding", `${key}=${value}`])],
   { cwd: dir, env: wranglerEnv, stdio: "inherit" });
   try {
-    for (let attempt = 0; attempt < 150; attempt++) {
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline) {
       if (app.exitCode !== null) throw new Error("Pages runtime exited before startup");
       const ready = await fetch(`http://${host}:${port}/api/session`, { signal: AbortSignal.timeout(800) })
         .then((response) => response.status === 401, () => false);
-      if (ready) return app;
-      await delay(200);
+      if (ready) {
+        if (process.env.SMOKE_TIMING) console.log(`[timing] startApp ${(performance.now() - started).toFixed(0)}ms`);
+        return app;
+      }
+      await delay(50);
     }
     throw new Error("Pages runtime startup timed out");
   } catch (error) {
@@ -276,12 +396,14 @@ async function startApp(dir, state, bindings, port) {
 
 async function stopApp(app) {
   if (!app?.pid || app.exitCode !== null || app.signalCode !== null) return;
+  const started = performance.now();
   const exited = once(app, "exit");
   if (process.platform === "win32") {
     const cleanup = spawn("taskkill", ["/PID", String(app.pid), "/T", "/F"], { stdio: "ignore" });
     await once(cleanup, "exit");
   } else app.kill();
   await exited;
+  if (process.env.SMOKE_TIMING) console.log(`[timing] stopApp ${(performance.now() - started).toFixed(0)}ms`);
 }
 
 function mockBindings(modelPort) {
@@ -307,6 +429,8 @@ function mockBindings(modelPort) {
     LLM_SPARK_MODEL: "spark-x2.6",
     ZHIHU_ACCESS_SECRET: "pathlab-test-zhihu",
     ZHIHU_BASE_URL: `http://${host}:${modelPort}/zhihu/`,
+    ZHIHU_SEARCH_INTERVAL_MS: "0",
+    ZHIHU_TIMEOUT_MS: "300",
   };
 }
 
@@ -414,7 +538,7 @@ async function checkLoginCooldown({ origin, account, expireCooldown }) {
   console.log("PASS  成员登录连续失败、递增冷却及封顶、成功后重置");
 }
 
-async function checkAccountRecovery({ origin, account, other, cookie, restart, dir, state }) {
+async function checkAccountRecovery({ origin, account, other, cookie, dir, state }) {
   const operationId = randomUUID();
   const body = { message: "我想先知道下一步。", operationId };
   const stream = await post(origin, "/api/probe", body, cookie);
@@ -443,9 +567,9 @@ async function checkAccountRecovery({ origin, account, other, cookie, restart, d
 
   const replacement = randomBytes(32).toString("base64url");
   const hash = await hashPassword(replacement);
-  await cli(dir, ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--command",
-    `UPDATE accounts SET password_hash = '${hash}', session_version = session_version + 1 WHERE id = '${account.id}'`]);
-  await restart();
+  await d1(dir, state,
+    `UPDATE accounts SET password_hash = '${hash}', session_version = session_version + 1 WHERE id = '${account.id}'`);
+  // 会话版本每次请求都从 D1 读取，无需重启进程即可让旧 Cookie 失效。
   assert.equal((await request(origin, "/api/session", cookie)).status, 401);
   assert.equal((await post(origin, "/api/session", { username: account.username, password: account.password })).status, 401);
   const rotated = await signIn(origin, { ...account, password: replacement });
@@ -456,7 +580,7 @@ async function checkAccountRecovery({ origin, account, other, cookie, restart, d
   assert.ok(manifest.version > beforeDelete);
   assert.ok(manifest.conversations.every(({ id }) => id !== operationId));
   assert.equal((await post(origin, "/api/probe", body, rotated)).status, 409, "删除后重试相同操作不能重新创建对话");
-  console.log("PASS  未消费流的结果恢复、账号隔离、密码重置、跨重启历史、删除版本与去重");
+  console.log("PASS  未消费流的结果恢复、账号隔离、密码重置后的历史与删除版本、去重");
   return replacement;
 }
 
@@ -670,14 +794,7 @@ async function main() {
       await writeFile(join(dir, "out", "index.html"), "<!doctype html><title>PathLab fixture</title>");
       await cp(join(project, "public", "_routes.json"), join(dir, "out", "_routes.json"));
     }
-    const accounts = await Promise.all(Array.from({ length: 6 }, () => accountFixture()));
-    const [account, other, extra, stop, recovery, deletion] = accounts;
-    const seed = accounts.map(({ id, username, hash }, index) =>
-      `INSERT INTO accounts (id, username, name, password_hash, status, created_at)
-       VALUES ('${id}', '${username}', 'Fixture ${index + 1}', '${hash}', 'active', ${Date.now()});`).join("\n");
-    await writeFile(join(dir, "accounts.sql"), seed);
-    await cli(dir, ["d1", "migrations", "apply", "pathlab", "--local", "--persist-to", state]);
-    await cli(dir, ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--file", "accounts.sql"]);
+    const accountsReady = Promise.all(Array.from({ length: 6 }, () => accountFixture()));
     mock.listen(0, host);
     await once(mock, "listening");
     const reservation = createServer().listen(0, host);
@@ -690,26 +807,44 @@ async function main() {
       await stopApp(app);
       app = await startApp(dir, state, bindings, port);
     };
-    await restart();
+    const cacheDir = join(migrationCacheRoot, await migrationKey());
+    const warm = await restoreDatabase(cacheDir, state);
+    if (process.env.SMOKE_TIMING) console.log(`[timing] d1 cache ${warm ? "hit" : "miss"}`);
+    // 迁移、启动和账号口令散列互不依赖（就绪探针在无 Cookie 时不会查询 D1），并行执行。
+    await Promise.all([
+      startApp(dir, state, bindings, port).then((started) => { app = started; }),
+      ...warm ? [] : [cli(dir, ["d1", "migrations", "apply", "pathlab", "--local", "--persist-to", state])],
+      accountsReady,
+    ]);
+    if (!warm) await cacheDatabase(state, cacheDir);
+    const accounts = await accountsReady;
+    const [account, other, extra, stop, recovery, deletion] = accounts;
+    const seed = accounts.map(({ id, username, hash }, index) =>
+      `INSERT INTO accounts (id, username, name, password_hash, status, created_at)
+       VALUES ('${id}', '${username}', 'Fixture ${index + 1}', '${hash}', 'active', ${Date.now()});`).join("\n");
+    await d1(dir, state, seed);
     const unauthorized = await post(origin, "/api/probe", { message: prompts.success });
     assert.equal(unauthorized.status, 401);
     const cookie = await signIn(origin, account);
     const adminCookie = await signInAdmin(origin, bindings.ADMIN_ACCESS_KEY);
     await checkApproval(origin, adminCookie, cookie);
-    await checkLoginCooldown({ origin, account, expireCooldown: () => cli(dir,
-      ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--command",
-        `UPDATE login_cooldowns SET retry_at = 0 WHERE username = '${account.username}'`]),
+    await checkLoginCooldown({ origin, account, expireCooldown: () => d1(dir, state,
+      `UPDATE login_cooldowns SET retry_at = 0 WHERE username = '${account.username}'`),
     });
-    await verifyExperiences({ origin, cookie, otherCookie: await signIn(origin, other), calls, searches, post, request, readEvents,
-      multi, streaming: deepseek, restart, checkTrace, adminCookie });
+    const extraCookie = await signIn(origin, extra);
+    const stopCookie = await signIn(origin, stop);
+    const verifyPersisted = await verifyExperiences({ origin, cookie, otherCookie: await signIn(origin, other),
+      thoughtCookie: extraCookie, continuationCookie: stopCookie,
+      calls, searches, post, request, readEvents, multi, streaming: deepseek, checkTrace, adminCookie });
     calls.length = 0;
     const oldAdminKey = bindings.ADMIN_ACCESS_KEY;
     bindings.ADMIN_ACCESS_KEY = randomBytes(32).toString("base64url");
     await restart();
+    const rotatedAdminCookie = await signInAdmin(origin, bindings.ADMIN_ACCESS_KEY);
+    await verifyPersisted(rotatedAdminCookie);
     assert.equal((await request(origin, "/api/admin/usage", adminCookie)).status, 401);
     assert.equal((await post(origin, "/api/admin/session", { key: oldAdminKey })).status, 401);
     assert.equal((await request(origin, "/api/session", cookie)).status, 200);
-    await signInAdmin(origin, bindings.ADMIN_ACCESS_KEY);
     console.log("PASS  后台密钥登录、独立会话与密钥轮换");
     if (process.argv.includes("--serve")) {
       console.log(`模拟演示地址 ${origin}，临时账号 ${account.username}，密码 ${account.password}`);
@@ -838,7 +973,6 @@ async function main() {
       assert.equal(modelCatalog.defaultId, "deepseek");
       assert.equal(modelCatalog.models.find(({ id }) => id === "spark").name, "讯飞星火 X2.6");
       assert.doesNotMatch(JSON.stringify(modelCatalog), /pathlab-test-(?:spark|llm)/);
-      const extraCookie = await signIn(origin, extra);
       const invalidModel = await post(origin, "/api/probe", { message: prompts.success, modelId: "unknown" }, extraCookie);
       assert.equal(invalidModel.status, 400);
       assert.equal((await invalidModel.json()).error.code, "invalid_model");
@@ -868,17 +1002,18 @@ async function main() {
 
     const deletionCookie = await signIn(origin, deletion);
     await verifyDeletion({ origin, cookie: deletionCookie, otherCookie, post, request, readEvents, calls,
-      initialize: (id) => cli(dir, ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--command",
-        `INSERT INTO conversations (id, owner, title, updated_at, active_run, lease_until) VALUES ('${id}', '${deletion.id}', 'Initializing', ${Date.now()}, '${randomUUID()}', ${Date.now() + 240000})`]),
+      initialize: (id) => d1(dir, state,
+        `INSERT INTO conversations (id, owner, title, updated_at, active_run, lease_until) VALUES ('${id}', '${deletion.id}', 'Initializing', ${Date.now()}, '${randomUUID()}', ${Date.now() + 240000})`),
     });
     await verifyRecovery({ origin, cookie: await signIn(origin, recovery), calls, post, request, readEvents, readProbeStream, multi, restart,
-      shortenLease: (id) => cli(dir, ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--command",
-        `UPDATE conversations SET lease_until = (CAST(strftime('%s','now') AS INTEGER) + 5) * 1000 WHERE id = '${id}'`]),
-      expire: (id) => cli(dir, ["d1", "execute", "pathlab", "--local", "--persist-to", state, "--command",
-        `UPDATE conversations SET lease_until = 1 WHERE id = '${id}'`]),
+      shortenLease: (id) => d1(dir, state,
+        `UPDATE conversations SET lease_until = (CAST(strftime('%s','now') AS INTEGER) + 3) * 1000 WHERE id = '${id}'`),
+      expire: (id) => d1(dir, state, `UPDATE conversations SET lease_until = 1 WHERE id = '${id}'`),
+      leaseRemaining: async (id) => (await d1First(state,
+        `SELECT lease_until FROM conversations WHERE id = '${id}'`))?.lease_until,
     });
-    await checkStop(origin, await signIn(origin, stop), otherCookie, calls);
-    await checkAccountRecovery({ origin, account, other, cookie, restart, dir, state });
+    await checkStop(origin, stopCookie, otherCookie, calls);
+    await checkAccountRecovery({ origin, account, other, cookie, dir, state });
     await checkAtlasGrowth(origin, deletionCookie);
   } finally {
     await stopApp(app);

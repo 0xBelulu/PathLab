@@ -28,6 +28,8 @@ notepad .dev.vars
 | `LLM_SPARK_API_KEY` | 讯飞星火 MaaS API Key。X2.6 暂停启用，已有密钥可保留。 |
 | `ZHIHU_ACCESS_SECRET` | 在知乎开放平台个人中心申请的 Access Secret，填写凭证原文。后端会补齐 Bearer 前缀并生成秒级时间戳。 |
 | `ZHIHU_BASE_URL` | 可选。知乎开放平台 API 根地址覆盖（网关/代理场景），冒烟测试依赖此项指向模拟服务。 |
+| `ZHIHU_SEARCH_INTERVAL_MS` | 可选。搜索请求的发送间隔，默认 `400` 毫秒。冒烟测试设为 `0` 以跳过限速等待。 |
+| `ZHIHU_TIMEOUT_MS` | 可选。单次知乎请求的超时，默认 `12000` 毫秒。冒烟测试调短以快速覆盖超时分支。 |
 
 [知乎开放平台个人中心](https://developer.zhihu.com/profile) · [知乎开放平台文档](https://developer.zhihu.com/docs) · [OpenAI Chat Completions 参考](https://developers.openai.com/api/reference/resources/chat)
 
@@ -193,7 +195,7 @@ Thought 用短标题点题，引子默认只用一句短话，从用户明确说
 
 `npm.cmd run test` 聚合以上全部单元测试。`npm.cmd run check` 依次执行 `typecheck` 与 `test`，是提交前的完整本地门禁；GitHub Actions（`.github/workflows/test.yml`）在 main 分支推送和所有 PR 上运行：`check` 任务额外执行一次真实的前端构建（`npm run build`），`smoke` 任务在 Ubuntu 和 Windows 双平台执行 `--multi` 冒烟。
 
-`npm.cmd run test:smoke` 一次执行带 `--multi` 的完整本地冒烟，使用本地 Pages、临时 D1 和模拟供应商，不消耗真实额度。
+`npm.cmd run test:smoke` 一次执行带 `--multi` 的完整本地冒烟，使用本地 Pages、临时 D1 和模拟供应商，不消耗真实额度。首次运行会把迁移后的空 D1 缓存在 `node_modules/.cache/pathlab-smoke-d1`（键包含迁移文件与 Wrangler 版本），之后重复运行跳过迁移；设置 `SMOKE_TIMING=1` 可打印各阶段耗时。
 
 运行 `npm.cmd run coverage` 用 c8 收集上述单元测试的覆盖率：终端输出摘要，并在 `coverage/` 下生成 HTML 与 lcov 报告（该目录已被 Git 忽略）。c8 的包含范围与报告格式在 `package.json` 的 `c8` 字段配置；测试以真实文件路径编译加载，覆盖率行号可回溯到 `.ts`/`.tsx` 源码。整体与各目录的当前行覆盖率以 `npm.cmd run coverage` 的输出为准（手写数字会随代码演化失真）。冒烟测试同时覆盖对应的完整接口流程。构建会清理 `.next`，请在构建完成后运行冒烟测试。
 
@@ -244,7 +246,7 @@ npm.cmd run smoke
 
 经历模式返回 `experiences.update`，其中 `conversation` 是包含 `title` 和 `revision` 的会话摘要，`experiences` 为 `{query,revision,groups,items,questions?,experiments?,thoughts?,continuations?,order}`。`groups` 的每项为 `{id,title}`，`items` 的每项含稳定 `id`、所属 `groupId`、`title`、`nickname`、`personLabel`、`gender`、`tags`、`identity`、`summary`、`relevance`、`sections`、可选 `personRef` 和服务端绑定的 `source:{ref,title,author,url,excerpt}`。交互卡都带 `id` 与配置 `version`。提交后的问题带 `answer`，已继续的邀请带 `response`。`GET /api/conversations?id=…` 恢复同一份 `experiences`。画布更新独立保存在状态中，调用事件归档模型和工具的实际输入输出。
 
-同一个 Pages 实例内，发往知乎的站内和全网搜索请求共用 400 毫秒的发送间隔。上一条请求还在等待响应时，下一条到点就可以发出。缓存命中直接返回，相同的进行中请求合并，已经取消的请求会退出等待；带 `Cache-Control: no-cache` 的刷新既绕过缓存，也不并入进行中的查询。
+同一个 Pages 实例内，发往知乎的站内和全网搜索请求共用 400 毫秒的发送间隔（可用 `ZHIHU_SEARCH_INTERVAL_MS` 覆盖）。上一条请求还在等待响应时，下一条到点就可以发出。缓存命中直接返回，相同的进行中请求合并，已经取消的请求会退出等待；带 `Cache-Control: no-cache` 的刷新既绕过缓存，也不并入进行中的查询。
 
 ## 部署给评委
 
