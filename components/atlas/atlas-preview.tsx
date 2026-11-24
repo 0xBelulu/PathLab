@@ -97,8 +97,10 @@ export function useAtlasPreview(topic: string | undefined, slot: number): AtlasP
 }
 
 /** 地图上的临时地点：坐标点、问题纸签和展开的确认卡。 */
-export function AtlasPreview({ item, offline, opening, onStart, onCancel, labelRef }: {
+export function AtlasPreview({ item, canvasId, offsetStyle, offline, opening, onStart, onCancel, labelRef }: {
   item: AtlasPreview;
+  canvasId: string;
+  offsetStyle?: CSSProperties;
   offline: boolean;
   opening: boolean;
   onStart: () => void;
@@ -106,7 +108,8 @@ export function AtlasPreview({ item, offline, opening, onStart, onCancel, labelR
   labelRef: (node: HTMLButtonElement | null) => void;
 }) {
   const confirmId = atlasPreviewConfirmId(item.key);
-  return <div className="atlas-place" {...placePosition(item.slot)} data-preview data-expanded
+  const { style, ...position } = placePosition(item.slot);
+  return <div className="atlas-place" {...position} style={{ ...style, ...offsetStyle }} data-canvas-item={canvasId} data-preview data-expanded
     data-phase={item.phase} inert={item.phase === "exit" || undefined}>
     <button className="atlas-place-label" type="button" ref={labelRef} disabled={opening}
       aria-label={`待探索：${item.topic}`} aria-expanded="true" aria-controls={confirmId} onClick={onCancel}>

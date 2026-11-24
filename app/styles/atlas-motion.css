@@ -1,6 +1,38 @@
-/* 地图上的两处动态：临时地点的出入场，和切到地图时已记录地点逐个落位。 */
+/* 画布和底图共用同一组可插值的平移坐标。 */
+@property --atlas-pan-x {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --atlas-pan-y {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --atlas-offset-x {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+@property --atlas-offset-y {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
 
-/* 落点时荡开的一圈涟漪 */
+@media (prefers-reduced-motion: no-preference) {
+  .atlas-viewport[data-pan-motion] {
+    --atlas-pan-duration: 64ms;
+    transition: --atlas-pan-x var(--atlas-pan-duration) var(--ease-out),
+      --atlas-pan-y var(--atlas-pan-duration) var(--ease-out);
+  }
+  .atlas-viewport[data-pan-motion="reset"] { --atlas-pan-duration: 210ms; }
+  .atlas-place[data-card-motion] {
+    transition: --atlas-offset-x 48ms var(--ease-out), --atlas-offset-y 48ms var(--ease-out);
+  }
+}
+
+/* 临时地点和已记录地点落位时荡开一圈涟漪。 */
 .atlas-marker-ping {
   position: absolute;
   inset: -5px;

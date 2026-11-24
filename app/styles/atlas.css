@@ -52,44 +52,80 @@
   grid-area: map;
   container: atlas-map / inline-size;
   min-width: 0;
+}
+.atlas-canvas-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+  color: var(--ink-soft);
+  font-size: .79rem;
+}
+.atlas-canvas-tools .atlas-reset-view {
+  min-height: 34px;
+  padding-inline: 9px;
+  font-size: inherit;
+}
+.atlas-viewport {
+  position: relative;
+  isolation: isolate;
+  height: var(--atlas-region-height);
+  overflow: clip;
   border: 1px solid #d8cebc;
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
 }
-.atlas-terrain {
-  isolation: isolate;
-  position: relative;
+.atlas-pan-surface {
+  --pan-x: var(--atlas-pan-x, 0px);
+  --pan-y: var(--atlas-pan-y, 0px);
+  /* 色晕与等高线共用平铺坐标，每块图案在边缘淡出。 */
+  --terrain-sage-size: clamp(360px, 74cqw, 700px) clamp(330px, 51cqw, 500px);
+  --terrain-sage-position: calc(var(--pan-x) - 15cqw) calc(var(--pan-y) + 26cqw);
+  --terrain-mist-size: clamp(440px, 97cqw, 870px) clamp(350px, 60cqw, 570px);
+  --terrain-mist-position: calc(var(--pan-x) + 23cqw) calc(var(--pan-y) - 16cqw);
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
   background:
-    radial-gradient(circle, rgb(110 98 77 / .12) .7px, transparent .85px) 0 0 / 18px 18px,
-    var(--paper-fiber) 0 0 / 480px 480px,
-    radial-gradient(ellipse at 87% 13%, #e1e9e5, transparent 53%),
-    radial-gradient(ellipse at 9% 83%, #e4e8d7, transparent 47%),
-    radial-gradient(ellipse at 62% 82%, #eddad1, transparent 47%),
+    radial-gradient(circle, rgb(110 98 77 / .12) .7px, transparent .85px) var(--pan-x) var(--pan-y) / 18px 18px,
+    var(--paper-fiber) var(--pan-x) var(--pan-y) / 480px 480px,
+    radial-gradient(ellipse closest-side, #e1e9e5, transparent) var(--terrain-mist-position) / var(--terrain-mist-size),
+    radial-gradient(ellipse closest-side, #e4e8d7, transparent) var(--terrain-sage-position) / var(--terrain-sage-size),
+    radial-gradient(ellipse closest-side, #eddcd3, transparent)
+      calc(var(--pan-x) + 8cqw) calc(var(--pan-y) + 11cqw) / 680px 490px,
     #f5efdf;
 }
-.atlas-terrain::before, .atlas-terrain::after {
+.atlas-pan-surface::before, .atlas-pan-surface::after {
   position: absolute;
-  z-index: -1;
   inset: 0;
   pointer-events: none;
   content: "";
-  border-radius: inherit;
+  background-position: var(--terrain-position);
+  background-size: var(--terrain-size);
+  mask: radial-gradient(ellipse closest-side, #000 12%, transparent) var(--terrain-position) / var(--terrain-size);
 }
-.atlas-terrain::before {
-  background: repeating-radial-gradient(ellipse, transparent 0 11px, rgb(101 119 97 / .15) 12px 12.6px, transparent 13.6px 19px)
-    -56px 106% / 56% 78% no-repeat;
-  mask-image: radial-gradient(ellipse at 8% 79%, #000 7%, transparent 48%);
+.atlas-pan-surface::before {
+  --terrain-position: var(--terrain-sage-position);
+  --terrain-size: var(--terrain-sage-size);
+  background-image: repeating-radial-gradient(ellipse, transparent 0 11px,
+    rgb(101 119 97 / .15) 12px 12.6px, transparent 13.6px 19px);
 }
-.atlas-terrain::after {
-  background: repeating-radial-gradient(ellipse, transparent 0 14px, rgb(96 115 119 / .14) 15px 15.8px, transparent 16.8px 23px)
-    126% -38px / 65% 80% no-repeat;
-  mask-image: radial-gradient(ellipse at 90% 10%, #000 5%, transparent 54%);
+.atlas-pan-surface::after {
+  --terrain-position: var(--terrain-mist-position);
+  --terrain-size: var(--terrain-mist-size);
+  background-image: repeating-radial-gradient(ellipse, transparent 0 14px,
+    rgb(96 115 119 / .14) 15px 15.8px, transparent 16.8px 23px);
 }
-.atlas-region { height: var(--atlas-region-height); }
-.atlas-region:first-child { border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0; }
-.atlas-region:last-child { border-end-start-radius: calc(var(--radius-md) - 1px); border-end-end-radius: calc(var(--radius-md) - 1px); }
-.atlas-region[data-expanded] { z-index: 2; }
-.atlas-region + .atlas-region { border-top: 1px solid rgb(120 108 87 / .16); }
+.atlas-world {
+  position: relative;
+  translate: var(--atlas-pan-x, 0px) var(--atlas-pan-y, 0px);
+  pointer-events: none;
+}
+.atlas-region { position: relative; height: calc(var(--atlas-region-height) - 2px); }
 .atlas-compass { position: absolute; right: 4%; bottom: 6%; color: #857455; opacity: .72; }
 .atlas-empty {
   position: absolute;
@@ -226,8 +262,8 @@
   --place-paper: #f7faef;
   position: absolute;
   z-index: 1;
-  left: var(--atlas-x);
-  top: var(--atlas-y);
+  left: calc(var(--atlas-x) + var(--atlas-offset-x, 0%));
+  top: calc(var(--atlas-y) + var(--atlas-offset-y, 0px));
   width: min(20%, 218px);
   translate: -50% -50%;
 }
@@ -237,6 +273,8 @@
 .atlas-place[data-tone="4"] { --place-rim: #b7a4b3; --place-ink: #815f77; --place-paper: #f9f1f6; }
 .atlas-place[data-preview] { --place-rim: #b4a483; --place-ink: #7b6746; --place-paper: #faf6ea; }
 .atlas-place[data-expanded] { z-index: 2; }
+.atlas-place[data-dragging] { z-index: 4; }
+.atlas-place-label, .atlas-place-detail, .atlas-place-rename { pointer-events: auto; }
 .atlas-place-label {
   display: flex;
   flex-direction: column;
@@ -252,11 +290,14 @@
   font-size: clamp(.86rem, 1.5vw, 1.05rem);
   font-weight: 600;
   line-height: 1.45;
+  touch-action: none;
+  user-select: none;
 }
+.atlas-place-label:not(:disabled) { cursor: grab; }
+.atlas-viewport[data-dragging], .atlas-viewport[data-dragging] :is(.atlas-pan-surface, .atlas-place-label) { cursor: grabbing; }
 .atlas-place-label:hover:not(:disabled) {
   border-color: var(--place-ink);
   box-shadow: var(--shadow-sm);
-  transform: translateY(-2px);
 }
 .atlas-place-label[aria-expanded="true"] { border-color: var(--place-ink); }
 .atlas-place[data-preview] .atlas-place-label { border-style: dashed; scroll-margin-block: 160px; }
@@ -498,8 +539,13 @@
 }
 
 @container atlas-map (max-width: 640px) {
-  .atlas-region { height: var(--atlas-narrow-height); }
-  .atlas-place { width: 41%; left: calc(var(--atlas-narrow-x) * 1%); top: var(--atlas-narrow-y); }
+  .atlas-viewport { height: clamp(320px, 63dvh, 500px); }
+  .atlas-region { height: max(clamp(318px, 63dvh - 2px, 498px), var(--atlas-narrow-height)); }
+  .atlas-place {
+    width: 41%;
+    left: calc(var(--atlas-narrow-x) * 1% + var(--atlas-offset-x, 0%));
+    top: calc(var(--atlas-narrow-y) + var(--atlas-offset-y, 0px));
+  }
   .atlas-place[data-side] > .atlas-place-detail {
     inset: calc(100% + 10px) auto auto calc(50% + (50 - var(--atlas-narrow-x)) * 1cqw);
     width: min(calc(100cqw - 20px), 460px);
