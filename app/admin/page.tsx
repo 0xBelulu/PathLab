@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { AccountAction, ManagedAccount, UsageDashboard, UsageRange } from "@/lib/account";
-import { api, ApiRequestError } from "../client-api";
-import { formatCost, formatTokens } from "../usage-stats";
+import { api, ApiRequestError } from "@/lib/client/client-api";
+import { formatCost, formatTokens } from "@/lib/client/usage-stats";
 
 const statusText = { pending: "待审核", active: "已开通", rejected: "未通过", disabled: "已停用" };
 const actionText: Record<AccountAction, string> = { approve: "已开通", reject: "未通过", disable: "已停用", delete: "已删除" };

@@ -43,10 +43,10 @@ function homeHarness(request) {
       useRef(initial) { const index = cursor++; return hooks[index] ??= { current: initial }; },
       useEffect(effect) { const index = cursor++; if (!(index in hooks)) { hooks[index] = true; effects.push(effect); } },
     },
-    "./auth": { AccessForm: () => null },
-    "./client-api": { api: request, ApiRequestError },
-    "./local-history": { activeAccountKey: "account", readSession: async () => session, rememberSession: async () => {}, signedOut: () => false },
-    "./workbench": { Workbench },
+    "@/components/auth/auth": { AccessForm: () => null },
+    "@/lib/client/client-api": { api: request, ApiRequestError },
+    "@/lib/client/local-history": { activeAccountKey: "account", readSession: async () => session, rememberSession: async () => {}, signedOut: () => false },
+    "@/components/workbench/workbench": { Workbench },
   };
   const originalLoad = Module._load;
   let Home;

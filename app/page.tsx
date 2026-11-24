@@ -2,10 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { SessionView } from "@/lib/account";
-import { AccessForm, type Login } from "./auth";
-import { api, ApiRequestError } from "./client-api";
-import { activeAccountKey, lockLocalAccount, readSession, rememberSession, signedOut } from "./local-history";
-import { Workbench } from "./workbench";
+import { AccessForm, type Login } from "@/components/auth/auth";
+import { api, ApiRequestError } from "@/lib/client/client-api";
+import { activeAccountKey, lockLocalAccount, readSession, rememberSession, signedOut } from "@/lib/client/local-history";
+import { Workbench } from "@/components/workbench/workbench";
 
 export default function Home() {
   const [session, setSession] = useState<SessionView>();
