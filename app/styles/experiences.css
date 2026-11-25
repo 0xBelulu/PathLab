@@ -1,6 +1,9 @@
-.people-workspace {
+.people-workspace,
+.conversation-question {
   --paper-ink: #3f352a;
   --paper-pencil: #4e604a;
+}
+.people-workspace {
   --paper-rule: #9a866146;
   /* 纸片阴影：同一色系两档高度，rest 为平放，lift 为悬起（hover / 悬浮纸条 / 信纸） */
   --paper-shadow-rest: 1px 3px 0 -1px #c8bead80, 0 9px 18px -14px #4e433b80;
@@ -617,18 +620,21 @@ button.conversation-question-head:hover { background: var(--paper-sunken); }
 .conversation-question .cq-custom:focus { outline: none; border-color: var(--paper-pencil); }
 .conversation-question .cq-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 11px; }
 .conversation-question .cq-submit {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 13px;
-  border-radius: 3px;
+  min-block-size: 44px;
+  border-radius: var(--radius-sm);
   background: var(--paper-pencil);
   color: #fdfbf3;
-  font-size: 11.5px;
-  font-weight: 560;
+  font-size: .875rem;
+  font-weight: 650;
 }
 .conversation-question .cq-submit:hover:not(:disabled) { background: #3d5039; }
-.conversation-question .cq-submit:disabled { background: #e9e4d8; color: #736d61; opacity: 1; cursor: not-allowed; }
+.conversation-question .cq-submit:focus-visible { outline-color: var(--paper-pencil); }
+.conversation-question .cq-submit:disabled {
+  border-color: var(--line-strong);
+  background: var(--paper-sunken);
+  color: var(--ink-faint);
+  opacity: 1;
+}
 .conversation-question .cq-sync {
   display: inline-flex;
   align-items: center;
