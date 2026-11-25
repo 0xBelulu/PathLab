@@ -31,7 +31,7 @@ export default function PathLabLanding({
       <LandingPointer />
       <LandingHeader workspaceHref={workspaceHref} brandHref={brandHref} />
       <main id="landing-main">
-        <Hero />
+        <Hero workspaceHref={workspaceHref} />
         <ZhihuSection />
         <Problem />
         <MeetKanshan />

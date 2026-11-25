@@ -31,6 +31,25 @@ export default function LandingHeader({
 }) {
   const [scrolled, setScrolled] = useState(false);
   const [active, setActive] = useState<string>('');
+  const [entryPrimary, setEntryPrimary] = useState(false);
+
+  useEffect(() => {
+    const entries = Array.from(document.querySelectorAll<HTMLElement>('[data-hero-entry]'));
+    if (!entries.length || typeof IntersectionObserver === 'undefined') {
+      setEntryPrimary(true);
+      return;
+    }
+    const visible = new Set<Element>();
+    const observer = new IntersectionObserver((records) => {
+      for (const record of records) {
+        if (record.isIntersecting) visible.add(record.target);
+        else visible.delete(record.target);
+      }
+      setEntryPrimary(visible.size === 0);
+    });
+    for (const entry of entries) observer.observe(entry);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const updateScroll = () => setScrolled(window.scrollY > 36);
@@ -82,7 +101,12 @@ export default function LandingHeader({
           ))}
         </nav>
 
-        <a href={workspaceHref ?? '#demo'} className={styles.headerCta}>
+        <a
+          href={workspaceHref ?? '#demo'}
+          className={styles.headerCta}
+          data-primary={entryPrimary || undefined}
+          data-hidden={entryPrimary ? undefined : true}
+        >
           <span>{workspaceHref ? '进入 PathLab' : '看看探索画布'}</span>
           <ArrowIcon size={14} className={styles.arrowNudge} />
         </a>

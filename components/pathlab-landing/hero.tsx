@@ -1,5 +1,6 @@
 import motion from './atlas-motion.module.css';
 import chapter from './chapter.module.css';
+import { ArrowIcon } from './cartography';
 import HeroTerrain from './hero-terrain';
 import styles from './hero.module.css';
 
@@ -33,13 +34,22 @@ function TopoMap() {
   );
 }
 
-export default function Hero() {
+export default function Hero({ workspaceHref }: { workspaceHref?: string }) {
+  const entryHref = workspaceHref ?? '#demo';
+  const entryLabel = workspaceHref ? '进入 PathLab' : '看看探索画布';
+
   return (
     <section className={`${chapter.chapter} ${motion.scene}`} id="intro" data-pl-stage="hero" aria-labelledby="pathlab-hero-title">
       <div className={`${chapter.rail} ${chapter.body} ${styles.hero} ${motion.stage}`}>
-        <div className={motion.opening} aria-hidden="true">
-          <span className={motion.openingTitle}><span>{title[0]}</span><span>{title[1]}</span></span>
-          <span className={motion.openingDescription}>{intro}</span>
+        <div className={motion.opening}>
+          <span className={motion.openingTitle} aria-hidden="true"><span>{title[0]}</span><span>{title[1]}</span></span>
+          <span className={motion.openingDescription}>
+            <span aria-hidden="true">{intro}</span>
+            <a className={styles.openingEnter} href={entryHref} data-hero-entry>
+              {entryLabel}
+              <ArrowIcon size={12} className={styles.arrowNudge} />
+            </a>
+          </span>
         </div>
         <div className={`${styles.copy} ${motion.copy}`}>
           <div className={motion.copyText}>
@@ -47,6 +57,10 @@ export default function Hero() {
             <h1 id="pathlab-hero-title" className={styles.title}><span>{title[0]}</span><span>{title[1]}</span></h1>
             <p className={styles.intro}>{intro}</p>
             <p className={styles.marginNote}>别急着找一个答案。先看看还有哪些走法。</p>
+            <a className={styles.enter} href={entryHref} data-hero-entry>
+              <span>{entryLabel}</span>
+              <ArrowIcon size={15} className={styles.arrowNudge} />
+            </a>
           </div>
         </div>
         <TopoMap />

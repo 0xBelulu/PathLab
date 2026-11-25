@@ -135,13 +135,40 @@
   font-weight: 550;
   text-decoration: none;
   white-space: nowrap;
-  transition: background-color 180ms var(--pl-lift-ease), border-color 180ms var(--pl-lift-ease), color 180ms var(--pl-lift-ease), box-shadow 180ms var(--pl-lift-ease);
+  transition: background-color 180ms var(--pl-lift-ease), border-color 180ms var(--pl-lift-ease), color 180ms var(--pl-lift-ease), box-shadow 180ms var(--pl-lift-ease), opacity 180ms var(--pl-lift-ease), transform 180ms var(--pl-lift-ease), visibility 0s;
+}
+/* 首屏已有入口时先收起右上角按钮，滚过首屏再回来接棒。 */
+.headerCta[data-hidden] {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-4px);
+  transition: opacity 160ms var(--pl-lift-ease), transform 160ms var(--pl-lift-ease), visibility 0s 160ms;
 }
 .headerCta:hover {
   background: var(--pl-forest);
   border-color: var(--pl-forest);
   color: #f8f5ed;
   box-shadow: 0 6px 16px -10px rgb(29 28 26 / .42);
+}
+/* 首屏入口离场后，右上角按钮接棒成为主入口。 */
+.headerCta[data-primary] {
+  background: var(--pl-forest);
+  border-color: var(--pl-forest);
+  color: #f8f5ed;
+  box-shadow: 0 6px 16px -10px rgb(29 28 26 / .42);
+}
+.headerCta[data-primary]:hover {
+  background: #142019;
+  border-color: #142019;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .headerCta[data-primary] { animation: header-cta-handoff 420ms var(--pl-lift-ease); }
+}
+@keyframes header-cta-handoff {
+  0% { transform: scale(.96); }
+  60% { transform: scale(1.02); }
+  100% { transform: none; }
 }
 .arrowNudge { transition: transform 200ms var(--pl-lift-ease); }
 @media (prefers-reduced-motion: no-preference) {
