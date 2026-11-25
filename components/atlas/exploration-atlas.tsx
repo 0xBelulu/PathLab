@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from "react";
 import { newExplorationTitle } from "@/lib/experiences";
 import type { ConversationPreview, ConversationSummary } from "@/lib/probe-events";
 import { useAtlasCanvas } from "@/hooks/use-atlas-canvas";
@@ -60,7 +60,7 @@ export function ExplorationAtlas({
   onRename: (id: string, title: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onTopic: (question: string) => void;
-  tutorial?: { id: string; onClose: () => void; onRefresh: () => void };
+  tutorial?: { id: string; done?: boolean; onInspect: () => void; onComplete: () => void; onClose: () => void; onRefresh: () => void };
 }) {
   const [selectedId, setSelectedId] = useState<string>();
   const [selectedTopic, setSelectedTopic] = useState<string>();
@@ -98,6 +98,13 @@ export function ExplorationAtlas({
   const surveying = loading && !hasPlaces;
   const tutorialPlace = tutorial && places.find(({ id }) => id === tutorial.id);
   const tutorialPlaceOpen = Boolean(tutorialPlace && selectedId === tutorialPlace.id);
+  const tutorialPlacePos = tutorialPlace ? positions[tutorialPlace.atlas.slot % positions.length] : undefined;
+  const avoidLowerLeft = Boolean(tutorialPlacePos && tutorialPlacePos.x < 45 && tutorialPlacePos.y >= 65);
+  const inspectTutorial = useEffectEvent(() => tutorial?.onInspect());
+
+  useEffect(() => {
+    if (tutorial && !tutorial.done && tutorialPlaceOpen) inspectTutorial();
+  }, [Boolean(tutorial), tutorial?.done, tutorialPlaceOpen]);
 
   function locateTutorialPlace() {
     if (!tutorialPlace) return;
@@ -243,15 +250,6 @@ export function ExplorationAtlas({
           <Icon name="history" />管理记录
         </button>
       </header>
-      {tutorial && <TutorialNote step={3} title="从地图找回探索" onClose={tutorial.onClose}
-        actions={!tutorialPlaceOpen && (tutorialPlace
-          ? <button className="tutorial-action" type="button" disabled={opening} onClick={locateTutorialPlace}>定位便签</button>
-          : !loading && <button className="tutorial-action" type="button" onClick={tutorial.onRefresh}>重新同步</button>)}>
-        <p>每张便签是一条保存过的探索。拖动空白处可以平移，拖动便签可以调整位置。</p>
-        <p>{tutorialPlaceOpen ? "这里可以看原始问题和画布预览。点「打开画布」，回到这次探索。"
-          : tutorialPlace ? "点开高亮的便签，看看刚才的探索留下了什么。"
-            : loading ? "正在读取这次探索的便签…" : "这次探索的便签还没同步过来。"}</p>
-      </TutorialNote>}
       {error && <p className="atlas-notice error" role="alert">{error}</p>}
       {opening && <p className="atlas-notice" role="status"><span className="ink-loader" aria-hidden="true" />正在打开画布…</p>}
       {offline && !loading && items.some(({ atlas }) => !atlas) &&
@@ -324,6 +322,7 @@ export function ExplorationAtlas({
                     const panelId = `atlas-place-detail-${slot}`;
                     const { style: placement, ...position } = placePosition(slot);
                     return <div key={id} className="atlas-place" {...position} data-tone={slot % 5} data-canvas-item={canvasId}
+                      data-tutorial-place={tutorial && !tutorial.done && id === tutorial.id && !expanded || undefined}
                       style={{ ...placement, ...offsetStyle(canvasId),
                         "--atlas-place-delay": `${Math.min(placeOrder.get(id) ?? 0, 8) * 90}ms` } as CSSProperties}
                       data-expanded={expanded || editing || undefined} data-renaming={editing || undefined}>
@@ -353,7 +352,6 @@ export function ExplorationAtlas({
                           if (expanded) selectedTrigger.current = node;
                         }}
                         disabled={opening} title={label} aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
-                        data-tutorial-target={id === tutorial?.id && !expanded || undefined}
                         onClick={() => {
                           setSelectedTopic(undefined);
                           setSelectedId(expanded ? undefined : id);
@@ -364,7 +362,6 @@ export function ExplorationAtlas({
                       </button>}
                       {(expanded || editing) && <AtlasPlaceDetail panelId={panelId} item={item} question={question} accountId={accountId}
                         offline={offline} opening={opening} onLoad={onLoadDetail} onOpen={onOpen}
-                        tutorial={id === tutorial?.id}
                         renaming={renaming?.id === id} renameBusy={renameWorking} renameReady={Boolean(renaming?.draft.trim())}
                         onStartRename={() => startRename(item)} onFinishRename={() => void commitRename()}
                         onDelete={async (id) => {
@@ -388,5 +385,25 @@ export function ExplorationAtlas({
         </section>
       </div>
     </div>
+    {tutorial && !managing && (tutorial.done
+      ? <TutorialNote placement="map" tone="done" title="新手引导已完成" collapsible={false} avoidLeft={avoidLowerLeft} onClose={tutorial.onClose}
+        actions={<button className="tutorial-action" type="button" onClick={tutorial.onClose}>开始自由探索</button>}>
+        <p>这就是探索在地图上的档案卡。点「打开画布」随时回去继续，或拖动便签自由整理。</p>
+      </TutorialNote>
+      : <TutorialNote placement="map" step={3} avoidLeft={avoidLowerLeft}
+        title={tutorialPlace ? "你的探索已经落在地图上" : loading ? "正在地图上标记位置" : "探索便签同步中"}
+        onClose={tutorial.onClose}
+        actions={<>
+          {tutorialPlace
+            ? <button className="tutorial-action secondary-tone" type="button" disabled={opening} onClick={locateTutorialPlace}>定位便签</button>
+            : !loading && <button className="tutorial-action secondary-tone" type="button" onClick={tutorial.onRefresh}>重新同步</button>}
+          <button className="tutorial-action" type="button" onClick={tutorial.onComplete}>完成引导</button>
+        </>}>
+        <p>{tutorialPlace
+          ? "每次探索都会变成地图上的便签。点开高亮的便签看一眼预览，或逛逛右侧的「下一站」。"
+          : loading
+            ? "正在把刚才的探索放进地图里，请稍等…"
+            : "刚才的探索还没同步到地图上，可以稍等或手动刷新一次。"}</p>
+      </TutorialNote>)}
   </main>;
 }

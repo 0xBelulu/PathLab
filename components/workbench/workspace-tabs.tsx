@@ -62,7 +62,7 @@ export function WorkspaceTabs({ active, startRef, guideMap, onSelect, onTutorial
       </button>
       <button className="toolbar-button" type="button"
         aria-current={active === "map" ? "page" : undefined} aria-controls={active === "map" ? "exploration-atlas" : undefined}
-        data-tutorial-target={guideMap || undefined}
+        data-tutorial-ready={guideMap || undefined}
         onClick={() => { if (active !== "map") onSelect("map"); }}>
         <Icon name="map" />地图
       </button>

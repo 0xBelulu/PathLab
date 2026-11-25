@@ -47,8 +47,8 @@ import { examples } from "@/lib/client/examples";
 
 type ConversationEntry = "link" | "atlas";
 type Tutorial =
-  | { step: "send"; reasoningChosen?: boolean }
-  | { step: "canvas"; turnId?: number; id?: string; cardRead?: boolean }
+  | { step: "send"; reasoningTouched?: boolean }
+  | { step: "canvas"; turnId?: number; id?: string; page?: "read" | "map" }
   | { step: "map" | "done"; id: string };
 const progressRetryDelaysMs = [1_500, 3_000, 6_000, 10_000, 15_000];
 
@@ -80,6 +80,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyClosing, setHistoryClosing] = useState(false);
   const [section, setSection] = useState<"start" | "map" | "canvas">("start");
+  const [canvasView, setCanvasView] = useState<"overview" | "group" | "detail">("overview");
   const [tutorial, setTutorial] = useState<Tutorial>();
   const [tutorialPrompt, setTutorialPrompt] = useState(false);
   const tutorialKey = `pathlab:tutorial:${accountId}`;
@@ -203,14 +204,13 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const activeTutorialCanvas = section === "canvas" && !playback.view && tutorial?.step === "canvas" &&
     (tutorial.id ? tutorial.id === liveChat.conversationId : tutorial.turnId === latest?.id) ? tutorial : undefined;
   const tutorialMapId = activeTutorialCanvas && !busy && !debugConversation ? liveChat.conversationId : undefined;
-  const tutorialHasCards = experiences && Boolean(experiences.groups.length || experiences.questions?.length ||
-    experiences.thoughts?.length || experiences.experiments?.length || experiences.continuations?.length);
-  const tutorialReview = historyItem?.atlas && historyItem.status === "ready" ? historyItem
-    : historyItems.find((item) => item.atlas && item.status === "ready");
+  const tutorialHasCards = Boolean(experiences && (experiences.groups.length || experiences.questions?.length ||
+    experiences.thoughts?.length || experiences.experiments?.length || experiences.continuations?.length));
+  const tutorialHasGroups = Boolean(experiences?.groups.length);
+  const canvasActivity = pending && latest?.status === "running"
+    ? draftActivity ?? experienceActivity(latest.entries, activeModel) : undefined;
   const tutorialSend = section === "start" && tutorial?.step === "send" ? tutorial : undefined;
   const recommendedReasoning = reasoningOptions?.reasoningLevels.find(({ id }) => id === "high");
-  const chooseTutorialReasoning = Boolean(tutorialSend && preferencesReady && reasoningOptions &&
-    reasoningOptions.reasoningLevels.length > 1 && !tutorialSend.reasoningChosen);
   const inviteToTutorial = section === "start" && tutorialPrompt && !tutorial && connected && !debugMode &&
     !opening && !historyLoading && !historyError && !historyItems.length && !hasCanvas && !homeDraft.trim();
   const titleInfo = liveChat.titleInfo;
@@ -465,6 +465,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
 
   function showStart() {
     setSidebarView("conversation");
+    setTutorial((current) => current?.step === "done" ? undefined : current);
     closeAtlas();
   }
 
@@ -720,7 +721,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       setSidebarView("conversation");
       setSidebarOpen(Boolean(conversationId) || !window.matchMedia("(max-width: 850px)").matches);
       setSection((current) => current === "map" ? current : "canvas");
-      if (!session && tutorialSend) setTutorial((current) => current === tutorialSend ? { step: "canvas", turnId: id } : current);
+      if (tutorialSend) setTutorial((current) => current === tutorialSend ? { step: "canvas", turnId: id } : current);
+      else if (!firstSend) setTutorial((current) => current?.step === "canvas" ? { ...current, page: "read" } : current);
       setStreaming(true);
       dispatch({ type: "submit", id, message });
       if (session) {
@@ -754,6 +756,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     const message = draft.trim();
     if (!message || !canSend || busy) return;
     if (!inResearch && hasCanvas) {
+      if (tutorial?.step === "canvas") setTutorial(undefined);
       startOver();
       setSelection(selection);
       void startTurn(message, () => setHomeDraft(""), true);
@@ -792,6 +795,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
 
   function submitCanvasAction(action: CanvasAction) {
     if (debugMode || playback.session.current || !chat.conversationId || !latest || !connected || busy || sending.current || !canSend) return;
+    setTutorial((current) => current?.step === "canvas" ? { ...current, page: "read" } : current);
     setActiveInteraction(action.id);
     setAnswerError("");
     follow.current = true;
@@ -846,6 +850,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     setActiveInteraction(undefined);
     setSidebarView("conversation");
     setCanvasDraft("");
+    setCanvasView("overview");
     setSection((current) => current === "map" ? current : "start");
     setLetterEntering(false);
     nextTurn.current = 0;
@@ -857,10 +862,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     setSelection(next);
     browserSelection.current = next;
     rememberModel(next, inResearch && !debugConversation ? chat.conversationId : undefined);
-  }
-
-  function confirmTutorialReasoning() {
-    setTutorial((current) => current?.step === "send" ? { ...current, reasoningChosen: true } : current);
   }
 
   function saveTutorialPreference(value: "dismissed" | "completed") {
@@ -879,16 +880,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     if (section !== "start") showStart();
     setHomeDraft((current) => current.trim() ? current : retryDraft || examples[0].draft);
     window.requestAnimationFrame(() => {
-      const target = inputRef.current?.form?.querySelector<HTMLButtonElement>("[data-tutorial-target]");
-      (target && !target.disabled ? target : startNav.current)?.focus();
-    });
-  }
-
-  function reviewTutorial(id: string) {
-    const current = tutorial;
-    void openConversation(id, "atlas", () => {
-      if (window.matchMedia("(max-width: 850px)").matches) setSidebarOpen(false);
-      setTutorial((active) => active === current ? { step: "canvas", id } : active);
+      inputRef.current?.focus();
     });
   }
 
@@ -900,34 +892,79 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   function openAtlasPlace(id: string) {
     const current = tutorial;
     void openConversation(id, "atlas", () => {
-      if (current?.step !== "map" || current.id !== id) return;
-      if (window.matchMedia("(max-width: 850px)").matches) setSidebarOpen(false);
-      saveTutorialPreference("completed");
-      setTutorial((active) => active === current ? { step: "done", id } : active);
+      if (!current) return;
+      if (current.step === "map" && current.id === id) saveTutorialPreference("completed");
+      if (current.step === "map" || current.step === "done") {
+        setTutorial((active) => active === current ? undefined : active);
+      }
     });
   }
 
-  const tutorialNote = inviteToTutorial
-    ? <TutorialNote title="是否开始新手教程？" className="tutorial-invite" actions={<>
-      <button type="button" className="tutorial-action" onClick={() => beginTutorial()}>开始教程</button>
-      <button type="button" className="tutorial-action quiet" onClick={() => saveTutorialPreference("dismissed")}>稍后再看</button>
-    </>} />
-    : tutorialSend && !opening && <TutorialNote step={1} title="发出第一个问题" onClose={closeTutorial}
-      actions={(chooseTutorialReasoning || tutorialReview) && <>
-        {chooseTutorialReasoning && <button type="button" className="tutorial-action quiet" onClick={() => {
-          confirmTutorialReasoning();
-          window.requestAnimationFrame(() => inputRef.current?.form?.querySelector<HTMLButtonElement>(".send-button:not(:disabled)")?.focus());
-        }}>使用当前档位</button>}
-        {tutorialReview && <button type="button" className="tutorial-action quiet" disabled={busy}
-          onClick={() => reviewTutorial(tutorialReview.id)}>查看已有探索</button>}
+  const startTutorialNote = inviteToTutorial
+    ? <TutorialNote placement="start" badge="导览" title="花 1 分钟，带你走一遍？" collapsible={false}
+      onClose={() => saveTutorialPreference("dismissed")}
+      actions={<>
+        <button type="button" className="tutorial-action" onClick={() => beginTutorial()}>
+          带我走一遍<Icon name="arrow" size={15} className="arrow-nudge" />
+        </button>
+        <button type="button" className="tutorial-action quiet" onClick={() => saveTutorialPreference("dismissed")}>不用了</button>
       </>}>
-      <p>{!draft.trim() ? "在信纸上写下一个你想探索的问题。"
-        : chooseTutorialReasoning ? recommendedReasoning
-          ? "你可以修改信纸上的问题。打开「思考强度」，建议选择「高」。"
-          : "你可以修改信纸上的问题，再选择当前模型支持的思考强度。"
-          : canSend && !busy ? "你可以修改信纸上的问题。准备好后，点击发送。"
-            : "准备就绪后，用信纸上的发送按钮开始探索。"}</p>
+      <p>写下一个问题，看看别人的真实经历，再把这次探索留在地图上。</p>
+    </TutorialNote>
+    : tutorialSend && !opening && <TutorialNote placement="start" step={1} title="发出第一个问题" onClose={closeTutorial}>
+      <p>{!draft.trim()
+        ? "在信纸上写下你想弄明白的事，点击右下角红色按钮发出。"
+        : reasoningOptions && reasoningOptions.reasoningLevels.length > 1
+          ? recommendedReasoning
+            ? "我先替你填了一个例题，可以直接修改。右侧「思考强度」可按需调高（推荐「高」），准备好就点发送。"
+            : "我先替你填了一个例题，可以直接修改。也可以按需调整「思考强度」，准备好就点发送。"
+          : "我先替你填了一个例题，可以直接修改。准备好后，点击右下角发送按钮。"}</p>
     </TutorialNote>;
+
+  const canvasStepFailed = Boolean(!pending && !tutorialHasCards && (latest?.status === "error" || latest?.status === "stopped"));
+  const canvasStepPage = activeTutorialCanvas?.page === "map" && tutorialMapId ? "map" : "read";
+  const canvasTutorialNote = activeTutorialCanvas && (pending
+    ? <TutorialNote placement="canvas" step={2}
+      title={tutorialHasCards ? "画布正在陆续铺开" : canvasActivity || "Agent 正在探索"}
+      onClose={closeTutorial}>
+      <p>{tutorialHasCards
+        ? "部分内容已经放上来了，可以先浏览一下；在「探索对话」里也能看到 Agent 的实时思路。"
+        : "稍等片刻，结果会陆续铺在画布上；打开「探索对话」可以看到 Agent 是怎么搜索和思考的。"}</p>
+    </TutorialNote>
+    : canvasStepFailed
+      ? <TutorialNote placement="canvas" step={2} title="这次没能顺利铺开结果" onClose={closeTutorial}
+        actions={<button type="button" className="tutorial-action" onClick={() => beginTutorial(liveChat.turns[0]?.message)}>回到开始再试</button>}>
+        <p>可以在「探索对话」里看看原因或继续追问，也可以回到开始换个问法再试。</p>
+      </TutorialNote>
+      : canvasStepPage === "map"
+        ? <TutorialNote placement="canvas" step={2} page={{ current: 2, total: 2 }} pageKey="map"
+          title="接下来，去地图看看" onClose={closeTutorial}
+          actions={<>
+            <button type="button" className="tutorial-action" onClick={showTutorialMap}>
+              去地图看看<Icon name="arrow" size={15} className="arrow-nudge" />
+            </button>
+            <button type="button" className="tutorial-action quiet" onClick={() => setTutorial((current) =>
+              current === activeTutorialCanvas ? { ...current, page: "read" } : current)}>返回</button>
+          </>}>
+          <p>每次探索都会自动留在「地图」上，方便以后随时找回。点击「去地图看看」或顶部「地图」，看看刚才的问题落在了哪里。</p>
+        </TutorialNote>
+        : <TutorialNote placement="canvas" step={2} page={tutorialMapId ? { current: 1, total: 2 } : undefined} pageKey="read"
+          title={!tutorialHasCards ? "这一轮已经回复完毕" : canvasView === "detail" ? "慢慢读一读这段经历" : canvasView === "group" ? "挑一位当事人进去看看" : "画布已经铺好了"}
+          onClose={closeTutorial}
+          actions={tutorialMapId
+            ? <button type="button" className="tutorial-action" onClick={() => setTutorial((current) =>
+              current === activeTutorialCanvas ? { ...current, page: "map" } : current)}>好的</button>
+            : <button type="button" className="tutorial-action" onClick={() => beginTutorial()}>回到开始</button>}>
+          <p>{!tutorialHasCards
+            ? "可以在「探索对话」里读一读回复，或者继续补充条件追问。"
+            : canvasView === "detail"
+              ? "每篇背后都是真实的知乎分享，底部还能点开原链接。读完后随时可以返回画布。"
+              : canvasView === "group"
+                ? "悬停或长按明信片能先看摘要，点进去是完整故事。"
+                : tutorialHasGroups
+                  ? "先随便读一读：经历卡可以点进去看别人的故事，念头、问题和小实验能在卡片上直接互动，也能在「探索对话」继续追问。"
+                  : "先读一读画布上的卡片——可以直接在卡片上选方向或做实验，也能在「探索对话」里继续追问。"}</p>
+        </TutorialNote>);
 
   function restartDebug() {
     const message = lastDebugMessage.current || examples[0].draft;
@@ -959,7 +996,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           <WorkspaceTabs
             active={activeTab}
             startRef={startNav}
-            guideMap={Boolean(tutorialMapId && (activeTutorialCanvas?.cardRead || !tutorialHasCards))}
+            guideMap={Boolean(tutorialMapId && !pending && canvasStepPage === "map")}
             onSelect={(next) => { if (next === "start") showStart(); else showTutorialMap(); }}
             onTutorial={() => beginTutorial()} />
         </div>
@@ -1004,7 +1041,23 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             void refreshHistory();
           }}
           onOpen={openAtlasPlace} onTopic={startAtlasTopic}
-          tutorial={tutorial?.step === "map" ? { id: tutorial.id, onClose: closeTutorial, onRefresh: () => { void refreshHistory(); } } : undefined} />}
+          tutorial={tutorial?.step === "map" || tutorial?.step === "done"
+            ? {
+                id: tutorial.id,
+                done: tutorial.step === "done",
+                onInspect: () => {
+                  saveTutorialPreference("completed");
+                  setTutorial((current) => current?.step === "map" && current.id === tutorial.id
+                    ? { step: "done", id: tutorial.id } : current);
+                },
+                onComplete: () => {
+                  saveTutorialPreference("completed");
+                  closeTutorial();
+                },
+                onClose: closeTutorial,
+                onRefresh: () => { void refreshHistory(); },
+              }
+            : undefined} />}
         <main className="workbench-main" id="workbench-main" ref={workspaceMain} tabIndex={-1} hidden={atlasOpen} aria-busy={busy}>
           {inResearch && <div className="experience-pane">
             <ExperienceGallery key={playback.view ? "replay-" + playback.view.pass : "live"}
@@ -1014,24 +1067,20 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
               draftFallbacks={chat.canvasDrafts?.kinds}
               draftedTitles={chat.draftedTitles}
               snapshot={playback.view?.seekSnapshot} paused={playback.view?.status === "paused"}
-              activity={pending && latest?.status === "running"
-                ? draftActivity ?? experienceActivity(latest.entries, activeModel) : undefined}
+              activity={canvasActivity}
               finished={!atlasOpen && !pending && latest?.status === "done"}
               failed={latest?.status === "error" || latest?.status === "stopped"}
               canInteract={!readOnly && !busy && canSend}
               activeInteraction={playback.view ? playback.view.answer?.interactionId : activeInteraction}
               interactionError={playback.view ? "" : answerError} submitting={playback.view ? Boolean(playback.view.answer) : answerSubmitting}
               questionDraft={questionDraftFor} onQuestionDraft={updateQuestionDraft}
-              tutorial={activeTutorialCanvas ? { pending, cardRead: Boolean(activeTutorialCanvas.cardRead), onClose: closeTutorial,
-                onRead: () => setTutorial((current) => current === activeTutorialCanvas ? { ...activeTutorialCanvas, cardRead: true } : current),
-                onMap: tutorialMapId ? showTutorialMap : undefined,
-                onRetry: () => beginTutorial(liveChat.turns[0]?.message) }
-                : tutorial?.step === "done" && tutorial.id === chat.conversationId ? { done: true, onClose: closeTutorial } : undefined}
+              onViewChange={setCanvasView}
               onSubmit={submitCanvasAction} />
             {(liveChat.hasReplay || playback.view) && <ReplayControls
               session={playback.view && replay ? { player: replay, status: playback.view.status } : undefined}
               entryRef={replayToggle} playButtonRef={replayControl} loading={playback.loading} disabled={busy}
               error={playback.error} onOpen={() => { void playback.open(); }} onExit={() => playback.exit()} />}
+            {canvasTutorialNote}
           </div>}
           {inResearch && <aside className="conversation-rail" aria-label="已收起的侧栏"
             data-collapsed={sidebarOpen ? "true" : undefined}
@@ -1141,15 +1190,21 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
               window.requestAnimationFrame(() => conversationCollapse.current?.focus());
             }}
             onShowCurrentCanvas={showCurrentCanvas} onLogout={onLogout} onReconnect={onReconnect}
-            tutorialNote={tutorialNote}
-            onTutorialReasoning={chooseTutorialReasoning ? confirmTutorialReasoning : undefined}
-            tutorialTarget={chooseTutorialReasoning ? "reasoning" : tutorialSend && canSend && !busy && draft.trim() ? "send" : undefined} />
+            tutorialReasoning={Boolean(tutorialSend)}
+            tutorialHighlight={tutorialSend && !opening ? {
+              reasoning: Boolean(preferencesReady && !selectionLocked && !tutorialSend.reasoningTouched && reasoningOptions && reasoningOptions.reasoningLevels.length > 1),
+              send: Boolean(canSend && !busy && draft.trim()),
+              example: !draft.trim(),
+            } : undefined}
+            onTutorialReasoningInteract={tutorialSend ? () => setTutorial((current) =>
+              current?.step === "send" && !current.reasoningTouched ? { ...current, reasoningTouched: true } : current) : undefined} />
           </section>
           <section className="agent-status-panel" id="agent-status-panel" aria-labelledby="workspace-sidebar-heading" hidden={!agentStatusOpen}>
             <AgentStatus key={playback.view ? "replay-" + playback.view.pass : chat.conversationId} turns={chat.turns}
               modelUsage={modelUsage} />
           </section>
           </WorkspaceSidebar>
+          {!inResearch && !atlasOpen && startTutorialNote}
         </main>
         {historyOpen && <HistoryPanel items={historyView} activeId={historyConversationId} loading={historyLoading} error={atlasError || historyError}
           disabled={opening} readOnly={!connected} notice={[deletionNotice || (!connected ? "当前显示本机历史。可删除本机记录，联网后同步删除。" : ""), localError || cacheError].filter(Boolean).join(" ")}

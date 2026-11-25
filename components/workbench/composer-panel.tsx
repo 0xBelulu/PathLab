@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode, type RefObject } from "react";
+import { useState, type FormEvent, type RefObject } from "react";
 import type { ModelCatalog, ModelOptions, ModelSelection } from "@/lib/model-options";
 import { configuredSelection } from "@/lib/model-options";
 import { preferredForModel } from "@/lib/client/model-preferences";
@@ -16,7 +16,7 @@ export function ComposerPanel({
   sendBlockedReason, composerNotice, preferencesReady, zhihuReady, letterEntering, modelCatalog, model,
   reasoningOptions, reasoningLevel, invalidReasoning, selection, selectionLocked, draft, modelUsage,
   lastContext, inputRef, onDraftChange, onSubmit, onStop, onLetterSettled, onReconcile, onChangeSelection,
-  onOpenAgentStatus, onShowCurrentCanvas, onLogout, onReconnect, tutorialNote, tutorialTarget, onTutorialReasoning,
+  onOpenAgentStatus, onShowCurrentCanvas, onLogout, onReconnect, tutorialReasoning, tutorialHighlight, onTutorialReasoningInteract,
 }: {
   inResearch: boolean;
   atlasOpen: boolean;
@@ -60,9 +60,9 @@ export function ComposerPanel({
   onShowCurrentCanvas: () => void;
   onLogout: () => void;
   onReconnect: () => void;
-  tutorialNote?: ReactNode;
-  tutorialTarget?: "reasoning" | "send";
-  onTutorialReasoning?: () => void;
+  tutorialReasoning?: boolean;
+  tutorialHighlight?: { reasoning?: boolean; send?: boolean; example?: boolean };
+  onTutorialReasoningInteract?: () => void;
 }) {
   const [exampleIndex, setExampleIndex] = useState(0);
   return (
@@ -105,8 +105,12 @@ export function ComposerPanel({
                 if (next) onChangeSelection(preferredForModel(next));
               }} />
             {reasoningOptions && <ReasoningPicker key={reasoningOptions.id} options={reasoningOptions}
-              value={reasoningLevel} disabled={selectionLocked} tutorial={tutorialTarget === "reasoning"} onConfirm={onTutorialReasoning}
-              onChange={(level) => onChangeSelection({ modelId: reasoningOptions.id, reasoningLevel: level })} />}
+              value={reasoningLevel} disabled={selectionLocked} tutorial={tutorialReasoning}
+              tutorialHighlight={tutorialHighlight?.reasoning} onTutorialInteract={onTutorialReasoningInteract}
+              onChange={(level) => {
+                onTutorialReasoningInteract?.();
+                onChangeSelection({ modelId: reasoningOptions.id, reasoningLevel: level });
+              }} />}
             {model && !reasoningOptions && invalidReasoning && <button className="secondary" type="button" disabled={selectionLocked}
               onClick={() => onChangeSelection(configuredSelection(model))}>使用当前配置</button>}
           </div>}
@@ -114,7 +118,7 @@ export function ComposerPanel({
             disabled={visibleStopping || readOnly} aria-label={visibleStopping ? "正在停止" : "停止本轮"} title={visibleStopping ? "正在停止" : "停止本轮"}>
             <Icon name="stop" size={18} />
           </button> : <button className="primary send-button" type="submit" disabled={busy || !canSend || !draft.trim()} aria-label="发送消息"
-            data-tutorial-target={tutorialTarget === "send" || undefined}
+            data-tutorial-highlight={tutorialHighlight?.send ? "accent" : undefined}
             aria-describedby={sendBlockedReason ? "message-send-status" : undefined} title={sendBlockedReason || (!draft.trim() ? "请输入消息" : "发送消息")}>
             <Icon name="send" size={19} />
           </button>}
@@ -129,7 +133,6 @@ export function ComposerPanel({
         </button>}
         {!readOnly && draft.length > 1600 && <span className="count">{draft.length} / 2000</span>}
       </div>}
-      {tutorialNote}
       {composerNotice && <div className="composer-status">
         <p id="message-send-status" role="status">{composerNotice}</p>
         {(!connected || connectionError) && (sessionExpired
@@ -137,7 +140,7 @@ export function ComposerPanel({
           : <button className="secondary" type="button" disabled={checkingConnection} onClick={onReconnect}>{checkingConnection ? "正在连接…" : "重新连接"}</button>)}
       </div>}
       {!inResearch && !opening && <>
-        <div className="example-bar">
+        <div className="example-bar" data-tutorial-highlight={tutorialHighlight?.example ? "sage" : undefined}>
           <button className="example-button" type="button"
             onClick={() => { onDraftChange(examples[exampleIndex].draft); inputRef.current?.focus(); }}>
             <span className="example-label">试试一个例子</span>

@@ -66,13 +66,14 @@ export function ModelPicker({ models, value, disabled, onChange }: {
   </div>;
 }
 
-export function ReasoningPicker({ options, value, disabled, tutorial, onChange, onConfirm }: {
+export function ReasoningPicker({ options, value, disabled, tutorial, tutorialHighlight, onTutorialInteract, onChange }: {
   options: ModelOptions;
   value: string | null;
   disabled: boolean;
   tutorial?: boolean;
+  tutorialHighlight?: boolean;
+  onTutorialInteract?: () => void;
   onChange: (value: string) => void;
-  onConfirm?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [dragRatio, setDragRatio] = useState<number>();
@@ -127,8 +128,12 @@ export function ReasoningPicker({ options, value, disabled, tutorial, onChange, 
       trigger.current?.focus();
       setOpen(false);
     }}>
-      <button type="button" ref={trigger} className="reasoning-trigger" aria-expanded={open} data-tutorial-target={tutorial || undefined}
-        aria-controls="reasoning-popover" disabled={disabled} onClick={() => setOpen((current) => !current)}>
+      <button type="button" ref={trigger} className="reasoning-trigger" aria-expanded={open}
+        data-tutorial-highlight={tutorialHighlight && !open ? "sage" : undefined}
+        aria-controls="reasoning-popover" disabled={disabled} onClick={() => {
+          onTutorialInteract?.();
+          setOpen((current) => !current);
+        }}>
         <span>思考强度</span><strong>{label}</strong><Icon name="chevron" size={12} />
       </button>
       <div id="reasoning-popover" className="reasoning-popover" hidden={!open || disabled}>
@@ -158,11 +163,7 @@ export function ReasoningPicker({ options, value, disabled, tutorial, onChange, 
               preview(ratioAt(event.clientX));
             }
           }}
-          onPointerUp={(event) => {
-            if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-            release(event);
-            onConfirm?.();
-          }} onPointerCancel={release}
+          onPointerUp={release} onPointerCancel={release}
           onKeyDown={(event) => {
             const next = event.key === "Home" ? 0 : event.key === "End" ? levels.length - 1
               : event.key === "ArrowRight" || event.key === "ArrowUp" ? Math.min(levels.length - 1, index + 1)
@@ -170,10 +171,7 @@ export function ReasoningPicker({ options, value, disabled, tutorial, onChange, 
             if (next === undefined) return;
             event.preventDefault();
             const level = levels[next];
-            if (level) {
-              onChange(level.id);
-              onConfirm?.();
-            }
+            if (level) onChange(level.id);
           }}>
           <div className="reasoning-track" aria-hidden="true">
             <span className="reasoning-track-fill" style={{ width: `${ratio * 100}%` }} />
