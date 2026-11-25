@@ -38,7 +38,6 @@ export default function Hero() {
     <section className={`${chapter.chapter} ${motion.scene}`} id="intro" data-pl-stage="hero" aria-labelledby="pathlab-hero-title">
       <div className={`${chapter.rail} ${chapter.body} ${styles.hero} ${motion.stage}`}>
         <div className={motion.opening} aria-hidden="true">
-          <span className={motion.openingLabel}>路径实验室 · FIELD ATLAS</span>
           <span className={motion.openingTitle}><span>{title[0]}</span><span>{title[1]}</span></span>
           <span className={motion.openingDescription}>{intro}</span>
         </div>

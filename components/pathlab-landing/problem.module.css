@@ -45,7 +45,7 @@
 .drawing { min-width: 0; }
 .sketch {
   position: relative;
-  aspect-ratio: 540 / 260;
+  aspect-ratio: 540 / 265;
   isolation: isolate;
   color: var(--pl-sage);
 }
@@ -55,8 +55,8 @@
   position: absolute;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: clamp(6px, .9vw, 9px) clamp(9px, 1.2vw, 12px);
+  gap: 6px;
+  padding: clamp(5px, .85vw, 8px) clamp(8px, 1.15vw, 11px);
   border-radius: 3px;
   background: #fffdf8;
   color: #263228;
@@ -64,35 +64,47 @@
   box-shadow:
     1px 3px 0 -1px #d7d0be66,
     0 10px 18px -14px rgb(46 42 30 / .24);
-  font-size: clamp(10.5px, 1.05vw, 13px);
+  font-size: clamp(10px, .98vw, 12.5px);
   font-weight: 550;
   white-space: nowrap;
 }
 .leafDot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   flex: none;
-  background: #4a6b4e;
+  background: var(--pl-rust);
 }
-.leafOne { left: 2%; top: 12%; rotate: -4deg; }
-.leafTwo { left: 0%; top: 43%; rotate: 2.5deg; background: #edf2e5; }
-.leafTwo .leafDot { background: #4a6f75; }
-.leafThree { left: 2%; top: 71%; rotate: -2.5deg; background: #fcf0e1; }
-.leafThree .leafDot { background: var(--pl-rust); }
+.leafKind {
+  font-style: normal;
+  font-size: .84em;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 2px;
+  background: #f5ebe4;
+  color: var(--pl-rust-soft);
+}
+.leafOne { left: 1%; top: 10%; rotate: -3deg; z-index: 3; }
+.leafTwo { left: 3%; top: 41%; rotate: 2deg; background: #edf2e5; z-index: 2; }
+.leafTwo .leafDot { background: #4a6b4e; }
+.leafTwo .leafKind { background: #e0ead9; color: #3d5841; }
+.leafThree { left: 2%; top: 70%; rotate: -1.8deg; background: #fcf0e1; z-index: 1; }
+.leafThree .leafDot { background: #9c722c; }
+.leafThree .leafKind { background: #f2e2ca; color: #7e5a21; }
 
-.shared, .branch {
+.shared, .branch, .branchNorthLabel {
   position: absolute;
   padding: 2px 8px;
   border-radius: 2px;
-  font-size: clamp(.8rem, 1.05vw, .95rem);
+  font-size: clamp(.78rem, 1vw, .9rem);
   font-weight: 550;
   white-space: nowrap;
-  background: rgb(245 239 228 / .94);
+  background: rgb(245 239 228 / .95);
   border: 1px solid #d5cebe;
 }
-.shared { left: 50%; top: 61%; translate: -50% 0; color: var(--pl-ink); }
-.branch { right: 4%; top: 39%; color: var(--pl-rust-soft); border-color: rgb(179 34 42 / .28); }
+.shared { left: 54.5%; top: 61%; translate: -50% 0; color: var(--pl-ink); }
+.branchNorthLabel { right: 5%; top: 30%; color: #3c5840; border-color: rgb(74 107 78 / .3); }
+.branch { right: 4%; top: 58%; color: var(--pl-rust-soft); border-color: rgb(179 34 42 / .28); }
 
 .drawing figcaption {
   margin-top: 8px;
@@ -115,6 +127,7 @@
   .spread[data-motion="armed"] .leaf,
   .spread[data-motion="armed"] .nodeGroup,
   .spread[data-motion="armed"] .shared,
+  .spread[data-motion="armed"] .branchNorthLabel,
   .spread[data-motion="armed"] .branch {
     opacity: 0;
     transform: translateY(8px);
@@ -134,6 +147,7 @@
   .spread[data-motion="entered"] .branchPath {
     animation: problem-draw 820ms var(--pl-enter-ease) 680ms both;
   }
+  .spread[data-motion="entered"] .branchNorthLabel,
   .spread[data-motion="entered"] .branch {
     animation: problem-rise 460ms var(--pl-enter-ease) 1040ms both;
   }
@@ -152,7 +166,8 @@
   .head h2 { font-size: clamp(1.6rem, 7.6cqi, 2.65rem); }
   .reading { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .drawing { width: min(100%, 480px); justify-self: center; }
-  .leaf { padding: 4px 7px; font-size: 10px; gap: 5px; }
+  .leaf { padding: 3px 6px; font-size: 9.5px; gap: 4px; }
   .leafDot { width: 5px; height: 5px; }
-  .shared, .branch { font-size: 11px; padding: 1px 6px; }
+  .leafKind { display: none; }
+  .shared, .branch, .branchNorthLabel { font-size: 10.5px; padding: 1px 5px; }
 }

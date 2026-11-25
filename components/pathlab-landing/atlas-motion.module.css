@@ -13,18 +13,13 @@
   }
   .opening {
     position: absolute;
-    inset: clamp(66px, 8.2svh, 92px) var(--pl-gutter) auto;
+    inset: clamp(92px, 12.2svh, 130px) var(--pl-gutter) auto;
     display: grid;
     justify-items: center;
     gap: clamp(8px, 1.4svh, 14px);
     text-align: center;
     pointer-events: none;
     z-index: 2;
-  }
-  .openingLabel {
-    color: var(--pl-rust);
-    font: 600 clamp(.88rem, 1.15vw, 1.02rem)/1.4 var(--pl-sans);
-    letter-spacing: .16em;
   }
   .openingTitle {
     display: flex;
@@ -46,9 +41,9 @@
     z-index: 1;
     inset-block-start: 50%;
     inset-inline-start: 50%;
-    width: min(65cqw, calc((max(100svh, 380px) - 265px) * 1.51), 810px);
+    width: min(64cqw, calc((max(100svh, 380px) - 275px) * 1.51), 790px);
     margin: 0;
-    transform: translate3d(-50%, calc(-50% + 10svh), 0);
+    transform: translate3d(-50%, calc(-50% + 12svh), 0);
   }
   .mapCanvas {
     transform-origin: center bottom;
@@ -121,8 +116,8 @@
   26%, 100% { opacity: 0; transform: translateY(8px); }
 }
 @keyframes atlas-move {
-  0%, 6% { transform: translate3d(-50%, calc(-50% + 10svh), 0); }
-  52% { transform: translate3d(calc(-50% + 16cqw), calc(-50% + 1.5svh), 0); }
+  0%, 6% { transform: translate3d(-50%, calc(-50% + 12svh), 0); }
+  52% { transform: translate3d(calc(-50% + 16cqw), calc(-50% + 2svh), 0); }
   87%, 100% { transform: translate3d(calc(-50% + 22cqw), calc(-50% - 2.5svh), 0); }
 }
 @keyframes atlas-scale {
