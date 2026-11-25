@@ -47,21 +47,20 @@ function AtlasFinish() {
         <i className={s.primaryMarker} />
         <span>{chosen}</span>
       </span>
-      <span className={s.mapFoot} aria-hidden="true">探索记录 · 示意</span>
+      <span className={s.mapFoot} aria-hidden="true">探索地图 · ARCHIVE</span>
     </div>
   );
 }
 
 export default function Journey() {
   return (
-    <div className={`${chapter.seamFade} ${s.wash}`} data-pl-stage="journey">
+    <div className={s.wash} data-pl-stage="journey">
       <div className={s.journey}>
         <section id="questions" className={`${s.chapter} ${s.askChapter}`} aria-labelledby="questions-title">
           <div className={s.copy}>
             <p className={s.eyebrow}>从一个问题开始</p>
             <h2 id="questions-title">什么都可以问。<br />没想清楚也可以。</h2>
-            <p>不用先想好关键词，也不用把心事说成一个标准问题。先写下那个让你反复停住的念头。</p>
-            <p className={s.aside}>有时，你在找的不是一个答案，而是另一种问法。</p>
+            <p>不用先想好关键词。写下那个让你反复停住的念头。</p>
           </div>
         </section>
 
@@ -83,8 +82,7 @@ export default function Journey() {
           <div className={s.copy}>
             <p className={s.eyebrow}>和小山一起探索</p>
             <h2 id="pathlab-demo-title">不是等一个答案。<br />是把问题摊开看。</h2>
-            <p>小山会去知乎找带出处的亲历。遇到会改变方向的条件，它可以停下来问你；有些想法，还能做成一个小实验。</p>
-            <p className={s.aside}>不同的经历和新问题，都留在同一张画布上。不急着得出结论，先看看自己还有哪些走法。</p>
+            <p>小山去知乎找带出处的亲历，停下来问你关键条件，也能一起搭个小实验——线索全都留在画布上。</p>
           </div>
         </section>
 
@@ -98,8 +96,8 @@ export default function Journey() {
             <p className={s.eyebrow}>下一站，由你选</p>
             <h2 id="continue-title">这一轮结束了，<br />探索还没结束。</h2>
             <dl className={s.resume}>
-              <div><dt>回到探索地图</dt><dd>每张画布都是地图上的一站。哪天想回来，点开那个地点就能接着看。</dd></div>
-              <div><dt>在画布上继续</dt><dd>小山提出下一步时，可以点「好，继续」，也可以写下自己的想法，在同一张画布上接着走。</dd></div>
+              <div><dt>回到探索地图</dt><dd>每张画布都是地图上的一站，点开就能接着看。</dd></div>
+              <div><dt>在画布上继续</dt><dd>点「好，继续」，或写下自己的想法，在同一张画布上接着走。</dd></div>
             </dl>
           </div>
         </section>

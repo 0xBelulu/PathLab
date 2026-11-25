@@ -69,7 +69,7 @@ export default function ScrollChoreography() {
       if (!root || started) return;
       scenes = Array.from(root.querySelectorAll<HTMLElement>('[data-pl-stage]'), element => ({
         element, hero: element.dataset.plStage === 'hero',
-        pinned: element.dataset.plStage === 'hero' || element.dataset.plStage === 'zhihu' || element.dataset.plStage === 'meet' || element.dataset.plStage === 'journey', value: 0, target: 0,
+        pinned: element.dataset.plStage === 'hero' || element.dataset.plStage === 'zhihu' || element.dataset.plStage === 'problem' || element.dataset.plStage === 'meet' || element.dataset.plStage === 'journey', value: 0, target: 0,
       }));
       immediate = dirty = true;
       tick(performance.now());

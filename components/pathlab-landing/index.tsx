@@ -1,3 +1,4 @@
+import { landingSerifCn } from '@/app/fonts';
 import chapter from './chapter.module.css';
 import ScrollChoreography from './scroll-choreography';
 import './scroll-choreography.css';
@@ -25,7 +26,7 @@ export default function PathLabLanding({
   mascotSrc = '/pathlab/closing-kanshan.webp',
 }: PathLabLandingProps) {
   return (
-    <div className={styles.landing} id="top" data-pathlab>
+    <div className={`${styles.landing} ${landingSerifCn.variable}`} id="top" data-pathlab>
       <a href="#landing-main" className={styles.skip}>跳到内容</a>
       <ScrollChoreography />
       <LandingPointer />
@@ -36,13 +37,13 @@ export default function PathLabLanding({
         <Problem />
         <MeetKanshan />
         <Journey />
-        <section className={`${chapter.chapter} ${chapter.seamFade} ${styles.closing}`} id="closing" data-pl-stage="closing" aria-labelledby="closing-title">
+        <section className={`${chapter.chapter} ${styles.closing}`} id="closing" data-pl-stage="closing" aria-labelledby="closing-title">
           <div className={`${chapter.rail} ${chapter.body} ${styles.closingInner}`}>
             <div className={styles.closingText}>
               <p className={styles.eyebrow}><span /> 地图之外</p>
               <h2 id="closing-title">下一个问题，<br />可以是你的。</h2>
               <p>不用先想清楚。带一个放不下的念头来，就可以出发。</p>
-              <p className={styles.closingNote}>当两段经历说的是相反的事，不用急着选边。看看他们的处境哪里不同，那里可能就有新的走法。</p>
+              <blockquote className={styles.closingNote}>当两段经历说的是相反的事，不用急着选边。看看他们的处境哪里不同，那里可能就有新的走法。</blockquote>
               <a href={workspaceHref ?? '#demo'} className={styles.closingAction}>
                 <span>{workspaceHref ? '进入 PathLab' : '看看探索画布'}</span>
                 <ArrowIcon size={15} className={styles.arrowNudge} />

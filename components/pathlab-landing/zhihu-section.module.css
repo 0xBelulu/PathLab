@@ -1,7 +1,12 @@
 .zhihu {
-  --pl-seam-from: #f6f3ec;
   color: var(--pl-ink);
-  background: var(--pl-sage-wash);
+  background-color: var(--pl-sage-wash);
+  background-image:
+    radial-gradient(85% 65% at 80% 15%, rgb(255 253 247 / .34), transparent 68%),
+    url('/pathlab/paper-tooth.webp');
+  background-size: auto, 360px 360px;
+  background-blend-mode: normal, multiply;
+  border-top: 1px solid #d1d6c4;
 }
 .plate {
   display: grid;
@@ -55,9 +60,10 @@
 .paper {
   --paper-ink: #2b382d;
   padding: clamp(14px, 1.65vw, 22px) clamp(16px, 1.9vw, 26px);
-  background:
-    var(--paper-fiber) 0 0 / 340px 340px,
-    #fcf9f1;
+  background-color: #fcf9f1;
+  background-image: url('/pathlab/paper-tooth.webp');
+  background-size: 340px 340px;
+  background-blend-mode: multiply;
   color: var(--paper-ink);
   box-shadow:
     1px 3px 0 -1px #d1cab980,
@@ -123,7 +129,7 @@
 }
 .copy h2 span { display: block; color: var(--pl-sage); }
 
-@media (min-width: 1120px) and (min-height: 740px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+@media (min-width: 1080px) and (min-height: 640px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   :global([data-pathlab][data-scroll-motion="on"]) .zhihu.zhihu {
     display: block;
     min-block-size: calc(100svh + clamp(450px, 63svh, 695px));

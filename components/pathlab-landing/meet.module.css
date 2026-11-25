@@ -1,9 +1,14 @@
 .meet {
-  --pl-seam-from: #f5efe4;
-  --meet-wash: #ebeede;
-  --meet-green: #2c4330;
-  background: var(--meet-wash);
+  --meet-wash: #e5eadb;
+  --meet-green: #263b2b;
+  background-color: var(--meet-wash);
+  background-image:
+    radial-gradient(85% 60% at 25% 25%, rgb(255 253 247 / .34), transparent 68%),
+    url('/pathlab/paper-tooth.webp');
+  background-size: auto, 360px 360px;
+  background-blend-mode: normal, multiply;
   overflow: clip;
+  border-bottom: 1px solid #d1d6c4;
 }
 .spread { max-width: 1310px; }
 .entrance {
@@ -28,12 +33,12 @@
 }
 .copy h2 span {
   display: block;
-  margin-top: .04em;
-  font-family: var(--pl-serif);
-  font-weight: 400;
-  font-style: italic;
-  font-size: 1.08em;
-  letter-spacing: -.025em;
+  margin-top: .06em;
+  font-family: var(--pl-serif-cn);
+  font-weight: 600;
+  font-style: normal;
+  font-size: 1.02em;
+  letter-spacing: -.02em;
   color: var(--pl-ink);
 }
 .copy p:not(.label) {
@@ -47,7 +52,7 @@
 .figure { width: 100%; max-width: 570px; justify-self: center; }
 .spot { position: relative; aspect-ratio: 500 / 380; }
 .canvas, .floor, .connector { display: block; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.mascot { position: absolute; inset-inline-start: 1%; inset-block-end: 2.5%; width: 61%; }
+.mascot { position: absolute; inset-inline-start: 4%; inset-block-end: 4%; width: 52%; }
 .mascot img { width: 100%; height: auto; display: block; }
 .artNote {
   margin-top: 6px;
@@ -66,7 +71,7 @@
 .mapActor { position: absolute; inset: 0; pointer-events: none; }
 .mapName, .mascotName { display: none; }
 
-@media (min-width: 1000px) and (min-height: 680px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+@media (min-width: 1000px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   :global([data-pathlab][data-scroll-motion="on"]) .meet.meet {
     display: block;
     min-block-size: calc(100svh + clamp(270px, 44svh, 430px));
@@ -80,8 +85,7 @@
     --beat: var(--pl-scene-p, 1);
     --approach: clamp(0, calc((var(--beat) - .035) * 1.49), 1);
     --labels-out: clamp(0, calc((var(--beat) - .46) * 7), 1);
-    --heading-in: clamp(0, calc((var(--beat) - .53) * 6.2), 1);
-    --copy-in: clamp(0, calc((var(--beat) - .69) * 6), 1);
+    --connector-in: clamp(0, calc((var(--beat) - .45) * 5.5), 1);
   }
   :global([data-pathlab][data-scroll-motion="on"]) .mascot {
     translate: calc((1 - var(--approach)) * clamp(-220px, -17vw, -150px)) 0;
@@ -102,20 +106,12 @@
   :global([data-pathlab][data-scroll-motion="on"]) .mapName {
     top: 61%;
     left: 71%;
-    font-family: var(--pl-serif);
-    font-style: italic;
+    font-family: var(--pl-serif-cn);
+    font-weight: 600;
+    font-style: normal;
   }
   :global([data-pathlab][data-scroll-motion="on"]) .mascotName { bottom: -9px; left: 50%; }
-  :global([data-pathlab][data-scroll-motion="on"]) .label,
-  :global([data-pathlab][data-scroll-motion="on"]) .copy h2 {
-    opacity: var(--heading-in);
-    translate: 0 calc((1 - var(--heading-in)) * 14px);
-  }
-  :global([data-pathlab][data-scroll-motion="on"]) :is(.copy p:not(.label), .artNote) {
-    opacity: var(--copy-in);
-    translate: 0 calc((1 - var(--copy-in)) * 8px);
-  }
-  :global([data-pathlab][data-scroll-motion="on"]) .connector { opacity: var(--heading-in); }
+  :global([data-pathlab][data-scroll-motion="on"]) .connector { opacity: var(--connector-in); }
 }
 
 @media (hover: hover) and (pointer: fine) {

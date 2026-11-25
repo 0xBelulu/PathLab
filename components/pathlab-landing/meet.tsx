@@ -3,14 +3,13 @@ import styles from './meet.module.css';
 
 export default function MeetKanshan() {
   return (
-    <section className={`${chapter.chapter} ${chapter.seamFade} ${styles.meet}`} id="meet" data-pl-stage="meet" aria-labelledby="meet-title">
+    <section className={`${chapter.chapter} ${styles.meet}`} id="meet" data-pl-stage="meet" aria-labelledby="meet-title">
       <div className={`${chapter.rail} ${chapter.body} ${styles.spread}`} data-depth-field>
         <div className={styles.entrance}>
           <div className={styles.copy}>
-            <p className={styles.label}>所以，我们…</p>
+            <p className={styles.label}>搭档与画布</p>
             <h2 id="meet-title">带来小山与 <span lang="en">PathLab</span></h2>
-            <p>小山是陪你找线索的 AI 搭档。<span lang="en">PathLab</span> 是你们一起探索的画布。</p>
-            <p className={styles.detail}>知乎上的亲历、你想到的新问题、想试一试的事，都能摊在同一张画布上。想换个方向，就从手边的线索接着走。</p>
+            <p>小山陪你找线索，<span lang="en">PathLab</span> 把亲历、新问题和想试的事摊在同一张画布上。</p>
           </div>
           <figure className={styles.figure}>
             <div className={styles.spot}>
@@ -51,7 +50,7 @@ export default function MeetKanshan() {
                 <span className={styles.mascotName} aria-hidden="true">小山</span>
               </div>
             </div>
-            <figcaption className={styles.artNote}>一条线索，可以接出不止一条路。</figcaption>
+            <figcaption className={styles.artNote}>一张画布，装得下不止一种可能。</figcaption>
           </figure>
         </div>
       </div>

@@ -106,7 +106,7 @@
   background: #e6ead7;
   color: #364c3a;
   box-shadow:
-    0 3px 0 -1px #f6f3ec,
+    0 3px 0 -1px var(--pl-paper),
     0 4px 0 -1px #b5b9a3,
     0 22px 42px -28px rgb(42 54 39 / .42);
 }

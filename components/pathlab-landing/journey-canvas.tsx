@@ -17,12 +17,41 @@ const stories = [
   },
   {
     key: 'blue',
-    avatar: '/avatars/line-neutral.svg',
+    avatar: 'neutral',
     name: '阿隅',
     role: '自由接案第 3 年',
     tags: ['节奏可控', '独处成本'],
   },
 ] as const;
+
+function StoryPortrait({ avatar, className }: { avatar: string; className: string }) {
+  if (avatar === 'neutral') {
+    return (
+      <svg
+        viewBox="0 0 128 128"
+        width={44}
+        height={44}
+        fill="none"
+        stroke="#40563e"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={className}
+        aria-hidden="true"
+      >
+        <path d="M42 43c-2-12 7-23 21-23 13 0 23 9 23 22M43 39c6 0 13-4 17-10 3 7 10 11 22 13" />
+        <path d="M43 43c-7-4-9 8-1 11 2 14 10 23 22 23 11 0 19-9 21-23 7-4 5-14-1-11M43 44v8m41-9v9" />
+        <path d="M57 76c1 9-2 14-11 17-9 3-15 8-18 13m43-30c-1 9 2 14 11 17 9 3 15 8 18 13M63 49l-1 8h3m-8 7c4 3 9 3 13-1" />
+        <circle cx="54" cy="48" r="1.4" fill="#40563e" stroke="none" />
+        <circle cx="73" cy="48" r="1.4" fill="#40563e" stroke="none" />
+      </svg>
+    );
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={avatar} alt="" className={className} width={44} height={44} aria-hidden="true" />
+  );
+}
 
 export default function JourneyCanvas({ question }: { question: string }) {
   return (
@@ -42,7 +71,6 @@ export default function JourneyCanvas({ question }: { question: string }) {
               </svg>
               任务回放
             </span>
-            <span className={s.preview}>示意</span>
           </div>
         </header>
         <div className={s.body}>
@@ -63,8 +91,7 @@ export default function JourneyCanvas({ question }: { question: string }) {
             {stories.map((story) => (
               <li className={`${s.tile} ${s[story.key]}`} key={story.key}>
                 <div className={s.tileHead}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={story.avatar} alt="" className={s.portrait} width={44} height={44} aria-hidden="true" />
+                  <StoryPortrait avatar={story.avatar} className={s.portrait} />
                   <div className={s.tileIdentity}>
                     <strong>{story.name}</strong>
                     <span>{story.role}</span>
@@ -78,7 +105,6 @@ export default function JourneyCanvas({ question }: { question: string }) {
           </ol>
         </div>
       </div>
-      <figcaption className={s.caption}>演示卡片，非实际检索结果。</figcaption>
     </figure>
   );
 }

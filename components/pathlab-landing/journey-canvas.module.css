@@ -11,10 +11,12 @@
   overflow: hidden;
   border: 1px solid #cdc6b6;
   border-radius: 5px;
-  background:
-    radial-gradient(120% 80% at 50% 0%, rgb(255 253 246 / .6), transparent 60%),
-    var(--paper-fiber) 0 0 / 420px 420px,
-    #f6f2e8;
+  background-color: #f6f2e8;
+  background-image:
+    radial-gradient(120% 80% at 50% 0%, rgb(255 253 246 / .55), transparent 60%),
+    url('/pathlab/paper-tooth.webp');
+  background-size: auto, 340px 340px;
+  background-blend-mode: normal, multiply;
   box-shadow:
     1px 3px 0 -1px #d4ccb980,
     0 22px 44px -30px rgb(36 50 38 / .48);
@@ -56,9 +58,10 @@
   padding: clamp(12px, 2.6cqw, 18px);
   border: 1px solid #dcd0b8;
   border-radius: 3px;
-  background:
-    var(--paper-fiber) 0 0 / 320px 320px,
-    #fbf1df;
+  background-color: #fbf1df;
+  background-image: url('/pathlab/paper-tooth.webp');
+  background-size: 300px 300px;
+  background-blend-mode: multiply;
   color: #3f352a;
   box-shadow: 1px 2px 0 -1px #d3c6af80, 0 8px 18px -14px rgb(78 67 59 / .38);
   margin-bottom: clamp(14px, 3cqw, 20px);

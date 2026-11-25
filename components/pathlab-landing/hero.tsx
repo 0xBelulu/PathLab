@@ -11,7 +11,7 @@ const starts = [
 ] as const;
 
 const title = ['让一个问题，', '长出更多可能。'] as const;
-const intro = '带一个还没想清的问题来。从知乎上的亲历出发，往你想去的方向探索。';
+const intro = '带一个还没想清的问题来，从知乎的真实亲历出发。';
 
 function TopoMap() {
   return (
@@ -27,7 +27,7 @@ function TopoMap() {
         ))}
       </div>
       <figcaption className={`${styles.caption} ${motion.mapCaption}`}>
-        <span><i aria-hidden="true" /> 探索起点示意</span>
+        <span><i aria-hidden="true" /> 探索起点</span>
         <span className={styles.mapIndex}>每个标记，都是一个问题。</span>
       </figcaption>
     </figure>
@@ -56,7 +56,7 @@ export default function Hero({ workspaceHref }: { workspaceHref?: string }) {
             <div className={styles.eyebrow}><span />路径实验室</div>
             <h1 id="pathlab-hero-title" className={styles.title}><span>{title[0]}</span><span>{title[1]}</span></h1>
             <p className={styles.intro}>{intro}</p>
-            <p className={styles.marginNote}>别急着找一个答案。先看看还有哪些走法。</p>
+            <p className={styles.marginNote}>先不急着找答案。</p>
             <a className={styles.enter} href={entryHref} data-hero-entry>
               <span>{entryLabel}</span>
               <ArrowIcon size={15} className={styles.arrowNudge} />

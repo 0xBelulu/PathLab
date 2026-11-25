@@ -19,6 +19,15 @@
   transition: opacity 220ms var(--pl-lift-ease);
 }
 
+[data-paper="dark"] > [data-paper-sheen] {
+  z-index: 0;
+  background: radial-gradient(
+    circle 210px at calc(var(--pl-sx, .5) * 100%) calc(var(--pl-sy, .5) * 100%),
+    rgb(228 240 220 / .09),
+    transparent 72%
+  );
+}
+
 @media (hover: hover) and (pointer: fine) {
   [data-pathlab][data-desk-pointer="on"] [data-paper]:hover > [data-paper-sheen] {
     opacity: 1;

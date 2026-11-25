@@ -72,7 +72,7 @@ export default function JourneyWork({ question }: { question: string }) {
           <div className={styles.log}>
             <div className={styles.logHead}>
               <b>探索过程</b>
-              <span>界面示意</span>
+              <span>实时记录</span>
             </div>
             <ol className={styles.stepList}>
               {steps.map(({ icon, label, detail }) => (

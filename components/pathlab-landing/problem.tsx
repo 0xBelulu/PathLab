@@ -1,5 +1,4 @@
 import chapter from './chapter.module.css';
-import { MotionScene } from './motion-scene';
 import styles from './problem.module.css';
 
 const painPoints = [
@@ -10,10 +9,15 @@ const painPoints = [
 
 export default function Problem() {
   return (
-    <section className={`${chapter.chapter} ${chapter.seamFade} ${styles.problem}`} id="problem" aria-labelledby="problem-title">
-      <MotionScene className={`${chapter.rail} ${chapter.body} ${styles.spread}`}>
+    <section
+      className={`${chapter.chapter} ${styles.problem}`}
+      id="problem"
+      data-pl-stage="problem"
+      aria-labelledby="problem-title"
+    >
+      <div className={`${chapter.rail} ${chapter.body} ${styles.spread}`} data-depth-field>
         <header className={styles.head}>
-          <p className={styles.label}>然而…</p>
+          <p className={styles.label}>问答流里</p>
           <h2 id="problem-title">
             刷完几十个回答，<br />
             <span className={styles.phrase}>还是不知道</span><span className={styles.phrase}>自己从哪一步开始。</span>
@@ -23,19 +27,51 @@ export default function Problem() {
         <div className={styles.reading}>
           <div className={styles.copy}>
             <p>问答流按热度排序，不按你的处境排序。</p>
-            <p className={styles.turn}>需要的不是再多刷几条，而是把线索摊在桌面上。</p>
           </div>
-          <ul className={styles.cards} aria-label="知乎问答流中的常见卡点">
-            {painPoints.map(({ id, className, label }) => (
-              <li key={id} className={`${styles.card} ${className}`} data-paper>
-                <span data-paper-sheen aria-hidden="true" />
-                <span className={styles.cardDot} aria-hidden="true" />
-                <span className={styles.cardText}>{label}</span>
-              </li>
-            ))}
-          </ul>
+
+          <div className={styles.stage}>
+            <ul className={styles.cards} aria-label="知乎问答流中的常见卡点">
+              {painPoints.map(({ id, className, label }) => (
+                <li key={id} className={`${styles.card} ${className}`} data-paper="dark">
+                  <span data-paper-sheen aria-hidden="true" />
+                  <span className={styles.cardDot} aria-hidden="true" />
+                  <span className={styles.cardText}>{label}</span>
+                </li>
+              ))}
+            </ul>
+
+            <figure className={styles.puzzledStage} aria-hidden="true">
+              <div className={styles.medallion}>
+                <svg
+                  className={styles.haloLines}
+                  viewBox="0 0 360 360"
+                  fill="none"
+                  data-depth-layer="translate"
+                >
+                  <circle cx="180" cy="186" r="144" stroke="#9bb89b" strokeOpacity=".28" strokeDasharray="3 7" />
+                  <circle cx="180" cy="186" r="168" stroke="#d4a964" strokeOpacity=".16" strokeWidth=".8" />
+                </svg>
+
+                <div className={styles.disc} />
+
+                <div className={styles.portraitWrap} data-depth-layer="transform">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/pathlab/motion/person-puzzled.webp"
+                    alt=""
+                    width={680}
+                    height={680}
+                    loading="lazy"
+                    decoding="async"
+                    className={styles.portrait}
+                  />
+                </div>
+              </div>
+              <figcaption className={styles.puzzledNote}>越刷，越拿不准哪一条适合自己。</figcaption>
+            </figure>
+          </div>
         </div>
-      </MotionScene>
+      </div>
     </section>
   );
 }

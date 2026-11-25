@@ -27,13 +27,12 @@ const experiences = [
 
 export default function ZhihuSection() {
   return (
-    <section id="zhihu" data-pl-stage="zhihu" className={`${chapter.chapter} ${chapter.seamFade} ${styles.zhihu}`} aria-labelledby="zhihu-title">
+    <section id="zhihu" data-pl-stage="zhihu" className={`${chapter.chapter} ${styles.zhihu}`} aria-labelledby="zhihu-title">
       <div className={`${chapter.rail} ${chapter.body} ${styles.plate}`} data-depth-field>
         <header className={styles.copy}>
           <p className={styles.eyebrow}><span />真实经历库</p>
           <h2 id="zhihu-title">知乎，<span>是一枚人间探针。</span></h2>
-          <p>有人把亲身走过的路写在知乎上。带着你的问题，就能在人群里找到这些经历。</p>
-          <p className={styles.detail}>有人记下自己怎么选，也有人隔了几年才回头讲，那一步为什么想错了。真正有参考价值的，往往是他们当时的处境。</p>
+          <p>有人把亲身走过的路写在知乎上。带着你的问题，在人群里找到写下亲历的人——和他们当时的处境。</p>
         </header>
         <figure className={styles.stage}>
           <div className={styles.composition}>
@@ -72,7 +71,7 @@ export default function ZhihuSection() {
               ))}
             </div>
           </div>
-          <figcaption className={styles.artNote}>经历片段为虚构示意。</figcaption>
+          <figcaption className={styles.artNote}>人群中的经历片段</figcaption>
         </figure>
       </div>
     </section>

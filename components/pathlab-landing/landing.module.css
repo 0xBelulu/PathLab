@@ -1,24 +1,29 @@
 .landing {
-  --pl-paper: #f6f3ec;
-  --pl-paper-raised: #fffdf8;
-  --pl-paper-sunken: #ece8dc;
-  --pl-ink: #1d1c1a;
-  --pl-ink-soft: #4c4943;
-  --pl-ink-faint: #6e6a62;
-  --pl-sage: #4a5e4d;
-  --pl-sage-wash: #ebeede;
-  --pl-forest: #1e2d24;
+  --pl-paper: #f3ede0;
+  --pl-paper-raised: #fcf9f2;
+  --pl-paper-sunken: #eae3d4;
+  --pl-ink: #1b1a18;
+  --pl-ink-soft: #494640;
+  --pl-ink-faint: #6c675e;
+  --pl-sage: #455947;
+  --pl-sage-wash: #e5eadb;
+  --pl-forest: #18251d;
   --pl-rust: #b3222a;
-  --pl-rust-soft: #964234;
+  --pl-rust-soft: #944133;
   --pl-enter-ease: cubic-bezier(.2,.68,.24,1);
   --pl-lift-ease: cubic-bezier(.22,.61,.36,1);
-  --pl-serif-cn: "Songti SC", "Noto Serif CJK SC", "Noto Serif SC", "Source Han Serif SC", "STSong", "SimSun", Georgia, serif;
+  --pl-serif-cn: var(--font-landing-serif-cn), "Songti SC", "Noto Serif CJK SC", "Noto Serif SC", "Source Han Serif SC", "STSong", Georgia, serif;
   --pl-serif: var(--font-instrument-serif), var(--pl-serif-cn);
   --pl-sans: var(--font-instrument-sans), "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --pl-mono: var(--font-plex-mono), "SFMono-Regular", Consolas, monospace;
   --pl-gutter: clamp(21px, 5.4vw, 70px);
-  --pl-rule: #d8d1c2;
-  background: var(--pl-paper);
+  --pl-rule: #d3c9b4;
+  background-color: var(--pl-paper);
+  background-image:
+    radial-gradient(110% 60% at 50% 0%, rgb(255 253 247 / .52), transparent 65%),
+    url('/pathlab/paper-tooth.webp');
+  background-size: auto, 360px 360px;
+  background-blend-mode: normal, multiply;
   color: var(--pl-ink);
   font-family: var(--pl-sans);
   font-size: 16px;
@@ -48,8 +53,8 @@
   transition: background-color 260ms var(--pl-lift-ease), border-color 260ms var(--pl-lift-ease), backdrop-filter 260ms var(--pl-lift-ease);
 }
 .header[data-scrolled="true"] {
-  background: rgb(246 243 236 / .86);
-  border-bottom-color: rgb(216 209 194 / .85);
+  background: rgb(243 237 224 / .88);
+  border-bottom-color: rgb(211 201 180 / .88);
   backdrop-filter: blur(12px) saturate(115%);
 }
 .headerInner {
@@ -182,11 +187,16 @@
 .back:hover { color: var(--pl-rust); text-decoration: underline; text-underline-offset: 4px; }
 
 .landing .closing {
-  --pl-seam-from: #f5f1e8;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  background: #efeae0;
+  background-color: #ebe4d6;
+  background-image:
+    radial-gradient(90% 65% at 25% 30%, rgb(255 253 248 / .44), transparent 68%),
+    url('/pathlab/paper-tooth.webp');
+  background-size: auto, 360px 360px;
+  background-blend-mode: normal, multiply;
+  border-top: 1px solid #d3c8b2;
 }
 .closingInner { flex: 1; display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: clamp(22px, 6vw, 84px); }
 .closingText h2 {
@@ -198,7 +208,15 @@
 .closingText > p:not(.eyebrow) { color: var(--pl-ink-soft); font-size: clamp(1rem, 1.45vw, 1.12rem); max-width: 24em; text-wrap: pretty; }
 .eyebrow { font: 600 clamp(.94rem, 1.2vw, 1.08rem)/1.5 var(--pl-sans); letter-spacing: .13em; color: var(--pl-rust); display: flex; align-items: center; gap: 10px; }
 .eyebrow span { display: block; width: 22px; height: 1.5px; background: currentColor; }
-.closingText .closingNote { margin-top: .85em; line-height: 1.78; }
+.closingText .closingNote {
+  margin: 1em 0 0;
+  padding-left: 14px;
+  border-left: 2px solid var(--pl-rust);
+  color: var(--pl-ink);
+  font: 500 clamp(1rem, 1.35vw, 1.14rem)/1.72 var(--pl-serif-cn);
+  max-width: 25em;
+  text-wrap: pretty;
+}
 .closingAction {
   display: inline-flex;
   align-items: center;
@@ -225,13 +243,15 @@
   position: relative;
   min-height: 230px;
   aspect-ratio: 1.62;
-  background:
-    radial-gradient(120% 90% at 15% 15%, rgb(255 254 249 / .85), transparent 65%),
-    var(--paper-fiber) 0 0 / 420px 420px,
-    #fbf8f0;
-  border: 1px solid #cbc5b4;
+  background-color: #fbf8f0;
+  background-image:
+    radial-gradient(120% 90% at 15% 15%, rgb(255 254 249 / .78), transparent 65%),
+    url('/pathlab/paper-tooth.webp');
+  background-size: auto, 340px 340px;
+  background-blend-mode: normal, multiply;
+  border: 1px solid #c9c1ae;
   border-radius: 3px;
-  transform: perspective(1000px) rotateX(0deg) rotateY(0deg) rotate(1.6deg) translateY(0);
+  transform: perspective(1000px) rotateX(0deg) rotateY(0deg) rotate(1.4deg) translateY(0);
   transition: transform 260ms var(--pl-lift-ease), box-shadow 260ms var(--pl-lift-ease);
   isolation: isolate;
   box-shadow:
@@ -256,9 +276,9 @@
 }
 .mascot {
   position: absolute;
-  right: 4%;
-  bottom: 4.5%;
-  width: 44%;
+  right: 5%;
+  bottom: 6%;
+  width: 34%;
   height: auto;
   pointer-events: none;
   filter: drop-shadow(0 8px 12px rgb(30 45 36 / .08));
