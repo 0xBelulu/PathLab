@@ -66,11 +66,13 @@ export function ModelPicker({ models, value, disabled, onChange }: {
   </div>;
 }
 
-export function ReasoningPicker({ options, value, disabled, onChange }: {
+export function ReasoningPicker({ options, value, disabled, tutorial, onChange, onConfirm }: {
   options: ModelOptions;
   value: string | null;
   disabled: boolean;
+  tutorial?: boolean;
   onChange: (value: string) => void;
+  onConfirm?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [dragRatio, setDragRatio] = useState<number>();
@@ -90,6 +92,8 @@ export function ReasoningPicker({ options, value, disabled, onChange }: {
   const index = selected >= 0 ? selected : Math.max(0, defaultIndex);
   const label = selected >= 0 ? levels[selected].label : "档位已不可用";
   const steps = Math.max(1, levels.length - 1);
+  const recommendedIndex = tutorial ? levels.findIndex(({ id }) => id === "high") : -1;
+  const recommended = levels[recommendedIndex];
   const ratio = dragRatio ?? index / steps;
   const previewIndex = Math.round(ratio * steps);
   const previewLevel = levels[Math.min(levels.length - 1, previewIndex)];
@@ -123,7 +127,7 @@ export function ReasoningPicker({ options, value, disabled, onChange }: {
       trigger.current?.focus();
       setOpen(false);
     }}>
-      <button type="button" ref={trigger} className="reasoning-trigger" aria-expanded={open}
+      <button type="button" ref={trigger} className="reasoning-trigger" aria-expanded={open} data-tutorial-target={tutorial || undefined}
         aria-controls="reasoning-popover" disabled={disabled} onClick={() => setOpen((current) => !current)}>
         <span>思考强度</span><strong>{label}</strong><Icon name="chevron" size={12} />
       </button>
@@ -133,6 +137,7 @@ export function ReasoningPicker({ options, value, disabled, onChange }: {
         </div>
         {levels.length > 1 && <div id="reasoning-slider" ref={slider} className="reasoning-slider" role="slider"
           tabIndex={disabled ? -1 : 0} aria-label="思考强度档位" aria-orientation="horizontal"
+          aria-describedby={recommended ? "reasoning-recommendation" : undefined} data-recommended={Boolean(recommended) || undefined}
           aria-valuemin={0} aria-valuemax={levels.length - 1} aria-valuenow={previewIndex}
           aria-valuetext={previewLevel?.label ?? label} data-dragging={dragging}
           onPointerDown={(event) => {
@@ -153,7 +158,11 @@ export function ReasoningPicker({ options, value, disabled, onChange }: {
               preview(ratioAt(event.clientX));
             }
           }}
-          onPointerUp={release} onPointerCancel={release}
+          onPointerUp={(event) => {
+            if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+            release(event);
+            onConfirm?.();
+          }} onPointerCancel={release}
           onKeyDown={(event) => {
             const next = event.key === "Home" ? 0 : event.key === "End" ? levels.length - 1
               : event.key === "ArrowRight" || event.key === "ArrowUp" ? Math.min(levels.length - 1, index + 1)
@@ -161,7 +170,10 @@ export function ReasoningPicker({ options, value, disabled, onChange }: {
             if (next === undefined) return;
             event.preventDefault();
             const level = levels[next];
-            if (level) onChange(level.id);
+            if (level) {
+              onChange(level.id);
+              onConfirm?.();
+            }
           }}>
           <div className="reasoning-track" aria-hidden="true">
             <span className="reasoning-track-fill" style={{ width: `${ratio * 100}%` }} />
@@ -172,6 +184,8 @@ export function ReasoningPicker({ options, value, disabled, onChange }: {
           </div>
           <span className="reasoning-thumb" aria-hidden="true"
             style={{ left: `calc((100% - 28px) * ${ratio})` }} />
+          {recommended && <span className="reasoning-recommendation" id="reasoning-recommendation"
+            style={{ left: `calc(14px + (100% - 28px) * ${recommendedIndex / steps})` }}>{recommended.label} · 推荐</span>}
         </div>}
       </div>
     </div>

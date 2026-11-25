@@ -12,8 +12,14 @@ import { KanshanGreeting, WorkingKanshan } from "@/components/ui/kanshan";
 import { GroupCard, draftKey, draftPersonKey, savedPersonKey, type DraftPerson } from "@/components/experiences/experience-cards";
 import { ExperienceDetail, GroupPage } from "@/components/experiences/experience-detail";
 import { CanvasDraftCard, CanvasPreviews, CanvasWaitHead } from "@/components/canvas/canvas-previews";
+import { TutorialNote } from "@/components/ui/tutorial-note";
 
 export { experienceAvatar } from "@/components/experiences/experience-cards";
+
+type CanvasTutorial =
+  | { done: true; onClose: () => void }
+  | { done?: false; pending: boolean; cardRead: boolean; onRead: () => void; onClose: () => void;
+      onMap?: () => void; onRetry: () => void };
 
 const emptyItems: Experience[] = [];
 
@@ -45,7 +51,7 @@ function canvasDrafts(collection: ExperienceCollection, paths: ExperienceDraftPa
 
 export function ExperienceGallery({
   title, collection, draftPaths, draftFallbacks, draftedTitles, snapshot, paused, activity, finished, failed, canInteract, activeInteraction, interactionError, submitting, onSubmit,
-  questionDraft, onQuestionDraft,
+  questionDraft, onQuestionDraft, tutorial,
 }: {
   title: string; collection: ExperienceCollection; activity?: string; finished: boolean; failed: boolean; canInteract: boolean;
   draftPaths?: ExperienceDraftPath[]; draftedTitles?: Record<string, string>; snapshot?: boolean; paused?: boolean;
@@ -54,6 +60,7 @@ export function ExperienceGallery({
   onSubmit: CanvasInteractionProps["onSubmit"];
   questionDraft?: (question: CanvasQuestion) => QuestionDraft;
   onQuestionDraft?: (question: CanvasQuestion, draft: QuestionDraft) => void;
+  tutorial?: CanvasTutorial;
 }) {
   const [groupId, setGroupId] = useState<string>();
   const [personId, setPersonId] = useState<string>();
@@ -117,6 +124,7 @@ export function ExperienceGallery({
       draftPeople={drafts.byGroup.get(category.id)}
       items={itemsByGroup.get(category.id) ?? emptyItems}
       onOpen={() => {
+        if (tutorial && !tutorial.done) tutorial.onRead();
         rememberPosition();
         positions.current.delete("category-" + category.id);
         setPersonId(undefined);
@@ -137,7 +145,7 @@ export function ExperienceGallery({
       continuation={continuation} {...interactionProps(continuation.id)} />);
   }
   // 旧记录中未列出的卡片仍追加到末尾。
-  const orderedBlocks: { node: ReactNode; layout: "single" | "wide" | "section" }[] = [];
+  const orderedBlocks: { ref?: ExperienceBlockRef; node: ReactNode; layout: "single" | "wide" | "section" }[] = [];
   const seen = new Set<ExperienceBlockRef>();
   let previous: "card" | "thought" | "section" | undefined;
   function appendCard(ref: ExperienceBlockRef, node: ReactNode) {
@@ -145,7 +153,7 @@ export function ExperienceGallery({
     if (previous && previous !== "section" && (previous === "thought" || kind === "thought")) {
       orderedBlocks.push({ layout: "section", node: <hr key={"thought-section-before-" + ref} className="canvas-section-break" /> });
     }
-    orderedBlocks.push({ node, layout: kind === "thought" || ref.startsWith("experiment:") ? "wide" : "single" });
+    orderedBlocks.push({ ref, node, layout: kind === "thought" || ref.startsWith("experiment:") ? "wide" : "single" });
     previous = kind;
   }
   for (const entry of collection.order ?? blocks.keys()) {
@@ -194,6 +202,28 @@ export function ExperienceGallery({
 
   const showingPreviews = phase !== "cards" || !hasCards;
   const collecting = phase === "collecting";
+  const firstSavedCard = showingPreviews ? undefined : orderedBlocks.find(({ ref }) => ref)?.ref;
+  const readingCard = Boolean(tutorial && !tutorial.done && !tutorial.cardRead && firstSavedCard);
+  const readingGroup = readingCard && firstSavedCard?.startsWith("path:");
+  const awaitingCards = Boolean(tutorial && !tutorial.done && (tutorial.pending || (showingPreviews && cardCount)));
+  const tutorialNote = tutorial && (tutorial.done
+    ? <TutorialNote title="新手教程已完成" onClose={tutorial.onClose}>
+      <p>以后可以从「地图」找回探索，或在「更多」里重看教程。</p>
+    </TutorialNote>
+    : <TutorialNote step={2} title="在探索画布上看结果" onClose={tutorial.onClose}
+      actions={readingCard
+        ? !readingGroup && <button type="button" className="tutorial-action" onClick={tutorial.onRead}>读完了</button>
+        : !awaitingCards && (tutorial.onMap
+          ? <button type="button" className="tutorial-action" onClick={tutorial.onMap}>前往地图<Icon name="arrow" size={15} /></button>
+          : <button type="button" className="tutorial-action" onClick={tutorial.onRetry}>回到问题</button>)}>
+      <p><b><span className="tutorial-desktop">左侧的</span>探索画布</b>展示主要结果。<b><span className="tutorial-desktop">右侧的</span>探索对话</b>里可以查看 Agent 的运行过程，也可以补充条件或追问。「整理画布」表示 Agent 正在更新这里的卡片。</p>
+      {readingCard ? <p>{readingGroup
+        ? "点开高亮的经历卡，看看 Ta 们走过的路。"
+        : "先读一下高亮的卡片，看看 Agent 整理了什么。"}</p>
+        : awaitingCards ? <p>{tutorial.cardRead ? "这轮探索完成后，就可以到地图上找回它。" : "卡片会在探索过程中陆续出现。"}</p>
+          : tutorial.onMap ? <p>试试从地图找回{firstSavedCard ? "这次探索" : "这条已保存的探索记录"}。</p>
+            : <p>这次探索暂时没有可打开的地图记录。可以回到问题再试一次。</p>}
+    </TutorialNote>);
 
   for (const entry of fallbacksBefore) {
     appendCard(`${entry.kind}:fallback`, <CanvasDraftCard key={"fallback:" + entry.kind} kind={entry.kind} />);
@@ -215,6 +245,7 @@ export function ExperienceGallery({
   const firstRowSpan = (firstRowEnd < 0 ? orderedBlocks.length : firstRowEnd) - firstCard;
 
   return <section className="people-workspace" ref={scrollRef} aria-label="探索画布" data-replay-paused={paused || undefined}>
+    {page !== "categories" && tutorialNote && <div className="canvas-tutorial-detail">{tutorialNote}</div>}
     {person ? <ExperienceDetail item={person} headingRef={headingRef} onBack={() => {
       returnFocus.current = "person-" + person.id;
       setPersonId(undefined);
@@ -233,6 +264,7 @@ export function ExperienceGallery({
         <h1 tabIndex={-1} ref={page === "categories" ? headingRef : undefined}>{title}</h1>
         <details className="people-query"><summary><Icon name="search" size={15} />从你的问题出发</summary><p>{collection.query}</p></details>
       </header>
+      {page === "categories" && tutorialNote}
       {hasCards || activity ? <div className="canvas-board">
         <div className="canvas-board-head" data-active={Boolean(activity) || undefined}
           data-preview={showingPreviews || undefined} data-collecting={collecting || undefined}>
@@ -246,7 +278,7 @@ export function ExperienceGallery({
         </div>
         {showingPreviews ? <div className="canvas-wait-layer" data-collecting={collecting || undefined}>
           <CanvasPreviews paused={paused} frozen={collecting} />
-        </div> : <div className="postcard-grid canvas-card-grid">
+        </div> : <div className="postcard-grid canvas-card-grid" data-tutorial-card={readingCard || undefined}>
           {orderedBlocks.map(({ node }) => node)}
           {firstCard >= 0 && <KanshanGreeting pose="finished" active={page === "categories" && !paused}
             style={{ "--canvas-seat-row": firstCard + 1, "--canvas-seat-span": firstRowSpan || undefined } as CSSProperties} />}

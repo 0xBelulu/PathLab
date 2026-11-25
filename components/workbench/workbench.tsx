@@ -13,6 +13,7 @@ import { localConversation, saveLocalConversation } from "@/lib/client/local-his
 import { ReplayControls } from "@/components/replay/replay-controls";
 import { modelThought, type ModelCall } from "@/lib/client/call-utils";
 import { Icon } from "@/components/ui/icons";
+import { TutorialNote } from "@/components/ui/tutorial-note";
 import { AgentStatus } from "@/components/agent/trace-inspector";
 import { ExperienceGallery } from "@/components/experiences/experience-gallery";
 import { ExplorationAtlas } from "@/components/atlas/exploration-atlas";
@@ -45,6 +46,10 @@ import { quotaBusy, quotaExhausted } from "@/lib/daily-quota";
 import { examples } from "@/lib/client/examples";
 
 type ConversationEntry = "link" | "atlas";
+type Tutorial =
+  | { step: "send"; reasoningChosen?: boolean }
+  | { step: "canvas"; turnId?: number; id?: string; cardRead?: boolean }
+  | { step: "map" | "done"; id: string };
 const progressRetryDelaysMs = [1_500, 3_000, 6_000, 10_000, 15_000];
 
 function replaceActiveConversation(id?: string) {
@@ -75,6 +80,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyClosing, setHistoryClosing] = useState(false);
   const [section, setSection] = useState<"start" | "map" | "canvas">("start");
+  const [tutorial, setTutorial] = useState<Tutorial>();
+  const [tutorialPrompt, setTutorialPrompt] = useState(false);
+  const tutorialKey = `pathlab:tutorial:${accountId}`;
   const atlasOpen = section === "map";
   const activeTab = section === "start" || section === "map" ? section : undefined;
   const [atlasError, setAtlasError] = useState("");
@@ -192,6 +200,19 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const historyConversationId = isDebugConversation(liveChat.conversationId) ? undefined
     : liveChat.conversationId ?? localRun.current?.conversationId;
   const historyItem = historyItems.find(({ id }) => id === historyConversationId);
+  const activeTutorialCanvas = section === "canvas" && !playback.view && tutorial?.step === "canvas" &&
+    (tutorial.id ? tutorial.id === liveChat.conversationId : tutorial.turnId === latest?.id) ? tutorial : undefined;
+  const tutorialMapId = activeTutorialCanvas && !busy && !debugConversation ? liveChat.conversationId : undefined;
+  const tutorialHasCards = experiences && Boolean(experiences.groups.length || experiences.questions?.length ||
+    experiences.thoughts?.length || experiences.experiments?.length || experiences.continuations?.length);
+  const tutorialReview = historyItem?.atlas && historyItem.status === "ready" ? historyItem
+    : historyItems.find((item) => item.atlas && item.status === "ready");
+  const tutorialSend = section === "start" && tutorial?.step === "send" ? tutorial : undefined;
+  const recommendedReasoning = reasoningOptions?.reasoningLevels.find(({ id }) => id === "high");
+  const chooseTutorialReasoning = Boolean(tutorialSend && preferencesReady && reasoningOptions &&
+    reasoningOptions.reasoningLevels.length > 1 && !tutorialSend.reasoningChosen);
+  const inviteToTutorial = section === "start" && tutorialPrompt && !tutorial && connected && !debugMode &&
+    !opening && !historyLoading && !historyError && !historyItems.length && !hasCanvas && !homeDraft.trim();
   const titleInfo = liveChat.titleInfo;
   const explorationTitle = titleInfo && (!historyItem || titleInfo.revision >= historyItem.revision)
     ? titleInfo.title : historyItem?.title ?? newExplorationTitle;
@@ -224,6 +245,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   useEffect(() => {
     setDebugMode(debugEnabled());
   }, []);
+
+  useEffect(() => {
+    try { setTutorialPrompt(localStorage.getItem(tutorialKey) === null); }
+    catch { setTutorialPrompt(true); }
+  }, [tutorialKey]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -455,13 +481,14 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     window.requestAnimationFrame(() => atlasHeading.current?.focus());
   }
 
-  async function openConversation(id: string, entry: ConversationEntry) {
+  async function openConversation(id: string, entry: ConversationEntry, onOpened?: () => void) {
     if (isDebugConversation(id) || deletedConversations.current.has(id)) return;
     const fromAtlas = entry === "atlas";
     if (fromAtlas && liveChat.conversationId === id) {
       playback.exit(false);
       closeAtlas(false);
       showCurrentCanvas();
+      onOpened?.();
       return;
     }
     if (!fromAtlas) startOver(id);
@@ -484,6 +511,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       }
       restore(conversation);
       setSection((current) => current === "map" ? current : "canvas");
+      onOpened?.();
     }
 
     try {
@@ -558,6 +586,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           started = true;
           request.conversationId = update.conversationId;
           request.runId = update.runId;
+          if (!payload.conversationId) setTutorial((current) =>
+            current?.step === "canvas" && current.turnId === id
+              ? { ...current, id: update.conversationId } : current);
           viewId.current = update.conversationId;
           if (!payload.resume && (!answering || update.message) && selection) clearPendingModel(update.conversationId, selection);
           replaceActiveConversation(update.conversationId);
@@ -689,6 +720,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       setSidebarView("conversation");
       setSidebarOpen(Boolean(conversationId) || !window.matchMedia("(max-width: 850px)").matches);
       setSection((current) => current === "map" ? current : "canvas");
+      if (!session && tutorialSend) setTutorial((current) => current === tutorialSend ? { step: "canvas", turnId: id } : current);
       setStreaming(true);
       dispatch({ type: "submit", id, message });
       if (session) {
@@ -827,6 +859,76 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     rememberModel(next, inResearch && !debugConversation ? chat.conversationId : undefined);
   }
 
+  function confirmTutorialReasoning() {
+    setTutorial((current) => current?.step === "send" ? { ...current, reasoningChosen: true } : current);
+  }
+
+  function saveTutorialPreference(value: "dismissed" | "completed") {
+    setTutorialPrompt(false);
+    try { localStorage.setItem(tutorialKey, value); }
+    catch { /* The preference still applies in this tab. */ }
+  }
+
+  function closeTutorial() {
+    setTutorial(undefined);
+  }
+
+  function beginTutorial(retryDraft?: string) {
+    if (tutorialPrompt) saveTutorialPreference("dismissed");
+    setTutorial({ step: "send" });
+    if (section !== "start") showStart();
+    setHomeDraft((current) => current.trim() ? current : retryDraft || examples[0].draft);
+    window.requestAnimationFrame(() => {
+      const target = inputRef.current?.form?.querySelector<HTMLButtonElement>("[data-tutorial-target]");
+      (target && !target.disabled ? target : startNav.current)?.focus();
+    });
+  }
+
+  function reviewTutorial(id: string) {
+    const current = tutorial;
+    void openConversation(id, "atlas", () => {
+      if (window.matchMedia("(max-width: 850px)").matches) setSidebarOpen(false);
+      setTutorial((active) => active === current ? { step: "canvas", id } : active);
+    });
+  }
+
+  function showTutorialMap() {
+    if (tutorialMapId) setTutorial({ step: "map", id: tutorialMapId });
+    showAtlas();
+  }
+
+  function openAtlasPlace(id: string) {
+    const current = tutorial;
+    void openConversation(id, "atlas", () => {
+      if (current?.step !== "map" || current.id !== id) return;
+      if (window.matchMedia("(max-width: 850px)").matches) setSidebarOpen(false);
+      saveTutorialPreference("completed");
+      setTutorial((active) => active === current ? { step: "done", id } : active);
+    });
+  }
+
+  const tutorialNote = inviteToTutorial
+    ? <TutorialNote title="是否开始新手教程？" className="tutorial-invite" actions={<>
+      <button type="button" className="tutorial-action" onClick={() => beginTutorial()}>开始教程</button>
+      <button type="button" className="tutorial-action quiet" onClick={() => saveTutorialPreference("dismissed")}>稍后再看</button>
+    </>} />
+    : tutorialSend && !opening && <TutorialNote step={1} title="发出第一个问题" onClose={closeTutorial}
+      actions={(chooseTutorialReasoning || tutorialReview) && <>
+        {chooseTutorialReasoning && <button type="button" className="tutorial-action quiet" onClick={() => {
+          confirmTutorialReasoning();
+          window.requestAnimationFrame(() => inputRef.current?.form?.querySelector<HTMLButtonElement>(".send-button:not(:disabled)")?.focus());
+        }}>使用当前档位</button>}
+        {tutorialReview && <button type="button" className="tutorial-action quiet" disabled={busy}
+          onClick={() => reviewTutorial(tutorialReview.id)}>查看已有探索</button>}
+      </>}>
+      <p>{!draft.trim() ? "在信纸上写下一个你想探索的问题。"
+        : chooseTutorialReasoning ? recommendedReasoning
+          ? "你可以修改信纸上的问题。打开「思考强度」，建议选择「高」。"
+          : "你可以修改信纸上的问题，再选择当前模型支持的思考强度。"
+          : canSend && !busy ? "你可以修改信纸上的问题。准备好后，点击发送。"
+            : "准备就绪后，用信纸上的发送按钮开始探索。"}</p>
+    </TutorialNote>;
+
   function restartDebug() {
     const message = lastDebugMessage.current || examples[0].draft;
     startOver();
@@ -857,7 +959,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           <WorkspaceTabs
             active={activeTab}
             startRef={startNav}
-            onSelect={(next) => { if (next === "start") showStart(); else showAtlas(); }} />
+            guideMap={Boolean(tutorialMapId && (activeTutorialCanvas?.cardRead || !tutorialHasCards))}
+            onSelect={(next) => { if (next === "start") showStart(); else showTutorialMap(); }}
+            onTutorial={() => beginTutorial()} />
         </div>
         <div className="top-actions">
           {!playback.view && runState && <span className="run-indicator" role="status" aria-live="polite" data-state={runState}>
@@ -865,6 +969,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             <span className="run-text">{modelActivity ?? "正在探索"}</span>
           </span>}
           <button className="toolbar-button new-chat" type="button" onClick={() => {
+            closeTutorial();
             closeAtlas(false);
             startOver();
             setHomeDraft("");
@@ -898,7 +1003,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             setHistoryOpen(true);
             void refreshHistory();
           }}
-          onOpen={(id) => { void openConversation(id, "atlas"); }} onTopic={startAtlasTopic} />}
+          onOpen={openAtlasPlace} onTopic={startAtlasTopic}
+          tutorial={tutorial?.step === "map" ? { id: tutorial.id, onClose: closeTutorial, onRefresh: () => { void refreshHistory(); } } : undefined} />}
         <main className="workbench-main" id="workbench-main" ref={workspaceMain} tabIndex={-1} hidden={atlasOpen} aria-busy={busy}>
           {inResearch && <div className="experience-pane">
             <ExperienceGallery key={playback.view ? "replay-" + playback.view.pass : "live"}
@@ -916,6 +1022,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
               activeInteraction={playback.view ? playback.view.answer?.interactionId : activeInteraction}
               interactionError={playback.view ? "" : answerError} submitting={playback.view ? Boolean(playback.view.answer) : answerSubmitting}
               questionDraft={questionDraftFor} onQuestionDraft={updateQuestionDraft}
+              tutorial={activeTutorialCanvas ? { pending, cardRead: Boolean(activeTutorialCanvas.cardRead), onClose: closeTutorial,
+                onRead: () => setTutorial((current) => current === activeTutorialCanvas ? { ...activeTutorialCanvas, cardRead: true } : current),
+                onMap: tutorialMapId ? showTutorialMap : undefined,
+                onRetry: () => beginTutorial(liveChat.turns[0]?.message) }
+                : tutorial?.step === "done" && tutorial.id === chat.conversationId ? { done: true, onClose: closeTutorial } : undefined}
               onSubmit={submitCanvasAction} />
             {(liveChat.hasReplay || playback.view) && <ReplayControls
               session={playback.view && replay ? { player: replay, status: playback.view.status } : undefined}
@@ -938,7 +1049,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           {(inResearch || agentStatusOpen) && <header className="panel-heading workspace-sidebar-heading">
             <div>
               <h2 id="workspace-sidebar-heading">{agentStatusOpen ? "Agent 状态" : "探索对话"}</h2>
-              {agentStatusOpen && <p className="panel-meta">探索 Agent</p>}
+              <p className="panel-meta">{agentStatusOpen ? "探索 Agent" : "查看运行过程，也可以继续追问"}</p>
             </div>
             <div className="workspace-sidebar-actions">
               <button type="button" className="icon-button sidebar-collapse" ref={conversationCollapse}
@@ -1029,7 +1140,10 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
               openAgentStatus();
               window.requestAnimationFrame(() => conversationCollapse.current?.focus());
             }}
-            onShowCurrentCanvas={showCurrentCanvas} onLogout={onLogout} onReconnect={onReconnect} />
+            onShowCurrentCanvas={showCurrentCanvas} onLogout={onLogout} onReconnect={onReconnect}
+            tutorialNote={tutorialNote}
+            onTutorialReasoning={chooseTutorialReasoning ? confirmTutorialReasoning : undefined}
+            tutorialTarget={chooseTutorialReasoning ? "reasoning" : tutorialSend && canSend && !busy && draft.trim() ? "send" : undefined} />
           </section>
           <section className="agent-status-panel" id="agent-status-panel" aria-labelledby="workspace-sidebar-heading" hidden={!agentStatusOpen}>
             <AgentStatus key={playback.view ? "replay-" + playback.view.pass : chat.conversationId} turns={chat.turns}

@@ -27,7 +27,7 @@ function previewCards(collection: ExperienceCollection) {
   return preview;
 }
 
-export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, opening, renaming, renameBusy, renameReady, onLoad, onOpen, onStartRename, onFinishRename, onDelete }: {
+export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, opening, renaming, renameBusy, renameReady, onLoad, onOpen, onStartRename, onFinishRename, onDelete, tutorial }: {
   panelId: string;
   item: ConversationSummary;
   question: string;
@@ -37,6 +37,7 @@ export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, 
   renaming: boolean;
   renameBusy: boolean;
   renameReady: boolean;
+  tutorial?: boolean;
   onLoad: (id: string) => Promise<ConversationPreview>;
   onOpen: (id: string) => void;
   onStartRename: () => void;
@@ -143,7 +144,8 @@ export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, 
           <button className="destructive" type="submit" disabled={working}>确认删除</button>
         </div>
       </form> : <>
-        <button className="atlas-detail-open" type="button" ref={openButton} disabled={opening} onClick={() => onOpen(id)}>
+        <button className="atlas-detail-open" type="button" ref={openButton} disabled={opening}
+          data-tutorial-target={tutorial || undefined} onClick={() => onOpen(id)}>
           打开画布<Icon name="arrow" />
         </button>
         {renaming ? <button type="button" className="atlas-detail-rename-done" disabled={renameBusy || !renameReady}

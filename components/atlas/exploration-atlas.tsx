@@ -6,6 +6,7 @@ import { AtlasPlaceDetail } from "@/components/atlas/atlas-place-detail";
 import { AtlasPreview, atlasPreviewConfirmId, placePosition, positions, useAtlasPreview } from "@/components/atlas/atlas-preview";
 import { Icon } from "@/components/ui/icons";
 import { KanshanGreeting } from "@/components/ui/kanshan";
+import { TutorialNote } from "@/components/ui/tutorial-note";
 
 const topics = [
   "人一定要找到自己热爱的事情吗？",
@@ -42,7 +43,7 @@ function AtlasSurveying() {
 
 export function ExplorationAtlas({
   items, accountId, headingRef, manageRef, managing, loading, opening, error, offline,
-  onManage, onLoadDetail, onOpen, onRename, onDelete, onTopic,
+  onManage, onLoadDetail, onOpen, onRename, onDelete, onTopic, tutorial,
 }: {
   items: ConversationSummary[];
   accountId: string;
@@ -59,6 +60,7 @@ export function ExplorationAtlas({
   onRename: (id: string, title: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onTopic: (question: string) => void;
+  tutorial?: { id: string; onClose: () => void; onRefresh: () => void };
 }) {
   const [selectedId, setSelectedId] = useState<string>();
   const [selectedTopic, setSelectedTopic] = useState<string>();
@@ -94,6 +96,18 @@ export function ExplorationAtlas({
   for (const place of places) regions[Math.floor(place.atlas.slot / positions.length)].push(place);
   const hasPlaces = places.length > 0;
   const surveying = loading && !hasPlaces;
+  const tutorialPlace = tutorial && places.find(({ id }) => id === tutorial.id);
+  const tutorialPlaceOpen = Boolean(tutorialPlace && selectedId === tutorialPlace.id);
+
+  function locateTutorialPlace() {
+    if (!tutorialPlace) return;
+    const label = placeLabels.current.get(tutorialPlace.id);
+    if (!label) return;
+    label.focus({ preventScroll: true });
+    revealOnCanvas(label);
+    // Scroll the page to the viewport without shifting the map's own camera.
+    viewportProps.ref.current?.scrollIntoView({ block: "nearest" });
+  }
 
   useLayoutEffect(() => {
     if (activeKey === undefined) return;
@@ -229,6 +243,15 @@ export function ExplorationAtlas({
           <Icon name="history" />管理记录
         </button>
       </header>
+      {tutorial && <TutorialNote step={3} title="从地图找回探索" onClose={tutorial.onClose}
+        actions={!tutorialPlaceOpen && (tutorialPlace
+          ? <button className="tutorial-action" type="button" disabled={opening} onClick={locateTutorialPlace}>定位便签</button>
+          : !loading && <button className="tutorial-action" type="button" onClick={tutorial.onRefresh}>重新同步</button>)}>
+        <p>每张便签是一条保存过的探索。拖动空白处可以平移，拖动便签可以调整位置。</p>
+        <p>{tutorialPlaceOpen ? "这里可以看原始问题和画布预览。点「打开画布」，回到这次探索。"
+          : tutorialPlace ? "点开高亮的便签，看看刚才的探索留下了什么。"
+            : loading ? "正在读取这次探索的便签…" : "这次探索的便签还没同步过来。"}</p>
+      </TutorialNote>}
       {error && <p className="atlas-notice error" role="alert">{error}</p>}
       {opening && <p className="atlas-notice" role="status"><span className="ink-loader" aria-hidden="true" />正在打开画布…</p>}
       {offline && !loading && items.some(({ atlas }) => !atlas) &&
@@ -330,6 +353,7 @@ export function ExplorationAtlas({
                           if (expanded) selectedTrigger.current = node;
                         }}
                         disabled={opening} title={label} aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
+                        data-tutorial-target={id === tutorial?.id && !expanded || undefined}
                         onClick={() => {
                           setSelectedTopic(undefined);
                           setSelectedId(expanded ? undefined : id);
@@ -340,6 +364,7 @@ export function ExplorationAtlas({
                       </button>}
                       {(expanded || editing) && <AtlasPlaceDetail panelId={panelId} item={item} question={question} accountId={accountId}
                         offline={offline} opening={opening} onLoad={onLoadDetail} onOpen={onOpen}
+                        tutorial={id === tutorial?.id}
                         renaming={renaming?.id === id} renameBusy={renameWorking} renameReady={Boolean(renaming?.draft.trim())}
                         onStartRename={() => startRename(item)} onFinishRename={() => void commitRename()}
                         onDelete={async (id) => {
