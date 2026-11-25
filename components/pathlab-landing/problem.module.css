@@ -25,203 +25,157 @@
 .phrase:last-child { color: var(--pl-sage); }
 .reading {
   display: grid;
-  align-items: start;
-  grid-template-columns: minmax(0, .86fr) minmax(0, 1.14fr);
-  gap: clamp(24px, 5.5vw, 84px);
-  margin-top: clamp(27px, 4.35vw, 58px);
+  align-items: center;
+  grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr);
+  gap: clamp(28px, 5.5vw, 84px);
+  margin-top: clamp(32px, 4.8vw, 64px);
 }
 .copy p {
   color: var(--pl-ink-soft);
-  max-width: 26em;
-  font-size: clamp(1rem, 1.45vw, 1.16rem);
-  line-height: 1.85;
+  max-width: 24em;
+  font-size: clamp(1.02rem, 1.45vw, 1.18rem);
+  line-height: 1.8;
   text-wrap: pretty;
 }
 .copy .turn {
-  margin-top: .95em;
+  margin-top: .85em;
   color: var(--pl-rust-soft);
-  font: 600 clamp(1.02rem, 1.4vw, 1.18rem)/1.7 var(--pl-serif-cn);
+  font: 600 clamp(1.06rem, 1.48vw, 1.24rem)/1.68 var(--pl-serif-cn);
 }
-.drawing { min-width: 0; }
-.sketch {
+
+.cards {
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  min-width: 0;
+  display: grid;
+  gap: clamp(14px, 1.9vw, 22px);
+}
+
+.card {
   position: relative;
-  aspect-ratio: 540 / 265;
-  isolation: isolate;
-  color: var(--pl-sage);
-}
-.lines { position: absolute; inset: 0; width: 100%; height: 100%; }
-
-.leaf {
-  position: absolute;
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  padding: clamp(5px, .85vw, 8px) clamp(8px, 1.15vw, 11px);
+  gap: clamp(11px, 1.3vw, 15px);
+  width: var(--card-width, 62%);
+  min-width: min(100%, 248px);
+  padding: clamp(14px, 1.75vw, 20px) clamp(18px, 2.3vw, 26px);
   border-radius: 3px;
-  background: #fffdf8;
-  color: #263228;
-  border: 1px solid #d4cdbd;
+  background:
+    var(--paper-fiber) 0 0 / 340px 340px,
+    var(--card-bg, #fffdf8);
+  color: var(--pl-ink);
+  border: 1px solid var(--card-border, #d4cdbd);
   box-shadow:
-    1px 3px 0 -1px #d7d0be66,
-    0 10px 18px -14px rgb(46 42 30 / .24);
-  font-size: clamp(10px, .98vw, 12.5px);
-  font-weight: 550;
-  white-space: nowrap;
-  transition: translate 220ms var(--pl-lift-ease), rotate 220ms var(--pl-lift-ease), box-shadow 260ms var(--pl-lift-ease), filter 180ms var(--pl-lift-ease);
+    1px 3px 0 -1px #d7d0be73,
+    0 12px 24px -16px rgb(46 42 30 / .28);
+  rotate: var(--lean, 0deg);
+  transition: translate 240ms var(--pl-lift-ease), rotate 240ms var(--pl-lift-ease), box-shadow 260ms var(--pl-lift-ease), filter 200ms var(--pl-lift-ease);
 }
-.leafDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex: none;
-  background: var(--pl-rust);
-}
-.leafKind {
-  font-style: normal;
-  font-size: .84em;
-  font-weight: 600;
-  padding: 1px 5px;
-  border-radius: 2px;
-  background: #f5ebe4;
-  color: var(--pl-rust-soft);
-}
-.leafOne { left: 1%; top: 10%; rotate: -3deg; z-index: 3; }
-.leafTwo { left: 3%; top: 41%; rotate: 2deg; background: #edf2e5; z-index: 2; }
-.leafTwo .leafDot { background: #4a6b4e; }
-.leafTwo .leafKind { background: #e0ead9; color: #3d5841; }
-.leafThree { left: 2%; top: 70%; rotate: -1.8deg; background: #fcf0e1; z-index: 1; }
-.leafThree .leafDot { background: #9c722c; }
-.leafThree .leafKind { background: #f2e2ca; color: #7e5a21; }
-
-.shared, .branch, .branchNorthLabel {
+.card::after {
+  content: "";
   position: absolute;
-  padding: 2px 8px;
+  inset: 4px;
+  border: 1px solid var(--card-inset, rgb(164 170 144 / .22));
   border-radius: 2px;
-  font-size: clamp(.78rem, 1vw, .9rem);
-  font-weight: 550;
-  white-space: nowrap;
-  background: rgb(245 239 228 / .95);
-  border: 1px solid #d5cebe;
-}
-.shared { left: 54.5%; top: 61%; translate: -50% 0; color: var(--pl-ink); }
-.branchNorthLabel { right: 5%; top: 30%; color: #3c5840; border-color: rgb(74 107 78 / .3); }
-.branch { right: 4%; top: 58%; color: var(--pl-rust-soft); border-color: rgb(179 34 42 / .28); }
-
-.drawing figcaption {
-  margin-top: 8px;
-  color: var(--pl-ink-faint);
-  text-align: end;
-  font-size: .85rem;
-  text-wrap: pretty;
-}
-
-.convergePath, .branchPath {
-  stroke-dasharray: 1;
-  stroke-dashoffset: 0;
-}
-.convergePath {
-  transition: stroke 180ms var(--pl-lift-ease), stroke-width 180ms var(--pl-lift-ease);
-}
-.nodeGroup circle:first-of-type {
-  transition: stroke-opacity 200ms var(--pl-lift-ease), stroke-width 200ms var(--pl-lift-ease);
-}
-.tracePath {
-  opacity: 0;
-  stroke: #b3222a;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-dasharray: .1 .9;
   pointer-events: none;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .spread[data-motion="armed"] .convergePath,
-  .spread[data-motion="armed"] .branchPath {
-    stroke-dashoffset: 1;
-  }
-  .spread[data-motion="armed"] .leaf,
-  .spread[data-motion="armed"] .nodeGroup,
-  .spread[data-motion="armed"] .shared,
-  .spread[data-motion="armed"] .branchNorthLabel,
-  .spread[data-motion="armed"] .branch {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  .spread[data-motion="entered"] .leaf {
-    animation: problem-rise 520ms var(--pl-enter-ease) both;
-  }
-  .spread[data-motion="entered"] .leafTwo { animation-delay: 80ms; }
-  .spread[data-motion="entered"] .leafThree { animation-delay: 160ms; }
-  .spread[data-motion="entered"] .convergePath {
-    animation: problem-draw 780ms var(--pl-enter-ease) 140ms both;
-  }
-  .spread[data-motion="entered"] .nodeGroup,
-  .spread[data-motion="entered"] .shared {
-    animation: problem-rise 460ms var(--pl-enter-ease) 560ms both;
-  }
-  .spread[data-motion="entered"] .branchPath {
-    animation: problem-draw 820ms var(--pl-enter-ease) 680ms both;
-  }
-  .spread[data-motion="entered"] .branchNorthLabel,
-  .spread[data-motion="entered"] .branch {
-    animation: problem-rise 460ms var(--pl-enter-ease) 1040ms both;
-  }
+.cardDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--dot-color, var(--pl-rust));
+  box-shadow: 0 0 0 3px var(--dot-halo, rgb(179 34 42 / .12));
+}
+.cardText {
+  font: 600 clamp(1.06rem, 1.42vw, 1.24rem)/1.42 var(--pl-serif-cn);
+  letter-spacing: -.012em;
+  color: var(--pl-ink);
 }
 
-@keyframes problem-draw {
-  from { stroke-dashoffset: 1; }
-  to { stroke-dashoffset: 0; }
+.cardOne {
+  --card-width: 58%;
+  --lean: -1.8deg;
+  --card-bg: #fffdf8;
+  --card-border: #d4cdbd;
+  --card-inset: rgb(168 159 138 / .22);
+  --dot-color: var(--pl-rust);
+  --dot-halo: rgb(179 34 42 / .12);
+  justify-self: start;
+  margin-inline-start: 4%;
+  z-index: 3;
 }
+.cardTwo {
+  --card-width: 65%;
+  --lean: 1.5deg;
+  --card-bg: #edf2e5;
+  --card-border: #c6cfb9;
+  --card-inset: rgb(132 150 120 / .24);
+  --dot-color: #4a6b4e;
+  --dot-halo: rgb(74 107 78 / .14);
+  justify-self: end;
+  margin-inline-end: 2%;
+  z-index: 2;
+}
+.cardThree {
+  --card-width: 62%;
+  --lean: -1.1deg;
+  --card-bg: #fcf0e1;
+  --card-border: #dfcfb5;
+  --card-inset: rgb(186 155 110 / .24);
+  --dot-color: #9c722c;
+  --dot-halo: rgb(156 114 44 / .14);
+  justify-self: start;
+  margin-inline-start: 11%;
+  z-index: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spread[data-motion="armed"] .card {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  .spread[data-motion="entered"] .card {
+    animation: problem-rise 520ms var(--pl-enter-ease) both;
+  }
+  .spread[data-motion="entered"] .cardTwo { animation-delay: 90ms; }
+  .spread[data-motion="entered"] .cardThree { animation-delay: 180ms; }
+}
+
 @keyframes problem-rise {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
 @media (hover: hover) and (pointer: fine) {
-  :global([data-pathlab][data-desk-pointer="on"]) .leaf:hover {
-    translate: 0 -2px;
+  :global([data-pathlab][data-desk-pointer="on"]) .card:hover {
+    translate: 0 -3px;
     rotate: 0deg;
     z-index: 4;
     box-shadow:
-      1px 4px 0 -1px #d7d0be66,
-      0 14px 22px -14px rgb(46 42 30 / .3);
+      1px 5px 0 -1px #d7d0be73,
+      0 18px 28px -16px rgb(46 42 30 / .34);
   }
 
-  :global([data-pathlab][data-desk-pointer="on"]) .sketch:has([data-leaf]:hover) [data-leaf]:not(:hover) {
-    filter: opacity(.55) saturate(.88);
+  :global([data-pathlab][data-desk-pointer="on"]) .cards:has(.card:hover) .card:not(:hover) {
+    filter: opacity(.6) saturate(.9);
   }
-
-  :global([data-pathlab][data-desk-pointer="on"]) .sketch:has([data-leaf="one"]:hover) .convergeGroup path:nth-child(1),
-  :global([data-pathlab][data-desk-pointer="on"]) .sketch:has([data-leaf="two"]:hover) .convergeGroup path:nth-child(2),
-  :global([data-pathlab][data-desk-pointer="on"]) .sketch:has([data-leaf="three"]:hover) .convergeGroup path:nth-child(3) {
-    stroke: #b3222a;
-    stroke-width: 1.9;
-  }
-
-  :global([data-pathlab][data-desk-pointer="on"]) .sketch:has([data-leaf="one"]:hover) [data-trace="one"],
-  :global([data-pathlab][data-desk-pointer="on"]) .sketch:has([data-leaf="two"]:hover) [data-trace="two"],
-  :global([data-pathlab][data-desk-pointer="on"]) .sketch:has([data-leaf="three"]:hover) [data-trace="three"] {
-    opacity: .9;
-    animation: problem-trace 1.15s linear infinite;
-  }
-
-  :global([data-pathlab][data-desk-pointer="on"]) .sketch:has([data-leaf]:hover) .nodeGroup circle:first-of-type {
-    stroke-opacity: .62;
-    stroke-width: 1.35;
-  }
-}
-
-@keyframes problem-trace {
-  from { stroke-dashoffset: 0; }
-  to { stroke-dashoffset: -1; }
 }
 
 @media (max-width: 720px) {
   .head h2 { font-size: clamp(1.6rem, 7.6cqi, 2.65rem); }
-  .reading { grid-template-columns: minmax(0, 1fr); gap: 24px; }
-  .drawing { width: min(100%, 480px); justify-self: center; }
-  .leaf { padding: 3px 6px; font-size: 9.5px; gap: 4px; }
-  .leafDot { width: 5px; height: 5px; }
-  .leafKind { display: none; }
-  .shared, .branch, .branchNorthLabel { font-size: 10.5px; padding: 1px 5px; }
+  .reading { grid-template-columns: minmax(0, 1fr); gap: 28px; margin-top: 28px; }
+  .cards { width: min(100%, 440px); gap: 12px; }
+  .card {
+    width: auto;
+    min-width: min(100%, 230px);
+    max-width: 100%;
+    rotate: 0deg;
+    padding: 13px 18px;
+  }
+  .cardOne { margin-inline-start: 0; }
+  .cardTwo { margin-inline-end: 0; }
+  .cardThree { margin-inline-start: 4%; }
 }
