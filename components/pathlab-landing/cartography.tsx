@@ -21,7 +21,8 @@ export function ArrowIcon({ size = 15, className }: { size?: number; className?:
   );
 }
 
-const heroContours = [
+/** Field-atlas contour geometry shared by the static SVG fallback and the interactive canvas. */
+export const heroContours = [
   'M-9 145c81-37 111 8 172-30 49-30 48-79 111-83 70-5 98 20 152-22l22-18',
   'M-5 171c69-29 132 5 183-38 44-37 44-77 106-79 55-2 100 20 155-25l39-37',
   'M-2 200c55-17 118 2 178-32 52-30 57-89 115-93 70-5 97 25 162-22 34-26 40-43 58-63',
@@ -40,13 +41,70 @@ const heroContours = [
   'M367 461c34-25 65-26 112-38 47-12 96-51 147-57 25-4 39-5 67-5',
 ] as const;
 
-/** Shared field-atlas topography for the Hero map with balanced aspect ratio so circles never distort. */
-export function HeroTerrainSvg({ className }: { className?: string }) {
+/** Corner spill contours: faint brown survey lines kept outside the main contour field. */
+export const heroMargins = [
+  'M-1 94c60-26 113 0 156-37 21-18 24-44 44-61',
+  'M-9 121c58-26 114 0 160-30 40-26 40-62 76-81l25-13',
+  'M521 452c53-32 93-48 160-56',
+  'M583 453c37-25 62-33 97-36',
+] as const;
+
+/** Soft terrain washes shared by the static SVG fallback and the animated canvas. */
+export const heroBands = [
+  { d: 'M-8 302c69-32 134-25 208-63 48-25 66-73 123-92s101-5 159-31c42-19 58-53 97-67 34-12 70-10 109-3v241c-55 6-89 23-134 52s-109 39-160 43c-91 8-106 57-191 78H-8Z', fill: '#c7d4b9', opacity: 0.68 },
+  { d: 'M-8 373c64-21 124-21 174-44 67-30 80-95 163-115 48-12 86-6 142-22 48-13 82-68 141-73 30-3 50 0 79 4v127c-78 8-114 53-192 81-65 22-114 10-174 30-55 19-85 49-126 63-72 26-152 19-206 38Z', fill: '#a2b79b', opacity: 0.4 },
+  { d: 'M28 452c73-36 142-22 198-66 51-40 68-73 145-88 45-9 89-4 134-18 59-18 91-55 148-62l36-3v88c-120 10-151 69-257 83-65 8-105 23-137 45l-28 23Z', fill: '#b7c6aa', opacity: 0.55 },
+  { d: 'M-6 113c54-31 109 3 159-31 38-26 30-64 83-81h173c-75 59-144 24-181 91-26 47-70 51-109 48C61 136 23 151-6 156Z', fill: '#f3ebd3', opacity: 0.62 },
+] as const;
+
+/** Base terrain washes for the Hero map. The contour layer sits above this and below the overlay. */
+export function HeroTerrainBase({ className, live = false }: { className?: string; live?: boolean }) {
+  const uid = useId().replace(/:/g, '');
+  const ground = `${uid}-ground`;
+  const wash = `${uid}-wash`;
+
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 680 450"
+      preserveAspectRatio="xMidYMid slice"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={ground} x1="8%" y1="90%" x2="90%" y2="10%">
+          <stop stopColor="#dde3cb" />
+          <stop offset=".58" stopColor="#eaeccf" />
+          <stop offset="1" stopColor="#f2ecda" />
+        </linearGradient>
+        <radialGradient id={wash} cx="38%" cy="36%" r="54%">
+          <stop stopColor="#f5e3d8" stopOpacity=".58" />
+          <stop offset=".6" stopColor="#eddcc9" stopOpacity=".18" />
+          <stop offset="1" stopColor="#eddcc9" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <rect width="680" height="450" fill={`url(#${ground})`} />
+      {!live && (
+        <>
+          {heroBands.map((band) => (
+            <path d={band.d} key={band.d} fill={band.fill} opacity={band.opacity} />
+          ))}
+          <rect width="680" height="450" fill={`url(#${wash})`} />
+          <g stroke="#698268" strokeWidth=".9" strokeOpacity=".58" fill="none">
+            {heroContours.map((path, i) => (
+              <path d={path} key={path} opacity={i % 3 === 1 ? '.62' : '1'} />
+            ))}
+          </g>
+        </>
+      )}
+    </svg>
+  );
+}
+
+/** Survey annotations, grid and grain layered above the animated contour canvas. */
+export function HeroTerrainOverlay({ className, live = false }: { className?: string; live?: boolean }) {
   const uid = useId().replace(/:/g, '');
   const grid = `${uid}-grid`;
   const grain = `${uid}-grain`;
-  const ground = `${uid}-ground`;
-  const wash = `${uid}-wash`;
 
   return (
     <svg
@@ -64,34 +122,15 @@ export function HeroTerrainSvg({ className }: { className?: string }) {
           <circle cx="1.6" cy="2.8" r=".42" fill="#4f5e42" opacity=".14" />
           <circle cx="6.2" cy="7.6" r=".48" fill="#7d6d49" opacity=".16" />
         </pattern>
-        <linearGradient id={ground} x1="8%" y1="90%" x2="90%" y2="10%">
-          <stop stopColor="#dde3cb" />
-          <stop offset=".58" stopColor="#eaeccf" />
-          <stop offset="1" stopColor="#f2ecda" />
-        </linearGradient>
-        <radialGradient id={wash} cx="38%" cy="36%" r="54%">
-          <stop stopColor="#f5e3d8" stopOpacity=".58" />
-          <stop offset=".6" stopColor="#eddcc9" stopOpacity=".18" />
-          <stop offset="1" stopColor="#eddcc9" stopOpacity="0" />
-        </radialGradient>
       </defs>
-      <rect width="680" height="450" fill={`url(#${ground})`} />
-      <path d="M-8 302c69-32 134-25 208-63 48-25 66-73 123-92s101-5 159-31c42-19 58-53 97-67 34-12 70-10 109-3v241c-55 6-89 23-134 52s-109 39-160 43c-91 8-106 57-191 78H-8Z" fill="#c7d4b9" opacity=".68" />
-      <path d="M-8 373c64-21 124-21 174-44 67-30 80-95 163-115 48-12 86-6 142-22 48-13 82-68 141-73 30-3 50 0 79 4v127c-78 8-114 53-192 81-65 22-114 10-174 30-55 19-85 49-126 63-72 26-152 19-206 38Z" fill="#a2b79b" opacity=".4" />
-      <path d="M28 452c73-36 142-22 198-66 51-40 68-73 145-88 45-9 89-4 134-18 59-18 91-55 148-62l36-3v88c-120 10-151 69-257 83-65 8-105 23-137 45l-28 23Z" fill="#b7c6aa" opacity=".55" />
-      <path d="M-6 113c54-31 109 3 159-31 38-26 30-64 83-81h173c-75 59-144 24-181 91-26 47-70 51-109 48C61 136 23 151-6 156Z" fill="#f3ebd3" opacity=".62" />
-      <rect width="680" height="450" fill={`url(#${wash})`} />
       <rect width="680" height="450" fill={`url(#${grid})`} />
-      <g stroke="#698268" strokeWidth=".9" strokeOpacity=".58" fill="none">
-        {heroContours.map((path, i) => (
-          <path d={path} key={path} opacity={i % 3 === 1 ? '.62' : '1'} />
-        ))}
-        <path
-          d="M-1 94c60-26 113 0 156-37 21-18 24-44 44-61M-9 121c58-26 114 0 160-30 40-26 40-62 76-81l25-13M521 452c53-32 93-48 160-56M583 453c37-25 62-33 97-36"
-          stroke="#8e7f63"
-          opacity=".56"
-        />
-      </g>
+      {!live && (
+        <g stroke="#698268" strokeWidth=".9" strokeOpacity=".58" fill="none">
+          {heroMargins.map((path) => (
+            <path d={path} key={path} stroke="#8e7f63" opacity=".56" />
+          ))}
+        </g>
+      )}
       {/* Faint exploratory trails linking the three starter coordinates */}
       <g fill="none" strokeLinecap="round">
         <path
@@ -194,4 +233,3 @@ export function AtlasFinishSvg({ className }: { className?: string }) {
     </svg>
   );
 }
-

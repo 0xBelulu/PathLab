@@ -1,6 +1,6 @@
 import motion from './atlas-motion.module.css';
 import chapter from './chapter.module.css';
-import { HeroTerrainSvg } from './cartography';
+import HeroTerrain from './hero-terrain';
 import styles from './hero.module.css';
 
 const starts = [
@@ -16,7 +16,7 @@ function TopoMap() {
   return (
     <figure className={`${styles.figure} ${motion.mapGroup}`}>
       <div className={`${styles.map} ${motion.mapCanvas}`}>
-        <HeroTerrainSvg className={styles.topography} />
+        <HeroTerrain className={styles.topography} canvasClassName={styles.contourCanvas} />
         <span className={styles.mapTitle} aria-hidden="true">探索地图 <i /> ATLAS 01</span>
         {starts.map(({ id, title: pinTitle, className, focal }) => (
           <span className={`${styles.pin} ${className}`} key={id}>
