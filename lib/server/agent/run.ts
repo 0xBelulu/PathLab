@@ -11,7 +11,7 @@ import { summarize, type ActiveRun, type Conversation, type ModelMessage, type T
 import { conversationHistory } from "./conversation-history";
 import { parseModelJson } from "./model-json";
 import { flashModelCost, modelUsageTime } from "./model-cost";
-import { recordModelCall, requestModel, type ModelExchange } from "./model-call";
+import { requestModel, type ModelExchange } from "./model-call";
 import { modelStream, type PublishModelStream } from "./model-stream";
 import { deepSeekVisibleLength, deepSeekToolMarkup } from "./deepseek-calls";
 import { registerSources } from "./sources";
@@ -96,11 +96,10 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
   const id = randomUUID();
   const start = performance.now();
   const exchange: ModelExchange = {};
-  let requestedAt = 0;
   const finishModel = async (error?: ProbeError) => {
     const usage = readModelUsage(exchange.output);
     const cache = usage && (usage.hit !== undefined || usage.miss !== undefined) ? { hit: usage.hit, miss: usage.miss } : undefined;
-    const pricedAt = modelUsageTime(exchange.output, requestedAt);
+    const pricedAt = modelUsageTime(exchange.output, exchange.requestedAt ?? 0);
     await emit({ type: "model.finish", id, output: exchange.output, httpStatus: exchange.httpStatus,
       finishReason: exchange.finishReason, error,
       ...(cache && { cache }), ...(usage && { cost: flashModelCost(model, pricedAt, usage) ?? null }),
@@ -120,8 +119,8 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
   const live = input.stream && publishStream ? modelStream(id, publishStream, true) : undefined;
   const receiveMessage = async () => {
     signal.throwIfAborted();
-    requestedAt = Date.now();
     await requestModel(settings, input, signal, exchange, {
+      billing: owner ? { owner, id } : undefined,
       checkPayload: (payload) => checkCompletionError(profile, payload),
       onText: async (_, text) => {
         await publishText(text, hideToolMarkup ? deepSeekVisibleLength(text) : text.length);
@@ -167,7 +166,6 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
     return { id, message };
   } finally {
     live?.flush();
-    if (owner && requestedAt) await recordModelCall(owner, id, model, requestedAt, exchange.output);
   }
 }
 function searchScope(name: string) {

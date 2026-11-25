@@ -146,6 +146,8 @@ test("search route passes freshness hint and surfaces auth failures", async () =
 function llmRoute({ complete, settings = {}, requireSession = async () => "acct" } = {}) {
   return loadRoute("../lib/server/routes/llm.ts", {
     "@/lib/server/http": http,
+    "@/lib/model-usage": require("../lib/model-usage.ts"),
+    "@/lib/server/daily-budget": { requireDailyBudget: async () => {} },
     "@/lib/server/llm": {
       llmSettings: (id) => ({ id: id ?? "m", ...settings }),
       complete: complete ?? (async () => ({ text: "回答" })),

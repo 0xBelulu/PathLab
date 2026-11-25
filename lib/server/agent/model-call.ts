@@ -1,4 +1,5 @@
-import { readModelUsage } from "@/lib/model-usage";
+import { isDeepSeekFlash, readModelUsage } from "@/lib/model-usage";
+import { holdModelBudget, settleModelBudget } from "../daily-budget";
 import { ApiError, asRecord } from "../http";
 import { isEventStream, readChatStream, type ChatStreamDelta } from "../llm-stream";
 import { invalidUpstream, upstreamDetail, upstreamStatus } from "../upstream";
@@ -7,7 +8,7 @@ import { flashModelCost, modelUsageTime } from "./model-cost";
 
 export type ModelSettings = { key: string; model: string; endpoint: URL; profile: { modelTimeoutMs: number } };
 
-export type ModelExchange = { output?: unknown; httpStatus?: number; finishReason?: string };
+export type ModelExchange = { output?: unknown; httpStatus?: number; finishReason?: string; requestedAt?: number };
 
 export type ModelRequestMessages = { timeout: string; streamTimeout: string; unreachable: string };
 
@@ -18,6 +19,7 @@ const defaultMessages: ModelRequestMessages = {
 };
 
 export type ModelRequestOptions = {
+  billing?: { owner: string; id: string };
   timeoutMs?: number;
   messages?: Partial<ModelRequestMessages>;
   checkPayload?: (payload: Record<string, unknown>) => void;
@@ -29,6 +31,11 @@ export type ModelRequestOptions = {
 export async function requestModel(settings: ModelSettings, input: Record<string, unknown>,
   callerSignal: AbortSignal | undefined, exchange: ModelExchange, options: ModelRequestOptions = {}) {
   const { key, endpoint, profile } = settings;
+  const { billing } = options;
+  callerSignal?.throwIfAborted();
+  const requestedAt = Date.now();
+  const hold = billing && isDeepSeekFlash(settings.model);
+  if (hold) await holdModelBudget(billing.id, requestedAt);
   const messages = { ...defaultMessages, ...options.messages };
   const timeout = new AbortController();
   const deadline = callerSignal ? AbortSignal.any([callerSignal, timeout.signal]) : timeout.signal;
@@ -39,12 +46,15 @@ export async function requestModel(settings: ModelSettings, input: Record<string
     timer = setTimeout(() => timeout.abort(), timeoutMs);
   };
   try {
+    callerSignal?.throwIfAborted();
     resetTimeout();
+    const body = JSON.stringify(input);
+    exchange.requestedAt = requestedAt;
     const response = await fetch(endpoint, {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json",
         ...(Boolean(input.stream) && { Accept: "text/event-stream" }) },
-      body: JSON.stringify(input),
+      body,
       cache: "no-store",
       redirect: "manual",
       signal: deadline,
@@ -91,15 +101,16 @@ export async function requestModel(settings: ModelSettings, input: Record<string
     throw new ApiError(502, "upstream_unreachable", messages.unreachable);
   } finally {
     clearTimeout(timer);
-  }
-}
-
-export async function recordModelCall(owner: string, id: string, model: string, requestedAt: number, output: unknown) {
-  try {
-    const usage = readModelUsage(output);
-    await recordModelUsage(owner, id, model, requestedAt, usage, flashModelCost(model, modelUsageTime(output, requestedAt), usage));
-  } catch (error) {
-    // 计费落库失败不应覆盖正常返回值或原始错误。
-    console.error("model usage recording failed", error);
+    if (billing) {
+      const usage = readModelUsage(exchange.output);
+      const { model } = settings;
+      const cost = flashModelCost(model, modelUsageTime(exchange.output, requestedAt), usage);
+      // Budget settlement and the account dashboard are independent of account deletion.
+      await Promise.all([
+        hold && settleModelBudget(billing.id, exchange.requestedAt === undefined ? 0 : cost?.units)
+          .catch((error) => console.error("model budget settlement failed", billing.id, error)),
+        exchange.requestedAt !== undefined && recordModelUsage(billing.owner, billing.id, model, requestedAt, usage, cost),
+      ]);
+    }
   }
 }

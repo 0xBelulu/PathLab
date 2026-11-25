@@ -1,5 +1,6 @@
 import type { UsageCounts, UsageDashboard, UsageRange } from "@/lib/account";
 import type { ModelCost, ModelUsage } from "@/lib/model-usage";
+import { beijingDayStart, dayMs } from "./daily-budget";
 import { environment, serverEnvironment } from "./environment";
 
 export async function recordModelUsage(owner: string, id: string, model: string, requestedAt: number,
@@ -17,13 +18,11 @@ export async function recordModelUsage(owner: string, id: string, model: string,
   }
 }
 
-const dayMs = 86_400_000;
-const beijingOffsetMs = 8 * 3_600_000;
 const rangeDays: Record<UsageRange, number> = { today: 1, "7d": 7, "30d": 30 };
 
 export async function usageDashboard(range: UsageRange): Promise<UsageDashboard> {
   const { DB } = serverEnvironment();
-  const midnight = Math.floor((Date.now() + beijingOffsetMs) / dayMs) * dayMs - beijingOffsetMs;
+  const midnight = beijingDayStart(Date.now());
   const start = midnight - (rangeDays[range] - 1) * dayMs;
   const [tracking, { results: accounts }] = await Promise.all([
     DB.prepare("SELECT started_at AS startedAt FROM usage_tracking WHERE id = 1").first<{ startedAt: number }>(),

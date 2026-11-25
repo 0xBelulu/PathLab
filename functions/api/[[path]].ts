@@ -3,6 +3,7 @@ import { json } from "@/lib/server/http";
 import * as conversations from "@/lib/server/routes/conversations";
 import * as llm from "@/lib/server/routes/llm";
 import * as probe from "@/lib/server/routes/probe";
+import * as quota from "@/lib/server/routes/quota";
 import * as search from "@/lib/server/routes/search";
 import * as session from "@/lib/server/routes/session";
 import * as applications from "@/lib/server/routes/applications";
@@ -12,6 +13,7 @@ type Handler = (request: Request, waitUntil?: (task: Promise<void>) => void) => 
 const routes = new Map<string, Record<string, Handler>>([
   ["/api/session", session], ["/api/conversations", conversations],
   ["/api/probe", probe], ["/api/llm", llm], ["/api/search", search],
+  ["/api/quota", quota],
   ["/api/applications", applications], ["/api/admin/accounts", { GET: admin.accounts, POST: admin.review }],
   ["/api/admin/usage", { GET: admin.usage }], ["/api/admin/session", admin.session],
 ]);

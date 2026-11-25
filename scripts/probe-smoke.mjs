@@ -33,6 +33,7 @@ const prompts = {
   liveChunks: "测试逐段回复",
   brokenStream: "测试流式工具参数中断",
   rawToolCall: "测试正文里的工具调用",
+  quotaBill: "测试共享额度结算",
 };
 const answers = {
   [prompts.stopModel]: "第一段已经收到。停止前的正文。",
@@ -239,6 +240,12 @@ function createModelMock(calls, searches, resumeSearches) {
         return;
       }
       const output = simulated?.output ?? modelResponse(input, calls.length);
+      if (prompt === prompts.quotaBill) {
+        // Saturday off-peak price. This response costs ¥0.02.
+        output.created = Date.parse("2026-11-14T12:00:00+08:00") / 1_000;
+        output.usage = { prompt_tokens: 0, completion_tokens: 5_000 };
+        await delay(500);
+      }
       const call = { body, input, output, holdStream: simulated?.holdStream, breakStream: simulated?.breakStream,
         draftCheckpoint: simulated?.draftCheckpoint };
       calls.push(call);
@@ -439,6 +446,7 @@ function mockBindings(modelPort) {
     LLM_SPARK_API_KEY: "pathlab-test-spark",
     LLM_SPARK_BASE_URL: `http://${host}:${modelPort}/v2/chat/completions`,
     LLM_SPARK_MODEL: "spark-x2.6",
+    DAILY_MODEL_BUDGET_CNY: "100",
     ZHIHU_ACCESS_SECRET: "pathlab-test-zhihu",
     ZHIHU_BASE_URL: `http://${host}:${modelPort}/zhihu/`,
     ZHIHU_SEARCH_INTERVAL_MS: "0",
@@ -594,6 +602,62 @@ async function checkAccountRecovery({ origin, account, other, cookie, dir, state
   assert.equal((await post(origin, "/api/probe", body, rotated)).status, 409, "删除后重试相同操作不能重新创建对话");
   console.log("PASS  未消费流的结果恢复、账号隔离、密码重置后的历史与删除版本、去重");
   return replacement;
+}
+
+async function checkDailyQuota({ origin, cookie, dir, state, calls, adminCookie, conversationId }) {
+  const readQuota = async (session) => {
+    const response = await request(origin, "/api/quota", session);
+    assert.equal(response.status, 200, response.ok ? "" : await response.text());
+    return response.json();
+  };
+  const expectLimit = async (response) => {
+    assert.equal(response.status, 429);
+    assert.ok(Number(response.headers.get("Retry-After")) > 0);
+    assert.equal((await response.json()).error.code, "daily_quota_exhausted");
+  };
+  const previousDay = "UPDATE daily_model_budget_calls SET day_start = day_start - 86400000";
+  await d1(dir, state, previousDay);
+  assert.equal((await request(origin, "/api/quota")).status, 401);
+  const fresh = await readQuota(cookie);
+  assert.deepEqual(Object.keys(fresh).sort(), ["remainingPercent", "resetAt", "status"]);
+  assert.equal(fresh.remainingPercent, 100);
+  assert.equal(new Date(fresh.resetAt + 28_800_000).toISOString().slice(11), "00:00:00.000Z");
+
+  const credentials = { username: "quota-member", password: randomBytes(12).toString("base64url"), name: "额度测试" };
+  assert.equal((await post(origin, "/api/applications", credentials)).status, 201);
+  const { accounts } = await (await request(origin, "/api/admin/accounts", adminCookie)).json();
+  const { id } = accounts.find(({ username }) => username === credentials.username);
+  assert.equal((await post(origin, "/api/admin/accounts", { id, action: "approve" }, adminCookie)).status, 200);
+  const newCookie = await signIn(origin, { ...credentials, id });
+  const day = fresh.resetAt - 86_400_000;
+  await d1(dir, state, `INSERT INTO daily_model_budget_calls (id, day_start, units) VALUES ('quota-fixture', ${day}, 299000000)`);
+  assert.deepEqual(await readQuota(newCookie), await readQuota(cookie));
+  const before = calls.length;
+  const replies = await Promise.all([cookie, newCookie].map((session) =>
+    post(origin, "/api/llm", { prompt: prompts.quotaBill }, session)));
+  assert.deepEqual(replies.map(({ status }) => status).sort(), [200, 429]);
+  assert.match((await replies.find(({ ok }) => !ok).json()).error.code, /^daily_quota_(busy|exhausted)$/);
+  assert.equal(calls.length, before + 1, "concurrent requests from distinct accounts can claim the remainder only once");
+  assert.equal((await d1First(state, `SELECT SUM(units) AS total FROM daily_model_budget_calls WHERE day_start = ${day}`)).total,
+    301_000_000, "use the existing pricing calculation once the provider returns usage");
+  assert.equal((await readQuota(newCookie)).remainingPercent, 0);
+  await expectLimit(await post(origin, "/api/llm", { prompt: prompts.quotaBill, stream: true }, newCookie));
+  await expectLimit(await post(origin, "/api/probe", { message: prompts.success }, newCookie));
+  await expectLimit(await post(origin, "/api/probe", { message: prompts.followUp, conversationId }, cookie));
+  assert.equal((await request(origin, `/api/conversations?id=${conversationId}`, cookie)).status, 200);
+
+  await d1(dir, state, previousDay);
+  await d1(dir, state, `INSERT INTO daily_model_budget_calls (id, day_start, units) VALUES ('quota-probe', ${day}, 299000000)`);
+  const interrupted = await readProbeStream(origin, newCookie, { message: prompts.success });
+  assert.equal(interrupted.at(-1).error.code, "daily_quota_exhausted");
+  assert.equal(calls.length, before + 2, "the next model step is blocked within an accepted probe turn");
+  const { conversationId: interruptedId, runId } = interrupted[0];
+  await expectLimit(await post(origin, "/api/probe", { conversationId: interruptedId, resume: { runId } }, newCookie));
+  await d1(dir, state, previousDay);
+  assert.equal((await readQuota(newCookie)).remainingPercent, 100);
+  const resumed = await readProbeStream(origin, newCookie, { conversationId: interruptedId, resume: { runId } });
+  assert.equal(resumed.at(-1).type, "run.end");
+  console.log("PASS  新旧账号共享额度、并发原子预留、按价结算、两种模型入口拦截、跨日恢复探索");
 }
 
 function request(origin, path, cookie, method = "GET", body) {
@@ -1032,8 +1096,13 @@ async function main() {
         `SELECT COUNT(*) AS count FROM operations WHERE conversation_id = '${id}' AND submitted_at IS NOT NULL`)).count,
     });
     await checkStop(origin, stopCookie, otherCookie, calls);
-    await checkAccountRecovery({ origin, account, other, cookie, dir, state });
+    const replacement = await checkAccountRecovery({ origin, account, other, cookie, dir, state });
     await checkAtlasGrowth(origin, deletionCookie);
+    delete bindings.DAILY_MODEL_BUDGET_CNY;
+    await restart();
+    await checkDailyQuota({ origin, cookie: await signIn(origin, { ...account, password: replacement }), dir, state, calls,
+      adminCookie: await signInAdmin(origin, bindings.ADMIN_ACCESS_KEY),
+      conversationId: continued[0].conversationId });
   } finally {
     await stopApp(app);
     mock.closeAllConnections();

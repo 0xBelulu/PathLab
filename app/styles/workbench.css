@@ -48,6 +48,45 @@
 .header-divider { width: 1px; height: 17px; flex: none; background: var(--line); }
 .top-actions { display: flex; align-items: center; gap: 6px; min-width: 0; }
 
+.daily-quota { position: relative; flex: none; color: var(--sage); }
+.daily-quota[data-low="true"] { color: var(--amber); }
+.daily-quota-trigger {
+  height: 34px;
+  gap: 6px;
+  padding: 0 9px;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  font-size: .74rem;
+  white-space: nowrap;
+}
+.daily-quota-trigger:hover, .daily-quota-trigger[aria-expanded="true"] { background: var(--sage-wash); }
+.daily-quota[data-low="true"] .daily-quota-trigger:hover,
+.daily-quota[data-low="true"] .daily-quota-trigger[aria-expanded="true"] { background: var(--amber-wash); }
+.daily-quota-track {
+  display: block;
+  width: 24px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--paper-deep);
+}
+.daily-quota-track > span { display: block; height: 100%; border-radius: inherit; background: currentColor; }
+.daily-quota-value { font-weight: 650; font-variant-numeric: tabular-nums; }
+.daily-quota-short { display: none; }
+.daily-quota-detail {
+  position: absolute;
+  inset: calc(100% + 8px) 0 auto auto;
+  width: min(224px, calc(100vw - 56px));
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--paper-raised);
+  box-shadow: var(--shadow-md);
+  color: var(--ink-faint);
+  font-size: .76rem;
+}
+.daily-quota-heading { margin-bottom: 3px; color: var(--ink); font-size: .82rem; font-weight: 650; }
+
 .run-indicator {
   display: inline-flex;
   align-items: center;
@@ -1552,6 +1591,11 @@ details[open] > summary > .expand-icon,
   .workbench-header { gap: 8px; padding-inline: 12px; }
   .top-actions { gap: 3px; }
   .toolbar-button { padding-inline: 8px; }
+  .daily-quota-caption, .daily-quota-track { display: none; }
+  .daily-quota-short { display: inline; }
+  .daily-quota-trigger { gap: 4px; padding-inline: 5px; }
+  .daily-quota { position: static; }
+  .daily-quota-detail { inset: calc(100% + 8px) 12px auto auto; }
   .run-indicator { padding: 0 8px; }
   .run-text { display: none; }
   .conversation-content { padding-top: 28px; }

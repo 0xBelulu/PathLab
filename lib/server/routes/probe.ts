@@ -6,6 +6,7 @@ import { ConversationStore } from "../agent/conversation-store";
 import { createProbeStream } from "../agent/probe-stream";
 import { recordProbe } from "../agent/probe-recording";
 import { serverEnvironment } from "../environment";
+import { requireDailyBudget } from "../daily-budget";
 import { resolveCanvasAction } from "@/lib/server/agent/canvas-interactions";
 import { ApiError, asRecord, guard, json, ndjson, readJson, requiredText } from "@/lib/server/http";
 import { limit } from "@/lib/server/rate-limit";
@@ -13,6 +14,7 @@ import { requireSession } from "@/lib/server/session";
 import { llmSettings } from "@/lib/server/llm";
 import { selectedReasoning } from "@/lib/server/llm-profiles";
 import type { ProbeEvent } from "@/lib/probe-events";
+import { isDeepSeekFlash } from "@/lib/model-usage";
 
 const live = new Map<string, AbortController>();
 
@@ -96,6 +98,7 @@ export function POST(request: Request, waitUntil?: (task: Promise<void>) => void
     const store = new ConversationStore(serverEnvironment().DB, session);
     const { conversation, run, settings, archive, startDetails, newTurn } = payload.resume === undefined
       ? await prepareRun(session, store, payload, operationId) : await prepareResume(store, payload);
+    if (isDeepSeekFlash(settings.model)) await requireDailyBudget();
     limit(`probe:${session}`, 6, 60);
     const runId = await store.claim(conversation, operationId, newTurn);
     conversation.run = run;

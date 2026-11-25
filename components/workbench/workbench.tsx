@@ -39,6 +39,9 @@ import { DebugPanel } from "@/components/agent/debug-panel";
 import { InlineCall } from "@/components/workbench/inline-call";
 import { AssistantMessage, ConversationProcess } from "@/components/workbench/conversation-body";
 import { ComposerPanel } from "@/components/workbench/composer-panel";
+import { QuotaIndicator } from "@/components/workbench/daily-quota";
+import { useDailyQuota } from "@/hooks/use-daily-quota";
+import { quotaBusy, quotaExhausted } from "@/lib/daily-quota";
 import { examples } from "@/lib/client/examples";
 
 type ConversationEntry = "link" | "atlas";
@@ -56,6 +59,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   checkingConnection: boolean; connectionError: string; sessionExpired: boolean; onReconnect: () => void;
   cacheError: string; onLogout: () => void;
 }) {
+  const { quota, refreshQuota } = useDailyQuota(accountId, connected);
+  const quotaNotice = quota?.status === "exhausted" ? quotaExhausted : quota?.status === "busy" ? quotaBusy : "";
   const configuredModel = modelCatalog.models.find(({ id }) => id === modelCatalog.defaultId) ?? modelCatalog.models[0];
   const [liveChat, dispatch] = useReducer(reduceChat, { turns: [] });
 
@@ -169,7 +174,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const debugConversation = isDebugConversation(chat.conversationId);
   const debugFirstSend = debugMode && (!inResearch || !chat.conversationId);
   const canSend = !readOnly && preferencesReady && Boolean(model) && !invalidReasoning
-    && (debugMode ? debugFirstSend : connected);
+    && (debugMode ? debugFirstSend : connected && !quotaNotice);
   const selectionLocked = readOnly || !preferencesReady || opening || pending;
   const busy = pending || opening;
   busyRef.current = busy;
@@ -177,6 +182,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     ? "调试模式只模拟首轮发送，点左下角「重播」再看一次。"
     : !connected && !debugFirstSend
       ? checkingConnection ? "正在确认连接和登录状态，确认后即可发送。" : connectionError || "连接尚未确认，请重新连接后发送。"
+      : quotaNotice && !debugFirstSend ? quotaNotice
       : !preferencesReady ? "正在读取模型偏好…"
         : !model ? modelCatalog.error ?? (modelCatalog.models.length ? "请选择一个可用模型后发送。" : "模型尚未配置。")
           : invalidReasoning ? "原来的思考档位已不可用，请选择新的档位。"
@@ -527,7 +533,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     setStopping(false);
   }
 
-  async function streamTurn(id: number, payload: { conversationId?: string; resume?: { runId: string } } & Record<string, unknown>, answering: boolean) {
+  async function streamTurn(id: number, payload: { conversationId?: string; resume?: { runId: string }; message?: string } & Record<string, unknown>, answering: boolean) {
     const viewAttempt = detailRequest.current;
     const request: NonNullable<typeof localRun.current> = { controller: new AbortController() };
     localRun.current = request;
@@ -563,6 +569,10 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     } catch (error) {
       if (localRun.current !== request) return;
       const message = error instanceof ProbeRequestError ? error.message : "读取调用结果失败，请检查连接。";
+      if (!started && payload.message && error instanceof ProbeRequestError && error.code.startsWith("daily_quota_")) {
+        const rejectedDraft = payload.message;
+        setCanvasDraft((current) => current || rejectedDraft);
+      }
       const resumeConflict = payload.resume && error instanceof ProbeRequestError &&
         ["conversation_busy", "resume_unavailable", "conversation_missing"].includes(error.code);
       recovering = !request.stopRequested && (started || !(error instanceof ProbeRequestError) || error.code.startsWith("stream_") ||
@@ -584,6 +594,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       }
     } finally {
       if (localRun.current !== request) return;
+      refreshQuota();
       localRun.current = null;
       sending.current = false;
       setStreaming(false);
@@ -760,7 +771,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
 
   function resumeTurn() {
     if (debugMode || playback.session.current || readOnly || !latest || !chat.conversationId || !chat.resumableRunId ||
-        !connected || busy || sending.current) return;
+        !connected || quotaNotice || busy || sending.current) return;
     ++detailRequest.current;
     setLoadError("");
     follow.current = true;
@@ -872,6 +883,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             <Icon name="trace" /> <span>Agent 状态</span>
           </button>}
           {!connected && <span className="offline-label" role="status">{checkingConnection ? "正在连接" : sessionExpired ? "登录已失效" : "连接未确认"}</span>}
+          <QuotaIndicator quota={quota} connected={connected} onOpen={refreshQuota} />
           <SignOut onLogout={() => { playback.exit(false); onLogout(); }} />
         </div>
       </header>
@@ -990,7 +1002,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
                       {turn.status === "stopped" && <p className="muted" role="status">本轮已停止，已保存的进度仍可查看。</p>}
                       {turn.error && <p className="call-error" role="alert">{turn.error.message}</p>}
                       {turn === latest && chat.resumableRunId && !debugMode && !readOnly && ended && <div>
-                        <button className="secondary" type="button" onClick={resumeTurn} disabled={!connected || busy || stopping}>继续</button>
+                        <button className="secondary" type="button" onClick={resumeTurn} disabled={!connected || Boolean(quotaNotice) || busy || stopping}>继续</button>
                       </div>}
                     </div>
                   </section>
