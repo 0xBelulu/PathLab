@@ -16,6 +16,36 @@
   padding-block: clamp(38px, 7svh, 82px);
 }
 
+/* Wide cosine S-curve tonal bridge so section tints dissolve seamlessly with zero Mach banding. */
+.seamFade {
+  position: relative;
+}
+.seamFade::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: clamp(160px, 22svh, 260px);
+  pointer-events: none;
+  z-index: 0;
+  background: linear-gradient(
+    to bottom,
+    var(--pl-seam-from) 0%,
+    var(--pl-seam-from) 6%,
+    color-mix(in srgb, var(--pl-seam-from) 97%, transparent) 16%,
+    color-mix(in srgb, var(--pl-seam-from) 88%, transparent) 28%,
+    color-mix(in srgb, var(--pl-seam-from) 72%, transparent) 42%,
+    color-mix(in srgb, var(--pl-seam-from) 50%, transparent) 56%,
+    color-mix(in srgb, var(--pl-seam-from) 28%, transparent) 70%,
+    color-mix(in srgb, var(--pl-seam-from) 11%, transparent) 84%,
+    color-mix(in srgb, var(--pl-seam-from) 2%, transparent) 94%,
+    transparent 100%
+  );
+}
+.seamFade > * {
+  position: relative;
+  z-index: 1;
+}
+
 /* Narrow screens read as a continuous notebook, not a series of empty frames. */
 @media (max-width: 760px) {
   .chapter { min-block-size: auto; }

@@ -1,9 +1,6 @@
 .wash {
-  background:
-    radial-gradient(110% 70% at 65% 20%, rgb(255 253 247 / .55), transparent 62%),
-    var(--paper-fiber) 0 0 / 520px 520px,
-    #f5f1e8;
-  border-block-start: 1px solid var(--pl-rule);
+  --pl-seam-from: #ebeede;
+  background: #f5f1e8;
 }
 .journey {
   width: min(100%, 1400px);
@@ -20,18 +17,18 @@
 }
 .eyebrow {
   color: var(--pl-rust);
-  font-family: var(--pl-mono);
-  font-size: .8rem;
-  font-weight: 500;
-  letter-spacing: .14em;
+  font-family: var(--pl-sans);
+  font-size: clamp(.94rem, 1.2vw, 1.08rem);
+  font-weight: 600;
+  letter-spacing: .12em;
 }
 .eyebrow::before {
   content: "";
   display: inline-block;
-  width: 20px;
+  width: 22px;
   margin-inline-end: 9px;
-  border-block-start: 1px solid currentColor;
-  vertical-align: .29em;
+  border-block-start: 1.5px solid currentColor;
+  vertical-align: .3em;
 }
 .copy > p:not(.eyebrow) {
   font-size: clamp(1rem, 1.35vw, 1.09rem);

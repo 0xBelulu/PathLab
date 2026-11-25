@@ -1,3 +1,4 @@
+import chapter from './chapter.module.css';
 import { AtlasFinishSvg } from './cartography';
 import JourneyWork from './journey-work';
 import JourneyCanvas from './journey-canvas';
@@ -53,7 +54,7 @@ function AtlasFinish() {
 
 export default function Journey() {
   return (
-    <div className={s.wash} data-pl-stage="journey">
+    <div className={`${chapter.seamFade} ${s.wash}`} data-pl-stage="journey">
       <div className={s.journey}>
         <section id="questions" className={`${s.chapter} ${s.askChapter}`} aria-labelledby="questions-title">
           <div className={s.copy}>

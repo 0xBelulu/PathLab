@@ -1,10 +1,7 @@
 .zhihu {
+  --pl-seam-from: #f6f3ec;
   color: var(--pl-ink);
-  background:
-    radial-gradient(95% 75% at 22% 35%, rgb(255 253 247 / .45), transparent 62%),
-    var(--paper-fiber) 0 0 / 500px 500px,
-    var(--pl-sage-wash);
-  border-block-start: 1px solid var(--pl-rule);
+  background: var(--pl-sage-wash);
 }
 .plate {
   display: grid;
@@ -19,10 +16,10 @@
   gap: 10px;
   margin-bottom: 14px;
   color: var(--pl-rust);
-  font: 500 12px/1.4 var(--pl-mono);
-  letter-spacing: .16em;
+  font: 600 clamp(.94rem, 1.2vw, 1.08rem)/1.4 var(--pl-sans);
+  letter-spacing: .13em;
 }
-.eyebrow span { display: block; width: 20px; height: 1px; background: currentColor; }
+.eyebrow span { display: block; width: 22px; height: 1.5px; background: currentColor; }
 .copy h2 {
   font: 600 clamp(1.85rem, 11.8cqi, 3.65rem)/1.22 var(--pl-serif-cn);
   letter-spacing: -.022em;
@@ -98,8 +95,8 @@
   display: block;
   margin-bottom: 5px;
   color: var(--pl-rust-soft);
-  font: 500 10px/1 var(--pl-mono);
-  letter-spacing: .14em;
+  font: 500 11px/1 var(--pl-mono);
+  letter-spacing: .12em;
 }
 .paper h3 {
   font: 600 clamp(1.06rem, 1.5vw, 1.34rem)/1.42 var(--pl-serif-cn);

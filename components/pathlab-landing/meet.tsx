@@ -3,12 +3,12 @@ import styles from './meet.module.css';
 
 export default function MeetKanshan() {
   return (
-    <section className={`${chapter.chapter} ${styles.meet}`} id="meet" data-pl-stage="meet" aria-labelledby="meet-title">
+    <section className={`${chapter.chapter} ${chapter.seamFade} ${styles.meet}`} id="meet" data-pl-stage="meet" aria-labelledby="meet-title">
       <div className={`${chapter.rail} ${chapter.body} ${styles.spread}`}>
         <div className={styles.entrance}>
           <div className={styles.copy}>
-            <p className={styles.eyebrow}><span />一起探路</p>
-            <h2 id="meet-title">小山和它的 <span lang="en">PathLab</span></h2>
+            <p className={styles.label}>所以，我们…</p>
+            <h2 id="meet-title">带来小山与 <span lang="en">PathLab</span></h2>
             <p>小山是陪你找线索的 AI 搭档。<span lang="en">PathLab</span> 是你们一起探索的画布。</p>
             <p className={styles.detail}>知乎上的亲历、你想到的新问题、想试一试的事，都能摊在同一张画布上。想换个方向，就从手边的线索接着走。</p>
           </div>

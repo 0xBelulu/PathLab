@@ -1,32 +1,28 @@
 .problem {
-  background:
-    radial-gradient(110% 80% at 75% 42%, rgb(46 68 54 / .75), transparent 64%),
-    var(--paper-fiber) 0 0 / 520px 520px,
-    var(--pl-forest);
-  color: #f4f0e6;
-  border-block: 1px solid rgb(216 209 194 / .14);
+  --pl-seam-from: #ebeede;
+  background: #f5efe4;
+  color: var(--pl-ink);
 }
 .spread { max-width: 1220px; }
 .head {
   container-type: inline-size;
-  padding-block-start: clamp(18px, 3vw, 34px);
-  border-block-start: 1px solid rgb(228 223 207 / .22);
+  padding-block-start: clamp(6px, 1vw, 12px);
 }
 .label {
-  color: #e48c78;
-  font-size: clamp(1.05rem, 2.1vw, 1.5rem);
+  color: var(--pl-rust);
+  font-size: clamp(1.15rem, 1.9vw, 1.5rem);
   line-height: 1.25;
-  font-weight: 550;
-  letter-spacing: .16em;
+  font-weight: 600;
+  letter-spacing: .12em;
 }
 .head h2 {
   margin-block: clamp(15px, 2.2vw, 30px) 0;
-  color: #f8f5ec;
+  color: var(--pl-ink);
   font: 600 clamp(1.75rem, 5.55cqi, 3.95rem)/1.25 var(--pl-serif-cn);
   letter-spacing: -.022em;
 }
 .phrase { display: inline-block; }
-.phrase:last-child { color: #b7cfb4; }
+.phrase:last-child { color: var(--pl-sage); }
 .reading {
   display: grid;
   align-items: start;
@@ -35,7 +31,7 @@
   margin-top: clamp(27px, 4.35vw, 58px);
 }
 .copy p {
-  color: rgb(236 232 221 / .82);
+  color: var(--pl-ink-soft);
   max-width: 26em;
   font-size: clamp(1rem, 1.45vw, 1.16rem);
   line-height: 1.85;
@@ -43,15 +39,15 @@
 }
 .copy .turn {
   margin-top: .95em;
-  color: #f0ab99;
-  font: 500 clamp(1.02rem, 1.4vw, 1.18rem)/1.7 var(--pl-serif-cn);
+  color: var(--pl-rust-soft);
+  font: 600 clamp(1.02rem, 1.4vw, 1.18rem)/1.7 var(--pl-serif-cn);
 }
 .drawing { min-width: 0; }
 .sketch {
   position: relative;
   aspect-ratio: 540 / 260;
   isolation: isolate;
-  color: #b5cbb2;
+  color: var(--pl-sage);
 }
 .lines { position: absolute; inset: 0; width: 100%; height: 100%; }
 
@@ -62,10 +58,12 @@
   gap: 7px;
   padding: clamp(6px, .9vw, 9px) clamp(9px, 1.2vw, 12px);
   border-radius: 3px;
-  background: #f6f2e7;
+  background: #fffdf8;
   color: #263228;
-  border: 1px solid rgb(216 209 194 / .7);
-  box-shadow: 0 10px 22px -12px rgb(9 16 11 / .65);
+  border: 1px solid #d4cdbd;
+  box-shadow:
+    1px 3px 0 -1px #d7d0be66,
+    0 10px 18px -14px rgb(46 42 30 / .24);
   font-size: clamp(10.5px, 1.05vw, 13px);
   font-weight: 550;
   white-space: nowrap;
@@ -75,13 +73,13 @@
   height: 7px;
   border-radius: 50%;
   flex: none;
-  background: #557256;
+  background: #4a6b4e;
 }
 .leafOne { left: 2%; top: 12%; rotate: -4deg; }
-.leafTwo { left: 0%; top: 43%; rotate: 2.5deg; background: #e8efe2; }
+.leafTwo { left: 0%; top: 43%; rotate: 2.5deg; background: #edf2e5; }
 .leafTwo .leafDot { background: #4a6f75; }
-.leafThree { left: 2%; top: 71%; rotate: -2.5deg; background: #f8ede0; }
-.leafThree .leafDot { background: #b34234; }
+.leafThree { left: 2%; top: 71%; rotate: -2.5deg; background: #fcf0e1; }
+.leafThree .leafDot { background: var(--pl-rust); }
 
 .shared, .branch {
   position: absolute;
@@ -90,15 +88,15 @@
   font-size: clamp(.8rem, 1.05vw, .95rem);
   font-weight: 550;
   white-space: nowrap;
-  background: rgb(27 41 32 / .9);
-  border: 1px solid rgb(181 203 178 / .24);
+  background: rgb(245 239 228 / .94);
+  border: 1px solid #d5cebe;
 }
-.shared { left: 50%; top: 61%; translate: -50% 0; color: #e9efe4; }
-.branch { right: 4%; top: 39%; color: #f0ab99; border-color: rgb(228 140 120 / .35); }
+.shared { left: 50%; top: 61%; translate: -50% 0; color: var(--pl-ink); }
+.branch { right: 4%; top: 39%; color: var(--pl-rust-soft); border-color: rgb(179 34 42 / .28); }
 
 .drawing figcaption {
   margin-top: 8px;
-  color: rgb(216 222 211 / .68);
+  color: var(--pl-ink-faint);
   text-align: end;
   font-size: .85rem;
   text-wrap: pretty;

@@ -12,13 +12,13 @@
   align-items: center;
   gap: 11px;
   color: var(--pl-rust, #b3222a);
-  font-family: var(--pl-mono, monospace);
-  font-size: 12px;
+  font-family: var(--pl-sans);
+  font-size: clamp(.94rem, 1.25vw, 1.1rem);
   line-height: 1.4;
-  font-weight: 500;
-  letter-spacing: .16em;
+  font-weight: 600;
+  letter-spacing: .13em;
 }
-.eyebrow span { width: 24px; height: 1px; background: currentColor; }
+.eyebrow span { width: 24px; height: 1.5px; background: currentColor; }
 .title {
   margin: 20px 0 24px;
   font-family: var(--pl-serif-cn);

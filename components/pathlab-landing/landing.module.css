@@ -18,16 +18,18 @@
   --pl-mono: var(--font-plex-mono), "SFMono-Regular", Consolas, monospace;
   --pl-gutter: clamp(21px, 5.4vw, 70px);
   --pl-rule: #d8d1c2;
-  background:
-    radial-gradient(125% 75% at 50% 0%, rgb(255 253 247 / .72), rgb(255 253 247 / 0) 60%),
-    var(--paper-fiber) 0 0 / 520px 520px,
-    var(--pl-paper);
+  background: var(--pl-paper);
   color: var(--pl-ink);
   font-family: var(--pl-sans);
   font-size: 16px;
   min-height: 100vh;
   line-height: 1.58;
+  position: relative;
   isolation: isolate;
+}
+.landing > main {
+  position: relative;
+  z-index: 1;
 }
 .landing, .landing *, .landing *::before, .landing *::after { box-sizing: border-box; }
 :where(.landing h1, .landing h2, .landing h3, .landing p, .landing figure) { margin: 0; }
@@ -153,14 +155,11 @@
 .back:hover { color: var(--pl-rust); text-decoration: underline; text-underline-offset: 4px; }
 
 .landing .closing {
+  --pl-seam-from: #f5f1e8;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  background:
-    radial-gradient(110% 70% at 85% 30%, rgb(255 253 246 / .55), transparent 60%),
-    var(--paper-fiber) 0 0 / 520px 520px,
-    #efeae0;
-  border-block-start: 1px solid var(--pl-rule);
+  background: #efeae0;
 }
 .closingInner { flex: 1; display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: clamp(22px, 6vw, 84px); }
 .closingText h2 {
@@ -170,8 +169,8 @@
   color: var(--pl-ink);
 }
 .closingText > p:not(.eyebrow) { color: var(--pl-ink-soft); font-size: clamp(1rem, 1.45vw, 1.12rem); max-width: 24em; text-wrap: pretty; }
-.eyebrow { font: 600 .8rem/1.5 var(--pl-sans); letter-spacing: .16em; color: var(--pl-rust); display: flex; align-items: center; gap: 10px; }
-.eyebrow span { display: block; width: 22px; height: 1px; background: currentColor; }
+.eyebrow { font: 600 clamp(.94rem, 1.2vw, 1.08rem)/1.5 var(--pl-sans); letter-spacing: .13em; color: var(--pl-rust); display: flex; align-items: center; gap: 10px; }
+.eyebrow span { display: block; width: 22px; height: 1.5px; background: currentColor; }
 .closingText .closingNote { margin-top: .85em; line-height: 1.78; }
 .closingAction {
   display: inline-flex;

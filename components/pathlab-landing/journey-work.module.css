@@ -111,10 +111,10 @@
 }
 .questionTag {
   display: block;
-  margin-bottom: 2px;
+  margin-bottom: 3px;
   color: var(--pl-rust);
-  font: 500 10px/1.3 var(--pl-mono);
-  letter-spacing: .12em;
+  font: 600 11.5px/1.3 var(--pl-sans);
+  letter-spacing: .1em;
 }
 .question {
   margin: 0;

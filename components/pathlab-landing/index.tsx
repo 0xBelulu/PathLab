@@ -33,7 +33,7 @@ export default function PathLabLanding({
         <Problem />
         <MeetKanshan />
         <Journey />
-        <section className={`${chapter.chapter} ${styles.closing}`} id="closing" data-pl-stage="closing" aria-labelledby="closing-title">
+        <section className={`${chapter.chapter} ${chapter.seamFade} ${styles.closing}`} id="closing" data-pl-stage="closing" aria-labelledby="closing-title">
           <div className={`${chapter.rail} ${chapter.body} ${styles.closingInner}`}>
             <div className={styles.closingText}>
               <p className={styles.eyebrow}><span /> 地图之外</p>

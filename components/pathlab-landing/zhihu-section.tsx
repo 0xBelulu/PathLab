@@ -27,7 +27,7 @@ const experiences = [
 
 export default function ZhihuSection() {
   return (
-    <section id="zhihu" data-pl-stage="zhihu" className={`${chapter.chapter} ${styles.zhihu}`} aria-labelledby="zhihu-title">
+    <section id="zhihu" data-pl-stage="zhihu" className={`${chapter.chapter} ${chapter.seamFade} ${styles.zhihu}`} aria-labelledby="zhihu-title">
       <div className={`${chapter.rail} ${chapter.body} ${styles.plate}`}>
         <header className={styles.copy}>
           <p className={styles.eyebrow}><span />真实经历库</p>

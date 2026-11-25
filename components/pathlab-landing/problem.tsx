@@ -10,7 +10,7 @@ const slips = [
 
 export default function Problem() {
   return (
-    <section className={`${chapter.chapter} ${styles.problem}`} id="problem" aria-labelledby="problem-title">
+    <section className={`${chapter.chapter} ${chapter.seamFade} ${styles.problem}`} id="problem" aria-labelledby="problem-title">
       <MotionScene className={`${chapter.rail} ${chapter.body} ${styles.spread}`}>
         <header className={styles.head}>
           <p className={styles.label}>然而…</p>
@@ -28,23 +28,23 @@ export default function Problem() {
           <figure className={styles.drawing}>
             <div className={styles.sketch} aria-hidden="true">
               <svg viewBox="0 0 540 260" preserveAspectRatio="xMidYMid meet" className={styles.lines} fill="none">
-                <g stroke="#7d9678" strokeOpacity=".26">
+                <g stroke="#77896e" strokeOpacity=".26">
                   <path d="M24 190C102 156 138 190 212 168S284 96 372 88 474 96 530 62" />
                   <path d="M16 216C106 184 152 216 226 192S300 120 384 110 482 118 532 88" />
                 </g>
-                <g className={styles.convergeGroup} stroke="#9fb89b" strokeWidth="1.35" strokeLinecap="round">
+                <g className={styles.convergeGroup} stroke="#6d8267" strokeWidth="1.4" strokeLinecap="round">
                   <path pathLength={1} className={styles.convergePath} d="M148 56C198 58 202 112 268 128" />
                   <path pathLength={1} className={styles.convergePath} d="M148 130C198 132 222 124 268 128" />
                   <path pathLength={1} className={styles.convergePath} d="M148 204C198 204 210 144 268 128" />
                 </g>
-                <path pathLength={1} className={`${styles.branchPath} ${styles.branchNorth}`} d="M268 128C324 126 346 64 456 62" stroke="#9ac29e" strokeWidth="2" strokeLinecap="round" />
-                <path pathLength={1} className={`${styles.branchPath} ${styles.branchSouth}`} d="M268 128C330 132 356 184 476 196" stroke="#e48c78" strokeWidth="2" strokeLinecap="round" />
+                <path pathLength={1} className={`${styles.branchPath} ${styles.branchNorth}`} d="M268 128C324 126 346 64 456 62" stroke="#4a6b4e" strokeWidth="1.9" strokeLinecap="round" />
+                <path pathLength={1} className={`${styles.branchPath} ${styles.branchSouth}`} d="M268 128C330 132 356 184 476 196" stroke="#b3222a" strokeWidth="1.9" strokeLinecap="round" />
                 <g className={styles.nodeGroup}>
-                  <circle cx="268" cy="128" r="14" stroke="#e48c78" strokeOpacity=".32" strokeWidth="1" />
-                  <circle cx="268" cy="128" r="7" fill="#1e2d24" stroke="#e48c78" strokeWidth="2" />
-                  <circle cx="268" cy="128" r="2.6" fill="#f6f3ec" />
-                  <circle cx="456" cy="62" r="4.5" fill="#9ac29e" />
-                  <circle cx="476" cy="196" r="4.5" fill="#e48c78" />
+                  <circle cx="268" cy="128" r="14" stroke="#b3222a" strokeOpacity=".28" strokeWidth="1" />
+                  <circle cx="268" cy="128" r="7" fill="#f5efe4" stroke="#b3222a" strokeWidth="2" />
+                  <circle cx="268" cy="128" r="2.6" fill="#b3222a" />
+                  <circle cx="456" cy="62" r="4.5" fill="#4a6b4e" />
+                  <circle cx="476" cy="196" r="4.5" fill="#b3222a" />
                 </g>
               </svg>
               {slips.map(({ id, className, label }) => (

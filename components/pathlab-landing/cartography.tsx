@@ -194,3 +194,4 @@ export function AtlasFinishSvg({ className }: { className?: string }) {
     </svg>
   );
 }
+
