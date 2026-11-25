@@ -21,6 +21,7 @@ const { resolveCanvasAction } = require("../lib/server/agent/canvas-interactions
 const { registerSources } = require("../lib/server/agent/sources.ts");
 const { callModel, runProbe } = require("../lib/server/agent/run.ts");
 const { HistoryPanel } = require("../components/workbench/history-panel.tsx");
+const { CanvasQuestionCard } = require("../components/canvas/canvas-interactions.tsx");
 const { QuestionsForm } = require("../components/canvas/questions-form.tsx");
 const { api, readProbe } = require("../lib/client/client-api.ts");
 const localHistory = require("../lib/client/local-history.ts");
@@ -758,6 +759,18 @@ test("shared question drafts compose the same answers for canvas and conversatio
   const text = { id: "q2", question: "说说", type: "text", version: 1 };
   assert.equal(answerFromDraft(text, { choices: [], custom: "  " }), undefined);
   assert.equal(answerFromDraft(text, { choices: [], custom: "好" }), "好");
+});
+
+test("canvas question enables submission with a selected option and no custom text", () => {
+  const question = { id: "q1", version: 1, question: "去哪？", type: "single_choice", options: ["A", "B"] };
+  const props = { question, disabled: false, submitting: false, error: "", onSubmit() {}, onDraftChange() {} };
+  const draft = { choices: ["B"], custom: "" };
+  const render = (overrides) => renderToStaticMarkup(React.createElement(CanvasQuestionCard, { ...props, draft, ...overrides }));
+
+  assert.match(render({ draft: { choices: [], custom: "" } }), /<button type="submit" disabled=""/);
+  assert.match(render(), /<button type="submit">/);
+  assert.match(render({ disabled: true }), /<button type="submit" disabled=""/);
+  assert.match(render({ submitting: true }), /<button type="submit" disabled=""/);
 });
 
 test("conversation question keeps options behind a collapsed head and shows a saved answer", () => {

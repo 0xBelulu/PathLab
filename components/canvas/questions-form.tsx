@@ -12,10 +12,11 @@ export function QuestionsForm({ pending, error, submitting, disabled = false, on
 }) {
   const namePrefix = useId();
   const { valueFor, customFor, setText, setChoice, setCustomText, answers } = useQuestionValues({ pending, draft, onDraftChange });
+  const canSubmit = Object.keys(answers).length > 0 && !submitting && !disabled;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!Object.keys(answers).length || submitting || disabled) return;
+    if (!canSubmit) return;
     onAnswer(answers);
   }
   const fields = pending.questions.map((item) => {
@@ -52,7 +53,7 @@ export function QuestionsForm({ pending, error, submitting, disabled = false, on
     <form className="call-content questions-form" aria-label="确认问题" onSubmit={submit}>
       <div className="canvas-question-body">{fields}</div>
       {error && <p className="call-error" role="alert">{error}</p>}
-      <button type="submit" disabled={!answers.length || submitting || disabled}>
+      <button type="submit" disabled={!canSubmit}>
         {submitting ? <><span className="spinner" aria-hidden="true" />正在提交…</>
           : <>提交回答 <Icon name="arrow" size={14} /></>}
       </button>
