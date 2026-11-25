@@ -28,7 +28,7 @@ const experiences = [
 export default function ZhihuSection() {
   return (
     <section id="zhihu" data-pl-stage="zhihu" className={`${chapter.chapter} ${chapter.seamFade} ${styles.zhihu}`} aria-labelledby="zhihu-title">
-      <div className={`${chapter.rail} ${chapter.body} ${styles.plate}`}>
+      <div className={`${chapter.rail} ${chapter.body} ${styles.plate}`} data-depth-field>
         <header className={styles.copy}>
           <p className={styles.eyebrow}><span />真实经历库</p>
           <h2 id="zhihu-title">知乎，<span>是一枚人间探针。</span></h2>
@@ -37,7 +37,7 @@ export default function ZhihuSection() {
         </header>
         <figure className={styles.stage}>
           <div className={styles.composition}>
-            <svg className={styles.terrain} viewBox="0 0 620 385" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true">
+            <svg className={styles.terrain} viewBox="0 0 620 385" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true" data-depth-layer="translate">
               <g stroke="currentColor" strokeWidth="1">
                 <path d="M22 305c50-22 73-1 120-9 55-10 73-52 121-58 60-7 85 27 135 20 56-8 90-65 181-48" opacity=".42" />
                 <path d="M49 325c50-12 102 3 144-13 53-20 55-43 98-42 49 1 69 21 124 12 48-8 82-37 145-31" opacity=".36" />
@@ -47,7 +47,7 @@ export default function ZhihuSection() {
             </svg>
             <div className={styles.people} aria-hidden="true">
               {people.map(({ name, className }) => (
-                <div className={`${styles.person} ${className}`} data-pl-layer={name} key={name}>
+                <div className={`${styles.person} ${className}`} data-pl-layer={name} data-depth-layer="transform" key={name}>
                   {/* These transparent plates are already cropped for the composition. */}
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
@@ -63,7 +63,8 @@ export default function ZhihuSection() {
             </div>
             <div className={styles.paperField} aria-label="虚构的个人经历片段">
               {experiences.map(({ index, title, story }) => (
-                <article className={styles.paper} key={title}>
+                <article className={styles.paper} key={title} data-paper>
+                  <span data-paper-sheen aria-hidden="true" />
                   <span className={styles.paperCode} aria-hidden="true">NOTE · {index}</span>
                   <h3>{title}</h3>
                   <p>{story}</p>

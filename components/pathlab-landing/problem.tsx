@@ -8,6 +8,12 @@ const slips = [
   { id: 'three', className: styles.leafThree, kind: '收藏', label: '“存了十篇，仍未开始”' },
 ] as const;
 
+const routes = [
+  { id: 'one', d: 'M188 54C234 56 244 114 294 132' },
+  { id: 'two', d: 'M196 132C236 134 252 128 294 132' },
+  { id: 'three', d: 'M192 208C236 208 248 148 294 132' },
+] as const;
+
 export default function Problem() {
   return (
     <section className={`${chapter.chapter} ${chapter.seamFade} ${styles.problem}`} id="problem" aria-labelledby="problem-title">
@@ -33,9 +39,14 @@ export default function Problem() {
                   <path d="M16 220C112 188 158 220 236 196S314 124 398 114 488 122 534 92" />
                 </g>
                 <g className={styles.convergeGroup} stroke="#6d8267" strokeWidth="1.4" strokeLinecap="round">
-                  <path pathLength={1} className={styles.convergePath} d="M188 54C234 56 244 114 294 132" />
-                  <path pathLength={1} className={styles.convergePath} d="M196 132C236 134 252 128 294 132" />
-                  <path pathLength={1} className={styles.convergePath} d="M192 208C236 208 248 148 294 132" />
+                  {routes.map(({ id, d }) => (
+                    <path key={id} pathLength={1} className={styles.convergePath} d={d} />
+                  ))}
+                </g>
+                <g className={styles.traceGroup} aria-hidden="true">
+                  {routes.map(({ id, d }) => (
+                    <path key={id} pathLength={1} data-trace={id} className={styles.tracePath} d={d} />
+                  ))}
                 </g>
                 <path pathLength={1} className={`${styles.branchPath} ${styles.branchNorth}`} d="M294 132C344 130 370 64 468 62" stroke="#4a6b4e" strokeWidth="1.9" strokeLinecap="round" />
                 <path pathLength={1} className={`${styles.branchPath} ${styles.branchSouth}`} d="M294 132C348 136 376 192 478 202" stroke="#b3222a" strokeWidth="1.9" strokeLinecap="round" />
@@ -48,7 +59,8 @@ export default function Problem() {
                 </g>
               </svg>
               {slips.map(({ id, className, kind, label }) => (
-                <span key={id} className={`${styles.leaf} ${className}`}>
+                <span key={id} className={`${styles.leaf} ${className}`} data-leaf={id} data-paper>
+                  <span data-paper-sheen aria-hidden="true" />
                   <i className={styles.leafDot} />
                   <em className={styles.leafKind}>{kind}</em>
                   <span>{label}</span>

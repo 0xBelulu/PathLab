@@ -66,7 +66,8 @@
   border-radius: 3px;
   position: relative;
   width: min(100%, 29rem);
-  transform: rotate(var(--lean));
+  transform: rotate(var(--lean)) translateY(0);
+  transition: transform 260ms var(--pl-lift-ease), box-shadow 260ms var(--pl-lift-ease);
 }
 .paper::before {
   content: "";
@@ -171,5 +172,27 @@
   :global([data-pathlab][data-scroll-motion="on"]) .paper:nth-child(3) { --top: 68%; --left: 11%; --width: 57%; --drift-x: -16px; --drift-y: 25px; --drift-angle: -.7deg; --at: .59; }
   :global([data-pathlab][data-scroll-motion="on"]) .artNote {
     opacity: clamp(0, calc((var(--p) - .62) * 6), 1);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :global([data-pathlab][data-desk-pointer="on"]) .paper:hover {
+    transform: rotate(0deg) translateY(-2px);
+    box-shadow:
+      1px 3px 0 -1px #d1cab980,
+      0 18px 32px -18px rgb(42 54 38 / .42);
+  }
+
+  :global([data-pathlab][data-desk-pointer="on"]) .plate[data-depth-field] .terrain {
+    translate: calc(var(--pl-px, 0) * 2.5px) calc(var(--pl-py, 0) * 1.8px);
+  }
+  :global([data-pathlab][data-desk-pointer="on"]) .plate[data-depth-field] .walker {
+    transform: translate3d(calc(var(--pl-px, 0) * -4px), calc(var(--pl-py, 0) * -3px), 0);
+  }
+  :global([data-pathlab][data-desk-pointer="on"]) .plate[data-depth-field] .reader {
+    transform: translate3d(calc(var(--pl-px, 0) * -6px), calc(var(--pl-py, 0) * -4.5px), 0);
+  }
+  :global([data-pathlab][data-desk-pointer="on"]) .plate[data-depth-field] .writer {
+    transform: translate3d(calc(var(--pl-px, 0) * -9px), calc(var(--pl-py, 0) * -6.5px), 0);
   }
 }

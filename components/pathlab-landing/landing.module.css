@@ -204,7 +204,8 @@
     #fbf8f0;
   border: 1px solid #cbc5b4;
   border-radius: 3px;
-  transform: rotate(1.6deg);
+  transform: perspective(1000px) rotateX(0deg) rotateY(0deg) rotate(1.6deg) translateY(0);
+  transition: transform 260ms var(--pl-lift-ease), box-shadow 260ms var(--pl-lift-ease);
   isolation: isolate;
   box-shadow:
     1px 4px 0 -1px #d7d0bf8c,
@@ -273,4 +274,30 @@
   .headerDivider, .headerName { display: none; }
   .closingInner { grid-template-columns: 1fr; gap: 30px; }
   .postcard { transform: none; width: min(100%, 400px); }
+}
+
+@media (hover: hover) and (pointer: fine) and (min-width: 691px) {
+  :global([data-pathlab][data-desk-pointer="on"]) .postcard:hover {
+    transform:
+      perspective(1000px)
+      rotateX(calc((var(--pl-sy, .5) - .5) * -3.4deg))
+      rotateY(calc((var(--pl-sx, .5) - .5) * 4.2deg))
+      rotate(0deg)
+      translateY(-2px);
+    box-shadow:
+      1px 6px 0 -1px #d7d0bf8c,
+      0 30px 58px -32px rgb(46 42 30 / .42);
+  }
+  :global([data-pathlab][data-desk-pointer="on"]) .postcard[data-depth-field] .postcardLines {
+    translate: calc(var(--pl-px, 0) * 1.5px) calc(var(--pl-py, 0) * 1px);
+  }
+  :global([data-pathlab][data-desk-pointer="on"]) .postcard[data-depth-field] .postmark {
+    translate: calc(var(--pl-px, 0) * 2.5px) calc(var(--pl-py, 0) * 1.8px);
+  }
+  :global([data-pathlab][data-desk-pointer="on"]) .postcard[data-depth-field] .stampSeal {
+    translate: calc(var(--pl-px, 0) * 3.5px) calc(var(--pl-py, 0) * 2.6px);
+  }
+  :global([data-pathlab][data-desk-pointer="on"]) .postcard[data-depth-field] .mascot {
+    translate: calc(var(--pl-px, 0) * -6px) calc(var(--pl-py, 0) * -4.5px);
+  }
 }

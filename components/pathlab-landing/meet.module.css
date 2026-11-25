@@ -117,3 +117,18 @@
   }
   :global([data-pathlab][data-scroll-motion="on"]) .connector { opacity: var(--heading-in); }
 }
+
+@media (hover: hover) and (pointer: fine) {
+  :global([data-pathlab][data-desk-pointer="on"]) .spread[data-depth-field] .floor {
+    translate: calc(var(--pl-px, 0) * 2px) calc(var(--pl-py, 0) * 1.5px);
+  }
+  :global([data-pathlab][data-desk-pointer="on"]) .spread[data-depth-field] .connector {
+    translate: calc(var(--pl-px, 0) * -3px) calc(var(--pl-py, 0) * -2px);
+  }
+  :global([data-pathlab][data-desk-pointer="on"]) .spread[data-depth-field] .mapActor {
+    transform: translate3d(calc(var(--pl-px, 0) * 6px), calc(var(--pl-py, 0) * 4.5px), 0);
+  }
+  :global([data-pathlab][data-desk-pointer="on"]) .spread[data-depth-field] .mascot {
+    transform: translate3d(calc(var(--pl-px, 0) * -9px), calc(var(--pl-py, 0) * -6.5px), 0);
+  }
+}

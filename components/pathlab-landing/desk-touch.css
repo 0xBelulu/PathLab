@@ -1,0 +1,36 @@
+/* Shared "field desk" pointer vocabulary for the landing page. */
+
+[data-paper] {
+  isolation: isolate;
+}
+
+[data-paper-sheen] {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    circle 170px at calc(var(--pl-sx, .5) * 100%) calc(var(--pl-sy, .5) * 100%),
+    rgb(255 250 236 / .66),
+    transparent 72%
+  );
+  transition: opacity 220ms var(--pl-lift-ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  [data-pathlab][data-desk-pointer="on"] [data-paper]:hover > [data-paper-sheen] {
+    opacity: 1;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  [data-pathlab][data-desk-pointer="on"] [data-depth-layer="transform"] {
+    transition: transform 520ms var(--pl-lift-ease);
+  }
+
+  [data-pathlab][data-desk-pointer="on"] [data-depth-layer="translate"] {
+    transition: translate 520ms var(--pl-lift-ease);
+  }
+}

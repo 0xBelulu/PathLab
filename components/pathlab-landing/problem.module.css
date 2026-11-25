@@ -67,6 +67,7 @@
   font-size: clamp(10px, .98vw, 12.5px);
   font-weight: 550;
   white-space: nowrap;
+  transition: translate 220ms var(--pl-lift-ease), rotate 220ms var(--pl-lift-ease), box-shadow 260ms var(--pl-lift-ease), filter 180ms var(--pl-lift-ease);
 }
 .leafDot {
   width: 6px;
@@ -118,6 +119,20 @@
   stroke-dasharray: 1;
   stroke-dashoffset: 0;
 }
+.convergePath {
+  transition: stroke 180ms var(--pl-lift-ease), stroke-width 180ms var(--pl-lift-ease);
+}
+.nodeGroup circle:first-of-type {
+  transition: stroke-opacity 200ms var(--pl-lift-ease), stroke-width 200ms var(--pl-lift-ease);
+}
+.tracePath {
+  opacity: 0;
+  stroke: #b3222a;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: .1 .9;
+  pointer-events: none;
+}
 
 @media (prefers-reduced-motion: no-preference) {
   .spread[data-motion="armed"] .convergePath,
@@ -160,6 +175,45 @@
 @keyframes problem-rise {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :global([data-pathlab][data-desk-pointer="on"]) .leaf:hover {
+    translate: 0 -2px;
+    rotate: 0deg;
+    z-index: 4;
+    box-shadow:
+      1px 4px 0 -1px #d7d0be66,
+      0 14px 22px -14px rgb(46 42 30 / .3);
+  }
+
+  :global([data-pathlab][data-desk-pointer="on"]) .sketch:has([data-leaf]:hover) [data-leaf]:not(:hover) {
+    filter: opacity(.55) saturate(.88);
+  }
+
+  :global([data-pathlab][data-desk-pointer="on"]) .sketch:has([data-leaf="one"]:hover) .convergeGroup path:nth-child(1),
+  :global([data-pathlab][data-desk-pointer="on"]) .sketch:has([data-leaf="two"]:hover) .convergeGroup path:nth-child(2),
+  :global([data-pathlab][data-desk-pointer="on"]) .sketch:has([data-leaf="three"]:hover) .convergeGroup path:nth-child(3) {
+    stroke: #b3222a;
+    stroke-width: 1.9;
+  }
+
+  :global([data-pathlab][data-desk-pointer="on"]) .sketch:has([data-leaf="one"]:hover) [data-trace="one"],
+  :global([data-pathlab][data-desk-pointer="on"]) .sketch:has([data-leaf="two"]:hover) [data-trace="two"],
+  :global([data-pathlab][data-desk-pointer="on"]) .sketch:has([data-leaf="three"]:hover) [data-trace="three"] {
+    opacity: .9;
+    animation: problem-trace 1.15s linear infinite;
+  }
+
+  :global([data-pathlab][data-desk-pointer="on"]) .sketch:has([data-leaf]:hover) .nodeGroup circle:first-of-type {
+    stroke-opacity: .62;
+    stroke-width: 1.35;
+  }
+}
+
+@keyframes problem-trace {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: -1; }
 }
 
 @media (max-width: 720px) {

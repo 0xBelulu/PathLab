@@ -4,7 +4,7 @@ import styles from './meet.module.css';
 export default function MeetKanshan() {
   return (
     <section className={`${chapter.chapter} ${chapter.seamFade} ${styles.meet}`} id="meet" data-pl-stage="meet" aria-labelledby="meet-title">
-      <div className={`${chapter.rail} ${chapter.body} ${styles.spread}`}>
+      <div className={`${chapter.rail} ${chapter.body} ${styles.spread}`} data-depth-field>
         <div className={styles.entrance}>
           <div className={styles.copy}>
             <p className={styles.label}>所以，我们…</p>
@@ -14,11 +14,11 @@ export default function MeetKanshan() {
           </div>
           <figure className={styles.figure}>
             <div className={styles.spot}>
-              <svg className={styles.floor} viewBox="0 0 500 380" preserveAspectRatio="xMidYMid meet" fill="none" aria-hidden="true">
+              <svg className={styles.floor} viewBox="0 0 500 380" preserveAspectRatio="xMidYMid meet" fill="none" aria-hidden="true" data-depth-layer="translate">
                 <ellipse cx="152" cy="341" rx="84" ry="11" fill="#6d7e64" fillOpacity=".15" />
                 <path d="M45 333C126 303 184 352 254 328S370 288 459 310M32 346C134 320 184 365 258 340S381 300 468 324" stroke="#74866a" strokeOpacity=".36" />
               </svg>
-              <div className={styles.mapActor} data-meet-actor="map">
+              <div className={styles.mapActor} data-meet-actor="map" data-depth-layer="transform">
                 <svg className={styles.canvas} viewBox="0 0 500 380" preserveAspectRatio="xMidYMid meet" fill="none" aria-hidden="true">
                   <g transform="rotate(-3.5 349 133)">
                     <rect x="244" y="54" width="228" height="170" rx="6" fill="#9fac94" fillOpacity=".42" />
@@ -42,10 +42,10 @@ export default function MeetKanshan() {
                 </svg>
                 <span className={styles.mapName} lang="en" aria-hidden="true">PathLab</span>
               </div>
-              <svg className={styles.connector} viewBox="0 0 500 380" preserveAspectRatio="xMidYMid meet" fill="none" aria-hidden="true">
+              <svg className={styles.connector} viewBox="0 0 500 380" preserveAspectRatio="xMidYMid meet" fill="none" aria-hidden="true" data-depth-layer="translate">
                 <path d="M244 232C271 234 281 217 281 199" stroke="#8c674f" strokeWidth="1.75" strokeDasharray="2 6" strokeLinecap="round" />
               </svg>
-              <div className={styles.mascot} data-meet-actor="mascot">
+              <div className={styles.mascot} data-meet-actor="mascot" data-depth-layer="transform">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src="/pathlab/meet-kanshan.webp" alt="小山举着一张线索纸，走向一块画着分岔路径的探索画布。" width={720} height={720} loading="lazy" decoding="async" />
                 <span className={styles.mascotName} aria-hidden="true">小山</span>
