@@ -1,0 +1,204 @@
+.pane {
+  --progress: var(--work-beat, 1);
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  color: var(--ink, #1d1c1a);
+  font-family: var(--font-sans, system-ui, sans-serif);
+  container-type: inline-size;
+}
+
+.stage {
+  position: relative;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, .72fr) minmax(0, 1.28fr);
+  align-items: center;
+  gap: clamp(12px, 3cqi, 26px);
+  width: 100%;
+  min-height: clamp(285px, 63cqi, 440px);
+  padding: clamp(13px, 3.4cqi, 25px);
+  border: 1px solid #e3dacb;
+  border-radius: 6px;
+  background: #f5efe3;
+  box-shadow: inset 0 1px #fffdf8a3;
+}
+
+.character {
+  position: relative;
+  align-self: center;
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  min-width: 0;
+  margin-top: clamp(20px, 5cqi, 39px);
+}
+
+.mascot {
+  display: block;
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 209px;
+  max-height: clamp(81px, 34cqi, 215px);
+  object-fit: contain;
+}
+
+.characterLabel {
+  margin: 0;
+  color: #655b4e;
+  font-size: clamp(10px, 1.85cqi, 12px);
+  line-height: 1.3;
+  letter-spacing: .07em;
+  text-align: center;
+}
+
+.track {
+  position: absolute;
+  z-index: 0;
+  top: 62%;
+  left: 9%;
+  right: 9%;
+  height: 16px;
+  border-block-end: 1px solid #ab856650;
+  opacity: clamp(.13, calc((var(--progress) - .14) * 7), .95);
+}
+
+.track span {
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: 100%;
+  height: 1px;
+  background: #a45c3f94;
+  transform-origin: left center;
+  transform: scaleX(clamp(0, calc((var(--progress) - .16) * 1.45), 1));
+}
+
+.conversation {
+  display: grid;
+  align-content: center;
+  gap: clamp(9px, 2.6cqi, 16px);
+  min-width: 0;
+  font-size: clamp(12px, 2.35cqi, 14px);
+}
+
+.question {
+  justify-self: end;
+  max-width: 100%;
+  margin: 0;
+  padding: clamp(8px, 2cqi, 12px) clamp(10px, 2.2cqi, 15px);
+  border: 1px solid #e7d8c1;
+  border-radius: 15px 15px 4px 15px;
+  background: #f0e4d0;
+  color: #3a3129;
+  font-size: clamp(12px, 2.65cqi, 16px);
+  font-weight: 640;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.log {
+  min-width: 0;
+  padding: clamp(10px, 2.5cqi, 16px) clamp(9px, 2.5cqi, 17px);
+  border: 1px solid #ddd4c6;
+  border-radius: 6px;
+  background: #fffdf7;
+  box-shadow: 0 12px 29px -19px #51361c40;
+}
+
+.logHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 2px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #eae2d4;
+  color: #4f493d;
+  font-size: clamp(10px, 2cqi, 12px);
+  line-height: 1.4;
+  letter-spacing: .04em;
+}
+
+.logHead span {
+  flex-shrink: 0;
+  padding: 2px 5px;
+  border-radius: 3px;
+  background: #f1ebe0;
+  color: #685f52;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.stepList {
+  display: grid;
+  gap: 0;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.step {
+  --reveal: clamp(0, calc((var(--progress) - var(--step-start)) * 7), 1);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(6px, 1.6cqi, 10px);
+  padding: clamp(8px, 2.2cqi, 14px) 0;
+  opacity: var(--reveal);
+  transform: translateY(calc((1 - var(--reveal)) * 7px));
+}
+
+.step:nth-child(1) { --step-start: .15; }
+.step:nth-child(2) { --step-start: .36; }
+.step:nth-child(3) { --step-start: .57; }
+.step + .step { border-top: 1px solid #eee7db; }
+.step:last-child { padding-bottom: 0; }
+
+.stepIcon {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: clamp(20px, 4.6cqi, 27px);
+  height: clamp(20px, 4.6cqi, 27px);
+  border: 1px solid #e4d8c9;
+  border-radius: 5px;
+  color: #7a4a34;
+  background: #f7eee1;
+}
+
+.stepIcon svg {
+  width: clamp(12px, 2.8cqi, 16px);
+  height: clamp(12px, 2.8cqi, 16px);
+}
+
+.step b {
+  display: block;
+  font-weight: 670;
+  line-height: 1.35;
+}
+
+.step p {
+  margin: 3px 0 0;
+  color: #655e53;
+  font-size: clamp(11px, 2.15cqi, 13px);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 410px) {
+  .stage {
+    gap: 8px;
+    grid-template-columns: minmax(56px, .55fr) minmax(0, 1.45fr);
+    padding: 10px;
+  }
+
+  .conversation { gap: 9px; }
+  .characterLabel { letter-spacing: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step { opacity: 1; transform: none; }
+  .track { display: none; }
+}

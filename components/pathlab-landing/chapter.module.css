@@ -1,0 +1,23 @@
+.chapter {
+  min-block-size: 100vh;
+  min-block-size: 100svh;
+  display: grid;
+  align-items: center;
+  color: var(--pl-ink);
+}
+
+.rail {
+  width: min(100%, 1400px);
+  margin-inline: auto;
+  padding-inline: var(--pl-gutter, 6vw);
+}
+
+.body {
+  padding-block: clamp(38px, 7svh, 82px);
+}
+
+/* Narrow screens read as a continuous notebook, not a series of empty frames. */
+@media (max-width: 760px) {
+  .chapter { min-block-size: auto; }
+  .body { padding-block: clamp(42px, 10vw, 70px); }
+}

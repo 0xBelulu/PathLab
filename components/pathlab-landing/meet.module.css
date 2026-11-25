@@ -1,0 +1,92 @@
+.meet {
+  --meet-wash: #e9ece0;
+  --meet-green: #354e39;
+  background: var(--meet-wash);
+  overflow: clip;
+}
+.spread { max-width: 1310px; }
+.entrance {
+  display: grid;
+  grid-template-columns: minmax(0, .91fr) minmax(0, 1.09fr);
+  gap: clamp(18px, 4.5vw, 65px);
+  align-items: center;
+}
+.copy h2 {
+  font: 650 clamp(2.3rem, 5.95vw, 5.35rem)/1.06 var(--pl-serif);
+  color: var(--meet-green);
+  letter-spacing: -.06em;
+  margin-bottom: clamp(15px, 2.3vw, 29px);
+}
+.copy h2 span {
+  display: block;
+  font-weight: 540;
+  font-style: italic;
+  letter-spacing: -.055em;
+}
+.copy p {
+  max-width: 25em;
+  color: #435545;
+  font-size: clamp(1rem, 1.55vw, 1.13rem);
+  line-height: 1.82;
+  text-wrap: pretty;
+}
+.copy .detail { margin-top: .75em; }
+.figure { width: 100%; max-width: 570px; justify-self: center; }
+.spot { position: relative; aspect-ratio: 500 / 380; }
+.canvas, .floor, .connector { display: block; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.mascot { position: absolute; inset-inline-start: 1%; inset-block-end: 2.5%; width: 61%; }
+.mascot img { width: 100%; height: auto; display: block; }
+.artNote {
+  margin-top: 5px;
+  color: #435545;
+  font-size: .875rem;
+  text-align: center;
+  letter-spacing: .035em;
+}
+@media (max-width: 660px) {
+  .entrance { grid-template-columns: minmax(0,1fr); gap: clamp(13px, 4vw, 26px); }
+  .copy h2 { font-size: clamp(2rem, 8.4vw, 3.35rem); }
+  .copy h2 span { display: inline; }
+  .figure { max-width: 390px; }
+}
+
+.mapActor { position: absolute; inset: 0; pointer-events: none; }
+.mapName, .mascotName { display: none; }
+
+@media (min-width: 1000px) and (min-height: 680px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :global([data-pathlab][data-scroll-motion="on"]) .meet.meet {
+    display: block;
+    min-block-size: calc(100svh + clamp(270px, 44svh, 430px));
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .spread {
+    position: sticky;
+    top: 0;
+    min-block-size: 100svh;
+    display: grid;
+    align-content: center;
+    --beat: var(--pl-scene-p, 1);
+    --approach: clamp(0, calc((var(--beat) - .035) * 1.49), 1);
+    --labels-out: clamp(0, calc((var(--beat) - .46) * 7), 1);
+    --heading-in: clamp(0, calc((var(--beat) - .53) * 6.2), 1);
+    --copy-in: clamp(0, calc((var(--beat) - .69) * 6), 1);
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .mascot {
+    translate: calc((1 - var(--approach)) * clamp(-220px, -17vw, -150px)) 0;
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .mapActor { translate: calc((1 - var(--approach)) * clamp(55px, 6.1vw, 96px)) 0; }
+  :global([data-pathlab][data-scroll-motion="on"]) :is(.mapName, .mascotName) {
+    display: block;
+    position: absolute;
+    translate: -50% calc(var(--labels-out) * -8px);
+    opacity: calc(1 - var(--labels-out));
+    color: #405641;
+    font: 665 clamp(1.07rem, 1.7vw, 1.42rem)/1.4 var(--pl-serif);
+    letter-spacing: .055em;
+    white-space: nowrap;
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .mapName { top: 61%; left: 71%; font-style: italic; }
+  :global([data-pathlab][data-scroll-motion="on"]) .mascotName { bottom: -9px; left: 50%; }
+  :global([data-pathlab][data-scroll-motion="on"]) .copy h2 { opacity: var(--heading-in); translate: 0 calc((1 - var(--heading-in)) * 14px); }
+  :global([data-pathlab][data-scroll-motion="on"]) :is(.copy p, .artNote) { opacity: var(--copy-in); translate: 0 calc((1 - var(--copy-in)) * 8px); }
+  :global([data-pathlab][data-scroll-motion="on"]) .connector { opacity: var(--heading-in); }
+}

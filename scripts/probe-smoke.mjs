@@ -861,7 +861,7 @@ async function main() {
     assert.equal((await request(origin, "/api/session", cookie)).status, 200);
     console.log("PASS  后台密钥登录、独立会话与密钥轮换");
     if (process.argv.includes("--serve")) {
-      console.log(`模拟演示地址 ${origin}，临时账号 ${account.username}，密码 ${account.password}`);
+      console.log(`模拟工作台地址 ${origin}/app，临时账号 ${account.username}，密码 ${account.password}`);
       console.log(`临时后台地址 ${origin}/admin，密钥 ${bindings.ADMIN_ACCESS_KEY}`);
       await once(process, "SIGINT");
       return;

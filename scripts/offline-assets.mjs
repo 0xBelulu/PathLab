@@ -4,20 +4,31 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = new URL("../out/", import.meta.url);
-const build = fileURLToPath(new URL("_next/static/", root));
-const files = (await readdir(build, { recursive: true, withFileTypes: true }))
-  .filter((file) => file.isFile())
-  .map((file) => relative(build, join(file.parentPath, file.name)).replaceAll("\\", "/"))
-  .sort();
+async function assetPaths(directory) {
+  const base = fileURLToPath(new URL(directory + "/", root));
+  return (await readdir(base, { recursive: true, withFileTypes: true }))
+    .filter((file) => file.isFile())
+    .map((file) => "/" + directory + "/" + relative(base, join(file.parentPath, file.name)).replaceAll("\\", "/"))
+    .sort();
+}
+
+const pages = { "/": "index.html", "/app": "app.html" };
+const [buildAssets, landingAssets] = await Promise.all([assetPaths("_next/static"), assetPaths("pathlab")]);
 const portraits = (await readdir(new URL("avatars/", root))).filter((file) => /\.(png|svg)$/.test(file)).sort();
-const assets = ["/", "/icon.svg", "/kanshan/idle.png", "/kanshan/working.png", "/kanshan/finished.webp", "/kanshan/atlas.webp", "/kanshan/atlas-idle.gif",
-  ...files.map((file) => "/_next/static/" + file), ...portraits.map((file) => "/avatars/" + file)];
-const html = await readFile(new URL("index.html", root));
-const hash = createHash("sha256").update(html).update(JSON.stringify(assets)).digest("hex").slice(0, 16);
+const publicAssets = ["/kanshan/idle.png", "/kanshan/working.png", "/kanshan/finished.webp", "/kanshan/atlas.webp", "/kanshan/atlas-idle.gif",
+  ...landingAssets, ...portraits.map((file) => "/avatars/" + file)];
+const assets = [...Object.keys(pages), "/icon.svg", ...buildAssets, ...publicAssets];
+const revision = createHash("sha256").update(JSON.stringify(assets));
+const contents = await Promise.all([
+  ...Object.values(pages), ...publicAssets.map((path) => path.slice(1)),
+].map((file) => readFile(new URL(file, root))));
+for (const content of contents) revision.update(content);
+const hash = revision.digest("hex").slice(0, 16);
 await writeFile(new URL("sw.js", root), `
 const name = "pathlab-shell-${hash}";
 const assets = ${JSON.stringify(assets)};
 const cachedAssets = new Set(assets);
+const pages = new Set(${JSON.stringify(Object.keys(pages))});
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(name).then((cache) => cache.addAll(assets)).then(() => self.skipWaiting()));
 });
@@ -30,8 +41,9 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin || url.pathname.startsWith("/api/") || request.method !== "GET") return;
-  if (request.mode === "navigate" && url.pathname === "/") {
-    const fallback = () => caches.open(name).then((cache) => cache.match("/"));
+  const page = url.pathname === "/app/" ? "/app" : url.pathname;
+  if (request.mode === "navigate" && pages.has(page)) {
+    const fallback = () => caches.open(name).then((cache) => cache.match(page));
     event.respondWith(fetch(request).then((response) => response.ok ? response : fallback(), fallback));
   } else if (cachedAssets.has(url.pathname)) {
     event.respondWith(caches.open(name).then((cache) => cache.match(url.pathname)).then((hit) => hit || fetch(request)));

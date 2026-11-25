@@ -247,8 +247,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
 
   useEffect(() => {
     const id = new URL(window.location.href).searchParams.get("conversation");
-    if (id && viewId.current !== id && !sending.current) void openConversation(id, "link");
-    else {
+    if (id && !sending.current && (viewId.current !== id || (connected && liveChat.conversationId !== id))) {
+      void openConversation(id, "link");
+    } else {
       setOpening(false);
       if (id && connected && !sending.current) void reconcile(id);
     }
@@ -457,10 +458,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
       showCurrentCanvas();
       return;
     }
-    if (!fromAtlas) {
-      startOver();
-      viewId.current = id;
-    }
+    if (!fromAtlas) startOver(id);
     let attempt = ++detailRequest.current;
     if (fromAtlas) {
       pendingAtlasDetail.current = attempt;
@@ -783,18 +781,18 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     });
   }
 
-  function startOver() {
+  function startOver(conversationId?: string) {
     const debug = debugRun.current;
     debugRun.current = null;
     debug?.controller.abort();
     playback.exit(false);
     cancelCurrentRequests();
     ++detailRequest.current;
-    viewId.current = undefined;
+    viewId.current = conversationId;
     viewRevision.current = -1;
     setOpening(false);
     dispatch({ type: "reset" });
-    replaceActiveConversation();
+    replaceActiveConversation(conversationId);
     setSelection(browserSelection.current);
     setRemoteRunning(false);
     setStopping(false);

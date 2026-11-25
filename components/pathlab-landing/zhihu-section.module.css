@@ -1,0 +1,99 @@
+.zhihu { color: var(--pl-ink); background: #eeefe5; }
+.plate {
+  display: grid;
+  grid-template-columns: minmax(0, 1.24fr) minmax(0, .83fr);
+  align-items: center;
+  gap: clamp(28px, 5vw, 82px);
+}
+.copy { grid-area: 1 / 2; min-width: 0; container-type: inline-size; }
+.copy h2 { font: 650 clamp(1.8rem, 12.9cqi, 3.9rem)/1.2 var(--pl-serif); letter-spacing: -.055em; }
+.copy p { max-width: 24em; margin-top: clamp(14px, 1.8vw, 23px); color: #415143; font-size: clamp(1rem, 1.3vw, 1.1rem); line-height: 1.85; text-wrap: pretty; }
+.copy .detail { margin-top: .75em; }
+.stage { grid-area: 1 / 1; min-width: 0; }
+.composition { position: relative; isolation: isolate; }
+.terrain { position: absolute; inset: 0 0 auto; width: 100%; height: auto; aspect-ratio: 3 / 2; color: #75866a; pointer-events: none; }
+.people { position: relative; width: 100%; aspect-ratio: 3 / 2; }
+.person { position: absolute; width: var(--person-width); left: var(--person-left); bottom: var(--person-bottom); z-index: var(--person-layer); }
+.walker { --person-width: 35%; --person-left: 33%; --person-bottom: 27%; --person-layer: 1; --dx: -28px; --dy: 0px; }
+.reader { --person-width: 40%; --person-left: 58%; --person-bottom: 12%; --person-layer: 2; --dx: 22px; --dy: 0px; }
+.writer { --person-width: 42%; --person-left: 3%; --person-bottom: 6%; --person-layer: 3; --dx: 31px; --dy: 0px; }
+.person img { display: block; width: 100%; height: auto; aspect-ratio: 1; user-select: none; }
+
+.paperField { display: grid; gap: 15px; padding: 4px 3% 2px; }
+.paper {
+  --paper-ink: #3a4d3c;
+  padding: clamp(12px,1.45vw,21px) clamp(14px,1.75vw,25px);
+  background: #fbf8f0;
+  color: var(--paper-ink);
+  box-shadow: 1px 6px 13px -10px #34483360;
+  border: 1px solid #adb49971;
+  border-radius: 2px;
+  position: relative;
+  width: min(100%, 29rem);
+  transform: rotate(var(--lean));
+}
+.paper:nth-child(1) { --lean: -2deg; justify-self: start; }
+.paper:nth-child(2) { --lean: 1.6deg; justify-self: end; background: #e9edde; }
+.paper:nth-child(3) { --lean: -1.3deg; justify-self: start; margin-inline-start: 4%; background: #f5eddd; }
+.paper h3 { font: 650 clamp(1.06rem,1.55vw,1.39rem)/1.4 var(--pl-serif); letter-spacing: -.01em; }
+.paper p { margin-top: .32em; font-size: clamp(.91rem,1.14vw,1.04rem); line-height: 1.65; text-wrap: pretty; }
+.artNote { color: #495747; font-size: .81rem; text-align: end; margin-top: 15px; }
+
+@media (max-width: 850px) {
+  .plate { grid-template-columns: minmax(0,1fr); gap: 20px; }
+  .copy { grid-area: 1 / 1; }
+  .copy h2 { font-size: clamp(1.65rem, 11.3cqi, 3.3rem); }
+  .stage { grid-area: 2 / 1; }
+  .composition { max-width: 620px; margin-inline: auto; }
+  .paper:nth-child(n) { width: min(94%, 29rem); }
+}
+.copy h2 span { display: block; }
+
+@media (min-width: 1120px) and (min-height: 740px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :global([data-pathlab][data-scroll-motion="on"]) .zhihu.zhihu {
+    display: block;
+    min-block-size: calc(100svh + clamp(450px, 63svh, 695px));
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .plate {
+    position: sticky;
+    inset-block-start: 0;
+    min-block-size: 100svh;
+    --p: var(--pl-scene-p, 1);
+    --people-fade: clamp(0, calc((var(--p) - .43) * 5), 1);
+    --walk-t: clamp(0, calc(var(--p) * 1.91), 1);
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .people {
+    opacity: calc(1 - var(--people-fade));
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .person {
+    translate: calc(var(--dx) * var(--walk-t)) calc(var(--dy) * var(--walk-t));
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .terrain {
+    opacity: calc(1 - var(--people-fade) * .57);
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .paperField {
+    position: absolute;
+    inset: 0;
+    padding: 0;
+    display: block;
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .paper {
+    --appear: clamp(0, calc((var(--p) - var(--at)) * 10), 1);
+    /* Once legible, keep the paper drifting inward separately from its reveal. */
+    --settle: clamp(0, calc((var(--p) - .65) * 3.85), 1);
+    position: absolute;
+    inset: var(--top) auto auto var(--left);
+    margin: 0;
+    width: var(--width);
+    opacity: var(--appear);
+    translate: calc((1 - var(--settle)) * var(--drift-x))
+               calc((1 - var(--settle)) * var(--drift-y) + (1 - var(--appear)) * 14px);
+    rotate: calc((1 - var(--settle)) * var(--drift-angle));
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .paper:nth-child(1) { --top: 7%; --left: 9%; --width: 58%; --drift-x: -26px; --drift-y: -19px; --drift-angle: -1.4deg; --at: .50; }
+  :global([data-pathlab][data-scroll-motion="on"]) .paper:nth-child(2) { --top: 38%; --left: 39%; --width: 55%; --drift-x: 29px; --drift-y: 0px; --drift-angle: 1.4deg; --at: .55; }
+  :global([data-pathlab][data-scroll-motion="on"]) .paper:nth-child(3) { --top: 68%; --left: 13%; --width: 55%; --drift-x: -16px; --drift-y: 25px; --drift-angle: -.7deg; --at: .60; }
+  :global([data-pathlab][data-scroll-motion="on"]) .artNote {
+    opacity: clamp(0, calc((var(--p) - .63) * 6), 1);
+  }
+}

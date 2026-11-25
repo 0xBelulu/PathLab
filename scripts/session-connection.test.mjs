@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
-const page = fileURLToPath(new URL("../app/page.tsx", import.meta.url));
+const page = fileURLToPath(new URL("../app/app/page.tsx", import.meta.url));
 const source = ts.transpileModule(readFileSync(page, "utf8"), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText;
@@ -15,7 +15,7 @@ class ApiRequestError extends Error {
   constructor(status) { super("测试请求失败"); this.status = status; }
 }
 
-// Run Home's actual effect and event handlers without opening a browser or rendering its children.
+// Run the workbench page's actual effect and event handlers without rendering its children.
 function homeHarness(request) {
   const hooks = [];
   const effects = [];
@@ -49,7 +49,7 @@ function homeHarness(request) {
     "@/components/workbench/workbench": { Workbench },
   };
   const originalLoad = Module._load;
-  let Home;
+  let WorkbenchPage;
   try {
     Module._load = function (id, parent, ...args) {
       if (parent?.filename === page && Object.hasOwn(dependencies, id)) return dependencies[id];
@@ -59,9 +59,9 @@ function homeHarness(request) {
     loaded.filename = page;
     loaded.paths = Module._nodeModulePaths(dirname(page));
     loaded._compile(source, page);
-    Home = loaded.exports.default;
+    WorkbenchPage = loaded.exports.default;
   } finally { Module._load = originalLoad; }
-  const render = () => { cursor = 0; return Home(); };
+  const render = () => { cursor = 0; return WorkbenchPage(); };
   render();
   const cleanups = effects.map((effect) => effect());
   return {

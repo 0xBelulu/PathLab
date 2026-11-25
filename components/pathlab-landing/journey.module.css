@@ -1,0 +1,249 @@
+.wash { background: #f5f1e8; border-block-start:1px solid var(--pl-rule); }
+.journey {
+  width: min(100%, 1400px);
+  margin-inline: auto;
+  padding-inline: var(--pl-gutter);
+}
+.chapter { padding-top: clamp(48px, 6vw, 88px); }
+.copy { container-type: inline-size; }
+.copy h2 {
+  color: var(--pl-ink);
+  font: 650 clamp(1.7rem, 11.8cqi, 4.35rem)/1.14 var(--pl-serif);
+  margin-block: 13px clamp(15px, 2.35vw, 28px);
+  letter-spacing: -.04em;
+}
+.eyebrow { color: var(--pl-rust); font-size: .875rem; font-weight: 700; letter-spacing: .115em; }
+.eyebrow::before { content:""; display:inline-block; width:19px; margin-inline-end:8px; border-block-start:1px solid currentColor; vertical-align:.29em; }
+.copy > p:not(.eyebrow) { font-size: clamp(1rem,1.38vw,1.13rem); color:#485649; line-height:1.8; max-width:26em; text-wrap:pretty; }
+.copy .aside { margin-top: .85em; font-weight: 550; }
+.resume { margin-block: 0; max-width: 26em; }
+.resume > div { padding-block: 12px; border-top: 1px solid var(--pl-rule); }
+.resume dt { color: #304737; font: 700 clamp(1.13rem,1.8vw,1.4rem)/1.5 var(--pl-serif); }
+.resume dd { margin: .2em 0 0; color:#485649; font-size:clamp(1rem,1.34vw,1.13rem); line-height:1.75; text-wrap:pretty; }
+
+.visual { min-width: 0; position: relative; margin-block-start: 24px; }
+.mapVisual { padding-bottom: clamp(51px, 6vw, 86px); }
+.pickStage { position: relative; container-type: inline-size; }
+.notes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: clamp(8px,1.35vw,20px);
+}
+.notes li {
+  --tilt: -2deg;
+  min-width: 0;
+  padding: clamp(9px,1.5vw,19px) clamp(10px,1.72vw,22px);
+  color: #2e3e31;
+  background: #fcf8ed;
+  border: 1px solid #cbc8b6;
+  box-shadow: 0 9px 16px -13px #48503e48;
+  rotate: var(--tilt);
+}
+.notes li:nth-child(even) { --tilt: 2deg; }
+.notes li:nth-child(3), .notes li:nth-child(6) { background: #f6edde; }
+.notes li:nth-child(5), .notes .chosen { background: #e7ebdd; }
+.notes small { display: block; margin-bottom:.28em; color: #76584b; font-size:.78rem; font-weight:650; letter-spacing:.1em; }
+.notes li > span { font: 650 clamp(1rem, 1.6vw, 1.31rem)/1.55 var(--pl-serif); text-wrap:pretty; }
+.composition { position: relative; margin-top: 37px; }
+.envelope {
+  position: relative;
+  isolation: isolate;
+  padding: var(--flap, clamp(30px,6cqw,48px)) 10px clamp(19px,5cqw,35px);
+}
+.envelope::before {
+  position: absolute;
+  content:'';
+  inset: 0 5% 8%;
+  z-index: -1;
+  clip-path: polygon(50% 0,100% 47%,100% 100%,0 100%,0 47%);
+  background: linear-gradient(160deg,#d2bfa0,#eee3ce 56%,#c6ad85);
+}
+.envelope::after {
+  content:'';
+  position: absolute;
+  inset: auto 0 3% 0;
+  height: clamp(24px,6.3cqw,45px);
+  clip-path: polygon(0 0,14% 37%,86% 37%,100% 0,100% 100%,0 100%);
+  background: linear-gradient(144deg,#efdfc3,#dfcdb1 52%,#f5e7ce);
+  border-bottom: 1px solid #c7ac81;
+  pointer-events: none;
+}
+.compose {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid #d1c8b5;
+  border-radius: clamp(6px,1.8cqw,12px);
+  min-height: clamp(145px,33cqw,240px);
+  padding: var(--input-pad, clamp(14px,3.7cqw,26px));
+  background: #fffbf3;
+  box-shadow: 0 13px 30px -25px #6558407b;
+}
+.draft { color:#293730; font: 550 clamp(.96rem,2.6cqw,1.22rem)/1.6 var(--pl-sans); }
+.placeholder { display:none; color:#817a69; font-size:clamp(.88rem,2.3cqw,1rem); }
+.composeBar {
+  position:absolute; inset:auto 4% 9%; border-top:1px solid #ded6c6; padding-top:8px;
+  display:flex; align-items:center; justify-content:flex-end; gap:6px;
+  color:#575347; font-size:clamp(.67rem,2.1cqw,.88rem);
+}
+.composeBar > span { padding: .45em .85em; border-radius:999px; background:#eeeadf; white-space: nowrap; }
+.sendIcon { display:grid; place-items:center; width:clamp(29px,6.7cqw,43px); aspect-ratio:1; border-radius:50%; background:#405641; color:#fff8ee; }
+
+.mapFrame {
+  width: 100%;
+  aspect-ratio: 1.57;
+  border: 1px solid #adb9a3;
+  border-radius: 5px;
+  box-shadow: 0 16px 40px -28px #3e564785;
+  background: #e3e8d4;
+  color: #354e3b;
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+}
+.mapFrame::after { content:''; position:absolute; inset:11px; pointer-events:none; border:1px solid #647f6154; }
+.contours { position:absolute; inset:0; width:100%; height:100%; }
+.mapTitle, .mapFoot { position:absolute; font: 650 clamp(.68rem,1.2vw,.89rem)/1.35 var(--pl-sans); letter-spacing:.09em; }
+.mapTitle { inset: 8% auto auto 6%; }
+.mapTitle i { display:inline-block; height:.8em; border-inline-start:1px solid var(--pl-rust); margin-inline:.3em; transform:skew(-12deg); }
+.mapFoot { inset:auto 6% 6% auto;color:#546651; }
+.pin {
+  display:flex; align-items:center; gap:5px; position:absolute;
+  translate:-8px -50%; width:max-content; max-width:64%;
+  color:#304b39; font:670 clamp(.68rem,1.1vw,.93rem)/1.3 var(--pl-sans);
+  background:#fcf8e9e8; border:1px solid #7d916f80; border-radius:2px; padding:3px 6px;
+}
+.pin i { width:8px; aspect-ratio:1; border-radius:50%; flex:0 0 8px; background:#5c7857; outline:#f6f1df solid 1px; }
+.pinA { left:20%;top:62%; }
+.pinB { left:62%;top:26%; }
+.pinC { left:58%;top:75%; }
+.primaryPin { left:50%;top:50%; translate:-10px -50%; color:#633b30; border-color:#b17b5c; }
+.primaryPin i { background:#9d4837; }
+
+@media (max-width: 670px) {
+  .notes li { rotate: none; }
+  .notes li > span { font-size: .98rem; }
+  .visual { margin-top: 18px; }
+  .pinC { left: 53%; }
+  .pinB { left: 59%; }
+  .primaryPin { left: 44%; }
+}
+@media (min-width: 1080px) and (min-height: 680px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :global([data-pathlab][data-scroll-motion="on"]) .wash {
+    --ask-run: 1.8;
+    --work-run: 1.9;
+    --map-run: 1.2;
+    /* Match the pinned scroll distance to the three real grid rows, minus
+       the sticky viewport. Open the canvas on the original cue, then give
+       it a reading beat before the naturally scrolling map chapter. */
+    --distance: calc(var(--pl-scene-p, 0) * (var(--ask-run) + var(--work-run) + var(--map-run) - 1));
+    --ask-p: calc(var(--distance) / 2.86);
+    --follow-p: calc((var(--distance) - (var(--ask-run) - 1)) / 2.6);
+    --exit-p: calc(var(--follow-p) - .36 / 2.6);
+    --gather: clamp(0, calc((var(--ask-p) - .045) * 9.1), 1);
+    --discard: clamp(0, calc((var(--gather) - .50) * 2), 1);
+    --envelope-in: clamp(0, calc((var(--ask-p) - .163) * 21), 1);
+    --insert: clamp(0, calc((var(--ask-p) - .218) * 13.8), 1);
+    --paper-out: clamp(0, calc((var(--ask-p) - .293) * 34.5), 1);
+    --send: clamp(0, calc((var(--distance) - 1.12) * 5.5), 1);
+    --work-in: clamp(0, calc((var(--distance) - 1.26) * 5.25), 1);
+    --work-beat: calc(var(--distance) - 1.24);
+    --work-out: clamp(0, calc((var(--follow-p) - .545) * 23), 1);
+    --canvas-beat: var(--follow-p);
+    --canvas-in: clamp(0, calc((var(--canvas-beat) - .59) * 27), 1);
+    --canvas-close: clamp(0, calc((var(--exit-p) - .791) * 7.1), 1);
+    --map-in: clamp(0, calc((var(--exit-p) - .817) * 9.3), 1);
+    --pin-in: clamp(0, calc((var(--exit-p) - .911) * 21), 1);
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .journey {
+    display: grid;
+    grid-template-columns: minmax(0,.73fr) minmax(0,1.27fr);
+    grid-template-rows: minmax(calc(var(--ask-run) * 100svh),auto) minmax(calc(var(--work-run) * 100svh),auto) minmax(calc(var(--map-run) * 100svh),auto);
+    column-gap: clamp(37px,4.8vw,75px);
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .chapter { grid-column: 1; --copy-top: clamp(145px, 29svh, 322px); padding: var(--copy-top) 0 32px; }
+  :global([data-pathlab][data-scroll-motion="on"]) .askChapter { grid-row: 1; }
+  :global([data-pathlab][data-scroll-motion="on"]) .workChapter { grid-row: 2; }
+  :global([data-pathlab][data-scroll-motion="on"]) .mapChapter { grid-row: 3; }
+  :global([data-pathlab][data-scroll-motion="on"]) .chapter .copy {
+    position:sticky; top:var(--copy-top);
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .visual {
+    grid-area: 1 / 2 / 4 / 3;
+    position: sticky;
+    top: 0;
+    align-self: start;
+    display: grid;
+    align-content: center;
+    min-block-size:0;
+    block-size:100svh;
+    margin:0;
+    padding:0;
+    pointer-events: none;
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .askVisual { z-index: 5; opacity: calc(1 - var(--work-in)); }
+  :global([data-pathlab][data-scroll-motion="on"]) .workVisual { z-index: 4; opacity: calc(var(--work-in) * (1 - var(--work-out))); translate: 0 calc(-13px * var(--work-out)); scale:calc(1 - .016 * var(--work-out)); }
+  :global([data-pathlab][data-scroll-motion="on"]) .canvasVisual { z-index:3; opacity: calc(var(--canvas-in) * (1 - var(--pin-in))); }
+  :global([data-pathlab][data-scroll-motion="on"]) .mapVisual { z-index:2; opacity:var(--map-in); }
+  :global([data-pathlab][data-scroll-motion="on"]) .pickStage {
+    height:min(70svh,510px);
+    --notes-top: 10%;
+    --envelope-top: 26%;
+    --flap: clamp(30px,6cqw,48px);
+    --input-pad: clamp(14px,3.7cqw,26px);
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .notes {
+    position:absolute; inset:0; display:block;
+    --row-step:clamp(91px,16.4cqw,113px);
+    --pad-x:clamp(10px,1.72vw,22px);
+    --pad-y:clamp(9px,1.5vw,19px);
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .notes li {
+    --slot-x:0%;
+    --slot-y:0px;
+    position:absolute; inset:auto; width:48%; min-height:calc(var(--row-step) - 14px);
+    left:calc(var(--slot-x) * (1 - var(--gather)) + 26% * var(--gather));
+    top:calc(var(--notes-top) + var(--slot-y) * (1 - var(--gather)));
+    rotate:calc(var(--tilt) * (1 - var(--gather)));
+    opacity:calc(1 - var(--discard));
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .notes li:nth-child(even) { --slot-x:52%; }
+  :global([data-pathlab][data-scroll-motion="on"]) .notes li:nth-child(n+3) { --slot-y:var(--row-step); }
+  :global([data-pathlab][data-scroll-motion="on"]) .notes li:nth-child(n+5) { --slot-y:calc(var(--row-step) * 2); }
+  :global([data-pathlab][data-scroll-motion="on"]) .notes .chosen {
+    z-index:2;
+    /* One paper and one text node all the way into the input. Only the
+       paper treatment dissolves there; the drafted question remains. */
+    left:calc((var(--slot-x) * (1 - var(--gather)) + 26% * var(--gather)) * (1 - var(--insert)) + (10px + var(--input-pad) - var(--pad-x)) * var(--insert));
+    top:calc(var(--notes-top) * (1 - var(--insert)) + (var(--envelope-top) + var(--flap) + var(--input-pad) - var(--pad-y)) * var(--insert));
+    translate:calc(30cqw * var(--send)) calc(-45px * var(--send));
+    opacity:calc(1 - var(--send));
+    background:rgb(231 235 221 / calc(1 - var(--paper-out)));
+    border-color:rgb(203 200 182 / calc(1 - var(--paper-out)));
+    box-shadow:0 9px 16px -13px rgb(72 80 62 / calc(.28 * (1 - var(--paper-out))));
+    color:#293730;
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .chosen small {
+    opacity:calc(1 - var(--insert));
+    font-size:calc(.78rem * (1 - var(--insert)));
+    margin-bottom:calc(.22rem * (1 - var(--insert)));
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .chosen > span { display:block; white-space:nowrap; }
+  :global([data-pathlab][data-scroll-motion="on"]) .composition {
+    position:absolute; inset:var(--envelope-top) 0 auto; margin:0;
+    opacity:calc(var(--envelope-in) * (1 - var(--send)));
+    translate:0 calc((1 - var(--envelope-in)) * 12px - var(--send) * 13px);
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .draft { display:none; }
+  :global([data-pathlab][data-scroll-motion="on"]) .placeholder { display:block; opacity:calc(1 - clamp(0, calc(var(--insert) * 2), 1)); }
+  :global([data-pathlab][data-scroll-motion="on"]) .sendIcon { scale:calc(1 - var(--send) * .17); }
+  :global([data-pathlab][data-scroll-motion="on"]) .canvasPlane {
+    transform: scale(calc(1 - var(--canvas-close) * .955));
+    transform-origin: center;
+    translate:0 calc(14px * (1 - var(--canvas-in)));
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .mapFrame { scale:calc(.975 + var(--map-in) * .025); }
+  :global([data-pathlab][data-scroll-motion="on"]) .primaryPin { opacity:var(--pin-in); }
+}

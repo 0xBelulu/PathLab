@@ -1,0 +1,85 @@
+.problem { background: var(--pl-paper); }
+.spread { max-width: 1220px; }
+.head { container-type: inline-size; padding-block-start:clamp(18px,3vw,34px); border-block-start:1px solid var(--pl-rule); }
+.label {
+  color: var(--pl-rust);
+  font-size: clamp(1.125rem, 2.35vw, 1.75rem);
+  line-height: 1.25;
+  font-weight: 620;
+  letter-spacing: .17em;
+}
+.head h2 {
+  margin-block: clamp(15px, 2.2vw, 32px) 0;
+  color: var(--pl-ink);
+  font: 650 clamp(1.77rem, 6.05cqi, 4.35rem)/1.24 var(--pl-serif);
+  letter-spacing: -.05em;
+}
+.phrase { display: inline-block; }
+.phrase:last-child { color: #405641; }
+.reading {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr);
+  gap: clamp(24px, 5.5vw, 84px);
+  margin-top: clamp(27px, 4.35vw, 61px);
+}
+.copy p {
+  color: #475547;
+  max-width: 26em;
+  font-size: clamp(1rem, 1.5vw, 1.2rem);
+  line-height: 1.85;
+  text-wrap: pretty;
+}
+.copy .turn {
+  margin-top: .9em;
+  color: #7e3e30;
+  font: 650 clamp(1.02rem, 1.45vw, 1.22rem)/1.7 var(--pl-serif);
+}
+.drawing { min-width: 0; }
+.sketch {
+  position: relative;
+  aspect-ratio: 540 / 240;
+  isolation: isolate;
+  color: #405641;
+}
+.lines { position: absolute; inset: 0; width: 100%; height: 100%; }
+.leaf {
+  position: absolute;
+  width: 20%;
+  aspect-ratio: 2.25;
+  padding: 5%;
+  padding-block: 3%;
+  display: grid;
+  align-content: center;
+  gap: clamp(3px, .43vw, 6px);
+  background: #faf7eb;
+  border: 1px solid #b6bea8;
+  box-shadow: 0 4px 7px #4e604820;
+}
+.leaf i { height: 1px; background: #76886b; opacity: .6; }
+.leaf i + i { width: 65%; opacity: .42; }
+.leafOne { left: 4%; top: 12%; rotate: -9deg; }
+.leafTwo { left: 1%; top: 42%; rotate: 5deg; background: #e7ebdc; }
+.leafThree { left: 3%; top: 68%; rotate: -5deg; background: #f3eadb; }
+.shared, .branch {
+  position: absolute;
+  padding: 1px 5px;
+  font-size: clamp(.83rem, 1.17vw, 1rem);
+  font-weight: 670;
+  white-space: nowrap;
+  background: var(--pl-paper);
+}
+.shared { left: 46%; top: 58%; translate: -50% 0; }
+.branch { right: 10%; top: 39%; color: #754737; }
+.drawing figcaption {
+  margin-top: 4px;
+  color: #536451;
+  text-align: end;
+  font-size: .875rem;
+  text-wrap: pretty;
+}
+@media (max-width: 720px) {
+  .head h2 { font-size: clamp(1.6rem, 8.05cqi, 2.8rem); }
+  .reading { grid-template-columns: minmax(0,1fr); gap: 21px; }
+  .drawing { width: min(100%, 480px); justify-self: center; }
+}

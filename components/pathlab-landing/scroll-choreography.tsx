@@ -1,0 +1,135 @@
+'use client';
+
+import { useEffect, useRef } from 'react';
+import { clampProgress, easeToward, sceneProgress } from './scroll-physics';
+
+const DESKTOP = '(min-width: 920px) and (min-height: 600px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)';
+const ATLAS = '(min-width: 851px) and (min-height: 500px) and (prefers-reduced-motion: no-preference)';
+type Scene = { element: HTMLElement; hero: boolean; pinned: boolean; value: number; target: number };
+
+export default function ScrollChoreography() {
+  const anchor = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    const root = anchor.current?.closest<HTMLElement>('[data-pathlab]');
+    if (!root || !window.matchMedia) return;
+    const desktop = window.matchMedia(DESKTOP);
+    const atlas = window.matchMedia(ATLAS);
+    let scenes: Scene[] = [];
+    let frame = 0;
+    let lastTime = 0;
+    let dirty = false;
+    let immediate = true;
+    let started = false;
+    let observer: ResizeObserver | undefined;
+
+    function invalidate(jump = false) {
+      dirty = true;
+      immediate ||= jump;
+      if (!frame) frame = window.requestAnimationFrame(tick);
+    }
+    const onScroll = () => invalidate();
+    const onLayout = () => invalidate(true);
+    const onVisibility = () => { if (!document.hidden) onLayout(); };
+
+    function tick(now: number) {
+      frame = 0;
+      const delta = lastTime ? now - lastTime : 16;
+      lastTime = now;
+      if (dirty) {
+        dirty = false;
+        const viewport = document.documentElement.clientHeight;
+        // Read geometry for every scene before writing any styles.
+        for (const scene of scenes) {
+          const rect = scene.element.getBoundingClientRect();
+          const isJourney = scene.element.dataset.plStage === 'journey';
+          const span = isJourney
+            ? Math.max(0, rect.height - viewport)
+            : scene.pinned ? rect.height - (scene.element.firstElementChild?.clientHeight ?? rect.height) : 0;
+          scene.target = scene.pinned && span > 0
+            ? clampProgress(-rect.top / span)
+            : scene.hero ? 0 : sceneProgress(rect.top, viewport);
+        }
+      }
+      let needsAnotherFrame = false;
+      for (const scene of scenes) {
+        const next = immediate ? scene.target : easeToward(scene.value, scene.target, delta, scene.hero ? 82 : 74);
+        if (scene.value !== next || immediate) {
+          scene.element.style.setProperty('--pl-scene-p', next.toFixed(5));
+          scene.value = next;
+        }
+        needsAnotherFrame ||= next !== scene.target;
+      }
+      immediate = false;
+      if (needsAnotherFrame) frame = window.requestAnimationFrame(tick);
+      else lastTime = 0;
+    }
+
+    function start() {
+      if (!root || started) return;
+      scenes = Array.from(root.querySelectorAll<HTMLElement>('[data-pl-stage]'), element => ({
+        element, hero: element.dataset.plStage === 'hero',
+        pinned: element.dataset.plStage === 'hero' || element.dataset.plStage === 'zhihu' || element.dataset.plStage === 'meet' || element.dataset.plStage === 'journey', value: 0, target: 0,
+      }));
+      immediate = dirty = true;
+      tick(performance.now());
+      window.addEventListener('scroll', onScroll, { passive: true });
+      window.addEventListener('resize', onLayout, { passive: true });
+      window.addEventListener('pageshow', onLayout);
+      document.addEventListener('visibilitychange', onVisibility);
+      if (typeof ResizeObserver !== 'undefined') {
+        observer = new ResizeObserver(onLayout);
+        observer.observe(root);
+      }
+      started = true;
+    }
+
+    function stop() {
+      if (!started) return;
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onLayout);
+      window.removeEventListener('pageshow', onLayout);
+      document.removeEventListener('visibilitychange', onVisibility);
+      observer?.disconnect();
+      observer = undefined;
+      if (frame) cancelAnimationFrame(frame);
+      frame = lastTime = 0;
+      for (const { element } of scenes) element.style.removeProperty('--pl-scene-p');
+      scenes = [];
+
+      started = false;
+    }
+
+    function reconcile() {
+      if (!root) return;
+      if (desktop.matches) root.dataset.scrollMotion = 'on';
+      else delete root.dataset.scrollMotion;
+      if (atlas.matches) root.dataset.atlasScroll = 'on';
+      else delete root.dataset.atlasScroll;
+      // Sample after the layout flags are set so the pin distance is accurate.
+      if (desktop.matches || atlas.matches) {
+        if (started) onLayout();
+        else start();
+      } else stop();
+    }
+    reconcile();
+    // The first layout can add scroll distance above an anchored chapter.
+    // Re-align a fresh deep link once, without overriding reload/history restoration.
+    const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+    if (started && navigation?.type === 'navigate' && window.location.hash) {
+      const target = document.getElementById(window.location.hash.slice(1));
+      if (target && root.contains(target)) target.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
+    desktop.addEventListener('change', reconcile);
+    atlas.addEventListener('change', reconcile);
+    return () => {
+      desktop.removeEventListener('change', reconcile);
+      atlas.removeEventListener('change', reconcile);
+      delete root.dataset.scrollMotion;
+      delete root.dataset.atlasScroll;
+      stop();
+    };
+  }, []);
+
+  return <span ref={anchor} hidden />;
+}
