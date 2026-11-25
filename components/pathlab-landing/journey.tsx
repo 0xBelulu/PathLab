@@ -1,26 +1,32 @@
+import { AtlasFinishSvg } from './cartography';
 import JourneyWork from './journey-work';
 import JourneyCanvas from './journey-canvas';
 import s from './journey.module.css';
 
 const chosen = '不想一直往上爬，可以吗？';
 const starters = [
-  ['工作','喜欢的事，一定要变成工作吗？'],
+  ['工作', '喜欢的事，一定要变成工作吗？'],
   ['生活', chosen],
-  ['关系','朋友慢慢走散了，要挽回吗？'],
-  ['选择','换个城市，会不会更像自己？'],
-  ['以后','没什么大目标，也能过得很好吗？'],
-  ['当下','每天都很忙，为什么还是觉得没进展？'],
+  ['关系', '朋友慢慢走散了，要挽回吗？'],
+  ['选择', '换个城市，会不会更像自己？'],
+  ['以后', '没什么大目标，也能过得很好吗？'],
+  ['当下', '每天都很忙，为什么还是觉得没进展？'],
 ] as const;
 
 function Envelope() {
   return (
     <div className={s.envelope} aria-label="输入框示意">
+      <div className={s.pocketRim} aria-hidden="true" />
       <div className={s.compose}>
         <span className={s.placeholder}>写下你正在想的事…</span>
         <p className={s.draft}>{chosen}</p>
         <div className={s.composeBar} aria-hidden="true">
-          <span>DeepSeek</span><span>思考强度 · 高</span><i className={s.sendIcon}>
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.65"><path d="M12 19V5m-5 5 5-5 5 5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+          <span>DeepSeek</span>
+          <span>思考强度 · 高</span>
+          <i className={s.sendIcon}>
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.75">
+              <path d="M12 19V5m-5 5 5-5 5 5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
           </i>
         </div>
       </div>
@@ -31,16 +37,15 @@ function Envelope() {
 function AtlasFinish() {
   return (
     <div className={s.mapFrame} role="img" aria-label="探索地图示意，标有不想一直往上爬、换个城市和重新联系老朋友">
-      <svg viewBox="0 0 680 420" preserveAspectRatio="none" className={s.contours} fill="none" aria-hidden="true">
-        <path d="M-20 335C93 294 146 351 264 284S400 294 512 205 617 178 702 120V441H-20Z" fill="#a8baa0" opacity=".36"/>
-        <path d="M-20 284C99 246 148 306 241 244S378 250 479 170 591 145 700 90M-20 310C103 273 148 328 252 265S397 276 497 188 615 166 702 108M-20 337C109 298 158 359 266 290S405 296 518 214 637 192 704 138M-20 365C108 326 161 384 279 315S424 323 538 239 636 222 710 165M-24 220C82 184 131 233 217 171S367 194 459 112 586 98 704 36M-24 247C86 216 130 267 226 199S367 219 465 143 585 127 705 63M-20 177C92 143 133 191 206 135S348 151 439 85 565 70 703 13M-20 150C81 117 125 162 199 107S341 124 426 61 559 47 684 -13" stroke="#71896e" strokeOpacity=".67"/>
-        <path d="M96 262c57-16 80 22 127-3 55-29 70-62 117-49 75 21 137-38 233-44" stroke="#846652" strokeOpacity=".55" strokeWidth="1.5" strokeDasharray="2 8" strokeLinecap="round"/>
-      </svg>
+      <AtlasFinishSvg className={s.contours} />
       <span className={s.mapTitle} aria-hidden="true">探索地图 <i /> PATHLAB</span>
-      <span className={`${s.pin} ${s.pinA}`} aria-hidden="true"><i />换个城市</span>
-      <span className={`${s.pin} ${s.pinB}`} aria-hidden="true"><i />重新联系老朋友</span>
-      <span className={`${s.pin} ${s.pinC}`} aria-hidden="true"><i />把喜欢的事留给自己</span>
-      <span className={`${s.pin} ${s.primaryPin}`} aria-hidden="true" data-journey-pin><i />{chosen}</span>
+      <span className={`${s.pin} ${s.pinA}`} aria-hidden="true"><i /><span>换个城市</span></span>
+      <span className={`${s.pin} ${s.pinB}`} aria-hidden="true"><i /><span>重新联系老朋友</span></span>
+      <span className={`${s.pin} ${s.pinC}`} aria-hidden="true"><i /><span>把喜欢的事留给自己</span></span>
+      <span className={`${s.pin} ${s.primaryPin}`} aria-hidden="true" data-journey-pin>
+        <i className={s.primaryMarker} />
+        <span>{chosen}</span>
+      </span>
       <span className={s.mapFoot} aria-hidden="true">探索记录 · 示意</span>
     </div>
   );
@@ -63,7 +68,10 @@ export default function Journey() {
           <div className={s.pickStage}>
             <ul className={s.notes} aria-label="探索问题示例">
               {starters.map(([kind, question]) => (
-                <li key={question} className={question === chosen ? s.chosen : undefined}><small>{kind}</small><span>{question}</span></li>
+                <li key={question} className={question === chosen ? s.chosen : undefined}>
+                  <small>{kind}</small>
+                  <span>{question}</span>
+                </li>
               ))}
             </ul>
             <div className={s.composition}><Envelope /></div>

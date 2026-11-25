@@ -1,85 +1,160 @@
-.problem { background: var(--pl-paper); }
+.problem {
+  background:
+    radial-gradient(110% 80% at 75% 42%, rgb(46 68 54 / .75), transparent 64%),
+    var(--paper-fiber) 0 0 / 520px 520px,
+    var(--pl-forest);
+  color: #f4f0e6;
+  border-block: 1px solid rgb(216 209 194 / .14);
+}
 .spread { max-width: 1220px; }
-.head { container-type: inline-size; padding-block-start:clamp(18px,3vw,34px); border-block-start:1px solid var(--pl-rule); }
+.head {
+  container-type: inline-size;
+  padding-block-start: clamp(18px, 3vw, 34px);
+  border-block-start: 1px solid rgb(228 223 207 / .22);
+}
 .label {
-  color: var(--pl-rust);
-  font-size: clamp(1.125rem, 2.35vw, 1.75rem);
+  color: #e48c78;
+  font-size: clamp(1.05rem, 2.1vw, 1.5rem);
   line-height: 1.25;
-  font-weight: 620;
-  letter-spacing: .17em;
+  font-weight: 550;
+  letter-spacing: .16em;
 }
 .head h2 {
-  margin-block: clamp(15px, 2.2vw, 32px) 0;
-  color: var(--pl-ink);
-  font: 650 clamp(1.77rem, 6.05cqi, 4.35rem)/1.24 var(--pl-serif);
-  letter-spacing: -.05em;
+  margin-block: clamp(15px, 2.2vw, 30px) 0;
+  color: #f8f5ec;
+  font: 600 clamp(1.75rem, 5.55cqi, 3.95rem)/1.25 var(--pl-serif-cn);
+  letter-spacing: -.022em;
 }
 .phrase { display: inline-block; }
-.phrase:last-child { color: #405641; }
+.phrase:last-child { color: #b7cfb4; }
 .reading {
   display: grid;
   align-items: start;
-  grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr);
+  grid-template-columns: minmax(0, .86fr) minmax(0, 1.14fr);
   gap: clamp(24px, 5.5vw, 84px);
-  margin-top: clamp(27px, 4.35vw, 61px);
+  margin-top: clamp(27px, 4.35vw, 58px);
 }
 .copy p {
-  color: #475547;
+  color: rgb(236 232 221 / .82);
   max-width: 26em;
-  font-size: clamp(1rem, 1.5vw, 1.2rem);
+  font-size: clamp(1rem, 1.45vw, 1.16rem);
   line-height: 1.85;
   text-wrap: pretty;
 }
 .copy .turn {
-  margin-top: .9em;
-  color: #7e3e30;
-  font: 650 clamp(1.02rem, 1.45vw, 1.22rem)/1.7 var(--pl-serif);
+  margin-top: .95em;
+  color: #f0ab99;
+  font: 500 clamp(1.02rem, 1.4vw, 1.18rem)/1.7 var(--pl-serif-cn);
 }
 .drawing { min-width: 0; }
 .sketch {
   position: relative;
-  aspect-ratio: 540 / 240;
+  aspect-ratio: 540 / 260;
   isolation: isolate;
-  color: #405641;
+  color: #b5cbb2;
 }
 .lines { position: absolute; inset: 0; width: 100%; height: 100%; }
+
 .leaf {
   position: absolute;
-  width: 20%;
-  aspect-ratio: 2.25;
-  padding: 5%;
-  padding-block: 3%;
-  display: grid;
-  align-content: center;
-  gap: clamp(3px, .43vw, 6px);
-  background: #faf7eb;
-  border: 1px solid #b6bea8;
-  box-shadow: 0 4px 7px #4e604820;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: clamp(6px, .9vw, 9px) clamp(9px, 1.2vw, 12px);
+  border-radius: 3px;
+  background: #f6f2e7;
+  color: #263228;
+  border: 1px solid rgb(216 209 194 / .7);
+  box-shadow: 0 10px 22px -12px rgb(9 16 11 / .65);
+  font-size: clamp(10.5px, 1.05vw, 13px);
+  font-weight: 550;
+  white-space: nowrap;
 }
-.leaf i { height: 1px; background: #76886b; opacity: .6; }
-.leaf i + i { width: 65%; opacity: .42; }
-.leafOne { left: 4%; top: 12%; rotate: -9deg; }
-.leafTwo { left: 1%; top: 42%; rotate: 5deg; background: #e7ebdc; }
-.leafThree { left: 3%; top: 68%; rotate: -5deg; background: #f3eadb; }
+.leafDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: #557256;
+}
+.leafOne { left: 2%; top: 12%; rotate: -4deg; }
+.leafTwo { left: 0%; top: 43%; rotate: 2.5deg; background: #e8efe2; }
+.leafTwo .leafDot { background: #4a6f75; }
+.leafThree { left: 2%; top: 71%; rotate: -2.5deg; background: #f8ede0; }
+.leafThree .leafDot { background: #b34234; }
+
 .shared, .branch {
   position: absolute;
-  padding: 1px 5px;
-  font-size: clamp(.83rem, 1.17vw, 1rem);
-  font-weight: 670;
+  padding: 2px 8px;
+  border-radius: 2px;
+  font-size: clamp(.8rem, 1.05vw, .95rem);
+  font-weight: 550;
   white-space: nowrap;
-  background: var(--pl-paper);
+  background: rgb(27 41 32 / .9);
+  border: 1px solid rgb(181 203 178 / .24);
 }
-.shared { left: 46%; top: 58%; translate: -50% 0; }
-.branch { right: 10%; top: 39%; color: #754737; }
+.shared { left: 50%; top: 61%; translate: -50% 0; color: #e9efe4; }
+.branch { right: 4%; top: 39%; color: #f0ab99; border-color: rgb(228 140 120 / .35); }
+
 .drawing figcaption {
-  margin-top: 4px;
-  color: #536451;
+  margin-top: 8px;
+  color: rgb(216 222 211 / .68);
   text-align: end;
-  font-size: .875rem;
+  font-size: .85rem;
   text-wrap: pretty;
 }
+
+.convergePath, .branchPath {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spread[data-motion="armed"] .convergePath,
+  .spread[data-motion="armed"] .branchPath {
+    stroke-dashoffset: 1;
+  }
+  .spread[data-motion="armed"] .leaf,
+  .spread[data-motion="armed"] .nodeGroup,
+  .spread[data-motion="armed"] .shared,
+  .spread[data-motion="armed"] .branch {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  .spread[data-motion="entered"] .leaf {
+    animation: problem-rise 520ms var(--pl-enter-ease) both;
+  }
+  .spread[data-motion="entered"] .leafTwo { animation-delay: 80ms; }
+  .spread[data-motion="entered"] .leafThree { animation-delay: 160ms; }
+  .spread[data-motion="entered"] .convergePath {
+    animation: problem-draw 780ms var(--pl-enter-ease) 140ms both;
+  }
+  .spread[data-motion="entered"] .nodeGroup,
+  .spread[data-motion="entered"] .shared {
+    animation: problem-rise 460ms var(--pl-enter-ease) 560ms both;
+  }
+  .spread[data-motion="entered"] .branchPath {
+    animation: problem-draw 820ms var(--pl-enter-ease) 680ms both;
+  }
+  .spread[data-motion="entered"] .branch {
+    animation: problem-rise 460ms var(--pl-enter-ease) 1040ms both;
+  }
+}
+
+@keyframes problem-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes problem-rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 @media (max-width: 720px) {
-  .head h2 { font-size: clamp(1.6rem, 8.05cqi, 2.8rem); }
-  .reading { grid-template-columns: minmax(0,1fr); gap: 21px; }
+  .head h2 { font-size: clamp(1.6rem, 7.6cqi, 2.65rem); }
+  .reading { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .drawing { width: min(100%, 480px); justify-self: center; }
+  .leaf { padding: 4px 7px; font-size: 10px; gap: 5px; }
+  .leafDot { width: 5px; height: 5px; }
+  .shared, .branch { font-size: 11px; padding: 1px 6px; }
 }

@@ -1,4 +1,4 @@
-.opening { display: none; }
+.opening, .scrollCue { display: none; }
 
 /* The opening composition is independent of animation support and preferences. */
 @media (min-width: 851px) {
@@ -13,38 +13,45 @@
   }
   .opening {
     position: absolute;
-    inset: clamp(22px, 5.25svh, 62px) var(--pl-gutter) auto;
+    inset: clamp(66px, 8.2svh, 92px) var(--pl-gutter) auto;
     display: grid;
     justify-items: center;
-    gap: clamp(6px, 1.35svh, 14px);
+    gap: clamp(8px, 1.4svh, 14px);
     text-align: center;
     pointer-events: none;
     z-index: 2;
   }
   .openingLabel {
     color: var(--pl-rust);
-    font: 670 .8rem/1.4 var(--pl-sans);
+    font: 500 .78rem/1.4 var(--pl-mono);
     letter-spacing: .2em;
   }
   .openingTitle {
     display: flex;
     align-items: baseline;
     color: var(--pl-ink);
-    gap: .06em;
-    font: 710 clamp(1.72rem, min(5.25cqw, 8.5svh), 4.85rem)/1.15 var(--pl-serif);
-    letter-spacing: -.05em;
+    gap: .08em;
+    font: 600 clamp(1.9rem, min(4.8cqw, 7.6svh), 4.35rem)/1.18 var(--pl-serif-cn);
+    letter-spacing: -.02em;
   }
-  .openingTitle > span:last-child { color: inherit; }
-  .openingDescription { color: #4b5649; font-size: clamp(.93rem, 1.4cqw, 1.15rem); }
+  .openingTitle > span:last-child { color: var(--pl-sage); }
+  .openingDescription {
+    color: var(--pl-ink-soft);
+    font-size: clamp(.95rem, 1.35cqw, 1.12rem);
+    letter-spacing: .01em;
+  }
 
   .scene .mapGroup {
     position: absolute;
     z-index: 1;
     inset-block-start: 50%;
     inset-inline-start: 50%;
-    width: min(72cqw, calc(max(100svh, 380px) - 18px), 900px);
+    width: min(65cqw, calc((max(100svh, 380px) - 265px) * 1.51), 810px);
     margin: 0;
     transform: translate3d(-50%, calc(-50% + 10svh), 0);
+  }
+  .mapCanvas {
+    transform-origin: center bottom;
   }
 
   .scene .copy {
@@ -61,17 +68,42 @@
 
 @media (min-width: 851px) and (min-height: 500px) and (prefers-reduced-motion: no-preference) {
   :global([data-pathlab][data-atlas-scroll="on"]) .scene.scene {
-    --atlas-travel: clamp(190px, 38svh, 420px);
+    --atlas-travel: clamp(210px, 38svh, 420px);
     min-block-size: calc(100svh + var(--atlas-travel));
   }
   :global([data-pathlab][data-atlas-scroll="on"]) .scene .stage {
     position: sticky;
     inset-block-start: 0;
   }
+  :global([data-pathlab][data-atlas-scroll="on"]) .scrollCue {
+    position: absolute;
+    inset: auto 0 clamp(16px, 2.5svh, 28px);
+    display: grid;
+    justify-items: center;
+    gap: 6px;
+    color: var(--pl-ink-faint);
+    font: 500 11.5px/1 var(--pl-mono);
+    letter-spacing: .14em;
+    pointer-events: none;
+    z-index: 2;
+    animation-name: cue-exit;
+  }
+  :global([data-pathlab][data-atlas-scroll="on"]) .scrollCue i {
+    display: block;
+    width: 1px;
+    height: 16px;
+    background: linear-gradient(to bottom, var(--pl-sage), transparent);
+  }
   :global([data-pathlab][data-atlas-scroll="on"]) .scene .opening { animation-name: opening-exit; }
-  :global([data-pathlab][data-atlas-scroll="on"]) .scene .mapGroup { animation-name: atlas-settle; }
+  :global([data-pathlab][data-atlas-scroll="on"]) .scene .mapGroup { animation-name: atlas-move; }
+  :global([data-pathlab][data-atlas-scroll="on"]) .scene .mapCanvas { animation-name: atlas-scale; }
+  :global([data-pathlab][data-atlas-scroll="on"]) .scene .mapCaption {
+    width: 82%;
+    margin-inline: auto;
+    animation-name: caption-arrive;
+  }
   :global([data-pathlab][data-atlas-scroll="on"]) .scene .copyText { animation-name: copy-arrive; }
-  :global([data-pathlab][data-atlas-scroll="on"]) .scene :is(.opening, .mapGroup, .copyText) {
+  :global([data-pathlab][data-atlas-scroll="on"]) .scene :is(.opening, .mapGroup, .mapCanvas, .mapCaption, .copyText, .scrollCue) {
     animation-duration: 1000ms;
     animation-delay: calc(-1000ms * var(--pl-scene-p, 0));
     animation-timing-function: linear;
@@ -81,13 +113,26 @@
 }
 
 @keyframes opening-exit {
-  0%, 13% { opacity: 1; transform: translateY(0); }
-  45%, 100% { opacity: 0; transform: translateY(-18px); }
+  0%, 10% { opacity: 1; transform: translateY(0); }
+  42%, 100% { opacity: 0; transform: translateY(-18px); }
 }
-@keyframes atlas-settle {
-  0%, 6% { transform: translate3d(-50%, calc(-50% + 10svh), 0) scale(1); }
-  51% { transform: translate3d(calc(-50% + 17cqw), calc(-50% + 2svh), 0) scale(.84); }
-  87%, 100% { transform: translate3d(calc(-50% + 24cqw), -50%, 0) scale(.72); }
+@keyframes cue-exit {
+  0%, 6% { opacity: .88; transform: translateY(0); }
+  26%, 100% { opacity: 0; transform: translateY(8px); }
+}
+@keyframes atlas-move {
+  0%, 6% { transform: translate3d(-50%, calc(-50% + 10svh), 0); }
+  52% { transform: translate3d(calc(-50% + 16cqw), calc(-50% + 1.5svh), 0); }
+  87%, 100% { transform: translate3d(calc(-50% + 22cqw), calc(-50% - 2.5svh), 0); }
+}
+@keyframes atlas-scale {
+  0%, 6% { transform: scale(1); }
+  52% { transform: scale(.9); }
+  87%, 100% { transform: scale(.82); }
+}
+@keyframes caption-arrive {
+  0%, 56% { opacity: 0; transform: translateY(6px); }
+  88%, 100% { opacity: 1; transform: translateY(0); }
 }
 @keyframes copy-arrive {
   0%, 36% { opacity: 0; transform: translate3d(-24px, 7px, 0); }

@@ -1,0 +1,92 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { ArrowIcon } from './cartography';
+import styles from './landing.module.css';
+
+const navLinks = [
+  { id: 'zhihu', href: '#zhihu', label: '亲历' },
+  { id: 'meet', href: '#meet', label: '搭档' },
+  { id: 'questions', href: '#questions', label: '探索' },
+  { id: 'continue', href: '#continue', label: '地图' },
+] as const;
+
+const sectionToNav: Record<string, string> = {
+  intro: '',
+  zhihu: 'zhihu',
+  problem: 'zhihu',
+  meet: 'meet',
+  questions: 'questions',
+  demo: 'questions',
+  continue: 'continue',
+  closing: '',
+};
+
+export default function LandingHeader({
+  workspaceHref,
+  brandHref = '#top',
+}: {
+  workspaceHref?: string;
+  brandHref?: string;
+}) {
+  const [scrolled, setScrolled] = useState(false);
+  const [active, setActive] = useState<string>('');
+
+  useEffect(() => {
+    const updateScroll = () => setScrolled(window.scrollY > 36);
+    updateScroll();
+    window.addEventListener('scroll', updateScroll, { passive: true });
+
+    const targets = Object.keys(sectionToNav)
+      .map((id) => document.getElementById(id))
+      .filter((el): el is HTMLElement => el !== null);
+    let observer: IntersectionObserver | undefined;
+    if (typeof IntersectionObserver !== 'undefined' && targets.length) {
+      observer = new IntersectionObserver(
+        (entries) => {
+          const visible = entries
+            .filter((entry) => entry.isIntersecting)
+            .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+          if (visible[0]) setActive(sectionToNav[visible[0].target.id] ?? '');
+        },
+        { rootMargin: '-28% 0px -52% 0px', threshold: [0, 0.25, 0.5] },
+      );
+      for (const el of targets) observer.observe(el);
+    }
+
+    return () => {
+      window.removeEventListener('scroll', updateScroll);
+      observer?.disconnect();
+    };
+  }, []);
+
+  return (
+    <header className={styles.header} data-scrolled={scrolled || undefined}>
+      <div className={styles.headerInner}>
+        <a href={brandHref} className={styles.headerBrand}>
+          <span className={styles.headerWordmark} lang="en">PathLab<span>.</span></span>
+          <span className={styles.headerDivider} aria-hidden="true" />
+          <span className={styles.headerName}>路径实验室</span>
+        </a>
+
+        <nav className={styles.headerNav} aria-label="页面章节">
+          {navLinks.map(({ id, href, label }) => (
+            <a
+              key={id}
+              href={href}
+              className={styles.headerNavLink}
+              aria-current={active === id ? 'location' : undefined}
+            >
+              {label}
+            </a>
+          ))}
+        </nav>
+
+        <a href={workspaceHref ?? '#demo'} className={styles.headerCta}>
+          <span>{workspaceHref ? '进入 PathLab' : '看看探索画布'}</span>
+          <ArrowIcon size={14} className={styles.arrowNudge} />
+        </a>
+      </div>
+    </header>
+  );
+}
