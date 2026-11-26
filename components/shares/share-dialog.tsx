@@ -104,8 +104,8 @@ export function CanvasShareDialog({ accountId, conversationId, onClose }: {
     }
   }
 
-  return <ShareDialog title="分享画布" wide onClose={onClose}>
-    {preview ? <div className="shared-canvas-preview" aria-label="公开画布预览">
+  return <ShareDialog title="分享探索" wide onClose={onClose}>
+    {preview ? <div className="shared-canvas-preview" aria-label="公开探索预览">
       <SharedCanvas key={preview.revision} snapshot={preview.snapshot} />
     </div> : <div className="share-dialog-notice">
       {loadError ? <><p className="call-error" role="alert">{loadError}</p>
@@ -124,7 +124,7 @@ export function CanvasShareDialog({ accountId, conversationId, onClose }: {
         </div>
       </> : <>
         <div>
-          <p>任何拿到链接的人都可以查看，无需登录。</p>
+          <p>任何拿到链接的人都可以查看画布、对话和执行过程，无需登录。</p>
           {publishError && <p className="call-error" role="alert">{publishError}</p>}
         </div>
         {changed ? <button type="button" className="secondary" onClick={reload}>重新预览</button>

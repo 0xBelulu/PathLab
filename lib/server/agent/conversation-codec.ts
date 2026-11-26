@@ -46,6 +46,17 @@ function readSeries<T>(parts: Map<string, string>, section: string, parse: (body
   return series;
 }
 
+export function readConversationHistory(parts: Map<string, string>, rememberEvent?: (event: ProbeEvent, body: string) => void): Conversation["history"] {
+  return readSeries(parts, "message", JSON.parse).map((message, index) => ({
+    message,
+    events: readSeries(parts, `event-${index}`, (body) => {
+      const event = JSON.parse(body) as ProbeEvent;
+      rememberEvent?.(event, body);
+      return event;
+    }),
+  }));
+}
+
 export function readConversationState(state: string | undefined): State {
   if (!state) throw new ApiError(409, "conversation_busy", "探索仍在初始化，请稍后再打开。");
   const saved = JSON.parse(state) as State;
@@ -64,14 +75,7 @@ export function deserializeConversation(parts: Map<string, string>, id: string, 
     id, session: owner, title: row.title, updatedAt: row.updated_at,
     revision: row.revision, busy: Boolean(row.active_run && row.lease_until && row.lease_until > Date.now()),
     sources: new Map(sources),
-    history: readSeries(parts, "message", JSON.parse).map((message, index) => ({
-      message,
-      events: readSeries(parts, `event-${index}`, (body) => {
-        const event = JSON.parse(body) as ProbeEvent;
-        rememberEvent?.(event, body);
-        return event;
-      }),
-    })),
+    history: readConversationHistory(parts, rememberEvent),
     turns: readSeries(parts, "turn", JSON.parse),
   };
   fixInterruptedHistory(conversation, row);

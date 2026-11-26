@@ -911,8 +911,17 @@ async function main() {
     });
     const extraCookie = await signIn(origin, extra);
     const stopCookie = await signIn(origin, stop);
+    async function seedLegacyShare(id, revision, { title, experiences }) {
+      const token = randomUUID();
+      const createdAt = 1;
+      const sql = (value) => "'" + value.replaceAll("'", "''") + "'";
+      await d1(dir, state, `INSERT INTO canvas_shares (token, conversation_id, revision, title, created_at)
+        VALUES (${sql(token)}, ${sql(id)}, ${revision}, ${sql(title)}, ${createdAt});
+        INSERT INTO canvas_share_parts (token, chunk, body) VALUES (${sql(token)}, 0, ${sql(JSON.stringify(experiences))});`);
+      return { token, title, createdAt };
+    }
     const verifyPersisted = await verifyExperiences({ origin, cookie, otherCookie: await signIn(origin, other),
-      thoughtCookie: extraCookie, continuationCookie: stopCookie,
+      thoughtCookie: extraCookie, continuationCookie: stopCookie, seedLegacyShare,
       calls, searches, post, request, readEvents, multi, streaming: deepseek, checkTrace, adminCookie });
     calls.length = 0;
     const oldAdminKey = bindings.ADMIN_ACCESS_KEY;

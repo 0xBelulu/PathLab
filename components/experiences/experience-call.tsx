@@ -1,5 +1,5 @@
 import { toolNames } from "@/lib/tool-names";
-import { record, type ToolCall } from "@/lib/client/call-utils";
+import { record, type ToolCallView } from "@/lib/client/call-utils";
 import { Icon } from "@/components/ui/icons";
 import type { ExperienceChange } from "@/lib/experiences";
 
@@ -18,7 +18,7 @@ type ChangeRow = Omit<ExperienceChange, "status"> & {
 function text(value: unknown) { return typeof value === "string" ? value : ""; }
 function list(value: unknown): unknown[] { return Array.isArray(value) ? value : []; }
 
-function changeRows(call: ToolCall, ended: boolean): ChangeRow[] {
+function changeRows(call: ToolCallView, ended: boolean): ChangeRow[] {
   const output = record(call.output), input = record(call.input);
   const receipts = output?.changes ?? output?.checks;
   if (Array.isArray(receipts)) return receipts.flatMap((raw) => {
@@ -67,7 +67,7 @@ function changeRows(call: ToolCall, ended: boolean): ChangeRow[] {
   })));
 }
 
-export function ExperienceToolPreview({ call, ended }: { call: ToolCall; ended: boolean }) {
+export function ExperienceToolPreview({ call, ended }: { call: ToolCallView; ended: boolean }) {
   const output = record(call.output);
   const waiting = call.durationMs === undefined && !ended && !call.error;
   if (call.name === toolNames.readExperiences) {

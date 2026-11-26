@@ -4,7 +4,7 @@ import type { ReactNode, Ref } from "react";
 import { toolNames } from "@/lib/tool-names";
 import {
   callState, record, responseMessage, resultItems, statusText,
-  toolLabel, toolQuery, type Call,
+  toolLabel, toolQuery, type ModelCall, type ToolCallView,
 } from "@/lib/client/call-utils";
 import { Icon } from "@/components/ui/icons";
 import { DataBlock } from "@/components/agent/trace-inspector";
@@ -14,7 +14,7 @@ import { safeLink } from "@/lib/client/safe-link";
 import { ModelInlineCall } from "@/components/agent/model-call";
 
 export function InlineCall({ call, ended, live = false, children, ref }: {
-  call: Call; ended: boolean; live?: boolean; children?: ReactNode; ref?: Ref<HTMLDivElement>;
+  call: ModelCall | ToolCallView; ended: boolean; live?: boolean; children?: ReactNode; ref?: Ref<HTMLDivElement>;
 }) {
   if (call.kind === "model") return <ModelInlineCall call={call} ended={ended} live={live} />;
   const experienceTool = call.name === toolNames.readExperiences || call.name === toolNames.editExperiences;

@@ -32,6 +32,52 @@
 .share-dialog-footer > :is(p, div:first-child) { color: var(--ink-soft); font-size: .88rem; }
 .share-dialog-footer > button { flex: none; }
 .shared-canvas-preview { flex: 1; min-height: 0; display: flex; }
+.shared-exploration {
+  container: shared-exploration / inline-size;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.shared-view-switch { display: none; }
+.shared-exploration-panes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 32%, 510px);
+  flex: 1;
+  min-height: 0;
+}
+.shared-exploration-canvas { display: flex; min-width: 0; min-height: 0; }
+.shared-exploration-conversation {
+  min-width: 0;
+  border-inline-start: 1px solid var(--line);
+  background: var(--paper-fiber) 0 0 / 520px 520px, var(--paper);
+}
+.shared-conversation-heading {
+  flex: none;
+  padding: 14px 19px;
+  border-bottom: 1px solid var(--line);
+}
+.shared-conversation-heading h2 { font-size: .95rem; }
+.shared-exploration-conversation :is(.user-message, .response-flow) { overflow-wrap: anywhere; }
+.shared-exploration-conversation .conversation-call .inline-call-status::before { animation: none; }
+@container shared-exploration (max-width: 720px) {
+  .shared-view-switch {
+    display: flex;
+    gap: 6px;
+    flex: none;
+    padding: 6px 14px;
+    border-bottom: 1px solid var(--line);
+    background: var(--paper);
+  }
+  .shared-view-switch button { min-height: 35px; border-radius: var(--radius-sm); font-size: .85rem; }
+  .shared-view-switch button[aria-pressed="true"] { border-color: var(--line); background: var(--paper-raised); }
+  .shared-exploration-panes { grid-template-columns: minmax(0, 1fr); }
+  .shared-exploration-panes[data-view="canvas"] .shared-exploration-conversation,
+  .shared-exploration-panes[data-view="conversation"] .shared-exploration-canvas,
+  .shared-conversation-heading { display: none; }
+  .shared-exploration-conversation { border-inline-start: 0; }
+}
 .share-dialog-notice { padding: 18px 22px; display: grid; justify-items: start; gap: 10px; }
 .share-dialog[data-wide] > .share-dialog-notice { align-content: center; justify-items: center; flex: 1; }
 .share-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

@@ -319,7 +319,7 @@ export function experiencesResponse(input, index, toolCall) {
     usage: { prompt_tokens: 180, completion_tokens: 150, total_tokens: 330, prompt_cache_hit_tokens: 100, prompt_cache_miss_tokens: 80 } } };
 }
 
-export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCookie, continuationCookie, calls, searches, post, request, readEvents, multi, streaming, checkTrace, adminCookie }) {
+export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCookie, continuationCookie, calls, searches, post, request, readEvents, multi, streaming, checkTrace, adminCookie, seedLegacyShare }) {
   const replayPath = (id) => `/api/conversations?id=${id}&replay=1`;
   async function verifyReplay(owner, streams) {
     const count = calls.length;
@@ -460,15 +460,35 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.equal((await request(origin, sharesPath)).status, 401);
   assert.equal((await request(origin, previewSharePath(id), otherCookie)).status, 404);
   const sharePreview = await getSharePreview(id, cookie);
-  assert.deepEqual(sharePreview, { revision: detail.revision, snapshot: { title: explorationTitle, experiences: collection } });
+  const { turns: shareTurns, ...sharedCanvas } = sharePreview.snapshot;
+  assert.equal(sharePreview.revision, detail.revision);
+  assert.deepEqual(sharedCanvas, { title: explorationTitle, experiences: collection });
+  assert.equal(shareTurns.length, 1);
+  assert.equal(shareTurns[0].message, initial.message);
+  assert.equal(shareTurns[0].status, "done");
+  assert.equal(shareTurns[0].entries.at(-1).kind, "assistant");
+  const steps = shareTurns[0].entries;
+  assert.ok(steps.some((step) => step.kind === "tool" && step.name === "search_zhihu" && step.output.items.length));
+  assert.ok(steps.some((step) => step.kind === "tool" && step.name === "edit_experiences" && step.output.changes.length));
+  const modelSteps = steps.filter(({ kind }) => kind === "model");
+  assert.ok(modelSteps.length);
+  if (streaming) assert.ok(modelSteps.some(({ streamedThought }) => streamedThought));
+  assert.ok(modelSteps.every((step) => !("input" in step) && !("output" in step) && !("cost" in step) && !("contextBytes" in step)));
+  const legacyShare = await seedLegacyShare(id, detail.revision, sharedCanvas);
+  assert.deepEqual(await getPublicShare(legacyShare), { snapshot: sharedCanvas, createdAt: legacyShare.createdAt });
   assert.equal((await post(origin, sharesPath, { conversationId: id, revision: sharePreview.revision }, otherCookie)).status, 404);
   const [firstShare, retriedShare] = await Promise.all(Array.from({ length: 2 }, () => publishShare(id, sharePreview.revision, cookie)));
   assert.deepEqual(retriedShare, firstShare);
   assert.notEqual(firstShare.token, id);
+  assert.notEqual(firstShare.token, legacyShare.token);
   const originalShare = { snapshot: sharePreview.snapshot, createdAt: firstShare.createdAt };
   assert.deepEqual(await getPublicShare(firstShare), originalShare);
   assert.deepEqual((await (await request(origin, sharesPath, otherCookie)).json()).shares, []);
   assert.equal((await request(origin, sharesPath, otherCookie, "DELETE", { token: firstShare.token })).status, 200);
+  assert.deepEqual(await getPublicShare(firstShare), originalShare);
+  assert.deepEqual((await (await request(origin, sharesPath, cookie)).json()).shares, [firstShare, legacyShare]);
+  assert.equal((await request(origin, sharesPath, cookie, "DELETE", { token: legacyShare.token })).status, 200);
+  assert.equal((await request(origin, publicSharePath(legacyShare))).status, 404);
   assert.deepEqual(await getPublicShare(firstShare), originalShare);
   assert.ok(detail.turns[0].events.some(({ type }) => type === "tool.start"));
   assert.ok(!detail.turns[0].events.some(({ type }) => type === "experiences.update" || type === "model.stream"));
@@ -535,12 +555,14 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   const updatedPreview = await getSharePreview(id, cookie);
   const updatedShare = await publishShare(id, updatedPreview.revision, cookie);
   assert.notEqual(updatedShare.token, firstShare.token);
-  assert.deepEqual((await getPublicShare(updatedShare)).snapshot, { title: renamedExplorationTitle, experiences: next });
+  assert.equal(updatedPreview.snapshot.turns.length, 2);
+  assert.deepEqual(updatedPreview.snapshot.experiences, next);
+  assert.deepEqual((await getPublicShare(updatedShare)).snapshot, updatedPreview.snapshot);
   assert.deepEqual((await (await request(origin, sharesPath, cookie)).json()).shares, [updatedShare, firstShare]);
   assert.equal((await request(origin, sharesPath, cookie, "DELETE", { token: updatedShare.token })).status, 200);
   assert.equal((await request(origin, publicSharePath(updatedShare))).status, 404);
   assert.deepEqual((await (await request(origin, sharesPath, cookie)).json()).shares, [firstShare]);
-  console.log("PASS  画布公开分享、同版本去重、快照不可变、仅本人可管理及撤销");
+  console.log("PASS  探索快照含对话和可见过程、旧链接兼容、同版本去重、快照不可变及撤销");
   const empty = await readEvents(await post(origin, "/api/probe", { mode: "experiences", message: "测试经历空结果" }, cookie));
   assert.ok(!empty.some(({ type }) => type === "model.stream"));
   assert.equal(empty.at(-1).type, "run.end");

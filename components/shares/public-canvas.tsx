@@ -32,7 +32,7 @@ export function PublicCanvas() {
   return <div className="public-canvas">
     <header className="public-canvas-heading">
       <a className="wordmark" href="/" aria-label="PathLab 首页">PathLab<span>.</span></a>
-      <span>画布快照</span>
+      <span>{published && !published.snapshot.turns ? "画布快照" : "探索快照"}</span>
     </header>
     <main className="public-canvas-content">
       {published ? <SharedCanvas snapshot={published.snapshot} />

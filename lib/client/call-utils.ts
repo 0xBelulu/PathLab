@@ -82,6 +82,7 @@ export type ToolCall = CallTrace & {
   callId: string;
 };
 
+export type ToolCallView = Omit<ToolCall, "modelId" | "callId">;
 export type Call = ModelCall | ToolCall;
 export type AssistantText = { kind: "assistant"; id: string; text: string };
 export type CallState = "running" | "done" | "failed" | "muted";
@@ -101,7 +102,7 @@ export function modelThought(call: ModelCall) {
   return thinkingText(responseMessage(call.output)) ?? call.streamedThought;
 }
 
-export function toolLabel(call: ToolCall) {
+export function toolLabel(call: ToolCallView) {
   if (call.name === toolNames.readExperiences) return "读取画布";
   if (call.name === toolNames.editExperiences) return record(call.input)?.writeMode === "preview" ? "试运行画布编辑" : "整理画布";
   if (call.name === toolNames.offerContinuation) return "留下继续邀请";
@@ -111,7 +112,7 @@ export function toolLabel(call: ToolCall) {
   return call.name;
 }
 
-export function toolQuery(call: ToolCall) {
+export function toolQuery(call: ToolCallView) {
   const input = record(call.input);
   return typeof input?.query === "string" ? input.query : "";
 }
@@ -127,7 +128,7 @@ export function elapsedLabel(ms: number) {
   return seconds < 60 ? `${seconds} 秒` : `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
 }
 
-export function statusText(call: Call, ended: boolean) {
+export function statusText(call: ModelCall | ToolCallView, ended: boolean) {
   if (call.error) return call.error.code.includes("timeout") ? "超时" : "失败";
   if (call.durationMs === undefined) return ended ? "中断" : "进行中";
   const output = call.kind === "tool" ? record(call.output) : undefined;
@@ -138,7 +139,7 @@ export function statusText(call: Call, ended: boolean) {
   return items ? `${items.length} 条结果` : "完成";
 }
 
-export function callState(call: Call, ended: boolean): CallState {
+export function callState(call: ModelCall | ToolCallView, ended: boolean): CallState {
   if (call.error) return "failed";
   if (call.durationMs === undefined) return ended ? "muted" : "running";
   return "done";

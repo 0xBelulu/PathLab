@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { PublicCanvas } from "@/components/shares/public-canvas";
 
 export const metadata: Metadata = {
-  title: "画布快照｜PathLab",
+  title: "探索快照｜PathLab",
   referrer: "no-referrer",
 };
 

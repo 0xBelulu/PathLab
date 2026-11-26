@@ -1,10 +1,59 @@
 "use client";
 
-import type { CanvasSnapshot } from "@/lib/canvas-shares";
+import { useState } from "react";
+import type { CanvasSnapshot, SharedTurn } from "@/lib/canvas-shares";
+import { CanvasSubmissionCard } from "@/components/canvas/canvas-submission";
 import { ExperienceGallery } from "@/components/experiences/experience-gallery";
+import { AssistantMessage, ConversationProcess } from "@/components/workbench/conversation-body";
+import { InlineCall } from "@/components/workbench/inline-call";
+
+function SharedConversationTurn({ turn, number }: { turn: SharedTurn; number: number }) {
+  const last = turn.entries.at(-1);
+  const reply = turn.status === "done" && last?.kind === "assistant" ? last : undefined;
+  const process = (reply ? turn.entries.slice(0, -1) : turn.entries)
+    .filter((entry) => entry.kind !== "model" || entry.streamedThought || entry.error);
+
+  return <section className="turn" aria-label={`第 ${number} 轮对话`}>
+    <span className="turn-index" aria-hidden="true">{String(number).padStart(2, "0")}</span>
+    {turn.canvasSubmission ? <CanvasSubmissionCard submission={turn.canvasSubmission} />
+      : <p className="user-message">{turn.message}</p>}
+    <div className="response-flow">
+      {process.length > 0 && <ConversationProcess showSummary hasReply={Boolean(reply)} elapsedMs={turn.elapsedMs}>
+        {process.map((entry) => entry.kind === "assistant" ? <AssistantMessage key={entry.id} text={entry.text} />
+          : <InlineCall key={entry.id} ended={turn.status !== "running"}
+            call={entry.kind === "model" ? { ...entry, name: "model", input: undefined } : entry} />)}
+      </ConversationProcess>}
+      {reply && <AssistantMessage text={reply.text} />}
+      {turn.questions.map((question, index) => <p key={index} className="assistant-message canvas-question-message">{question}</p>)}
+      {turn.status === "running" && <p className="muted">快照保留到本轮已保存的进度。</p>}
+      {turn.status === "stopped" && <p className="muted">本轮已停止。</p>}
+      {turn.error && <p className="call-error">{turn.error.message}</p>}
+    </div>
+  </section>;
+}
 
 export function SharedCanvas({ snapshot }: { snapshot: CanvasSnapshot }) {
-  return <ExperienceGallery title={snapshot.title} collection={snapshot.experiences}
+  const [view, setView] = useState<"canvas" | "conversation">("canvas");
+  const canvas = <ExperienceGallery title={snapshot.title} collection={snapshot.experiences}
     shared finished failed={false} paused canInteract={false} submitting={false}
     interactionError="" onSubmit={() => {}} />;
+  if (!snapshot.turns) return canvas;
+
+  return <div className="shared-exploration">
+    <div className="shared-view-switch" role="group" aria-label="快照视图">
+      <button type="button" aria-pressed={view === "canvas"} onClick={() => setView("canvas")}>探索画布</button>
+      <button type="button" aria-pressed={view === "conversation"} onClick={() => setView("conversation")}>探索对话</button>
+    </div>
+    <div className="shared-exploration-panes" data-view={view}>
+      <div className="shared-exploration-canvas">{canvas}</div>
+      <aside className="shared-exploration-conversation conversation canvas-conversation" aria-label="探索对话">
+        <header className="shared-conversation-heading"><h2>探索对话</h2></header>
+        <div className="conversation-scroll" tabIndex={0} aria-label="对话内容">
+          <div className="conversation-content">
+            {snapshot.turns.map((turn, index) => <SharedConversationTurn key={index} turn={turn} number={index + 1} />)}
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>;
 }
