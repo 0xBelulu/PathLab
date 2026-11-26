@@ -36,12 +36,12 @@ export function invalidUpstream(provider: string) {
 }
 
 export async function readUpstream<T>(provider: string, url: URL, init: RequestInit, timeoutMs: number,
-  read: (response: Response) => Promise<T>) {
+  read: (response: Response) => Promise<T>, acceptedErrorStatus?: number) {
   const timeout = AbortSignal.timeout(timeoutMs);
   const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   try {
     const response = await fetch(url, { ...init, cache: "no-store", redirect: "manual", signal });
-    if (!response.ok) {
+    if (!response.ok && response.status !== acceptedErrorStatus) {
       const detail = await upstreamDetail(response);
       if (detail) console.error(`${provider} responded ${response.status}: ${detail}`);
       throw upstreamStatus(provider, response.status);

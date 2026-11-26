@@ -18,6 +18,6 @@ export function POST(request: Request) {
     limit(`search:${session}`, 20, 60);
     const fresh = request.headers.get("cache-control")?.toLowerCase().split(",")
       .some((directive) => directive.trim() === "no-cache");
-    return json(await search(scope, keyword, count, { fresh }));
+    return json(await search(scope, keyword, count, { fresh, signal: request.signal }));
   });
 }

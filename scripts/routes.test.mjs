@@ -180,16 +180,18 @@ test("search route validates scope, keyword and count before querying", async ()
   assert.equal((await badCode.json()).error.code, "invalid_scope");
 });
 
-test("search route passes freshness hint and surfaces auth failures", async () => {
+test("search route passes freshness and cancellation and surfaces auth failures", async () => {
   const { route, calls } = searchRoute();
-  const ok = await route.POST(jsonRequest({ scope: "zhihu", query: "  关键词  ", count: 3 }, { "cache-control": "no-cache" }));
+  const request = jsonRequest({ scope: "zhihu", query: "  关键词  ", count: 3 }, { "cache-control": "no-cache" });
+  const ok = await route.POST(request);
   assert.equal(ok.status, 200);
   assert.deepEqual(calls().slice(0, 3), ["zhihu", "关键词", 3]);
-  assert.deepEqual(calls()[3], { fresh: true });
+  assert.deepEqual(calls()[3], { fresh: true, signal: request.signal });
 
-  const stale = await route.POST(jsonRequest({ scope: "web", query: "x" }, { "cache-control": "max-age=10" }));
+  const cachedRequest = jsonRequest({ scope: "web", query: "x" }, { "cache-control": "max-age=10" });
+  const stale = await route.POST(cachedRequest);
   assert.equal(stale.status, 200);
-  assert.deepEqual(calls()[3], { fresh: false });
+  assert.deepEqual(calls()[3], { fresh: false, signal: cachedRequest.signal });
 
   const denied = searchRoute({ requireSession: async () => { throw new ApiError(401, "session_required", "请登录"); } });
   const response = await denied.route.POST(jsonRequest({ scope: "zhihu", query: "x" }));

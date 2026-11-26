@@ -33,8 +33,8 @@ notepad .dev.vars
 | `LLM_SPARK_API_KEY` | 讯飞星火 MaaS API Key。X2.6 暂停启用，已有密钥可保留。 |
 | `ZHIHU_ACCESS_SECRET` | 在知乎开放平台个人中心申请的 Access Secret，填写凭证原文。后端会补齐 Bearer 前缀并生成秒级时间戳。 |
 | `ZHIHU_BASE_URL` | 可选。知乎开放平台 API 根地址覆盖（网关/代理场景），冒烟测试依赖此项指向模拟服务。 |
-| `ZHIHU_SEARCH_INTERVAL_MS` | 可选。搜索请求的发送间隔，默认 `400` 毫秒。冒烟测试设为 `0` 以跳过限速等待。 |
-| `ZHIHU_TIMEOUT_MS` | 可选。单次知乎请求的超时，默认 `12000` 毫秒。冒烟测试调短以快速覆盖超时分支。 |
+| `ZHIHU_SEARCH_INTERVAL_MS` | 可选。搜索请求的发送间隔，默认 `500` 毫秒。冒烟测试设为 `0` 以跳过固定发送间隔。 |
+| `ZHIHU_TIMEOUT_MS` | 可选。每次发往知乎的请求超时，默认 `12000` 毫秒。冒烟测试调短以快速覆盖超时分支。 |
 
 [知乎开放平台个人中心](https://developer.zhihu.com/profile) · [知乎开放平台文档](https://developer.zhihu.com/docs) · [OpenAI Chat Completions 参考](https://developers.openai.com/api/reference/resources/chat)
 
@@ -285,7 +285,9 @@ DeepSeek Flash 请求在开始前遇到共享额度不足时返回 `429` 和 `Re
 
 经历模式返回 `experiences.update`，其中 `conversation` 是包含 `title` 和 `revision` 的会话摘要，`experiences` 为 `{query,revision,groups,items,questions?,experiments?,thoughts?,continuations?,order}`。`groups` 的每项为 `{id,title}`，`items` 的每项含稳定 `id`、所属 `groupId`、`title`、`nickname`、`personLabel`、`gender`、`tags`、`identity`、`summary`、`relevance`、`sections`、可选 `personRef` 和服务端绑定的 `source:{ref,title,author,url,excerpt}`。交互卡都带 `id` 与配置 `version`。提交后的问题带 `answer`，已继续的邀请带 `response`。`GET /api/conversations?id=…` 恢复同一份 `experiences`。画布更新独立保存在状态中，调用事件归档模型和工具的实际输入输出。
 
-同一个 Pages 实例内，发往知乎的站内和全网搜索请求共用 400 毫秒的发送间隔（可用 `ZHIHU_SEARCH_INTERVAL_MS` 覆盖）。上一条请求还在等待响应时，下一条到点就可以发出。缓存命中直接返回，相同的进行中请求合并，已经取消的请求会退出等待；带 `Cache-Control: no-cache` 的刷新既绕过缓存，也不并入进行中的查询。
+同一个 Pages 实例内，知乎站内搜索和全网搜索共用 500 毫秒的发送间隔（可用 `ZHIHU_SEARCH_INTERVAL_MS` 覆盖）。上一条请求还在等待响应时，下一条到点就可以发出。缓存命中直接返回，相同的进行中请求合并，已经取消的请求会退出等待。带 `Cache-Control: no-cache` 的刷新会绕过缓存，并发起独立查询。
+
+收到知乎频率限制（业务码 `30001` 或 HTTP 429）后，同一实例的待发搜索一起冷却。优先使用 `Retry-After`，缺省时冷却 1 秒再加最多 300 毫秒的随机等待。单条搜索最多自动重试一次，预计冷却超过 3 秒时直接返回 `zhihu_rate_limited`。直调 `/api/search` 时返回 HTTP 429，冷却尚未结束时附带 `Retry-After`。Agent 只收到该次工具调用的最终结果。
 
 ## 部署给评委
 

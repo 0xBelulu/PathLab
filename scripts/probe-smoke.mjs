@@ -185,6 +185,7 @@ async function sendModelStream(response, call) {
 }
 
 function createModelMock(calls, searches, resumeSearches) {
+  let needsSearchRetry = true;
   return createServer(async (request, response) => {
     try {
       const url = new URL(request.url, "http://localhost");
@@ -192,6 +193,12 @@ function createModelMock(calls, searches, resumeSearches) {
         searches.push(url.pathname);
         assert.equal(request.headers.authorization, "Bearer pathlab-test-zhihu");
         const query = url.searchParams.get("Query");
+        if (query === "校园二手 微信群" && needsSearchRetry) {
+          needsSearchRetry = false;
+          response.writeHead(200, { "Content-Type": "application/json", "Retry-After": "0" });
+          response.end(JSON.stringify({ Code: 30001 }));
+          return;
+        }
         if (query === resumeQueries.saved || query === resumeQueries.pending) {
           const repeated = resumeSearches.includes(query);
           resumeSearches.push(query);
@@ -987,6 +994,7 @@ async function main() {
     assert.equal((await invalid.json()).error.code, "invalid_reasoning");
     assert.equal(calls.length, 0);
 
+    const searchesBeforeNormal = searches.length;
     const normal = await readProbe(origin, cookie, {
       message: prompts.success,
       ...(deepseek && { reasoningLevel: "high" }),
@@ -1006,12 +1014,19 @@ async function main() {
     const tool = normal.find(({ type }) => type === "tool.start");
     assert.equal(tool?.name, "search_zhihu");
     assert.deepEqual(tool.input, { query: "校园二手 微信群" });
-    const result = normal.find(({ type, id }) => type === "tool.finish" && id === tool.id);
+    assert.equal(searches.length - searchesBeforeNormal, 2, "one search retries once upstream");
+    const finishedTools = normal.filter(({ type }) => type === "tool.finish");
+    assert.equal(finishedTools.length, 1);
+    const [result] = finishedTools;
+    assert.equal(result?.id, tool.id);
     assert.equal(result?.output?.items?.[0]?.id, "fixture-zhihu-1");
+    const modelToolResults = normalCalls[1].input.messages.filter(({ role }) => role === "tool");
+    assert.equal(modelToolResults.length, 1);
+    assert.deepEqual(JSON.parse(modelToolResults[0].content), result.output);
     const statusCheck = await (await request(origin, `/api/conversations?id=${normal[0].conversationId}&status=1`, cookie)).json();
     assert.equal(statusCheck.conversation.status, "ready");
     assert.ok(Number.isInteger(statusCheck.conversation.revision));
-    console.log("PASS  工具成功；检查器的模型输入和响应与模拟端点一致");
+    console.log("PASS  知乎限流后自动重试，模型只收到一次成功结果，检查器与模拟端点一致");
 
     const continued = await readProbe(origin, cookie, {
       message: prompts.followUp,
