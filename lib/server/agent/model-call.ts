@@ -46,14 +46,20 @@ export async function requestModel(settings: ModelSettings, input: Record<string
   const timeout = new AbortController();
   const deadline = callerSignal ? AbortSignal.any([callerSignal, timeout.signal]) : timeout.signal;
   const timeoutMs = options.timeoutMs ?? profile.modelTimeoutMs;
+  // 长超时连接按 1 秒节流重置 timer，避免上万个流式 token 反复拆建定时器耗尽 CPU；短超时测试保持精确重置。
+  const resetGapMs = timeoutMs >= 5000 ? 1000 : 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const resetTimeout = () => {
+  let lastResetAt = 0;
+  const resetTimeout = (force = false) => {
+    const now = resetGapMs ? Date.now() : 0;
+    if (!force && resetGapMs && now - lastResetAt < resetGapMs) return;
+    lastResetAt = now;
     clearTimeout(timer);
     timer = setTimeout(() => timeout.abort(), timeoutMs);
   };
   try {
     callerSignal?.throwIfAborted();
-    resetTimeout();
+    resetTimeout(true);
     const body = JSON.stringify(input);
     exchange.requestedAt = requestedAt;
     const response = await fetch(endpoint, {

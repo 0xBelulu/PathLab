@@ -50,9 +50,22 @@ function modelMessage(choice: Record<string, unknown> | undefined): AssistantMes
   return result;
 }
 
+const serializedBytes = new WeakMap<object, number>();
+const experiencesSystemMessage: ModelMessage = { role: "system", content: experiencesPrompt };
+
+function jsonBytes(value: unknown) {
+  if (value && typeof value === "object") {
+    const cached = serializedBytes.get(value);
+    if (cached !== undefined) return cached;
+    const size = Buffer.byteLength(JSON.stringify(value), "utf8");
+    serializedBytes.set(value, size);
+    return size;
+  }
+  return Buffer.byteLength(JSON.stringify(value), "utf8");
+}
+
 function measureContext(input: { messages: ModelMessage[]; tools?: unknown },
   historyLength: number, userTextLength: number | undefined): ContextBytes {
-  const jsonBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value), "utf8");
   const messageBytes = (messages: ModelMessage[]) =>
     messages.reduce((total, message) => total + jsonBytes(message), 0);
   const userIndex = 1 + historyLength;
@@ -339,7 +352,7 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
       run.canvasTitle = conversation.title;
     }
     const messages: ModelMessage[] = [
-      { role: "system", content: experiencesPrompt }, ...previous, ...run.messages,
+      experiencesSystemMessage, ...previous, ...run.messages,
     ];
     if (!retry) run.modelCalls += 1;
     try {

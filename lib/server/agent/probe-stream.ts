@@ -76,7 +76,8 @@ export function createProbeStream({
           } catch { disconnect(); }
         };
         const capture = (event: ProbeEvent) => {
-          const serialized = JSON.stringify(event);
+          // 归档事件由 ConversationStore 统一缓存序列化文本，避免大模型请求与回执重复 stringify。
+          const serialized = event.type === "experiences.update" ? JSON.stringify(event) : store.serializeEvent(event);
           recording.event(serialized);
           return encoder.encode(serialized + "\n");
         };
@@ -109,7 +110,8 @@ export function createProbeStream({
           if (event.type === "assistant.delta" && last?.type === "assistant.delta" && last.id === event.id) {
             archive.events[archive.events.length - 1] = { ...last, text: last.text + event.text };
           } else {
-            archive.events.push({ ...event });
+            // 仅对会合并的文本增量保留拷贝，其余事件直接复用引用以命中 store.serializeEvent 缓存。
+            archive.events.push(event.type === "assistant.delta" ? { ...event } : event);
           }
           if (mode === "stream" || (event.type === "assistant.delta" && mode !== true)) {
             // Stream text and intermediate parallel search results immediately; the batch/step flush persists them.

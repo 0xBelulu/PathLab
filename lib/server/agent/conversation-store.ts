@@ -32,11 +32,21 @@ export class ConversationStore {
   private parts = new Map<string, string>();
   private eventBodies = new WeakMap<ProbeEvent, string>();
   private sourceBodies = new WeakMap<ResearchSource, string>();
+  private turnBodies = new WeakMap<Conversation["turns"][number], string>();
+  private messageBodies: { value: string; body: string }[] = [];
   private lease?: string;
   public queries = 0;
   public lastVerifiedAt = 0;
 
   constructor(private db: Database, private owner: string) {}
+
+  serializeEvent(event: ProbeEvent) {
+    const cached = this.eventBodies.get(event);
+    if (cached !== undefined) return cached;
+    const body = JSON.stringify(event);
+    this.eventBodies.set(event, body);
+    return body;
+  }
 
   async list() {
     this.queries += 1;
@@ -78,13 +88,16 @@ export class ConversationStore {
     if (!row) throw new ApiError(404, "conversation_missing", "找不到这条探索记录。");
     this.row = row;
     this.parts.clear();
+    this.messageBodies.length = 0;
     for (const { section, ordinal, body } of data.results as Part[]) {
       const key = `${section}:${ordinal}`;
       this.parts.set(key, (this.parts.get(key) ?? "") + body);
     }
     return deserializeConversation(this.parts, id, this.owner, row,
       (event, body) => this.eventBodies.set(event, body),
-      (source, body) => this.sourceBodies.set(source, body));
+      (source, body) => this.sourceBodies.set(source, body),
+      (turn, body) => this.turnBodies.set(turn, body),
+      (message, body, index) => { this.messageBodies[index] = { value: message, body }; });
   }
 
   async detail(id: unknown) {
@@ -196,14 +209,19 @@ export class ConversationStore {
       next.set(`source:${sourceIndex++}`, body);
     }
     history.forEach(({ message, events }, turnIndex) => {
-      next.set(`message:${turnIndex}`, JSON.stringify(message));
+      const cached = this.messageBodies[turnIndex];
+      const messageBody = cached?.value === message ? cached.body : JSON.stringify(message);
+      this.messageBodies[turnIndex] = { value: message, body: messageBody };
+      next.set(`message:${turnIndex}`, messageBody);
       events.forEach((event, index) => {
-        const body = this.eventBodies.get(event) ?? JSON.stringify(event);
-        this.eventBodies.set(event, body);
-        next.set(`event-${turnIndex}:${index}`, body);
+        next.set(`event-${turnIndex}:${index}`, this.serializeEvent(event));
       });
     });
-    turns.forEach((turn, index) => next.set(`turn:${index}`, JSON.stringify(turn)));
+    turns.forEach((turn, index) => {
+      const body = this.turnBodies.get(turn) ?? JSON.stringify(turn);
+      this.turnBodies.set(turn, body);
+      next.set(`turn:${index}`, body);
+    });
 
     const token = crypto.randomUUID();
     const now = Date.now();

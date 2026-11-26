@@ -7,9 +7,9 @@ import type { ChatStreamDelta } from "../llm-stream";
 export type PublishModelStream = (event: ModelStreamEvent) => void;
 
 export function modelStream(id: string, publish: PublishModelStream, experienceMode: boolean) {
-  const tools = new Map<number, { tracker: CardDraftTracker; offset: number; published?: ExperienceDraftPath[] }>();
+  const tools = new Map<number, { tracker: CardDraftTracker; offset: number; latest: string; started: boolean; published?: ExperienceDraftPath[] }>();
   const continuations = new Set<number>();
-  const pendingTools = new Map<number, CardDraftProgress>();
+  const pendingTools = new Set<number>();
   let pendingReasoning = "";
   let seenReasoning = false;
   let phase: "answer" | "tool_arguments" | "finishing" | undefined;
@@ -26,8 +26,13 @@ export function modelStream(id: string, publish: PublishModelStream, experienceM
       send({ kind: "reasoning", text: pendingReasoning });
       pendingReasoning = "";
     }
-    for (const [index, progress] of pendingTools) {
+    for (const index of pendingTools) {
       const tool = tools.get(index)!;
+      if (tool.started && tool.latest.length <= tool.offset) continue;
+      // 仅在 100ms 批量刷新窗口增量解析卡草稿，避免逐 token 全量扫描拖垮 10ms CPU 预算。
+      const progress = tool.tracker.append(tool.latest.slice(tool.offset));
+      tool.offset = tool.latest.length;
+      tool.started = true;
       const paths = tool.tracker.preview;
       send({ kind: "card_progress", index, progress, ...(paths !== tool.published && { paths }) });
       tool.published = paths;
@@ -65,11 +70,11 @@ export function modelStream(id: string, publish: PublishModelStream, experienceM
     if (delta.name !== toolNames.editExperiences) return;
     let tool = tools.get(delta.index);
     if (!tool) {
-      tool = { tracker: new CardDraftTracker(), offset: 0 };
+      tool = { tracker: new CardDraftTracker(), offset: 0, latest: delta.arguments, started: false };
       tools.set(delta.index, tool);
-    } else if (tool.offset === delta.arguments.length) return;
-    pendingTools.set(delta.index, tool.tracker.append(delta.arguments.slice(tool.offset)));
-    tool.offset = delta.arguments.length;
+    } else if (tool.latest.length === delta.arguments.length) return;
+    else tool.latest = delta.arguments;
+    pendingTools.add(delta.index);
     scheduleFlush();
   }
 

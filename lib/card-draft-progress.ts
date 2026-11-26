@@ -6,7 +6,7 @@ type Frame =
   | { kind: "object"; path: Path; state: "first" | "key" | "colon" | "value" | "next"; key?: string }
   | { kind: "array"; path: Path; state: "first" | "value" | "next"; index: number };
 type Token =
-  | { kind: "string"; key?: string; preview?: string; escaped: boolean; unicode: number }
+  | { kind: "string"; key?: string; preview?: string; escaped: boolean; hasEscape: boolean; unicode: number }
   | { kind: "scalar"; text: string };
 
 const fields = new Set<string>([
@@ -16,6 +16,23 @@ const emptyPreview: ExperienceDraftPath[] = [];
 
 function isWhitespace(code: number) {
   return code === 0x20 || code === 0x09 || code === 0x0D || code === 0x0A;
+}
+
+function isHexCode(code: number) {
+  return (code >= 0x30 && code <= 0x39) || (code >= 0x41 && code <= 0x46) || (code >= 0x61 && code <= 0x66);
+}
+
+function isEscapeCode(code: number) {
+  return code === 0x22 || code === 0x5C || code === 0x2F || code === 0x62 ||
+    code === 0x66 || code === 0x6E || code === 0x72 || code === 0x74;
+}
+
+function isScalarStop(code: number) {
+  return isWhitespace(code) || code === 0x2C || code === 0x5D || code === 0x7D;
+}
+
+function isScalarStart(code: number) {
+  return (code >= 0x30 && code <= 0x39) || code === 0x2D || code === 0x74 || code === 0x66 || code === 0x6E;
 }
 
 function isPreviewField([operation, index, field, person, personField, ...rest]: Path) {
@@ -46,6 +63,25 @@ export class CardDraftTracker {
 
   append(chunk: string): CardDraftProgress {
     for (let i = 0; i < chunk.length; i++) {
+      if (!this.invalid && this.token?.kind === "string" && !this.token.escaped && !this.token.unicode && !this.highSurrogate) {
+        // 成段跳过无转义的普通 BMP 字符串内容，大幅减少长文本逐字符开销。
+        const start = i;
+        while (i < chunk.length) {
+          const c = chunk.charCodeAt(i);
+          if (c < 0x20 || c === 0x22 || c === 0x5C || (c >= 0xD800 && c <= 0xDFFF)) break;
+          i++;
+        }
+        if (i > start) {
+          const span = i - start;
+          this.argumentChars += span;
+          if (this.token.key !== undefined) this.token.key += chunk.slice(start, i);
+          if (this.token.preview !== undefined) {
+            this.token.preview = this.token.preview.length + span <= 1024
+              ? this.token.preview + chunk.slice(start, i) : undefined;
+          }
+          if (i >= chunk.length) break;
+        }
+      }
       const code = chunk.charCodeAt(i);
       let char: string;
       if (code >= 0xD800 && code <= 0xDBFF && i + 1 < chunk.length) {
@@ -95,8 +131,9 @@ export class CardDraftTracker {
   }
 
   private readToken(token: Token, char: string) {
+    const code = char.charCodeAt(0);
     if (token.kind === "scalar") {
-      if (!isWhitespace(char.charCodeAt(0)) && !",]}".includes(char)) {
+      if (!isScalarStop(code)) {
         token.text += char;
         return true;
       }
@@ -111,26 +148,28 @@ export class CardDraftTracker {
       if (token.key !== undefined) {
         const frame = this.stack.at(-1);
         if (frame?.kind === "object") {
-          frame.key = JSON.parse(token.key + '"') as string;
+          frame.key = token.hasEscape ? JSON.parse(token.key + '"') as string : token.key.slice(1);
           frame.state = "colon";
           this.path = [...frame.path, frame.key];
         }
       } else if (token.preview !== undefined) {
-        this.savePreview(JSON.parse(token.preview + '"') as string);
+        this.savePreview(token.hasEscape ? JSON.parse(token.preview + '"') as string : token.preview.slice(1));
       }
       return true;
     }
     if (token.key !== undefined) token.key += char;
     if (token.preview !== undefined) token.preview = token.preview.length < 1024 ? token.preview + char : undefined;
     if (token.unicode) {
-      if (!/^[0-9a-f]$/i.test(char)) this.invalid = true;
+      if (!isHexCode(code)) this.invalid = true;
       token.unicode--;
     } else if (token.escaped) {
-      if (char === "u") token.unicode = 4;
-      else if (!['"', "\\", "/", "b", "f", "n", "r", "t"].includes(char)) this.invalid = true;
+      if (code === 0x75) token.unicode = 4;
+      else if (!isEscapeCode(code)) this.invalid = true;
       token.escaped = false;
-    } else if (char === "\\") token.escaped = true;
-    else if (char.charCodeAt(0) < 0x20) this.invalid = true;
+    } else if (code === 0x5C) {
+      token.escaped = true;
+      token.hasEscape = true;
+    } else if (code < 0x20) this.invalid = true;
     return true;
   }
 
@@ -145,7 +184,7 @@ export class CardDraftTracker {
     if (frame.kind === "object") {
       if (char === "}" && (frame.state === "first" || frame.state === "next")) this.close(frame);
       else if (char === '"' && (frame.state === "first" || frame.state === "key")) {
-        this.token = { kind: "string", key: '"', escaped: false, unicode: 0 };
+        this.token = { kind: "string", key: '"', escaped: false, hasEscape: false, unicode: 0 };
       } else if (frame.state === "colon" && char === ":") frame.state = "value";
       else if (frame.state === "value") {
         frame.state = "next";
@@ -165,9 +204,9 @@ export class CardDraftTracker {
     if (this.stack.length >= 64) this.invalid = true;
     else if (char === "{") this.stack.push({ kind: "object", path, state: "first" });
     else if (char === "[") this.stack.push({ kind: "array", path, state: "first", index: 0 });
-    else if (char === '"') this.token = { kind: "string", escaped: false, unicode: 0,
+    else if (char === '"') this.token = { kind: "string", escaped: false, hasEscape: false, unicode: 0,
       ...(isPreviewField(path) && { preview: '"' }) };
-    else if (/^[-0-9tfn]$/.test(char)) this.token = { kind: "scalar", text: char };
+    else if (isScalarStart(char.charCodeAt(0))) this.token = { kind: "scalar", text: char };
     else this.invalid = true;
   }
 

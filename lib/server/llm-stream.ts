@@ -64,6 +64,13 @@ function mergeToolCalls(calls: Map<number, ToolCall>, fragments: unknown, onDelt
   }
 }
 
+function firstChoice(choices: unknown[]) {
+  for (const raw of choices) {
+    const item = asRecord(raw);
+    if (item && (item.index === 0 || item.index === undefined)) return item;
+  }
+}
+
 export async function readChatStream(response: Response, checkError: (payload: Record<string, unknown>) => void,
   onText: (delta: string, content: string) => void | Promise<void>, onProgress?: () => void, onDelta?: ReceiveDelta) {
   const metadata: Record<string, unknown> = {};
@@ -90,7 +97,7 @@ export async function readChatStream(response: Response, checkError: (payload: R
       if (payload[key] != null) metadata[key] = payload[key];
     }
     if (!Array.isArray(payload.choices)) throw invalidUpstream("LLM");
-    const choice = payload.choices.map(asRecord).find((item) => item && (item.index === 0 || item.index === undefined));
+    const choice = firstChoice(payload.choices);
     if (!choice) continue;
     const delta = asRecord(choice.delta);
     const reasoningDelta = typeof delta?.reasoning_content === "string" ? delta.reasoning_content : undefined;

@@ -1,10 +1,15 @@
 "use client";
 
-import { useId, useState, type ReactNode, type Ref, type UIEventHandler } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type UIEventHandler } from "react";
 import type { CallState } from "@/lib/client/call-utils";
 import { Icon, type IconName } from "@/components/ui/icons";
 
 type DisclosureControl = { open?: boolean; onOpenChange?: (open: boolean) => void };
+
+function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
+  if (typeof ref === "function") return ref(value);
+  if (ref) ref.current = value;
+}
 
 export function Reveal({ open, children, id, className, ref }: {
   open: boolean;
@@ -13,8 +18,24 @@ export function Reveal({ open, children, id, className, ref }: {
   className?: string;
   ref?: Ref<HTMLDivElement>;
 }) {
-  return <div ref={ref} id={id} className={className ? `disclosure-panel ${className}` : "disclosure-panel"}
-    data-open={open} inert={!open} aria-hidden={!open}>
+  const localRef = useRef<HTMLDivElement>(null);
+  const [hidden, setHidden] = useState(!open);
+
+  useLayoutEffect(() => {
+    if (open) {
+      setHidden(false);
+      return;
+    }
+    const panel = localRef.current;
+    const active = document.activeElement;
+    // 折叠时先将焦点移出区域，再启用 aria-hidden="true"，避免浏览器阻断并输出焦点警告。
+    if (panel && active instanceof HTMLElement && panel.contains(active)) active.blur();
+    setHidden(true);
+  }, [open]);
+
+  return <div ref={(node) => { localRef.current = node; return assignRef(ref, node); }}
+    id={id} className={className ? `disclosure-panel ${className}` : "disclosure-panel"}
+    data-open={open} inert={!open} aria-hidden={!open && hidden}>
     <div className="disclosure-clip">{children}</div>
   </div>;
 }

@@ -41,14 +41,20 @@ function fixInterruptedHistory(conversation: Conversation, row: Row) {
   if (!conversation.run?.resumeModel) conversation.run = undefined;
 }
 
-function readSeries<T>(parts: Map<string, string>, section: string, parse: (body: string) => T): T[] {
+function readSeries<T>(parts: Map<string, string>, section: string, parse: (body: string, index: number) => T): T[] {
   const series: T[] = [];
-  for (let i = 0; parts.has(`${section}:${i}`); i++) series.push(parse(parts.get(`${section}:${i}`)!));
+  for (let i = 0; parts.has(`${section}:${i}`); i++) series.push(parse(parts.get(`${section}:${i}`)!, i));
   return series;
 }
 
-export function readConversationHistory(parts: Map<string, string>, rememberEvent?: (event: ProbeEvent, body: string) => void): Conversation["history"] {
-  return readSeries(parts, "message", JSON.parse).map((message, index) => ({
+export function readConversationHistory(parts: Map<string, string>,
+  rememberEvent?: (event: ProbeEvent, body: string) => void,
+  rememberMessage?: (message: string, body: string, index: number) => void): Conversation["history"] {
+  return readSeries(parts, "message", (body, index) => {
+    const message = JSON.parse(body) as string;
+    rememberMessage?.(message, body, index);
+    return message;
+  }).map((message, index) => ({
     message,
     events: readSeries(parts, `event-${index}`, (body) => {
       const event = JSON.parse(body) as ProbeEvent;
@@ -69,7 +75,9 @@ export function readConversationState(state: string | undefined): State {
 
 export function deserializeConversation(parts: Map<string, string>, id: string, owner: string, row: Row,
   rememberEvent?: (event: ProbeEvent, body: string) => void,
-  rememberSource?: (source: ResearchSource, body: string) => void): Conversation {
+  rememberSource?: (source: ResearchSource, body: string) => void,
+  rememberTurn?: (turn: Conversation["turns"][number], body: string) => void,
+  rememberMessage?: (message: string, body: string, index: number) => void): Conversation {
   const { sources: legacySources, ...rest } = readConversationState(parts.get("state:0"));
   const partSources = readSeries(parts, "source", (body) => {
     const entry = JSON.parse(body) as [string, ResearchSource];
@@ -82,8 +90,12 @@ export function deserializeConversation(parts: Map<string, string>, id: string, 
     id, session: owner, title: row.title, updatedAt: row.updated_at,
     revision: row.revision, busy: Boolean(row.active_run && row.lease_until && row.lease_until > Date.now()),
     sources: new Map([...(legacySources ?? []), ...partSources]),
-    history: readConversationHistory(parts, rememberEvent),
-    turns: readSeries(parts, "turn", JSON.parse),
+    history: readConversationHistory(parts, rememberEvent, rememberMessage),
+    turns: readSeries(parts, "turn", (body) => {
+      const turn = JSON.parse(body) as Conversation["turns"][number];
+      rememberTurn?.(turn, body);
+      return turn;
+    }),
   };
   fixInterruptedHistory(conversation, row);
   return conversation;

@@ -1082,6 +1082,16 @@ test("live model events publish the first thought and phases immediately and bat
   assert.equal(events.at(-2).update.progress.people, 2);
   assert.equal(events.at(-2).update.paths, undefined, "unchanged previews are not sent again");
   assert.deepEqual(events.at(-1).update, { kind: "phase", phase: "finishing" });
+
+  // 验证多 token 在 100ms 窗口内只触发一次增量解析，不随逐 token 重复扫描 JSON。
+  const appended = mock.method(CardDraftTracker.prototype, "append");
+  const batched = modelStream("batched", () => {}, true);
+  let partial = '{"groups":[{"title":"测试","people":[{"sourceRef":"s","summary":"';
+  for (const ch of "连续流式输出的正文片段") batched.receive({ kind: "tool", index: 0, name: "edit_experiences", arguments: (partial += ch) });
+  assert.equal(appended.mock.callCount(), 0);
+  mock.timers.tick(100);
+  assert.equal(appended.mock.callCount(), 1);
+  assert.equal(appended.mock.calls[0].arguments[0], partial);
 });
 
 test("one broken model and an unavailable default leave healthy models callable", () => environment.run({
