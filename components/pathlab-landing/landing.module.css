@@ -312,6 +312,19 @@
 .footer { padding-block: 18px 26px; display: flex; align-items: baseline; gap: clamp(7px, 1.8vw, 12px); border-block-start: 1px solid var(--pl-rule); }
 .back { margin-left: auto; }
 
+@media (min-width: 920px) {
+  /* 桌面宽屏下补一层斜射暖光与四周微暗聚光，避免大面积纸纹被摊平发灰。 */
+  .landing {
+    background-image:
+      radial-gradient(92% 74% at 28% 12%, rgb(255 254 249 / .62), transparent 60%),
+      radial-gradient(75% 65% at 78% 62%, rgb(255 251 242 / .34), transparent 64%),
+      radial-gradient(135% 118% at 50% 48%, transparent 56%, rgb(184 170 144 / .18) 100%),
+      url('/pathlab/paper-tooth.webp');
+    background-size: auto, auto, auto, 360px 360px;
+    background-blend-mode: normal, normal, normal, multiply;
+  }
+}
+
 @media (max-width: 919px) {
   .landing :is(section[id], footer[id]) { scroll-margin-top: 66px; }
 }

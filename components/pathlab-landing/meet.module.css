@@ -71,6 +71,18 @@
 .mapActor { position: absolute; inset: 0; pointer-events: none; }
 .mapName, .mascotName { display: none; }
 
+@media (min-width: 1000px) {
+  .meet {
+    background-image:
+      radial-gradient(76% 68% at 70% 44%, rgb(255 254 248 / .48), transparent 64%),
+      radial-gradient(65% 55% at 22% 24%, rgb(255 253 247 / .28), transparent 68%),
+      radial-gradient(132% 112% at 50% 50%, transparent 56%, rgb(138 152 124 / .16) 100%),
+      url('/pathlab/paper-tooth.webp');
+    background-size: auto, auto, auto, 360px 360px;
+    background-blend-mode: normal, normal, normal, multiply;
+  }
+}
+
 @media (min-width: 1000px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   :global([data-pathlab][data-scroll-motion="on"]) .meet.meet {
     display: block;

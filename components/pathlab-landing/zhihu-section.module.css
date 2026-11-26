@@ -46,28 +46,31 @@
   width: 100%;
   height: auto;
   aspect-ratio: 3 / 2;
-  color: #6b7d63;
+  color: #5b6f54;
   pointer-events: none;
 }
-.people { position: relative; width: 100%; aspect-ratio: 3 / 2; }
+.people { position: relative; z-index: 1; width: 100%; aspect-ratio: 3 / 2; }
 .person { position: absolute; width: var(--person-width); left: var(--person-left); bottom: var(--person-bottom); z-index: var(--person-layer); }
 .walker { --person-width: 35%; --person-left: 33%; --person-bottom: 27%; --person-layer: 1; --dx: -28px; --dy: 0px; }
 .reader { --person-width: 40%; --person-left: 58%; --person-bottom: 12%; --person-layer: 2; --dx: 22px; --dy: 0px; }
 .writer { --person-width: 42%; --person-left: 3%; --person-bottom: 6%; --person-layer: 3; --dx: 31px; --dy: 0px; }
 .person img { display: block; width: 100%; height: auto; aspect-ratio: 1; user-select: none; }
 
-.paperField { display: grid; gap: 16px; padding: 4px 3% 2px; }
+.paperField { position: relative; z-index: 2; display: grid; gap: 16px; padding: 4px 3% 2px; }
 .paper {
   --paper-ink: #2b382d;
   padding: clamp(14px, 1.65vw, 22px) clamp(16px, 1.9vw, 26px);
   background-color: #fcf9f1;
-  background-image: url('/pathlab/paper-tooth.webp');
-  background-size: 340px 340px;
-  background-blend-mode: multiply;
+  background-image:
+    linear-gradient(140deg, rgb(255 254 250 / .58), transparent 54%),
+    url('/pathlab/paper-tooth.webp');
+  background-size: auto, 340px 340px;
+  background-blend-mode: normal, multiply;
   color: var(--paper-ink);
   box-shadow:
+    inset 0 1px 0 rgb(255 254 250 / .8),
     1px 3px 0 -1px #d1cab980,
-    0 12px 24px -16px rgb(42 54 38 / .34);
+    0 14px 28px -16px rgb(38 50 35 / .36);
   border: 1px solid #c9ccb7;
   border-radius: 3px;
   position: relative;
@@ -96,8 +99,8 @@
   pointer-events: none;
 }
 .paper:nth-child(1) { --lean: -1.6deg; justify-self: start; }
-.paper:nth-child(2) { --lean: 1.4deg; justify-self: end; background: #eef2e5; }
-.paper:nth-child(3) { --lean: -1.1deg; justify-self: start; margin-inline-start: 4%; background: #f8f0e1; }
+.paper:nth-child(2) { --lean: 1.4deg; justify-self: end; background-color: #f0f4e8; }
+.paper:nth-child(3) { --lean: -1.1deg; justify-self: start; margin-inline-start: 4%; background-color: #faf2e3; }
 .paperCode {
   display: block;
   margin-bottom: 5px;
@@ -129,32 +132,55 @@
 }
 .copy h2 span { display: block; color: var(--pl-sage); }
 
+@media (min-width: 1080px) {
+  .zhihu {
+    background-image:
+      radial-gradient(76% 72% at 31% 42%, rgb(255 254 248 / .52), transparent 64%),
+      radial-gradient(64% 58% at 84% 24%, rgb(255 253 246 / .28), transparent 66%),
+      radial-gradient(132% 114% at 50% 50%, transparent 56%, rgb(138 152 124 / .18) 100%),
+      url('/pathlab/paper-tooth.webp');
+    background-size: auto, auto, auto, 360px 360px;
+    background-blend-mode: normal, normal, normal, multiply;
+  }
+}
+
 @media (min-width: 1080px) and (min-height: 640px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   :global([data-pathlab][data-scroll-motion="on"]) .zhihu.zhihu {
     display: block;
-    min-block-size: calc(100svh + clamp(450px, 63svh, 695px));
+    min-block-size: calc(100svh + clamp(420px, 58svh, 640px));
   }
   :global([data-pathlab][data-scroll-motion="on"]) .plate {
     position: sticky;
     inset-block-start: 0;
     min-block-size: 100svh;
     --p: var(--pl-scene-p, 1);
-    --people-fade: clamp(0, calc((var(--p) - .42) * 4.8), 1);
-    --walk-t: clamp(0, calc(var(--p) * 1.91), 1);
+    --people-recede: clamp(0, calc((var(--p) - .18) * 1.7), 1);
+    --walk-t: clamp(0, calc(var(--p) * 1.45), 1);
+    --lift: clamp(0, calc((var(--p) - .06) * 1.38), 1);
+    --lift-eased: calc(var(--lift) * (2 - var(--lift)));
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .composition {
+    container-type: inline-size;
+    padding-bottom: 20%;
   }
   :global([data-pathlab][data-scroll-motion="on"]) .people {
-    opacity: calc(1 - var(--people-fade));
-    will-change: opacity;
+    transform-origin: center top;
+    scale: calc(.88 - var(--people-recede) * .04);
+    translate: 0 calc(var(--people-recede) * -12px);
+    opacity: calc(1 - var(--people-recede) * .76);
+    will-change: opacity, transform;
   }
   :global([data-pathlab][data-scroll-motion="on"]) .person {
     translate: calc(var(--dx) * var(--walk-t)) calc(var(--dy) * var(--walk-t));
   }
-  /* 人物与纸张每帧只改合成属性，提升图层后无需重新栅格化透明大图和纸纹。 */
+  /* 人物与纸张每帧只改合成属性，提升图层后无需重新栅格化透明大图、纸纹或触发重排。 */
   :global([data-pathlab][data-scroll-motion="on"]) :is(.person, .paper) {
-    will-change: transform;
+    will-change: transform, opacity;
   }
   :global([data-pathlab][data-scroll-motion="on"]) .terrain {
-    opacity: calc(1 - var(--people-fade) * .54);
+    transform-origin: center top;
+    scale: .9;
+    opacity: calc(.92 - var(--people-recede) * .36);
     will-change: opacity;
   }
   :global([data-pathlab][data-scroll-motion="on"]) .paperField {
@@ -163,27 +189,36 @@
     padding: 0;
     display: block;
   }
+  /* 从第一帧起就在人物下方锚定纸片，随滚动纯合成属性上浮展开，避免左侧只剩孤立人物与大面积空白。 */
   :global([data-pathlab][data-scroll-motion="on"]) .paper {
-    --appear: clamp(0, calc((var(--p) - var(--at)) * 9), 1);
-    --appear-eased: calc(var(--appear) * (2 - var(--appear)));
-    /* Once legible, keep the paper drifting inward separately from its reveal. */
-    --settle: clamp(0, calc((var(--p) - .64) * 3.85), 1);
-    --settle-eased: calc(var(--settle) * (2 - var(--settle)));
+    --stage-t: clamp(0, calc((var(--lift-eased) - var(--delay, 0)) / (1 - var(--delay, 0))), 1);
+    --rest-t: calc(1 - var(--stage-t));
     position: absolute;
     inset: var(--top) auto auto var(--left);
     margin: 0;
     width: var(--width);
-    opacity: var(--appear-eased);
-    scale: calc(.96 + .04 * var(--appear-eased));
-    translate: calc((1 - var(--settle-eased)) * var(--drift-x))
-               calc((1 - var(--settle-eased)) * var(--drift-y) + (1 - var(--appear-eased)) * 16px);
-    rotate: calc((1 - var(--settle-eased)) * var(--drift-angle));
+    transform: none;
+    transform-origin: left top;
+    opacity: calc(var(--rest-opacity) + (1 - var(--rest-opacity)) * var(--stage-t));
+    translate: calc(var(--rest-dx) * var(--rest-t)) calc(var(--rest-dy) * var(--rest-t));
+    scale: calc(var(--rest-scale) + (1 - var(--rest-scale)) * var(--stage-t));
+    rotate: calc(var(--rest-angle) + (var(--angle) - var(--rest-angle)) * var(--stage-t));
+    z-index: var(--card-z);
   }
-  :global([data-pathlab][data-scroll-motion="on"]) .paper:nth-child(1) { --top: 5%; --left: 7%; --width: 59%; --drift-x: -26px; --drift-y: -19px; --drift-angle: -1.4deg; --at: .49; }
-  :global([data-pathlab][data-scroll-motion="on"]) .paper:nth-child(2) { --top: 37%; --left: 38%; --width: 57%; --drift-x: 29px; --drift-y: 0px; --drift-angle: 1.4deg; --at: .54; }
-  :global([data-pathlab][data-scroll-motion="on"]) .paper:nth-child(3) { --top: 68%; --left: 11%; --width: 57%; --drift-x: -16px; --drift-y: 25px; --drift-angle: -.7deg; --at: .59; }
+  :global([data-pathlab][data-scroll-motion="on"]) .paper:nth-child(1) {
+    --top: 7%; --left: 8.5%; --width: 58.5%; --angle: -1.4deg; --delay: 0; --card-z: 3;
+    --rest-dx: -5.5cqw; --rest-dy: 48cqw; --rest-scale: .85; --rest-angle: -2deg; --rest-opacity: 1;
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .paper:nth-child(2) {
+    --top: 36%; --left: 35%; --width: 56.5%; --angle: 1.4deg; --delay: .1; --card-z: 2;
+    --rest-dx: 11cqw; --rest-dy: 26cqw; --rest-scale: .85; --rest-angle: 1.8deg; --rest-opacity: .96;
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .paper:nth-child(3) {
+    --top: 65%; --left: 12.5%; --width: 56.5%; --angle: -.8deg; --delay: .22; --card-z: 1;
+    --rest-dx: 8.5cqw; --rest-dy: 6cqw; --rest-scale: .83; --rest-angle: -.6deg; --rest-opacity: .88;
+  }
   :global([data-pathlab][data-scroll-motion="on"]) .artNote {
-    opacity: clamp(0, calc((var(--p) - .62) * 6), 1);
+    opacity: clamp(.72, calc(.72 + var(--p) * .5), 1);
   }
 }
 

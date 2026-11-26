@@ -157,15 +157,18 @@
 .mapFrame {
   width: 100%;
   aspect-ratio: 680 / 420;
-  border: 1px solid #c3c6b3;
+  border: 1px solid #c7c3b2;
   border-radius: 5px;
   box-shadow:
-    1px 3px 0 -1px #d6d0be80,
-    0 20px 44px -30px rgb(46 58 43 / .45);
-  background-color: #efe9da;
-  background-image: url('/pathlab/paper-tooth.webp');
-  background-size: 360px 360px;
-  background-blend-mode: multiply;
+    inset 0 1px 0 rgb(255 254 250 / .88),
+    1px 4px 0 -1px #d7d0be99,
+    0 24px 48px -28px rgb(42 54 38 / .42);
+  background-color: #fbf8f0;
+  background-image:
+    radial-gradient(118% 90% at 15% 15%, rgb(255 254 249 / .8), transparent 64%),
+    url('/pathlab/paper-tooth.webp');
+  background-size: auto, 340px 340px;
+  background-blend-mode: normal, multiply;
   color: var(--pl-ink);
   isolation: isolate;
   position: relative;
@@ -176,7 +179,7 @@
   position: absolute;
   inset: 11px;
   pointer-events: none;
-  border: 1px solid rgb(118 134 110 / .34);
+  border: 1px solid rgb(122 136 113 / .34);
   border-radius: 2px;
 }
 .contours { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -204,11 +207,11 @@
   max-width: 64%;
   color: #2d4434;
   font: 550 clamp(.7rem, 1.05vw, .9rem)/1.35 var(--pl-serif-cn);
-  background: rgb(252 249 238 / .96);
+  background: rgb(255 253 247 / .97);
   border: 1px solid #9eae96;
   border-radius: 3px;
   padding: 4px 8px;
-  box-shadow: 0 5px 12px -8px rgb(46 52 38 / .4);
+  box-shadow: 0 6px 14px -8px rgb(46 52 38 / .34);
 }
 .pin i {
   width: 7px;
@@ -238,6 +241,23 @@
   .pinC { left: 53%; }
   .pinB { left: 58%; }
   .primaryPin { left: 43%; }
+}
+
+@media (min-width: 1080px) {
+  /* 稍微压暖桌面底色并在右半台面打光，让前景信封/画布/地图纸张更立体，同时收窄跨度让左右咬合。 */
+  .wash {
+    background-color: #ece4d3;
+    background-image:
+      radial-gradient(76% 68% at 68% 46%, rgb(255 253 247 / .56), transparent 64%),
+      radial-gradient(64% 56% at 24% 28%, rgb(255 252 245 / .3), transparent 66%),
+      radial-gradient(132% 114% at 50% 50%, transparent 56%, rgb(176 162 136 / .2) 100%),
+      url('/pathlab/paper-tooth.webp');
+    background-size: auto, auto, auto, 360px 360px;
+    background-blend-mode: normal, normal, normal, multiply;
+  }
+  .journey {
+    width: min(100%, 1260px);
+  }
 }
 
 @media (min-width: 1080px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {

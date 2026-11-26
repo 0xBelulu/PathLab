@@ -189,45 +189,47 @@ export function AtlasFinishSvg({ className }: { className?: string }) {
     >
       <defs>
         <pattern id={dots} width="18" height="18" patternUnits="userSpaceOnUse">
-          <circle cx="1.5" cy="1.5" r=".72" fill="#6f6450" opacity=".16" />
+          <circle cx="1.5" cy="1.5" r=".75" fill="#6d6452" opacity=".18" />
         </pattern>
-        <radialGradient id={washSage} cx="28%" cy="68%" r="48%">
-          <stop stopColor="#c7d5be" stopOpacity=".58" />
-          <stop offset="1" stopColor="#c7d5be" stopOpacity="0" />
+        <radialGradient id={washSage} cx="28%" cy="68%" r="52%">
+          <stop stopColor="#c5d6ba" stopOpacity=".56" />
+          <stop offset="1" stopColor="#c5d6ba" stopOpacity="0" />
         </radialGradient>
-        <radialGradient id={washWarm} cx="68%" cy="32%" r="44%">
-          <stop stopColor="#ead5c7" stopOpacity=".52" />
-          <stop offset="1" stopColor="#ead5c7" stopOpacity="0" />
+        <radialGradient id={washWarm} cx="70%" cy="30%" r="48%">
+          <stop stopColor="#efd5c2" stopOpacity=".52" />
+          <stop offset="1" stopColor="#efd5c2" stopOpacity="0" />
         </radialGradient>
       </defs>
-      <rect width="680" height="420" fill="#efe9da" />
       <rect width="680" height="420" fill={`url(#${washSage})`} />
       <rect width="680" height="420" fill={`url(#${washWarm})`} />
       <rect width="680" height="420" fill={`url(#${dots})`} />
-      <g stroke="#788c72" strokeOpacity=".42" strokeWidth="1" fill="none">
+      <g stroke="#6c8166" strokeOpacity=".48" strokeWidth="1.05" fill="none">
         <path d="M-20 292C96 254 152 308 250 245S392 252 496 172 598 148 702 92" />
         <path d="M-20 326C106 286 158 344 268 278S408 286 520 202 628 182 706 126" />
         <path d="M-24 222C86 186 136 236 226 176S376 196 468 118 594 102 706 42" />
-        <path d="M-20 158C86 124 134 166 212 114S352 132 438 68 566 54 690 -8" opacity=".68" />
+        <path d="M-20 158C86 124 134 166 212 114S352 132 438 68 566 54 690 -8" opacity=".7" />
+      </g>
+      <g stroke="#61755d" strokeWidth=".85" opacity=".45" fill="none">
+        <path d="M62 346h9m-4.5-4.5v9M598 334h9m-4.5-4.5v9M114 96h8m-4-4v8" />
       </g>
       {/* Route links connecting recorded exploration stations */}
       <g fill="none" strokeLinecap="round">
         <path
           d="M142 260C205 244 252 214 340 210C410 206 424 128 422 109"
-          stroke="#72866c"
-          strokeWidth="1.25"
-          strokeOpacity=".48"
+          stroke="#6b8065"
+          strokeWidth="1.35"
+          strokeOpacity=".54"
           strokeDasharray="3 6"
         />
         <path
           d="M340 210C372 248 394 294 395 315"
           stroke="#b3222a"
-          strokeWidth="1.35"
-          strokeOpacity=".42"
+          strokeWidth="1.4"
+          strokeOpacity=".46"
           strokeDasharray="2.5 5.5"
         />
       </g>
-      <g fill="#736a59" fontSize="8" fontFamily="monospace" letterSpacing="1.4" opacity=".55">
+      <g fill="#6d6454" fontSize="8" fontFamily="monospace" letterSpacing="1.4" opacity=".62">
         <text x="580" y="34">ATLAS · ARCHIVE</text>
       </g>
     </svg>

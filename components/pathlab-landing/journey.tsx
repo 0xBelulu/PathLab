@@ -37,7 +37,8 @@ function Envelope() {
 
 function AtlasFinish() {
   return (
-    <div className={s.mapFrame} role="img" aria-label="探索地图示意，标有不想一直往上爬、换个城市和重新联系老朋友">
+    <div className={s.mapFrame} role="img" aria-label="探索地图示意，标有不想一直往上爬、换个城市和重新联系老朋友" data-paper>
+      <span data-paper-sheen aria-hidden="true" />
       <AtlasFinishSvg className={s.contours} />
       <span className={s.mapTitle} aria-hidden="true">探索地图 <i /> PATHLAB</span>
       <span className={`${s.pin} ${s.pinA}`} aria-hidden="true"><i /><span>换个城市</span></span>

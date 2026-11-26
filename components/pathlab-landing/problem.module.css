@@ -175,13 +175,13 @@
   position: absolute;
   inset: 8%;
   border-radius: 50%;
-  background-color: #e1e6d6;
+  background-color: #e4e9da;
   background-image:
-    radial-gradient(110% 100% at 30% 25%, rgb(255 253 247 / .52), transparent 65%),
+    radial-gradient(105% 95% at 24% 20%, rgb(255 253 247 / .72), transparent 62%),
     url('/pathlab/paper-tooth.webp');
   background-size: auto, 280px 280px;
   background-blend-mode: normal, multiply;
-  border: 1px solid rgb(243 237 224 / .36);
+  border: 1px solid rgb(243 237 224 / .42);
   box-shadow: 0 24px 48px -26px rgb(0 0 0 / .75);
 }
 
@@ -215,7 +215,18 @@
   text-align: center;
 }
 
-/* Scrollhacking: Beat 1 shows the problem cards; Beat 2 reveals the puzzled face */
+/* Scrollhacking: Beat 1 keeps the luminous medallion softly glowing behind the cards; Beat 2 brings it forward */
+@media (min-width: 1000px) {
+  .problem {
+    background-image:
+      radial-gradient(66% 68% at 68% 50%, rgb(62 98 74 / .42), transparent 66%),
+      radial-gradient(65% 55% at 18% 82%, rgb(138 66 52 / .16), transparent 72%),
+      radial-gradient(130% 110% at 50% 50%, transparent 56%, rgb(9 15 11 / .28) 100%),
+      url('/pathlab/paper-dark.webp');
+    background-size: auto, auto, auto, 384px 384px;
+  }
+}
+
 @media (min-width: 1000px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   :global([data-pathlab][data-scroll-motion="on"]) .problem.problem {
     display: block;
@@ -229,8 +240,8 @@
     display: grid;
     align-content: center;
     --p: var(--pl-scene-p, 1);
-    --cards-out: clamp(0, calc((var(--p) - .36) * 4.4), 1);
-    --face-in: clamp(0, calc((var(--p) - .46) * 3.4), 1);
+    --cards-out: clamp(0, calc((var(--p) - .3) * 3.2), 1);
+    --face-in: clamp(0, calc((var(--p) - .34) * 2.6), 1);
     --face-eased: calc(var(--face-in) * (2 - var(--face-in)));
   }
 
@@ -245,19 +256,31 @@
   }
 
   :global([data-pathlab][data-scroll-motion="on"]) .cards {
+    position: relative;
+    z-index: 2;
     opacity: calc(1 - var(--cards-out));
     translate: 0 calc(var(--cards-out) * -18px);
     scale: calc(1 - var(--cards-out) * .04);
     pointer-events: auto;
-    will-change: transform;
+    will-change: transform, opacity;
   }
 
   :global([data-pathlab][data-scroll-motion="on"]) .puzzledStage {
-    opacity: var(--face-eased);
-    translate: 0 calc((1 - var(--face-eased)) * 22px);
-    scale: calc(.93 + .07 * var(--face-eased));
+    position: relative;
+    z-index: 1;
+    translate: calc((1 - var(--face-eased)) * 28px) calc((1 - var(--face-eased)) * 8px);
+    scale: calc(.88 + .12 * var(--face-eased));
     pointer-events: none;
     will-change: transform;
+  }
+
+  :global([data-pathlab][data-scroll-motion="on"]) .medallion {
+    opacity: calc(.34 + .66 * var(--face-eased));
+    will-change: opacity;
+  }
+
+  :global([data-pathlab][data-scroll-motion="on"]) .puzzledNote {
+    opacity: var(--face-eased);
   }
 }
 
