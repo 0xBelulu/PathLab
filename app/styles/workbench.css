@@ -1363,9 +1363,11 @@ details[open] > summary > .expand-icon,
   position: relative;
   isolation: isolate;
 }
+.composer-dock > .composer {
+  z-index: 1;
+}
 .composer {
   position: relative;
-  z-index: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
