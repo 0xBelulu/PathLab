@@ -994,7 +994,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   }
 
   function removeStagedItem(id: string) {
-    if (busy || sending.current) return;
+    if (busy || sending.current || playback.session.current) return;
     setStagedItems((previous) => previous.filter(({ action }) => action.id !== id));
     setAnswerError("");
   }
@@ -1256,7 +1256,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               activeInteraction={playback.view ? playback.view.answer?.interactionId : activeInteraction}
               interactionError={playback.view ? "" : answerError} submitting={playback.view ? Boolean(playback.view.answer) : answerSubmitting}
               questionDraft={questionDraftFor} onQuestionDraft={updateQuestionDraft}
-              stagedActionFor={stagedActionFor} onStage={stageCanvasAction}
+              stagedActionFor={stagedActionFor} onStage={stageCanvasAction} onUnstage={removeStagedItem}
               onViewChange={setCanvasView}
               overviewAction={shareableCanvasId && <button type="button" className="canvas-share-button"
                 aria-haspopup="dialog" disabled={!connected || opening} title={!connected ? "联网后可分享探索" : undefined}
@@ -1359,7 +1359,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
                         return <ConversationQuestion key={key} question={prompt}
                           answeredInConversation={answeredInConversation.has(prompt.id)}
                           draft={questionDraftFor(prompt)} onDraftChange={(next) => updateQuestionDraft(prompt, next)}
-                          stagedAnswer={stagedQuestionAnswerFor(prompt)} disabled={!canStage} onStage={stageCanvasAction} />;
+                          stagedAnswer={stagedQuestionAnswerFor(prompt)} disabled={!canStage} onStage={stageCanvasAction} onUnstage={removeStagedItem} />;
                       })}
                       {turn.status === "running" && !(turn === latest && (liveDrafts || isThinking)) && (
                         pending ? <p className="working" role="status"><span />

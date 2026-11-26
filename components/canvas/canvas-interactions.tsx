@@ -11,10 +11,10 @@ import { StageButton } from "@/components/canvas/stage-button";
 
 export type CanvasInteractionProps = {
   disabled: boolean; readOnly?: boolean; submitting: boolean; error: string;
-  stagedAction?: CanvasAction; onStage?: (action: CanvasAction) => void;
+  stagedAction?: CanvasAction; onStage?: (action: CanvasAction) => void; onUnstage?: (id: string) => void;
 };
 
-export function CanvasQuestionCard({ question, draft, onDraftChange, disabled, readOnly, submitting, stagedAction, onStage }: Omit<CanvasInteractionProps, "error"> & {
+export function CanvasQuestionCard({ question, draft, onDraftChange, disabled, readOnly, submitting, stagedAction, onStage, onUnstage }: Omit<CanvasInteractionProps, "error"> & {
   question: CanvasQuestion; draft?: QuestionDraft; onDraftChange?: (draft: QuestionDraft) => void;
 }) {
   const { id, version, answer } = question;
@@ -34,6 +34,7 @@ export function CanvasQuestionCard({ question, draft, onDraftChange, disabled, r
         {question.type !== "text" && <ul className="shared-question-options">{question.options.map((option) => <li key={option}>{option}</li>)}</ul>}
       </div> : <QuestionsForm key={version} pending={{ id, questions: [question] }} draft={draft} onDraftChange={onDraftChange}
         submitting={submitting} disabled={disabled} stagedAnswer={stagedAnswer}
+        onUnstage={() => onUnstage?.(id)}
         onAnswer={(answers) => {
           if (answers[id] != null) onStage?.({ type: "answer", id, version, answer: answers[id] });
         }} />}

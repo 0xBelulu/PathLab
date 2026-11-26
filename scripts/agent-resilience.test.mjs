@@ -23,6 +23,7 @@ const { registerSources } = require("../lib/server/agent/sources.ts");
 const { callModel, runProbe } = require("../lib/server/agent/run.ts");
 const { HistoryPanel } = require("../components/workbench/history-panel.tsx");
 const { CanvasQuestionCard } = require("../components/canvas/canvas-interactions.tsx");
+const { StageButton } = require("../components/canvas/stage-button.tsx");
 const { QuestionsForm } = require("../components/canvas/questions-form.tsx");
 const { api, probeRecovery, readProbe, readProbeTurn } = require("../lib/client/client-api.ts");
 const localHistory = require("../lib/client/local-history.ts");
@@ -1116,11 +1117,16 @@ test("canvas question can stage a selected option and identifies a staged draft"
   const render = (overrides) => renderToStaticMarkup(React.createElement(CanvasQuestionCard, { ...props, draft, ...overrides }));
 
   assert.match(render({ draft: { choices: [], custom: "" } }), /<button type="submit" disabled=""/);
+  assert.match(render({ draft: { choices: [], custom: "" }, stagedAction: stagedAction("B") }), /<button type="submit" data-remove-staged="true">移除暂存<\/button>/);
+  assert.match(render({ draft: { choices: [], custom: "" }, stagedAction: stagedAction("B"), disabled: true }), /<button type="submit" disabled="" data-remove-staged="true">移除暂存<\/button>/);
   assert.match(render(), /<button type="submit">/);
   assert.match(render({ stagedAction: stagedAction("B") }), /<button type="submit" disabled="" data-staged="true">已暂存/);
   assert.match(render({ stagedAction: stagedAction("A") }), /<button type="submit">更新暂存/);
   assert.match(render({ disabled: true }), /<button type="submit" disabled=""/);
   assert.match(render({ submitting: true }), /<button type="submit" disabled=""/);
+  assert.match(renderToStaticMarkup(React.createElement(StageButton, {
+    label: "暂存想法", staged: true, unchanged: false, remove: true, disabled: false, submitting: false,
+  })), /<button type="submit" data-remove-staged="true">移除暂存<\/button>/);
 });
 
 test("conversation question keeps options behind a collapsed head and shows a saved answer", () => {
@@ -1133,6 +1139,8 @@ test("conversation question keeps options behind a collapsed head and shows a sa
   assert.match(markup, /data-open="false"/);
   assert.match(markup, /暂存回答/);
   assert.match(markup, /type="radio"/);
+  const removeStaged = renderToStaticMarkup(React.createElement(ConversationQuestion, { ...base, stagedAnswer: "B" }));
+  assert.match(removeStaged, /data-remove-staged="true">移除暂存<\/button>/);
   const answered = renderToStaticMarkup(React.createElement(ConversationQuestion, { ...base, question: { ...question, answer: "B" } }));
   assert.match(answered, /已提交/);
   assert.match(answered, />B</);

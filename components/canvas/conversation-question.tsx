@@ -9,7 +9,7 @@ import { Reveal } from "@/components/ui/disclosure";
 import { Icon } from "@/components/ui/icons";
 import { QuestionStageButton } from "@/components/canvas/questions-form";
 
-export function ConversationQuestion({ question, answeredInConversation, draft, onDraftChange, stagedAnswer, disabled, onStage }: {
+export function ConversationQuestion({ question, answeredInConversation, draft, onDraftChange, stagedAnswer, disabled, onStage, onUnstage }: {
   question: CanvasQuestion;
   answeredInConversation: boolean;
   draft: QuestionDraft;
@@ -17,6 +17,7 @@ export function ConversationQuestion({ question, answeredInConversation, draft, 
   stagedAnswer?: NonNullable<QuestionAnswer>;
   disabled: boolean;
   onStage: (action: CanvasAction) => void;
+  onUnstage?: (id: string) => void;
 }) {
   const panelId = useId();
   const [open, setOpen] = useState(false);
@@ -24,7 +25,11 @@ export function ConversationQuestion({ question, answeredInConversation, draft, 
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (disabled || answer == null) return;
+    if (disabled) return;
+    if (answer == null) {
+      if (stagedAnswer !== undefined) onUnstage?.(question.id);
+      return;
+    }
     onStage({ type: "answer", id: question.id, version: question.version, answer });
   }
 

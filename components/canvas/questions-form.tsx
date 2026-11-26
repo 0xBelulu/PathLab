@@ -9,23 +9,32 @@ export function QuestionStageButton({ answer, stagedAnswer, disabled, submitting
   answer: QuestionAnswer | undefined; stagedAnswer?: NonNullable<QuestionAnswer>; disabled?: boolean; submitting?: boolean; className?: string;
 }) {
   const staged = stagedAnswer !== undefined;
-  return <StageButton label="暂存回答" staged={staged} unchanged={staged && JSON.stringify(answer) === JSON.stringify(stagedAnswer)}
-    disabled={disabled || answer == null} submitting={submitting} className={className} />;
+  const remove = staged && answer == null;
+  const unchanged = staged && !remove && JSON.stringify(answer) === JSON.stringify(stagedAnswer);
+  return <StageButton label="暂存回答" staged={staged} unchanged={unchanged} remove={remove}
+    disabled={disabled || (!staged && answer == null)} submitting={submitting} className={className} />;
 }
 
-export function QuestionsForm({ pending, submitting, disabled = false, onAnswer, draft, onDraftChange, stagedAnswer }: {
+export function QuestionsForm({ pending, submitting, disabled = false, onAnswer, onUnstage, draft, onDraftChange, stagedAnswer }: {
   pending: { id: string; questions: UserQuestion[] }; submitting: boolean; disabled?: boolean;
   onAnswer: (answers: QuestionAnswers) => void;
+  onUnstage?: () => void;
   draft?: QuestionDraft; onDraftChange?: (draft: QuestionDraft) => void;
   stagedAnswer?: NonNullable<QuestionAnswer>;
 }) {
   const namePrefix = useId();
   const { valueFor, customFor, setText, setChoice, setCustomText, answers } = useQuestionValues({ pending, draft, onDraftChange });
-  const canSubmit = Object.keys(answers).length > 0 && !submitting && !disabled;
+  const hasAnswer = Object.keys(answers).length > 0;
+  const canRemove = stagedAnswer !== undefined && !hasAnswer;
+  const canSubmit = (hasAnswer || canRemove) && !submitting && !disabled;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSubmit) return;
+    if (canRemove) {
+      onUnstage?.();
+      return;
+    }
     onAnswer(answers);
   }
   const fields = pending.questions.map((item) => {
@@ -61,7 +70,7 @@ export function QuestionsForm({ pending, submitting, disabled = false, onAnswer,
   return (
     <form className="call-content questions-form" aria-label="确认问题" onSubmit={submit}>
       <div className="canvas-question-body">{fields}</div>
-      <QuestionStageButton answer={Object.values(answers)[0]} stagedAnswer={stagedAnswer} disabled={!canSubmit} submitting={submitting} />
+      <QuestionStageButton answer={Object.values(answers)[0]} stagedAnswer={stagedAnswer} disabled={disabled || submitting} submitting={submitting} />
     </form>
   );
 }

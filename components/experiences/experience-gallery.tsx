@@ -47,7 +47,7 @@ function canvasDrafts(collection: SharedCanvasContent, paths: ExperienceDraftPat
 
 export function ExperienceGallery({
   title, collection, draftPaths, draftFallbacks, draftedTitles, snapshot, paused, activity, finished, failed, canStage, activeInteraction, interactionError, submitting,
-  questionDraft, onQuestionDraft, stagedActionFor, onStage, onViewChange, shared, overviewAction,
+  questionDraft, onQuestionDraft, stagedActionFor, onStage, onUnstage, onViewChange, shared, overviewAction,
 }: {
   title: string; collection: SharedCanvasContent; activity?: string; finished: boolean; failed: boolean; canStage?: boolean;
   shared?: boolean; overviewAction?: ReactNode;
@@ -55,6 +55,7 @@ export function ExperienceGallery({
   draftFallbacks?: CanvasDraft[];
   activeInteraction?: string; interactionError: string; submitting: boolean;
   onStage?: CanvasInteractionProps["onStage"];
+  onUnstage?: CanvasInteractionProps["onUnstage"];
   questionDraft?: (question: CanvasQuestion) => QuestionDraft;
   onQuestionDraft?: (question: CanvasQuestion, draft: QuestionDraft) => void;
   stagedActionFor?: (card: Pick<CanvasQuestion, "id" | "version">) => CanvasInteractionProps["stagedAction"];
@@ -110,7 +111,7 @@ export function ExperienceGallery({
     const active = activeInteraction === card.id;
     return {
       disabled: !canStage, readOnly: shared, stagedAction: stagedActionFor?.(card),
-      submitting: submitting && active, error: active ? interactionError : "", onStage,
+      submitting: submitting && active, error: active ? interactionError : "", onStage, onUnstage,
     };
   }
 

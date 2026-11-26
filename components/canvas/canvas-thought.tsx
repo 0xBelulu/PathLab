@@ -44,7 +44,7 @@ function ThoughtBranchItem({ branch, root, alternate, ...state }: BranchState & 
   </li>;
 }
 
-export function CanvasThoughtCard({ thought, disabled, readOnly, submitting, error, stagedAction, onStage }: CanvasInteractionProps & { thought: CanvasThought }) {
+export function CanvasThoughtCard({ thought, disabled, readOnly, submitting, error, stagedAction, onStage, onUnstage }: CanvasInteractionProps & { thought: CanvasThought }) {
   const heading = useId();
   const staged = stagedAction?.type === "respond_thought" ? stagedAction : undefined;
   const [choices, setChoices] = useState<ReadonlySet<string>>(() => new Set(staged?.choices));
@@ -55,7 +55,9 @@ export function CanvasThoughtCard({ thought, disabled, readOnly, submitting, err
   const selection = thoughtSelection(branches, selected);
   const unavailable = disabled || submitting;
   const text = note.trim();
-  const unchanged = staged !== undefined && text === (staged.note ?? "") &&
+  const empty = !selection.choices.length && !text;
+  const removing = staged !== undefined && empty;
+  const unchanged = staged !== undefined && !empty && text === (staged.note ?? "") &&
     selection.choices.length === staged.choices.length && selection.choices.every((choice, index) => choice === staged.choices[index]);
 
   function toggle(branchId: string) {
@@ -93,7 +95,11 @@ export function CanvasThoughtCard({ thought, disabled, readOnly, submitting, err
           {!readOnly && <p className="thought-map-caption">想法有变化，可以在侧栏补充。</p>}
         </footer> : !readOnly && <form className="thought-form" onSubmit={(event) => {
           event.preventDefault();
-          if (unavailable || unchanged || (!selection.choices.length && !text)) return;
+          if (unavailable || unchanged) return;
+          if (empty) {
+            if (staged !== undefined) onUnstage?.(id);
+            return;
+          }
           onStage?.({ type: "respond_thought", id, version, choices: selection.choices, ...(text && { note: text }) });
         }}>
           <label>
@@ -104,8 +110,8 @@ export function CanvasThoughtCard({ thought, disabled, readOnly, submitting, err
           {error && <p className="call-error" role="alert">{error}</p>}
           <div className="thought-actions">
             <span className="thought-map-caption" role="status">{selection.paths.length > 0 ? "已选 " + selection.paths.length + " 条路径" : ""}</span>
-            <StageButton label="暂存想法" staged={staged !== undefined} unchanged={unchanged}
-              disabled={!selection.choices.length && !text || disabled} submitting={submitting} />
+            <StageButton label="暂存想法" staged={staged !== undefined} unchanged={unchanged} remove={removing}
+              disabled={(empty && staged === undefined) || disabled} submitting={submitting} />
           </div>
         </form>}
       </div>

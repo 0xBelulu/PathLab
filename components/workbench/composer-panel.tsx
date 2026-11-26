@@ -9,9 +9,16 @@ import { Icon } from "@/components/ui/icons";
 import { KanshanGreeting } from "@/components/ui/kanshan";
 import { ModelPicker, ReasoningPicker } from "@/components/agent/model-pickers";
 import { examples } from "@/lib/client/examples";
-import { canvasItemTitle } from "@/lib/canvas-interactions";
+import { canvasItemTitle, type CanvasItemSubmission } from "@/lib/canvas-interactions";
 import type { StagedCanvasItem } from "@/lib/client/canvas-submissions";
 import { CanvasItemDetails } from "@/components/canvas/canvas-submission";
+
+const stagedKindLabels: Record<CanvasItemSubmission["type"], string> = {
+  thought: "念头",
+  question: "问答",
+  experiment: "小实验",
+  continuation: "继续",
+};
 
 export function ComposerPanel({
   inResearch, atlasOpen, opening, readOnly, busy, hasCanvas, pending, connected, checkingConnection,
@@ -85,7 +92,7 @@ export function ComposerPanel({
         <h1>最近，有什么事想弄明白？</h1>
         <p className="empty-sub">写下一个问题，看看别人是怎么走过来的。</p>
       </div>}
-      {(inResearch || !opening) && <div className={inResearch ? undefined : "home-letter"}
+      {(inResearch || !opening) && <div className={inResearch ? "composer-dock" : "home-letter"}
         data-letter-entering={!inResearch && letterEntering ? "true" : undefined}
         onFocusCapture={letterEntering ? onLetterSettled : undefined}
         onPointerDownCapture={letterEntering ? onLetterSettled : undefined}>
@@ -93,37 +100,42 @@ export function ComposerPanel({
           <div className="home-envelope-flap" />
           <div className="home-envelope-pocket" />
         </div>}
+        {hasStaged && <section className="composer-staged-preview" aria-label="本次发送">
+          <div className="composer-staged-heading">
+            <h2>本次随同发送</h2>
+            <span role="status" className={stagedItems.length > 1 ? undefined : "visually-hidden"}>
+              {stagedItems.length}{stagedItems.every(({ preview }) => preview.type === "question") ? " 条回答" : " 项"}
+            </span>
+          </div>
+          <ul className="composer-staged-list">
+            {stagedItems.map(({ preview }) => {
+              const title = canvasItemTitle(preview);
+              return <li className="composer-staged-row" key={preview.id}>
+                <div className="composer-staged-item-heading">
+                  <div className="composer-staged-item-title">
+                    <h3>{title}</h3>
+                    <span className="composer-staged-kind">{stagedKindLabels[preview.type]}</span>
+                  </div>
+                  <button type="button" className="composer-staged-remove" aria-label={`移除 · ${title}`} disabled={busy}
+                    onClick={() => {
+                      onRemoveItem(preview.id);
+                      inputRef.current?.focus({ preventScroll: true });
+                    }}>移除</button>
+                </div>
+                <div className="composer-staged-copy">
+                  <CanvasItemDetails item={preview} />
+                  {unavailableItems.has(preview.id) && <p className="call-error">卡片已变化，请移除这项内容或重新暂存。</p>}
+                </div>
+              </li>;
+            })}
+          </ul>
+          {canvasSendError && <p className="call-error composer-staged-error" role="alert">{canvasSendError}</p>}
+        </section>}
         <form className={modelCatalog.models.length ? "composer with-model" : "composer"} onSubmit={onSubmit}
           onAnimationEnd={letterEntering ? (event) => {
             if (event.target === event.currentTarget) onLetterSettled();
           } : undefined}>
           {!inResearch && <KanshanGreeting pose="home" active={!atlasOpen} />}
-          {hasStaged && <section className="composer-staged-preview" aria-label="本次发送">
-            <div className="composer-staged-heading">
-              <h2>本次发送</h2>
-              <span role="status">{stagedItems.length}{stagedItems.every(({ preview }) => preview.type === "question") ? " 条回答" : " 项内容"}</span>
-            </div>
-            <ul className="composer-staged-list">
-              {stagedItems.map(({ preview }) => {
-                const title = canvasItemTitle(preview);
-                return <li className="composer-staged-row" key={preview.id}>
-                  <div className="composer-staged-item-heading">
-                    <h3>{title}</h3>
-                    <button type="button" className="composer-staged-remove" aria-label={`移除 · ${title}`} disabled={busy}
-                      onClick={() => {
-                        onRemoveItem(preview.id);
-                        inputRef.current?.focus({ preventScroll: true });
-                      }}>移除</button>
-                  </div>
-                  <div className="composer-staged-copy">
-                    <CanvasItemDetails item={preview} />
-                    {unavailableItems.has(preview.id) && <p className="call-error">卡片已变化，请移除这项内容或重新暂存。</p>}
-                  </div>
-                </li>;
-              })}
-            </ul>
-            {canvasSendError && <p className="call-error composer-staged-error" role="alert">{canvasSendError}</p>}
-          </section>}
           <label className="visually-hidden" htmlFor="idea-message">你的消息</label>
           <textarea id="idea-message" ref={inputRef} value={readOnly ? "" : draft} maxLength={2000} rows={2} required={!hasStaged} disabled={opening || readOnly}
             onChange={(event) => onDraftChange(event.target.value)}
