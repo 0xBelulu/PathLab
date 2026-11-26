@@ -17,9 +17,13 @@ export function replayFromParts(parts: Part[]): ProbeReplay {
     const stoppedAt = stops.get(run.runId);
     if (stoppedAt !== undefined) {
       const terminal = run.frames.length - 1;
-      const at = Math.min(run.frames[terminal].at, Math.max(0, stoppedAt - run.startedAt));
+      const last = run.frames[terminal];
+      const at = Math.min(last.at, Math.max(0, stoppedAt - run.startedAt));
       const next = run.frames.findIndex((frame) => frame.at > at);
       run.frames.splice(next < 0 ? terminal : next, 0, { type: "stop", at, runId: run.runId });
+      if (last.type === "event" && last.event.type === "run.handoff") {
+        run.frames.push({ type: "event", at: last.at, event: { type: "run.stopped", elapsedMs: last.event.elapsedMs } });
+      }
     }
     return run;
   });

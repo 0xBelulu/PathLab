@@ -85,7 +85,8 @@ async function prepareResume(store: ConversationStore, payload: Record<string, u
     throw new ApiError(409, "resume_model_changed", "原模型的配置已变化，请恢复原模型配置后继续本轮。");
   }
   return { conversation, run, settings, archive, newTurn: false,
-    startDetails: { resume: { runId, discardedModelId: run.pendingModelId } } };
+    startDetails: { resume: { runId, discardedModelId: run.pendingModelId,
+      ...(archive.events.at(-1)?.type === "run.handoff" && { handoff: true as const }) } } };
 }
 
 export function POST(request: Request, waitUntil?: (task: Promise<void>) => void) {
@@ -99,7 +100,9 @@ export function POST(request: Request, waitUntil?: (task: Promise<void>) => void
     const { conversation, run, settings, archive, startDetails, newTurn } = payload.resume === undefined
       ? await prepareRun(session, store, payload, operationId) : await prepareResume(store, payload);
     if (isDeepSeekFlash(settings.model)) await requireDailyBudget();
-    limit(`probe:${session}`, 6, 60);
+    if (newTurn) limit(`probe:${session}`, 6, 60);
+    else limit(`probe-resume:${session}`, 40, 60);
+    request.signal.throwIfAborted();
     const runId = await store.claim(conversation, operationId, newTurn);
     conversation.run = run;
     const stop = new AbortController();
@@ -133,8 +136,8 @@ export function DELETE(request: Request) {
     const { conversationId, runId } = await readJson(request);
     const id = requiredText(runId, 64, "运行 ID");
     const store = new ConversationStore(serverEnvironment().DB, session);
-    await store.load(conversationId);
     if (await store.stop(conversationId, id, true)) live.get(id)?.abort();
+    else await store.stopHandoff(await store.load(conversationId), id);
     return json({ ok: true });
   });
 }

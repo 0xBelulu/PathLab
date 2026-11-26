@@ -83,7 +83,7 @@ export function recoveryResponse(input, index, toolCall, repeated) {
   } };
 }
 
-async function disconnectAt(response, matches) {
+async function disconnectAt(response, matches, resume) {
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
   let started;
@@ -99,6 +99,10 @@ async function disconnectAt(response, matches) {
       if (matches(event)) {
         await reader.cancel();
         return { ...started, event };
+      }
+      if (event.type === "run.handoff") {
+        await reader.cancel();
+        return disconnectAt(await resume(started), matches, resume);
       }
     }
   }
@@ -122,7 +126,8 @@ export async function verifyRecovery({ origin, cookie, calls, post, request, rea
   for (const [message, followup] of [[disconnected, "继续断线的探索"], [crashed, "继续进程退出的探索"]]) {
     const before = calls.length;
     const fragment = await disconnectAt(await post(origin, "/api/probe", { message }, cookie),
-      (event) => event.type === "assistant.delta");
+      (event) => event.type === "assistant.delta",
+      ({ conversationId, runId }) => post(origin, "/api/probe", { conversationId, resume: { runId } }, cookie));
     const held = calls.slice(before).find(({ holdStream }) => holdStream);
     assert.equal(typeof held.releaseStream, "function");
     let current = await detail(fragment.conversationId);
@@ -170,7 +175,7 @@ export async function verifyResume({ origin, cookie, otherCookie, calls, resumeS
   if (streaming) {
     const before = calls.length;
     const interrupted = await readProbeStream(origin, cookie, { message: retryRequest, reasoningLevel: "low", streamDetails: true });
-    const start = interrupted[0];
+    const start = interrupted.findLast(({ type }) => type === "run.start");
     const id = start.conversationId;
     const previous = interrupted.findLast(({ type }) => type === "model.start");
     assert.equal(interrupted.at(-1).error.code, "upstream_response");
@@ -197,7 +202,7 @@ export async function verifyResume({ origin, cookie, otherCookie, calls, resumeS
     assert.equal(saved.resumableRunId, undefined);
     assert.equal(await submittedCount(id), 1);
     const replay = await (await request(origin, `/api/conversations?id=${id}&replay=1`, cookie)).json();
-    assert.deepEqual(replay.runs.map(({ turnIndex }) => turnIndex), [0, 0]);
+    assert.deepEqual(replay.runs.map(({ turnIndex }) => turnIndex), [0, 0, 0]);
     assert.deepEqual(replay.runs.at(-1).frames[0].body.resume, { runId: start.runId });
     assert.equal((await post(origin, "/api/probe", payload(start), cookie)).status, 409);
     console.log("PASS  同轮恢复原样重发断开的模型请求、完整推理保留、双标签去重、回放与提问计数");
@@ -206,7 +211,8 @@ export async function verifyResume({ origin, cookie, otherCookie, calls, resumeS
   const offset = calls.length;
   const started = await disconnectAt(await post(origin, "/api/probe", {
     message: retryToolBatch, ...(multi && { modelId: "spark", reasoningLevel: "auto" }),
-  }, cookie), ({ type, output }) => type === "tool.finish" && output?.items?.[0]?.title === resumeQueries.saved);
+  }, cookie), ({ type, output }) => type === "tool.finish" && output?.items?.[0]?.title === resumeQueries.saved,
+  (start) => post(origin, "/api/probe", payload(start), cookie));
   const savedRef = started.event.output.items[0].ref;
   const id = started.conversationId;
   for (let retry = 0; retry < 20 && !resumeSearches.includes(resumeQueries.pending); retry++) await delay(10);

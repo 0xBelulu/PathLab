@@ -46,7 +46,7 @@ export type ModelStreamEvent = {
 
 export type ProbeEvent =
   | { type: "run.start"; conversationId: string; runId?: string; message?: string; canvasSubmission?: CanvasSubmission;
-      resume?: { runId: string; discardedModelId?: string } }
+      resume?: { runId: string; discardedModelId?: string; handoff?: true } }
   | { type: "model.start"; id: string; model: string; input: unknown; reasoning?: ReasoningOption; role?: "main"; contextBytes?: ContextBytes; historyLength?: number }
   | { type: "model.finish"; id: string; output?: unknown; error?: ProbeError; durationMs: number; httpStatus?: number; finishReason?: string; cache?: PromptCache; cost?: ModelCost | null }
   | { type: "assistant.delta"; id: string; text: string }
@@ -54,6 +54,7 @@ export type ProbeEvent =
   | { type: "tool.start"; id: string; modelId: string; callId: string; name: string; input: unknown }
   | { type: "tool.finish"; id: string; output?: unknown; error?: ProbeError; durationMs: number }
   | { type: "experiences.update"; experiences: ExperienceCollection; conversation?: ConversationSummary }
+  | { type: "run.handoff"; runId: string; elapsedMs: number }
   | { type: "run.end"; elapsedMs?: number }
   | { type: "run.stopped"; elapsedMs?: number }
   | { type: "run.error"; error: ProbeError; elapsedMs?: number };

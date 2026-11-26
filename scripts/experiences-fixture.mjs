@@ -319,8 +319,9 @@ export function experiencesResponse(input, index, toolCall) {
     usage: { prompt_tokens: 180, completion_tokens: 150, total_tokens: 330, prompt_cache_hit_tokens: 100, prompt_cache_miss_tokens: 80 } } };
 }
 
-export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCookie, continuationCookie, calls, searches, post, request, readEvents, multi, streaming, checkTrace, adminCookie, seedLegacyShare }) {
+export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCookie, continuationCookie, calls, searches, post, request, readProbeStream, followProbe, multi, streaming, checkTrace, adminCookie, seedLegacyShare, runState }) {
   const replayPath = (id) => `/api/conversations?id=${id}&replay=1`;
+  const probe = (input, owner = cookie, onEvent) => readProbeStream(origin, owner, input, onEvent);
   async function verifyReplay(owner, streams) {
     const count = calls.length;
     const searchCount = searches.length;
@@ -328,23 +329,32 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
     assert.equal(response.status, 200, await response.clone().text());
     const { version, runs } = await response.json();
     assert.equal(version, 1);
-    assert.equal(runs.length, streams.length);
+    const slices = streams.flatMap((stream, turnIndex) => {
+      const runs = [];
+      for (const event of stream) {
+        if (event.type === "run.start") runs.push({ turnIndex, events: [] });
+        runs.at(-1).events.push(event);
+      }
+      return runs;
+    });
+    assert.equal(runs.length, slices.length);
     runs.forEach(({ frames, runId, turnIndex }, index) => {
-      assert.equal(turnIndex, index);
-      assert.equal(runId, streams[index][0].runId);
+      const slice = slices[index];
+      assert.equal(turnIndex, slice.turnIndex);
+      assert.equal(runId, slice.events[0].runId);
       assert.equal(frames[0].type, "request");
       assert.equal(frames[0].at, 0);
       assert.ok(frames.every(({ at }, i) => i === 0 || at >= frames[i - 1].at));
-      assert.deepEqual(frames.filter(({ type }) => type === "event").map(({ event }) => event), streams[index]);
+      assert.deepEqual(frames.filter(({ type }) => type === "event").map(({ event }) => event), slice.events);
     });
     assert.equal(calls.length, count, "loading replay must not call the model");
     assert.equal(searches.length, searchCount, "loading replay must not call Zhihu");
-    return runs;
+    return streams.map(([start]) => runs.find(({ runId }) => runId === start.runId));
   }
   calls.length = 0;
   const initial = { mode: "experiences", message: "测试经历卡片：外地工作与伴侣留在原城。", streamDetails: true };
   let conversationId, observedWriting = false, observedDraft = false;
-  const events = await readEvents(await post(origin, "/api/probe", initial, cookie), async (event) => {
+  const events = await probe(initial, cookie, async (event) => {
     if (event.type === "run.start") conversationId = event.conversationId;
     const { update } = event;
     if (event.type !== "model.stream" || update.kind !== "card_progress") return;
@@ -407,7 +417,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.deepEqual(updates.map(({ experiences }) => experiences.items.length), [0, 1, 3]);
   assert.deepEqual(updates.map(({ experiences }) => experiences.groups.length), [0, 1, 2]);
   assert.ok(events.every(({ type }) => ["run.start", "model.start", "model.finish", "assistant.delta", "model.stream",
-    "tool.start", "tool.finish", "experiences.update", "run.end"].includes(type)));
+    "tool.start", "tool.finish", "experiences.update", "run.handoff", "run.end"].includes(type)));
   const collection = updates.at(-1).experiences;
   assert.equal(collection.query, initial.message);
   assert.deepEqual(collection.groups.map(({ id, title }) => [title, collection.items.filter(({ groupId }) => groupId === id).length]),
@@ -514,8 +524,8 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.equal((await rename.json()).conversation.title, renamedExplorationTitle);
   assert.equal((await historyItem()).title, renamedExplorationTitle);
   assert.deepEqual((await historyItem()).atlas, atlas);
-  const changed = await readEvents(await post(origin, "/api/probe", { conversationId: id, streamDetails: true,
-    message: "测试经历修改：读一下阿舟的详情，修改他的标签并删除小禾。", ...(multi && { modelId: "spark", reasoningLevel: "auto" }) }, cookie));
+  const changed = await probe({ conversationId: id, streamDetails: true,
+    message: "测试经历修改：读一下阿舟的详情，修改他的标签并删除小禾。", ...(multi && { modelId: "spark", reasoningLevel: "auto" }) });
   assert.equal(changed.at(-1).type, "run.end");
   await verifyReplay(cookie, [events, changed]);
   if (multi) assert.ok(changed.some(({ type, update }) => type === "model.stream" && update.kind === "reasoning"));
@@ -563,19 +573,41 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.equal((await request(origin, publicSharePath(updatedShare))).status, 404);
   assert.deepEqual((await (await request(origin, sharesPath, cookie)).json()).shares, [firstShare]);
   console.log("PASS  探索快照含对话和可见过程、旧链接兼容、同版本去重、快照不可变及撤销");
-  const empty = await readEvents(await post(origin, "/api/probe", { mode: "experiences", message: "测试经历空结果" }, cookie));
+  const empty = await probe({ mode: "experiences", message: "测试经历空结果" });
   assert.ok(!empty.some(({ type }) => type === "model.stream"));
   assert.equal(empty.at(-1).type, "run.end");
   assert.equal(empty.findLast(({ type }) => type === "experiences.update").experiences.items.length, 0);
   checkTrace(empty, calls.splice(0));
-  const budget = await readEvents(await post(origin, "/api/probe", { mode: "experiences", message: "测试经历轮数" }, cookie));
+  let budgetId;
+  let handoffs = 0;
+  let elapsedMs = 0;
+  const budget = await probe({ mode: "experiences", message: "测试经历轮数" }, cookie, async (event) => {
+    if (event.type === "run.start") budgetId ??= event.conversationId;
+    if (event.type !== "run.handoff") return;
+    assert.ok(event.elapsedMs >= elapsedMs);
+    elapsedMs = event.elapsedMs;
+    const state = await runState(budgetId);
+    assert.deepEqual([state.active_run, state.lease_until], [null, null]);
+    assert.equal(state.handoffs, ++handoffs);
+    assert.equal(state.submitted, 1);
+    if (handoffs === 1) {
+      assert.equal(state.toolBatch, null, "checkpoint A must save the completed tool batch");
+      const { conversation } = await (await request(origin, `/api/conversations?id=${budgetId}`, cookie)).json();
+      assert.equal(conversation.resumableRunId, event.runId);
+    }
+  });
   assert.equal(budget.at(-1).type, "run.end");
+  assert.ok(budget.at(-1).elapsedMs >= elapsedMs);
+  assert.ok(handoffs > 6, "one turn can continue beyond the new-turn rate limit");
+  assert.equal(budget.filter(({ type, resume }) => type === "run.start" && resume?.handoff).length, handoffs);
+  assert.equal((await runState(budgetId)).diagnostics, 0);
+  await verifyReplay(cookie, [budget]);
   assert.equal(budget.filter(({ type }) => type === "model.start").length, 20);
   assert.equal(budget.findLast(({ type }) => type === "experiences.update").experiences.groups.length, 1);
   checkTrace(budget, calls.splice(0));
   console.log("PASS  探索标题生成、持久化与重命名、类别分批提交、人物归属与来源、历史恢复、账号隔离及 20 次模型调用");
-  const truncated = await readEvents(await post(origin, "/api/probe", { mode: "experiences", message: "测试经历截断", streamDetails: true,
-    ...(multi && { modelId: "deepseek", reasoningLevel: "off" }) }, cookie));
+  const truncated = await probe({ mode: "experiences", message: "测试经历截断", streamDetails: true,
+    ...(multi && { modelId: "deepseek", reasoningLevel: "off" }) });
   assert.equal(truncated.at(-1).type, "run.error");
   assert.equal(truncated.at(-1).error.code, "llm_length");
   assert.deepEqual((await history()).find((item) => item.id === truncated[0].conversationId).atlas,
@@ -590,9 +622,9 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   checkTrace(truncated, calls.splice(0));
   console.log("PASS  供应商截断时保留已写入画布的卡片与可见正文，不重试且不执行截断的工具调用");
 
-  const canvasStart = await readEvents(await post(origin, "/api/probe", {
+  const canvasStart = await probe({
     mode: "experiences", message: "测试画布实验：试排两座城市之间的一周。", streamDetails: true,
-  }, otherCookie));
+  }, otherCookie);
   const canvasId = canvasStart[0].conversationId;
   const collectionOf = (events) => events.findLast(({ type }) => type === "experiences.update").experiences;
   const starterCanvas = collectionOf(canvasStart);
@@ -617,14 +649,14 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   const restored = await getCanvas();
   assert.equal(restored.status, "ready");
   assert.deepEqual(restored.experiences, starterCanvas);
-  const sideChat = await readEvents(await post(origin, "/api/probe", { conversationId: canvasId,
-    message: "测试先聊：我想先说说为什么考虑这件事。" }, otherCookie));
+  const sideChat = await probe({ conversationId: canvasId, message: "测试先聊：我想先说说为什么考虑这件事。" }, otherCookie);
   assert.equal(sideChat.at(-1).type, "run.end");
   assert.deepEqual(collectionOf(sideChat), starterCanvas);
   const submit = (canvasAction) => post(origin, "/api/probe", { conversationId: canvasId, canvasAction, streamDetails: true,
     ...(multi && { modelId: "spark" }) }, otherCookie);
   const earlyAction = { type: "answer", id: early.id, version: early.version, answer: "只在需要时去" };
-  const continued = await readEvents(await submit(earlyAction));
+  const readCanvas = (response) => followProbe(origin, otherCookie, response, undefined, true);
+  const continued = await readCanvas(await submit(earlyAction));
   assert.equal(continued.at(-1).type, "run.end");
   assert.equal(continued[0].message, "画布问答｜每周必须去另一座城吗？\n我的回答：只在需要时去");
   assert.deepEqual(continued[0].canvasSubmission, {
@@ -653,7 +685,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
     const savedExperiment = continued.findIndex(({ type, name }) => type === "tool.start" && name === "edit_experiences");
     assert.ok(experimentDraft >= 0 && experimentDraft < savedExperiment);
   }
-  const answered = await readEvents(await submit({ type: "answer", id: late.id, version: late.version, answer: ["周六下午"] }));
+  const answered = await readCanvas(await submit({ type: "answer", id: late.id, version: late.version, answer: ["周六下午"] }));
   assert.equal(answered.at(-1).type, "run.end");
   assert.match(answered[0].message, /我的回答：周六下午$/);
   assert.deepEqual(answered[0].canvasSubmission.answer, ["周六下午"]);
@@ -666,7 +698,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   const share = { type: "share_experiment", id: experiment.id, version: experiment.version, values: { family: 6, travel: 0 } };
   assert.equal((await submit({ ...share, version: 1 })).status, 409);
   assert.equal((await submit({ ...share, values: { family: 13, travel: 0 } })).status, 400);
-  const shared = await readEvents(await submit(share));
+  const shared = await readCanvas(await submit(share));
   assert.equal(shared.at(-1).type, "run.end");
   assert.match(shared[0].message, /还剩：14 小时/);
   assert.deepEqual(shared[0].canvasSubmission, {
@@ -685,9 +717,9 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   console.log("PASS  一次整理写入提问、路径、实验和编排，稳定 ID 随历史恢复，提交锁定问答，实验可校验并分享");
 
   let target;
-  const stopped = await readEvents(await post(origin, "/api/probe", {
+  const stopped = await probe({
     mode: "experiences", message: stopPrompt, streamDetails: true,
-  }, cookie), async (event) => {
+  }, cookie, async (event) => {
     if (event.type === "run.start") target = { conversationId: event.conversationId, runId: event.runId };
     if (event.type !== (streaming ? "assistant.delta" : "model.start")) return;
     const { conversation } = await (await request(origin, `/api/conversations?id=${target.conversationId}`, cookie)).json();
@@ -706,9 +738,9 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.equal((await request(origin, publicSharePath(stoppedShare))).status, 404);
   console.log("PASS  重放录制与实时流一致，跨进程恢复，按账号隔离，支持提交和主动停止，随探索删除");
 
-  const thoughtStart = await readEvents(await post(origin, "/api/probe", {
+  const thoughtStart = await probe({
     mode: "experiences", message: "测试 Thought 开场：人一定要找到自己热爱的事情吗？", streamDetails: true,
-  }, thoughtCookie));
+  }, thoughtCookie);
   assert.equal(thoughtStart.at(-1).type, "run.end");
   const thoughtConversationId = thoughtStart[0].conversationId;
   const thoughtCanvas = collectionOf(thoughtStart);
@@ -726,7 +758,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
     choices: ["passion", "persist", "time", "daily", "outside"], note: "我想让二者并存。" };
   assert.equal((await respond({ ...response, version: 0 })).status, 409);
   assert.equal((await respond({ ...response, choices: ["time"] })).status, 400);
-  const thoughtAnswered = await readEvents(await respond(response));
+  const thoughtAnswered = await followProbe(origin, thoughtCookie, await respond(response));
   assert.equal(thoughtAnswered.at(-1).type, "run.end");
   assert.match(thoughtAnswered[0].message, /我的想法：我想让二者并存。$/);
   assert.deepEqual(thoughtAnswered[0].canvasSubmission, {
@@ -744,9 +776,9 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.deepEqual(thoughtSaved.thoughts[0].response, { choices: response.choices, note: response.note });
   console.log("PASS  Thought 支持叶子追问、试运行和整批写入，提交开启新轮并锁定，可恢复和回放");
 
-  const continuationStart = await readEvents(await post(origin, "/api/probe", {
+  const continuationStart = await probe({
     mode: "experiences", message: "测试继续入口：异地工作后还想固定见面。",
-  }, continuationCookie));
+  }, continuationCookie);
   assert.equal(continuationStart.at(-1).type, "run.end");
   const continuationId = continuationStart[0].conversationId;
   const initialContinuationCanvas = collectionOf(continuationStart);
@@ -761,7 +793,8 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
     ...(multi && { modelId: "spark" }) }, continuationCookie);
   const accept = { type: "continue_exploration", id: offer.id, version: offer.version };
   assert.equal((await proceed({ ...accept, version: 0 })).status, 409);
-  const accepted = await readEvents(await proceed(accept));
+  const readContinuation = (response) => followProbe(origin, continuationCookie, response);
+  const accepted = await readContinuation(await proceed(accept));
   assert.equal(accepted.at(-1).type, "run.end");
   assert.equal(accepted[0].message, continuationOffer.request);
   assert.deepEqual(accepted[0].canvasSubmission, {
@@ -774,7 +807,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   const nextContinuation = afterAccept.continuations[1];
   const custom = { ...accept, id: nextContinuation.id, version: nextContinuation.version, text: " 我想看只有周末有空的人。 " };
   assert.equal((await proceed({ ...custom, text: " " })).status, 400);
-  const customized = await readEvents(await proceed(custom));
+  const customized = await readContinuation(await proceed(custom));
   assert.equal(customized.at(-1).type, "run.end");
   assert.equal(customized[0].message, custom.text.trim());
   assert.deepEqual(customized[0].canvasSubmission, {
@@ -785,9 +818,9 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   const pending = afterCustom.continuations[2];
   assert.equal(pending.invitation, weekendOffer.request);
   assert.equal(afterCustom.continuations[1].response, custom.text.trim());
-  const movedOn = await readEvents(await post(origin, "/api/probe", {
+  const movedOn = await probe({
     conversationId: continuationId, message: "这个话题先放一放。",
-  }, continuationCookie));
+  }, continuationCookie);
   assert.equal(movedOn.at(-1).type, "run.end");
   assert.equal(movedOn[0].canvasSubmission, undefined);
   const afterMove = collectionOf(movedOn);
@@ -797,7 +830,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.equal(newOffer.response, undefined);
   assert.deepEqual(afterMove.order, [...afterCustom.order, "thought:" + newThought.id, "continuation:" + newOffer.id]);
 
-  const answeredThought = await readEvents(await proceed({ ...response, id: newThought.id, version: newThought.version }));
+  const answeredThought = await readContinuation(await proceed({ ...response, id: newThought.id, version: newThought.version }));
   assert.equal(answeredThought.at(-1).type, "run.end");
   assert.equal(answeredThought[0].canvasSubmission.type, "thought");
   const afterThought = collectionOf(answeredThought);
@@ -805,7 +838,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.deepEqual(afterThought.order, afterMove.order);
 
   const delayedAction = { ...accept, id: pending.id, version: pending.version };
-  const acceptedLater = await readEvents(await proceed(delayedAction));
+  const acceptedLater = await readContinuation(await proceed(delayedAction));
   assert.equal(acceptedLater.at(-1).type, "run.end");
   assert.equal(acceptedLater[0].message, weekendOffer.request);
   const finalCanvas = collectionOf(acceptedLater);

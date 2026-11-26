@@ -57,12 +57,18 @@ function restoreDraftPaths(frames: ReplayFrame[]): ReplayFrame[] {
 export function replayTimeline({ runs }: ProbeReplay): ReplayStep[] {
   let start = 0;
   let previousEnd: number | undefined;
+  let previousHandoff: string | undefined;
   return runs.flatMap(({ startedAt, turnIndex, message, frames }) => {
-    if (previousEnd !== undefined) start += Math.min(600, Math.max(0, startedAt - previousEnd));
+    const request = frames[0];
+    const followsHandoff = previousHandoff !== undefined && request?.type === "request" &&
+      record(request.body.resume)?.runId === previousHandoff;
+    if (previousEnd !== undefined && !followsHandoff) start += Math.min(600, Math.max(0, startedAt - previousEnd));
     const steps = restoreDraftPaths(frames).map((frame) => ({ at: start + frame.at, turnId: turnIndex + 1, message, frame }));
-    const duration = frames.at(-1)?.at ?? 0;
+    const last = frames.at(-1);
+    const duration = last?.at ?? 0;
     start += duration;
     previousEnd = startedAt + duration;
+    previousHandoff = last?.type === "event" && last.event.type === "run.handoff" ? last.event.runId : undefined;
     return steps;
   });
 }

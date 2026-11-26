@@ -11,6 +11,7 @@ const { require, restore } = transpiledRequire(import.meta.url);
 const http = require("../lib/server/http.ts");
 const { ApiError } = http;
 const { searchLimits } = require("../lib/search-types.ts");
+const conversations = require("../lib/server/agent/conversations.ts");
 restore();
 
 // Load a route module with its direct imports replaced by test doubles. The
@@ -45,6 +46,61 @@ async function readNdjson(response) {
   const text = await response.text();
   return text.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
 }
+
+test("probe validates resumes before charging their separate rate bucket and claims them as the same turn", async () => {
+  const saved = conversations.createConversation("acct", "saved", "原始提问");
+  const handoff = { type: "run.handoff", runId: "previous", elapsedMs: 20 };
+  saved.history.push({ message: "原始提问", events: [handoff] });
+  saved.run = { modelId: "fixture", resumeModel: { model: "fixture", endpoint: "https://model.example/", profileId: "generic" } };
+  const limits = [];
+  const claims = [];
+  class Store {
+    async load(id) {
+      if (id !== saved.id) throw new ApiError(404, "conversation_missing", "找不到探索。");
+      return structuredClone(saved);
+    }
+    async claim(conversation, operationId, newTurn) {
+      claims.push([conversation.id, operationId, newTurn]);
+      return "next-run";
+    }
+    async save() {}
+  }
+  const probe = loadRoute("../lib/server/routes/probe.ts", {
+    "@/lib/server/agent/conversations": conversations,
+    "@/lib/server/agent/experiences": { canvasCheckpoint: () => "画布" },
+    "@/lib/server/agent/conversation-history": { conversationHistory: () => [] },
+    "../agent/conversation-store": { ConversationStore: Store },
+    "../agent/probe-stream": { createProbeStream: ({ started }) => new ReadableStream({ start(controller) {
+      controller.enqueue(new TextEncoder().encode(JSON.stringify(started) + "\n"));
+      controller.close();
+    } }) },
+    "../agent/probe-recording": { recordProbe: () => ({}) },
+    "../environment": { serverEnvironment: () => ({ DB: {} }) },
+    "../daily-budget": {},
+    "@/lib/server/agent/canvas-interactions": {},
+    "@/lib/server/http": http,
+    "@/lib/server/rate-limit": { limit: (...args) => limits.push(args) },
+    "@/lib/server/session": { requireSession: async () => "acct" },
+    "@/lib/server/llm": { llmSettings: () => ({ id: "fixture", ...saved.run.resumeModel, endpoint: new URL(saved.run.resumeModel.endpoint) }) },
+    "@/lib/server/llm-profiles": { selectedReasoning: () => undefined },
+    "@/lib/model-usage": { isDeepSeekFlash: () => false },
+  });
+  const payload = { conversationId: saved.id, resume: { runId: handoff.runId }, operationId: "op-2" };
+  assert.equal((await probe.POST(jsonRequest({ ...payload, conversationId: "other" }))).status, 404);
+  assert.equal((await probe.POST(jsonRequest({ ...payload, resume: { runId: "stale" } }))).status, 409);
+  assert.equal((await probe.POST(jsonRequest({ ...payload, message: "新问题" }))).status, 400);
+  assert.deepEqual(limits, []);
+  assert.deepEqual(claims, []);
+
+  const newTurn = await probe.POST(jsonRequest({ message: "新问题", operationId: "op-1" }));
+  assert.equal(newTurn.status, 200);
+  const next = await probe.POST(jsonRequest(payload));
+  assert.equal(next.status, 200);
+  const [start] = await readNdjson(next);
+  assert.deepEqual(start.resume, { runId: handoff.runId, handoff: true });
+  assert.deepEqual(limits, [["probe:acct", 6, 60], ["probe-resume:acct", 40, 60]]);
+  assert.deepEqual(claims, [["op-1", "op-1", true], ["saved", "op-2", false]]);
+});
 
 // --- session route ---------------------------------------------------------
 

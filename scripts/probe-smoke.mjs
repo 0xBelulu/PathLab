@@ -694,7 +694,22 @@ async function readEvents(response, onEvent = () => {}) {
 }
 
 async function readProbeStream(origin, cookie, input, onEvent) {
-  return readEvents(await post(origin, "/api/probe", input, cookie), onEvent);
+  return followProbe(origin, cookie, await post(origin, "/api/probe", input, cookie), onEvent, input.streamDetails);
+}
+
+async function followProbe(origin, cookie, response, onEvent, streamDetails) {
+  const events = [];
+  for (;;) {
+    const slice = await readEvents(response, onEvent);
+    events.push(...slice);
+    const handoff = slice.at(-1);
+    if (handoff?.type !== "run.handoff") return events;
+    assert.equal(handoff.runId, slice[0].runId);
+    assert.ok(events.filter(({ type }) => type === "run.handoff").length <= 40);
+    response = await post(origin, "/api/probe", {
+      conversationId: slice[0].conversationId, resume: { runId: handoff.runId }, operationId: randomUUID(), streamDetails,
+    }, cookie);
+  }
 }
 
 async function readProbe(origin, cookie, input, onEvent) {
@@ -796,6 +811,24 @@ async function checkStop(origin, cookie, otherCookie, calls) {
     calls.length = 0;
   }
   console.log("PASS  停止模型与搜索、保留已提交的画布写入，并立即允许发送新一轮");
+
+  const slice = await readEvents(await post(origin, "/api/probe", { message: prompts.stopSearch }, cookie));
+  const { conversationId, runId } = slice[0];
+  assert.deepEqual(slice.at(-1), { type: "run.handoff", runId, elapsedMs: slice.at(-1).elapsedMs });
+  assert.ok(slice.some(({ type }) => type === "model.finish"));
+  assert.ok(!slice.some(({ type }) => type === "tool.start"), "checkpoint B must defer the edit");
+  const path = `/api/conversations?id=${conversationId}`;
+  const beforeStop = (await (await request(origin, path, cookie)).json()).conversation;
+  assert.equal(beforeStop.resumableRunId, runId);
+  assert.equal(beforeStop.experiences.questions?.length ?? 0, 0);
+  assert.equal((await request(origin, "/api/probe", cookie, "DELETE", { conversationId, runId })).status, 200);
+  const afterStop = (await (await request(origin, path, cookie)).json()).conversation;
+  assert.equal(afterStop.resumableRunId, runId);
+  assert.deepEqual(afterStop.turns[0].events.at(-1), { type: "run.stopped", elapsedMs: slice.at(-1).elapsedMs });
+  const { runs } = await (await request(origin, path + "&replay=1", cookie)).json();
+  assert.equal(runs[0].frames.at(-1).event.type, "run.stopped");
+  assert.equal(calls.splice(0).length, 1);
+  console.log("PASS  画布写入前释放租约，片间停止保存到历史和回放");
 }
 
 async function checkAtlasGrowth(origin, cookie) {
@@ -922,7 +955,16 @@ async function main() {
     }
     const verifyPersisted = await verifyExperiences({ origin, cookie, otherCookie: await signIn(origin, other),
       thoughtCookie: extraCookie, continuationCookie: stopCookie, seedLegacyShare,
-      calls, searches, post, request, readEvents, multi, streaming: deepseek, checkTrace, adminCookie });
+      calls, searches, post, request, readProbeStream, followProbe, multi, streaming: deepseek, checkTrace, adminCookie,
+      runState: (id) => d1First(state, `WITH checkpoint AS (
+        SELECT group_concat(body, '') AS body FROM (
+          SELECT body FROM conversation_parts WHERE conversation_id = '${id}' AND section = 'run' ORDER BY chunk))
+        SELECT active_run, lease_until,
+          json_extract(body, '$.handoffs') AS handoffs, json_type(body, '$.toolBatch') AS toolBatch,
+          (SELECT COUNT(*) FROM operations WHERE conversation_id = conversations.id AND submitted_at IS NOT NULL) AS submitted,
+          (SELECT COUNT(*) FROM probe_diagnostics WHERE conversation_id = conversations.id) AS diagnostics
+        FROM conversations, checkpoint WHERE id = '${id}'`),
+    });
     calls.length = 0;
     const oldAdminKey = bindings.ADMIN_ACCESS_KEY;
     bindings.ADMIN_ACCESS_KEY = randomBytes(32).toString("base64url");
@@ -959,6 +1001,7 @@ async function main() {
         !("max_tokens" in input) && !("max_completion_tokens" in input)));
     }
     const normalCalls = calls.splice(0);
+    assert.equal(normal.filter(({ type }) => type === "run.start").length, 1, "light search and reply fit one request");
     checkTrace(normal, normalCalls);
     const tool = normal.find(({ type }) => type === "tool.start");
     assert.equal(tool?.name, "search_zhihu");
@@ -1091,7 +1134,7 @@ async function main() {
     }
 
     const deletionCookie = await signIn(origin, deletion);
-    await verifyDeletion({ origin, cookie: deletionCookie, otherCookie, post, request, readEvents, calls,
+    await verifyDeletion({ origin, cookie: deletionCookie, otherCookie, post, request, readProbeStream, calls,
       initialize: (id) => d1(dir, state,
         `INSERT INTO conversations (id, owner, title, updated_at, active_run, lease_until) VALUES ('${id}', '${deletion.id}', 'Initializing', ${Date.now()}, '${randomUUID()}', ${Date.now() + 240000})`),
     });

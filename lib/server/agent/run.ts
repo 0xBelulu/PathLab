@@ -18,6 +18,8 @@ import { registerSources } from "./sources";
 import { callExperienceTool, canvasCheckpoint, experiencesPrompt, experienceTools, isCanvasCheckpoint } from "./experiences";
 
 const modelBudget = 20;
+const maxHandoffs = 40;
+const sliceLimits = { modelCalls: 2, chars: 12_000, contextBytes: 96 * 1024 };
 
 type Emit = (event: ProbeEvent, mode?: true | "stream") => void | Promise<void>;
 type ModelStart = Extract<ProbeEvent, { type: "model.start" }>;
@@ -309,10 +311,8 @@ async function runToolBatch(calls: ToolCall[], batch: NonNullable<ActiveRun["too
   run.toolBatch = undefined;
 }
 
-export async function runProbe(conversation: Conversation, run: ActiveRun, settings: ReturnType<typeof llmSettings>,
-  emit: Emit, signal: AbortSignal, active: () => Promise<void>, publishStream?: PublishModelStream,
-  onD1Queries?: (count: number) => void): Promise<void> {
-  const previous = settings.profile.previousMessages(conversationHistory(conversation).flatMap((turn) => {
+function previousModelMessages(conversation: Conversation, settings: ReturnType<typeof llmSettings>) {
+  return settings.profile.previousMessages(conversationHistory(conversation).flatMap((turn) => {
     // Tool exchanges and reasoning stay with the model that produced them.
     const origin = turn.modelId;
     if (origin === settings.id) return turn.messages;
@@ -328,7 +328,29 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
       return [];
     });
   }));
+}
+
+function modelOutputChars(message: AssistantMessage) {
+  let chars = (message.content?.length ?? 0) + (message.reasoning_content?.length ?? 0);
+  for (const { function: call } of message.tool_calls ?? []) chars += call.arguments.length;
+  return chars;
+}
+
+export async function runProbe(conversation: Conversation, run: ActiveRun, settings: ReturnType<typeof llmSettings>,
+  emit: Emit, signal: AbortSignal, active: () => Promise<void>, publishStream?: PublishModelStream,
+  onD1Queries?: (count: number) => void, limits = sliceLimits): Promise<"handoff" | void> {
   const archive = conversation.history.at(-1)!;
+  let previous: ModelMessage[] | undefined;
+  let modelCalls = 0;
+  let chars = 0;
+  let contextBytes = 0;
+  const largeSlice = () => chars >= limits.chars || contextBytes >= limits.contextBytes;
+  const handoff = () => {
+    if ((run.handoffs ?? 0) >= maxHandoffs) {
+      throw new ApiError(502, "handoff_budget", "已达到本轮接力上限，请发起新的追问。");
+    }
+    return "handoff" as const;
+  };
   for (;;) {
     signal.throwIfAborted();
     const latest = run.messages.at(-1);
@@ -338,7 +360,15 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
       if (latest?.role !== "assistant" || !latest.tool_calls?.length) {
         throw new ApiError(500, "invalid_run", "工具调用状态不完整。");
       }
-      await runToolBatch(latest.tool_calls, run.toolBatch, conversation, run, emit, signal);
+      const batch = run.toolBatch;
+      await runToolBatch(latest.tool_calls, batch, conversation, run, emit, signal);
+      // 工具结果将进入下一次模型请求，先计入本片的载荷，再决定是否接力。
+      for (const result of batch.results) contextBytes += Buffer.byteLength(result.content, "utf8");
+      // 若本片从工具批次开始，将恢复的工具参数计入工作量。
+      if (!modelCalls) {
+        for (const { function: call } of latest.tool_calls) chars += call.arguments.length;
+      }
+      if (modelCalls >= limits.modelCalls || largeSlice()) return handoff();
       continue;
     }
     const pendingId = run.pendingModelId;
@@ -351,14 +381,18 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
       run.canvasRevision = conversation.experiences.revision;
       run.canvasTitle = conversation.title;
     }
-    const messages: ModelMessage[] = [
-      experiencesSystemMessage, ...previous, ...run.messages,
-    ];
+    previous ??= previousModelMessages(conversation, settings);
+    const messages = [experiencesSystemMessage, ...previous, ...run.messages];
     if (!retry) run.modelCalls += 1;
+    modelCalls += 1;
     try {
-      await callModel(settings, messages, run, emit, signal, {
+      const { message } = await callModel(settings, messages, run, emit, signal, {
         owner: conversation.session, historyLength: previous.length, retry, publishStream, onD1Queries,
         onStart: async (event) => {
+          if (event.contextBytes) {
+            const { system, history, user, workbench, exchange, tools } = event.contextBytes;
+            contextBytes += system + history + user + workbench + exchange + tools;
+          }
           run.pendingModelId = event.id;
           await emit(event);
         },
@@ -369,6 +403,13 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
           if (message.tool_calls?.length) run.toolBatch = { modelId: id, results: [] };
         },
       });
+      // 只在模型流完整保存后检查。最终回答直接收尾，重型画布参数留给下一片校验。
+      if (message.tool_calls?.length) {
+        chars += modelOutputChars(message);
+        if (largeSlice() || message.tool_calls.some(({ function: call }) => call.name === toolNames.editExperiences)) {
+          return handoff();
+        }
+      }
     } catch (error) {
       if (!(error instanceof ApiError) || run.modelCalls >= modelBudget) throw error;
       if (error.code !== "llm_tool_format" || run.retriedToolFormat) throw error;

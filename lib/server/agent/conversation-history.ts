@@ -39,7 +39,7 @@ export function conversationHistory(conversation: Conversation): Turn[] {
     const turn = stored.get(index);
     const terminal = archive.events.at(-1)?.type;
     if (turn && terminal === "run.end") return [turn];
-    if (terminal !== "run.error" && terminal !== "run.stopped") return [];
+    if (terminal !== "run.error" && terminal !== "run.stopped" && terminal !== "run.handoff") return [];
     return [{ modelId: "interrupted", messages: interruptedMessages(archive), historyIndex: index }];
   });
 }

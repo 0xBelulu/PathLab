@@ -38,6 +38,7 @@ export function reduceTurn(turn: Turn, event: ProbeEvent): Turn {
   switch (event.type) {
     case "run.start":
       if (event.resume) {
+        if (event.resume.handoff) return { ...turn, status: "running", error: undefined, elapsedMs: undefined };
         const { discardedModelId } = event.resume;
         const entries = turn.entries.filter((entry) => entry.kind !== "assistant" || entry.id !== discardedModelId)
           .map((entry) => entry.kind !== "assistant" && (entry.id === discardedModelId || entry.durationMs === undefined)
@@ -178,7 +179,9 @@ export function reduceChat(chat: Chat, action: Action): Chat {
       experiences: chat.conversationId === action.detail.id && (chat.experiences?.revision ?? -1) > (action.detail.experiences?.revision ?? -1)
         ? chat.experiences : action.detail.experiences,
       turns: action.detail.turns.map(({ message, events }, index) => {
-        const turn = events.reduce<Turn>(reduceTurn, { id: index + 1, message, status: "running", entries: [] });
+        let turn = events.reduce<Turn>(reduceTurn, { id: index + 1, message, status: "running", entries: [] });
+        const last = events.at(-1);
+        if (last?.type === "run.handoff") turn = { ...turn, status: "stopped", elapsedMs: last.elapsedMs };
         return chat.conversationId === action.detail.id ? retainStreamedThought(turn, chat.turns[index]) : turn;
       }),
     };
@@ -192,6 +195,7 @@ export function reduceChat(chat: Chat, action: Action): Chat {
   }
 
   const { event, id } = action;
+  if (event.type === "run.handoff") return chat;
   if (event.type === "experiences.update") {
     if ((chat.experiences?.revision ?? -1) > event.experiences.revision) return chat;
     const draftTitles = new Set(Object.values(chat.draftPaths ?? {}).flat().filter(({ id }) => id === undefined).map(({ title }) => title));

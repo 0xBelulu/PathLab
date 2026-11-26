@@ -328,4 +328,29 @@ export class ConversationStore {
     ]);
     return Boolean(result.meta.changes);
   }
+
+  async stopHandoff(conversation: Conversation, runId: string) {
+    const { id, revision, history, busy } = conversation;
+    const events = history.at(-1)?.events;
+    const handoff = events?.at(-1);
+    if (busy || !events || handoff?.type !== "run.handoff" || handoff.runId !== runId) return;
+
+    // 交接已释放租约。使用刚读取的 revision 串行化停止与下一棒的 claim。
+    const now = Date.now();
+    const token = crypto.randomUUID();
+    const guard = "EXISTS (SELECT 1 FROM conversations WHERE id = ? AND owner = ? AND commit_id = ?)";
+    const stopped: ProbeEvent = { type: "run.stopped", elapsedMs: handoff.elapsedMs };
+    await this.db.batch([
+      this.db.prepare(`UPDATE conversations SET revision = revision + 1, updated_at = ?, commit_id = ?
+        WHERE id = ? AND owner = ? AND revision = ? AND active_run IS NULL`)
+        .bind(now, token, id, this.owner, revision),
+      this.db.prepare(`INSERT INTO conversation_parts (conversation_id, section, ordinal, chunk, body)
+        SELECT ?, ?, ?, 0, ? WHERE ${guard}`)
+        .bind(id, "event-" + (history.length - 1), events.length, this.serializeEvent(stopped), id, this.owner, token),
+      this.db.prepare(`INSERT INTO conversation_parts (conversation_id, section, ordinal, chunk, body)
+        SELECT ?, ?, 0, 0, ? WHERE ${guard}`).bind(id, "replay-stop-" + runId, String(now), id, this.owner, token),
+      this.db.prepare(`UPDATE accounts SET history_version = history_version + 1 WHERE id = ? AND ${guard}`)
+        .bind(this.owner, id, this.owner, token),
+    ]);
+  }
 }

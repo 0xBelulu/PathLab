@@ -24,7 +24,7 @@ export function createProbeStream({
   conversation: Conversation;
   run: ActiveRun;
   settings: ReturnType<typeof llmSettings>;
-  started: ProbeEvent;
+  started: Extract<ProbeEvent, { type: "run.start" }>;
   archive: { message: string; events: ProbeEvent[] };
   recording: ReturnType<typeof recordProbe>;
   runId: string;
@@ -66,7 +66,8 @@ export function createProbeStream({
       requestSignal.addEventListener("abort", disconnect, { once: true });
       const work = async () => {
         const startedAt = performance.now();
-        const elapsed = () => (run.elapsedMs ?? 0) + Math.round(performance.now() - startedAt);
+        const previousElapsedMs = run.elapsedMs ?? 0;
+        const elapsed = () => previousElapsedMs + Math.round(performance.now() - startedAt);
         const totalD1Queries = () => baseD1Queries + store.queries + modelD1Queries;
         const write = (chunk: Uint8Array) => {
           if (closed || requestSignal.aborted) return;
@@ -139,13 +140,20 @@ export function createProbeStream({
         const connectionHeartbeat = setInterval(() => write(keepalive), connectionHeartbeatMs);
         try {
           send(started);
-          // The starting canvas was already saved by POST before opening the stream.
-          send({ type: "experiences.update", experiences: conversation.experiences, conversation: summarize(conversation) });
-          await runProbe(conversation, run, settings, emit, signal,
+          // 自动接力沿用上一片已推送的画布，省去再次序列化整份快照。
+          if (!started.resume?.handoff) {
+            send({ type: "experiences.update", experiences: conversation.experiences, conversation: summarize(conversation) });
+          }
+          const outcome = await runProbe(conversation, run, settings, emit, signal,
             verifyActive, streamDetails ? send : undefined, (count) => { modelD1Queries += count; });
           signal.throwIfAborted();
-          conversation.run = undefined;
-          terminal = { type: "run.end", elapsedMs: elapsed() };
+          if (outcome === "handoff") {
+            run.handoffs = (run.handoffs ?? 0) + 1;
+            terminal = { type: "run.handoff", runId, elapsedMs: elapsed() };
+          } else {
+            conversation.run = undefined;
+            terminal = { type: "run.end", elapsedMs: elapsed() };
+          }
         } catch (error) {
           if (disconnectTimedOut) {
             terminal = { type: "run.error", error: { code: "run_interrupted", message: "连接已中断，已保存进度，可点击继续。" }, elapsedMs: elapsed() };
@@ -161,6 +169,7 @@ export function createProbeStream({
         clearTimeout(disconnectTimer);
         try {
           await saves;
+          if (conversation.run) run.elapsedMs = terminal.elapsedMs;
           archive.events.push(terminal);
           try {
             await store.save(conversation, true);

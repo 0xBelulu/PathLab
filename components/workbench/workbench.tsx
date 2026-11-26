@@ -7,7 +7,7 @@ import { newExplorationTitle } from "@/lib/experiences";
 import { concreteSelection, configuredSelection, type ModelCatalog, type ModelSelection } from "@/lib/model-options";
 import { HistoryPanel } from "@/components/workbench/history-panel";
 import { clearPendingModel, pendingModel, preferredModel, rememberModel } from "@/lib/client/model-preferences";
-import { api, ApiRequestError, conversationPath, ProbeRequestError, readProbe } from "@/lib/client/client-api";
+import { api, ApiRequestError, conversationPath, ProbeRequestError, probeRecovery, readProbeTurn } from "@/lib/client/client-api";
 import { localConversation, saveLocalConversation } from "@/lib/client/local-history";
 import { ReplayControls } from "@/components/replay/replay-controls";
 import { modelThought, type ModelCall } from "@/lib/client/call-utils";
@@ -46,6 +46,7 @@ import { quotaBusy, quotaExhausted } from "@/lib/daily-quota";
 import { examples } from "@/lib/client/examples";
 
 type ConversationEntry = "link" | "atlas";
+type LocalRun = { controller: AbortController; conversationId: string; runId?: string; stopRequested?: boolean; stopTask?: Promise<void> };
 type Tutorial =
   | { step: "send"; reasoningTouched?: boolean }
   | { step: "canvas"; turnId?: number; id?: string; page?: "read" | "map" }
@@ -120,7 +121,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const nextTurn = useRef(0);
   const sending = useRef(false);
   const sendVersion = useRef(0);
-  const localRun = useRef<{ controller: AbortController; conversationId?: string; runId?: string; stopRequested?: boolean } | null>(null);
+  const localRun = useRef<LocalRun | null>(null);
   const pendingAutoResume = useRef(false);
   const autoResumedRunId = useRef<string | undefined>(undefined);
   const lastFocusSyncAt = useRef(0);
@@ -390,7 +391,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
             setLoadError("正在自动恢复连接…");
             void streamTurn(Math.max(1, result.conversation.turns.length), {
               conversationId: id, resume: { runId: resumeId },
-            }, false);
+            }, false, true);
           } else {
             pendingAutoResume.current = false;
           }
@@ -634,9 +635,12 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     setStopping(false);
   }
 
-  async function streamTurn(id: number, payload: { conversationId?: string; resume?: { runId: string }; message?: string } & Record<string, unknown>, answering: boolean) {
+  async function streamTurn(id: number, payload: { conversationId?: string; resume?: { runId: string }; message?: string } & Record<string, unknown>,
+    answering: boolean, autoRecovery = false) {
     const viewAttempt = detailRequest.current;
-    const request: NonNullable<typeof localRun.current> = { controller: new AbortController() };
+    const operationId = crypto.randomUUID();
+    const target = payload.conversationId ?? operationId;
+    const request: LocalRun = { controller: new AbortController(), conversationId: target };
     localRun.current = request;
     sending.current = true;
     setStreaming(true);
@@ -644,66 +648,75 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     let started = false;
     let turnId = id;
     let recovering = false;
-    const operationId = crypto.randomUUID();
-    const target = payload.conversationId ?? operationId;
-    request.conversationId = target;
     try {
-      await readProbe({ ...payload, operationId, streamDetails: true }, request.controller.signal, (update) => {
+      const end = await readProbeTurn({ ...payload, operationId, streamDetails: true }, request.controller.signal, (update) => {
         if (localRun.current !== request || deletedConversations.current.has(target)) return;
         if (update.type === "run.start") {
-          if (update.message) {
-            turnId = ++nextTurn.current;
-            dispatch({ type: "submit", id: turnId, message: update.message });
-          }
-          setAnswerSubmitting(false);
-          started = true;
           request.conversationId = update.conversationId;
           request.runId = update.runId;
-          if (!payload.conversationId) setTutorial((current) =>
-            current?.step === "canvas" && current.turnId === id
-              ? { ...current, id: update.conversationId } : current);
-          viewId.current = update.conversationId;
-          if (!payload.resume && (!answering || update.message) && selection) clearPendingModel(update.conversationId, selection);
-          replaceActiveConversation(update.conversationId);
-          void refreshHistory();
+          if (request.stopRequested && update.runId) stopLocalSlice(request, update.runId);
+          if (!started) {
+            started = true;
+            if (update.message) {
+              turnId = ++nextTurn.current;
+              dispatch({ type: "submit", id: turnId, message: update.message });
+            }
+            setAnswerSubmitting(false);
+            if (!payload.conversationId) setTutorial((current) =>
+              current?.step === "canvas" && current.turnId === id
+                ? { ...current, id: update.conversationId } : current);
+            viewId.current = update.conversationId;
+            if (!payload.resume && (!answering || update.message) && selection) clearPendingModel(update.conversationId, selection);
+            replaceActiveConversation(update.conversationId);
+            void refreshHistory();
+          }
         }
         if (update.type === "run.error") setSidebarOpen(true);
         dispatch({ type: "event", id: turnId, event: update });
-      }, "/api/probe", accountId, undefined, (info) => {
-        if (request.stopRequested) return;
-        void fetch("/api/diagnostics", {
-          method: "POST",
-          keepalive: true,
-          credentials: "same-origin",
-          headers: {
-            "Content-Type": "application/json",
-            ...(accountId && { "X-PathLab-Account": accountId }),
-          },
-          body: JSON.stringify({
-            ...info,
-            conversationId: request.conversationId ?? payload.conversationId,
-          }),
-        }).catch(() => {});
+      }, {
+        accountId,
+        shouldStop: () => Boolean(request.stopRequested),
+        onInterrupt: (info) => {
+          if (request.stopRequested) return;
+          void fetch("/api/diagnostics", {
+            method: "POST",
+            keepalive: true,
+            credentials: "same-origin",
+            headers: {
+              "Content-Type": "application/json",
+              ...(accountId && { "X-PathLab-Account": accountId }),
+            },
+            body: JSON.stringify({ ...info, runId: info.runId ?? request.runId, conversationId: request.conversationId }),
+          }).catch(() => {});
+        },
       });
+      if (end.type === "run.handoff" && localRun.current === request) {
+        await request.stopTask;
+        if (localRun.current === request) {
+          dispatch({ type: "event", id: turnId, event: { type: "run.stopped", elapsedMs: end.elapsedMs } });
+        }
+      }
     } catch (error) {
       if (localRun.current !== request) return;
+      if (request.stopRequested) {
+        await request.stopTask;
+        if (localRun.current !== request) return;
+      }
       const message = error instanceof ProbeRequestError ? error.message : "读取调用结果失败，请检查连接。";
       if (!started && payload.message && error instanceof ProbeRequestError && error.code.startsWith("daily_quota_")) {
         const rejectedDraft = payload.message;
         setCanvasDraft((current) => current || rejectedDraft);
       }
-      const resumeConflict = payload.resume && error instanceof ProbeRequestError &&
-        ["conversation_busy", "resume_unavailable", "conversation_missing"].includes(error.code);
-      recovering = !request.stopRequested && (started || !(error instanceof ProbeRequestError) || error.code.startsWith("stream_") ||
-        error.code === "operation_duplicate" || Boolean(resumeConflict));
+      const recovery = probeRecovery(error, started, Boolean(payload.resume) || started);
+      recovering = !request.stopRequested && Boolean(recovery);
       if (request.stopRequested && (started || !answering)) dispatch({ type: "event", id: turnId, event: { type: "run.stopped" } });
       if (recovering) {
-        pendingAutoResume.current = Boolean(!payload.resume && started && !quotaNotice && connected);
+        pendingAutoResume.current = !autoRecovery && started && !quotaNotice && connected;
         viewId.current = target;
         replaceActiveConversation(target);
         dispatch({ type: "recover", conversationId: target });
         setRemoteRunning(true);
-        setLoadError(resumeConflict ? "正在同步本轮进度…" : "连接中断，正在找回已保存的进度…");
+        setLoadError(recovery === "sync" ? "正在同步本轮进度…" : "连接中断，正在找回已保存的进度…");
       } else if (!request.stopRequested && payload.resume) setLoadError(message);
       else if (!request.stopRequested && answering) setAnswerError(message);
       else if (!request.stopRequested) {
@@ -750,6 +763,16 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     }
   }
 
+  function stopLocalSlice(request: LocalRun, runId: string) {
+    request.stopTask = accountApi("/api/probe", { conversationId: request.conversationId, runId }, "DELETE")
+      .then(() => {})
+      .catch((error) => {
+        if (localRun.current !== request || request.runId !== runId) return;
+        setStopping(false);
+        setLoadError(error instanceof Error ? error.message : "停止失败，请重试。");
+      });
+  }
+
   async function stopRun() {
     if (stopping || playback.session.current) return;
     const debug = debugRun.current;
@@ -766,24 +789,27 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     if (!conversationId) return;
     setStopping(true);
     setLoadError("");
+    if (request) {
+      pendingAutoResume.current = false;
+      request.stopRequested = true;
+      // 新一片尚未确认时，收到 run.start 后会停止它自己的租约。
+      if (request.runId) stopLocalSlice(request, request.runId);
+      return;
+    }
     try {
-      const runId = request?.runId ?? chat.activeRunId ?? (await downloadConversation(conversationId)).activeRunId;
+      const runId = chat.activeRunId ?? (await downloadConversation(conversationId)).activeRunId;
       if (!runId) {
         setStopping(false);
         return;
       }
       await accountApi("/api/probe", { conversationId, runId }, "DELETE");
       if (attempt !== detailRequest.current) return;
-      if (request && localRun.current === request) {
-        pendingAutoResume.current = false;
-        request.stopRequested = true;
-        // Keep the stream open through its terminal frame and recording commit.
-      } else if (viewId.current === conversationId) {
+      if (viewId.current === conversationId) {
         setStopping(false);
         void reconcile(conversationId);
       }
     } catch (error) {
-      if (attempt !== detailRequest.current || (request && request !== localRun.current)) return;
+      if (attempt !== detailRequest.current) return;
       setStopping(false);
       setLoadError(error instanceof Error ? error.message : "停止失败，请重试。");
     }

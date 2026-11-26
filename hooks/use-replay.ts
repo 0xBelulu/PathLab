@@ -85,7 +85,9 @@ export function useReplay({
           ? { chat: { turns: [] }, pass: currentView.pass + 1, status: currentView.status, seekSnapshot: true }
           : currentView.seekSnapshot ? { ...currentView, seekSnapshot: false } : currentView));
       }, (status) => {
-        if (current()) setView((currentView) => currentView && { ...currentView, status });
+        if (current()) setView((currentView) => currentView && {
+          ...currentView, status, ...(status === "finished" && { streaming: false }),
+        });
       });
       setHistoryOpen(false);
       setSidebarView("conversation");

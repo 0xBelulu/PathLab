@@ -71,6 +71,13 @@ export function isRunTerminal(event: ProbeEvent) {
   return event.type === "run.end" || event.type === "run.error" || event.type === "run.stopped";
 }
 
+export function probeRecovery(error: unknown, started: boolean, resuming: boolean) {
+  if (resuming && error instanceof ProbeRequestError &&
+      ["conversation_busy", "resume_unavailable", "conversation_missing"].includes(error.code)) return "sync";
+  if (started || !(error instanceof ProbeRequestError) || error.code.startsWith("stream_") ||
+      error.code === "operation_duplicate") return "interrupted";
+}
+
 export type ProbeInterruptInfo = {
   code: string;
   message: string;
@@ -131,12 +138,12 @@ export async function readProbe(
 
     function emit(line: string) {
       // 空行是服务端保活帧，也证明连接健在，同样要清掉连接超时。
-      if (!line.trim()) { clearTimeout(connectTimer); return false; }
+      if (!line.trim()) { clearTimeout(connectTimer); return; }
       const event = JSON.parse(line) as ProbeEvent;
       clearTimeout(connectTimer);
       if (event.type === "run.start") runId = event.runId;
       onEvent(event);
-      return isRunTerminal(event);
+      if (event.type === "run.handoff" || isRunTerminal(event)) return event;
     }
 
     resetIdle();
@@ -147,10 +154,14 @@ export async function readProbe(
       buffer += decoder.decode(value, { stream: !done });
       const lines = buffer.split("\n");
       buffer = lines.pop() ?? "";
-      for (const line of lines) if (emit(line)) return;
+      for (const line of lines) {
+        const terminal = emit(line);
+        if (terminal) return terminal;
+      }
       if (done) break;
     }
-    if (emit(buffer)) return;
+    const terminal = emit(buffer);
+    if (terminal) return terminal;
     throw new ProbeRequestError("stream_closed", "连接已中断，已收到的记录仍然可见。");
   } catch (error) {
     if (!signal.aborted) {
@@ -174,5 +185,28 @@ export async function readProbe(
       void reader.cancel().catch(() => {});
       reader.releaseLock();
     }
+  }
+}
+
+export async function readProbeTurn(
+  initial: Record<string, unknown> & { conversationId?: string },
+  signal: AbortSignal,
+  onEvent: (event: ProbeEvent) => void,
+  { accountId, shouldStop, onInterrupt }: {
+    accountId?: string; shouldStop: () => boolean; onInterrupt?: (info: ProbeInterruptInfo) => void;
+  },
+) {
+  let body = initial;
+  let conversationId = initial.conversationId;
+  for (;;) {
+    const end = await readProbe(body, signal, (event) => {
+      if (event.type === "run.start") conversationId = event.conversationId;
+      onEvent(event);
+    }, "/api/probe", accountId, undefined, onInterrupt);
+    if (end.type !== "run.handoff" || shouldStop() || signal.aborted) return end;
+    // 让已排队的停止操作先处理，再提交下一片。
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    if (shouldStop() || signal.aborted) return end;
+    body = { conversationId, resume: { runId: end.runId }, operationId: crypto.randomUUID(), streamDetails: initial.streamDetails };
   }
 }

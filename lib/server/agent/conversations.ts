@@ -24,6 +24,7 @@ export type ActiveRun = Turn & {
   userTextLength?: number;
   modelCalls: number;
   elapsedMs?: number;
+  handoffs?: number;
   offeredContinuationId?: string;
   // 上下文里最后一份画布索引对应的 revision 和标题；变化时在工具结果后追加新的检查点。
   canvasRevision?: number;
@@ -75,6 +76,7 @@ export function resumableRunId(conversation: Conversation) {
   if (conversation.busy || !conversation.run?.resumeModel) return;
   const events = conversation.history.at(-1)?.events;
   const terminal = events?.at(-1);
+  if (terminal?.type === "run.handoff") return terminal.runId;
   if (terminal?.type === "run.stopped" || (terminal?.type === "run.error" && resumableErrors.has(terminal.error.code))) {
     return events?.findLast((event) => event.type === "run.start")?.runId;
   }

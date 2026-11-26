@@ -23,7 +23,7 @@ export function deletionResponse(input, index, toolCall) {
   }] } };
 }
 
-export async function verifyDeletion({ origin, cookie, otherCookie, post, request, readEvents, calls, initialize }) {
+export async function verifyDeletion({ origin, cookie, otherCookie, post, request, readProbeStream, calls, initialize }) {
   const remove = (id, owner = cookie) => request(origin, "/api/conversations", owner, "DELETE", { id });
   const detail = (id) => request(origin, "/api/conversations?id=" + id, cookie);
   const reserved = randomUUID();
@@ -42,9 +42,10 @@ export async function verifyDeletion({ origin, cookie, otherCookie, post, reques
   let target;
   let held;
   let deleted = false;
-  const events = await readEvents(await post(origin, "/api/probe", { message: deleting }, cookie), async (event) => {
-    if (event.type !== "run.start") return;
-    target = { conversationId: event.conversationId };
+  let models = 0;
+  const events = await readProbeStream(origin, cookie, { message: deleting }, async (event) => {
+    if (event.type === "run.start") target = { conversationId: event.conversationId };
+    if (event.type !== "model.start" || ++models !== 2) return;
     for (let attempt = 0; attempt < 200 && !held; attempt++) {
       held = calls.slice(offset).find(({ holdStream }) => holdStream);
       if (!held) await delay(20);
