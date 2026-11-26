@@ -241,6 +241,50 @@ test("a saved final assistant message ends the original turn without another cal
   assert.deepEqual(conversation.turns, [{ modelId: "working", historyIndex: 0, messages: run.messages }]);
 });
 
+test("parallel search batches defer start saves, stream fast completions immediately and flush once at batch end", async () => {
+  const slowGate = Promise.withResolvers();
+  const seen = [];
+  const conversation = createConversation("owner", "parallel-search", "并行搜索");
+  conversation.history.push({ message: "并行搜索", events: [] });
+  const run = {
+    modelId: "working",
+    modelCalls: 1,
+    messages: [
+      { role: "user", content: "并行搜索" },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          { id: "c1", type: "function", function: { name: "search_zhihu", arguments: JSON.stringify({ query: "slow-query" }) } },
+          { id: "c2", type: "function", function: { name: "search_zhihu", arguments: JSON.stringify({ query: "fast-query" }) } },
+        ],
+      },
+      { role: "tool", tool_call_id: "c1", content: "{}" },
+    ].slice(0, 2),
+    toolBatch: { modelId: "m1", results: [] },
+  };
+  await withFetch(async (url) => {
+    const parsed = url instanceof URL ? url : new URL(url);
+    if (parsed.pathname.endsWith("/chat/completions")) {
+      return Response.json({ choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "搜完了。" } }] });
+    }
+    const query = parsed.searchParams.get("Query");
+    if (query === "slow-query") await slowGate.promise;
+    return Response.json({ Code: 0, Data: { Items: [{ Title: query, ContentText: "内容", Url: `https://example.com/${query}` }], HasMore: false } });
+  }, async () => {
+    await runProbe(conversation, run, llmSettings("working"), (event, mode) => {
+      seen.push({ type: event.type, callId: event.callId, id: event.id, mode });
+      if (event.type === "tool.finish" && mode === "stream") slowGate.resolve();
+    }, new AbortController().signal, async () => {});
+  }, { ZHIHU_SEARCH_INTERVAL_MS: "0" });
+  const starts = seen.filter(({ type }) => type === "tool.start");
+  const finishes = seen.filter(({ type }) => type === "tool.finish");
+  assert.deepEqual(starts.map(({ mode }) => mode), [true, undefined]);
+  assert.equal(finishes[0].mode, "stream", "faster search result must stream immediately before slow search resolves");
+  assert.equal(finishes[1].mode, undefined, "final search completion triggers the single batch flush");
+  assert.equal(conversation.turns[0].messages.at(-1).content, "搜完了。");
+});
+
 test("debug first-send script stays source-bound and ends cleanly", () => {
   const session = createDebugSession("测试异地工作", "调试模型", 1);
   const frames = session.frames;

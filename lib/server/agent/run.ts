@@ -19,7 +19,7 @@ import { callExperienceTool, canvasCheckpoint, experiencesPrompt, experienceTool
 
 const modelBudget = 20;
 
-type Emit = (event: ProbeEvent, defer?: true) => void | Promise<void>;
+type Emit = (event: ProbeEvent, mode?: true | "stream") => void | Promise<void>;
 type ModelStart = Extract<ProbeEvent, { type: "model.start" }>;
 type AssistantMessage = Extract<ModelMessage, { role: "assistant" }>;
 
@@ -225,18 +225,59 @@ async function callTool(call: ToolCall, batch: NonNullable<ActiveRun["toolBatch"
   await emit({ type: "tool.finish", id, ...(error ? { error } : { output }), durationMs: Math.max(0, Date.now() - startedAt) });
 }
 
+async function runSearchBatch(calls: ToolCall[], batch: NonNullable<ActiveRun["toolBatch"]>, conversation: Conversation,
+  emit: Emit, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const prepared = calls.map((call) => ({
+    call,
+    parsed: parseToolArguments(call.function.arguments),
+    id: randomUUID(),
+  }));
+  for (let index = 0; index < prepared.length; index++) {
+    const { call, parsed, id } = prepared[index];
+    await emit({
+      type: "tool.start", id, modelId: batch.modelId, callId: call.id,
+      name: call.function.name, input: parsed.fields ?? call.function.arguments,
+    }, index < prepared.length - 1 ? true : undefined);
+  }
+  let remaining = prepared.length;
+  const searches = await Promise.allSettled(prepared.map(async ({ call, parsed, id }) => {
+    signal.throwIfAborted();
+    const startedAt = Date.now();
+    let output: unknown;
+    let error: ProbeError | undefined;
+    try {
+      if (parsed.error) throw parsed.error;
+      const scope = searchScope(call.function.name)!;
+      const query = requiredText(parsed.fields?.query, 200, "查询词");
+      const results = await search(scope, query, 8, { signal });
+      signal.throwIfAborted();
+      output = registerSources(conversation.sources, results);
+    } catch (cause) {
+      signal.throwIfAborted();
+      error = describeError(cause);
+    }
+    const result = toolResult(call.id, error ? { error } : output);
+    batch.results.push(result);
+    const last = --remaining === 0;
+    await emit({
+      type: "tool.finish", id, ...(error ? { error } : { output }), durationMs: Math.max(0, Date.now() - startedAt),
+    }, last ? undefined : "stream");
+  }));
+  for (const result of searches) if (result.status === "rejected") throw result.reason;
+}
+
 async function runToolBatch(calls: ToolCall[], batch: NonNullable<ActiveRun["toolBatch"]>, conversation: Conversation,
   run: ActiveRun, emit: Emit, signal: AbortSignal) {
   const completed = new Set(batch.results.map((result) => result.tool_call_id));
   for (let index = 0; index < calls.length;) {
     const call = calls[index++];
     if (searchScope(call.function.name)) {
-      // Keep parallel searches ordered around canvas writes, and drain them before finalizing on a failure.
+      // Keep parallel searches ordered around canvas writes, batching start/end saves while streaming each completion.
       const start = index - 1;
       while (index < calls.length && searchScope(calls[index].function.name)) index += 1;
-      const searches = await Promise.allSettled(calls.slice(start, index).filter(({ id }) => !completed.has(id))
-        .map((entry) => callTool(entry, batch, conversation, run, emit, signal)));
-      for (const result of searches) if (result.status === "rejected") throw result.reason;
+      const pendingCalls = calls.slice(start, index).filter(({ id }) => !completed.has(id));
+      if (pendingCalls.length) await runSearchBatch(pendingCalls, batch, conversation, emit, signal);
       continue;
     }
     if (completed.has(call.id)) continue;

@@ -219,10 +219,10 @@ export async function verifyResume({ origin, cookie, otherCookie, calls, resumeS
   assert.equal(checkpoint.turns[0].events.at(-1).error.code, "run_interrupted");
   const resumed = await readProbeStream(origin, cookie, payload(started));
   assert.deepEqual(resumed[0].resume, { runId: started.runId });
-  assert.deepEqual(resumed.filter(({ type }) => type === "tool.start").map(({ callId }) => callId), ["resume-pending"]);
+  assert.deepEqual(resumed.filter(({ type }) => type === "tool.start").map(({ callId }) => callId), ["resume-pending", "resume-saved"]);
   assert.equal(resumed.at(-1).type, "run.end");
   assert.equal(calls.length, offset + 2, "A complete assistant tool request must not be generated again");
-  assert.equal(resumeSearches.filter((query) => query === resumeQueries.saved).length, 1);
+  assert.equal(resumeSearches.filter((query) => query === resumeQueries.saved).length, 2);
   assert.equal(resumeSearches.filter((query) => query === resumeQueries.pending).length, 2);
   const messages = calls[offset + 1].input.messages;
   assert.deepEqual(messages.slice(0, calls[offset].input.messages.length), calls[offset].input.messages);
@@ -231,5 +231,5 @@ export async function verifyResume({ origin, cookie, otherCookie, calls, resumeS
   assert.equal(JSON.parse(results.at(-1).content).items[0].ref, savedRef);
   assert.equal((await detail(id)).experiences.questions.length, 1);
   assert.equal(await submittedCount(id), 1);
-  console.log("PASS  同轮恢复复用完整模型响应、已提交卡片与来源，只补跑未完成的搜索");
+  console.log("PASS  同轮恢复复用完整模型响应与已提交卡片，并重跑未落盘的并行搜索");
 }

@@ -99,7 +99,7 @@ export function createProbeStream({
           saves = saved.catch(() => {});
           return saved;
         };
-        const emit = async (event: ProbeEvent, defer?: true) => {
+        const emit = async (event: ProbeEvent, mode?: true | "stream") => {
           if (event.type === "experiences.update") {
             // tool.finish has already committed this canvas and its matching tool result.
             send(event);
@@ -111,13 +111,13 @@ export function createProbeStream({
           } else {
             archive.events.push({ ...event });
           }
-          if (event.type === "assistant.delta" && !defer) {
-            // Stream text to the browser immediately; resume discards unfinished assistant output anyway.
+          if (mode === "stream" || (event.type === "assistant.delta" && mode !== true)) {
+            // Stream text and intermediate parallel search results immediately; the batch/step flush persists them.
             send(event);
             return;
           }
           pending.push(event);
-          if (!defer) await flush();
+          if (mode !== true) await flush();
         };
         let terminal: ProbeEvent;
         let checking = false;
