@@ -9,6 +9,7 @@ import * as session from "@/lib/server/routes/session";
 import * as applications from "@/lib/server/routes/applications";
 import * as admin from "@/lib/server/routes/admin";
 import * as canvasShares from "@/lib/server/routes/canvas-shares";
+import * as diagnostics from "@/lib/server/routes/diagnostics";
 
 type Handler = (request: Request, waitUntil?: (task: Promise<void>) => void) => Promise<Response>;
 const routes = new Map<string, Record<string, Handler>>([
@@ -16,9 +17,10 @@ const routes = new Map<string, Record<string, Handler>>([
   ["/api/shares", { GET: canvasShares.GET, POST: canvasShares.POST, DELETE: canvasShares.DELETE }],
   ["/api/shared-canvas", { GET: canvasShares.publicCanvas }],
   ["/api/probe", probe], ["/api/llm", llm], ["/api/search", search],
-  ["/api/quota", quota],
+  ["/api/quota", quota], ["/api/diagnostics", diagnostics],
   ["/api/applications", applications], ["/api/admin/accounts", { GET: admin.accounts, POST: admin.review }],
-  ["/api/admin/usage", { GET: admin.usage }], ["/api/admin/session", admin.session],
+  ["/api/admin/usage", { GET: admin.usage }], ["/api/admin/diagnostics", { GET: admin.diagnostics }],
+  ["/api/admin/session", admin.session],
 ]);
 
 export function onRequest({ request, env, waitUntil }: {

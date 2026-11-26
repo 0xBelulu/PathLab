@@ -1,4 +1,5 @@
 import type { ProbeEvent } from "@/lib/probe-events";
+import type { ResearchSource } from "@/lib/search-types";
 import { ApiError } from "../http";
 import type { ActiveRun, Conversation } from "./conversations";
 
@@ -10,7 +11,7 @@ export type Row = {
 export type Part = { section: string; ordinal: number; body: string };
 type Entries<T> = T extends Map<infer K, infer V> ? [K, V][] : never;
 type State = Pick<Conversation, "modelSelection" | "run" | "experiences"> & {
-  sources: Entries<Conversation["sources"]>;
+  sources?: Entries<Conversation["sources"]>;
 };
 
 export const partSize = 64 * 1024;
@@ -26,8 +27,8 @@ export function* bodyChunks(body: string) {
 }
 
 export function serializeState(conversation: Conversation) {
-  const { modelSelection, sources, experiences } = conversation;
-  return JSON.stringify({ modelSelection, experiences, sources: [...sources] });
+  const { modelSelection, experiences } = conversation;
+  return JSON.stringify({ modelSelection, experiences });
 }
 
 function fixInterruptedHistory(conversation: Conversation, row: Row) {
@@ -67,14 +68,20 @@ export function readConversationState(state: string | undefined): State {
 }
 
 export function deserializeConversation(parts: Map<string, string>, id: string, owner: string, row: Row,
-  rememberEvent?: (event: ProbeEvent, body: string) => void): Conversation {
-  const { sources, ...rest } = readConversationState(parts.get("state:0"));
+  rememberEvent?: (event: ProbeEvent, body: string) => void,
+  rememberSource?: (source: ResearchSource, body: string) => void): Conversation {
+  const { sources: legacySources, ...rest } = readConversationState(parts.get("state:0"));
+  const partSources = readSeries(parts, "source", (body) => {
+    const entry = JSON.parse(body) as [string, ResearchSource];
+    rememberSource?.(entry[1], body);
+    return entry;
+  });
   const checkpoint = parts.get("run:0");
   const conversation: Conversation = {
     ...rest, ...(checkpoint && { run: JSON.parse(checkpoint) as ActiveRun }),
     id, session: owner, title: row.title, updatedAt: row.updated_at,
     revision: row.revision, busy: Boolean(row.active_run && row.lease_until && row.lease_until > Date.now()),
-    sources: new Map(sources),
+    sources: new Map([...(legacySources ?? []), ...partSources]),
     history: readConversationHistory(parts, rememberEvent),
     turns: readSeries(parts, "turn", JSON.parse),
   };

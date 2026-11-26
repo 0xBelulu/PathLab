@@ -167,13 +167,13 @@ Thought 用短标题点题，引子默认只用一句短话，从用户明确说
 
 同一存档版本重复分享会复用探索快照链接。仅含画布的旧链接保留发布时的内容。同一探索可以生成一条包含对话和过程的新链接。在顶栏「更多 → 分享管理」可以按生成时间查看公开页、复制链接或撤销。撤销后链接失效，原探索从服务端删除时也会同时撤销所有链接。
 
-同一对话一次执行一个 Agent 操作。人物卡写入、用户消息、工具记录和可见回复片段先保存到 D1，再通知浏览器。主 Agent 每 5 秒检查运行锁，并按需续期。网页断线后，浏览器读取原会话的已保存进度。Cloudflare 的 `waitUntil()` 最多为断线后的执行保留 30 秒。若运行被强制中断，运行锁到期后会标记中断并允许从保存的上下文继续。 [Workers 运行时限](https://developers.cloudflare.com/workers/platform/limits/#duration)
+同一对话一次执行一个 Agent 操作。人物卡写入、用户消息、工具记录先保存到 D1，再通知浏览器；流式正文实时推送并在本步模型调用完成或异常收尾时持久化。主 Agent 每 15 秒检查运行锁并按需续期（每次 60 秒；刚完成保存时跳过冗余检查）。网页断线后，Cloudflare 的 `waitUntil()` 最多为断线后的执行保留 30 秒，服务端会在约 24 秒前主动保存断点并释放锁；若运行被强制中断，运行锁到期后也允许从保存的上下文继续。 [Workers 运行时限](https://developers.cloudflare.com/workers/platform/limits/#duration)
 
 停止最近一轮或遇到可恢复的连接故障后，若服务端已有可用的检查点，对话会显示「继续」。点击后在原提问下继续，沿用原模型和思考档位。未完成的模型请求使用保存的同一份请求正文重新发起，半截思考、正文和工具参数只用于查看当时的调用。已提交的模型响应、工具结果和画布写入直接复用，完整回复已经保存时直接结束本轮。仍在运行的请求通过同步取回进度。旧记录可继续用普通追问。
 
-主 Agent 的流式连接每 15 秒发出 NDJSON 保活空行。浏览器在断线、60 秒未收到提交确认或连接数据，或收到网关超时及非 API 格式的 5xx 响应时，核对已保存进度。成功同步后每 2.5 秒跟进一次，直到运行结束。收到结束、停止或错误事件时立即结束读取。普通 API 请求限时 15 秒。本机缓存操作也有限时。同步遇到临时错误时会逐步延长重试间隔，连续失败六次后提供「重新同步进度」。问卷只在实际提交答案时显示「正在提交」，离线状态会明确显示。
+主 Agent 的流式连接每 10 秒发出 NDJSON 保活空行。浏览器在断线、60 秒未收到提交确认或连接数据，或收到网关超时及非 API 格式的 5xx 响应时，核对已保存进度。同步期间先以轻量状态接口（`?status=1`）渐进轮询，仅在版本变化或结束时拉取完整详情，可恢复时自动续接一次。收到结束、停止或错误事件时立即结束读取。普通 API 请求限时 15 秒。本机缓存操作也有限时。同步遇到临时错误时会逐步延长重试间隔，连续失败六次后提供「重新同步进度」。问卷只在实际提交答案时显示「正在提交」，离线状态会明确显示。
 
-首段正文保存后立即发出，后续正文在连续输出时约每秒合成一批保存，模型完成时保存剩余正文。地图地点预览只读取画布和轮次数，打开画布时再读取调用记录。线上排障时可用浏览器控制台的「PathLab 探索流中断」查看请求总用时、距最后收到数据的时间、错误类型和可用的 `CF-Ray`。用其中的 `runId` 和时间对照 Pages Functions 实时日志。诊断记录只包含连接元数据。 [Pages 日志](https://developers.cloudflare.com/pages/functions/debugging-and-logging/)
+地图地点预览只读取画布和轮次数，打开画布时再读取调用记录。流式断开或运行错误会自动把连接元数据（错误码、耗时、`CF-Ray`、D1 查询次数，不含对话正文）写入 D1，在 `/admin` 的「断连日志」中可查看最近记录；同时浏览器控制台的「PathLab 探索流中断」也会输出本地连接元数据便于实时排障。 [Pages 日志](https://developers.cloudflare.com/pages/functions/debugging-and-logging/)
 
 发送按钮不可用时，输入框下方会说明连接、登录、模型配置或当前操作的具体原因。启动时读取本机账号后需确认服务端登录状态；临时校验失败最多自动尝试三次，也可点击「重新连接」。已确认的登录不会因为一次后台校验的临时错误而禁用发送，明确离线或登录失效时才关闭在线操作。重新连接保留当前草稿和对话，登录失效时提供重新登录入口。
 
@@ -244,6 +244,8 @@ npm.cmd run smoke
 | `/api/admin/session` | `POST {"key":"…"}` 签发后台 Cookie，`GET` 校验会话，`DELETE {}` 退出后台。 |
 | `/api/admin/accounts` | 管理员 `GET` 获取账号清单，`POST {"id":"…","action":"approve"}` 审核，另支持 `reject`、`disable`，以及删除已停用账号的 `delete`。 |
 | `/api/admin/usage` | 管理员 `GET ?range=7d` 获取总计与账号明细。范围可用 `today`、`7d`、`30d`。金额单位为一亿分之一元。 |
+| `/api/admin/diagnostics` | 管理员 `GET` 返回最近 50 条断连与运行异常诊断记录（不含对话内容）。 |
+| `/api/diagnostics` | 登录后 `POST` 上报浏览器端捕获的探索流断连元数据（错误码、状态码、`CF-Ray`、耗时）。 |
 | `/api/llm` | `POST {"prompt":"…","modelId":"spark"}`，省略 `modelId` 使用默认模型。提示词最多 1500 字，每账号每分钟 8 次、全实例每小时 120 次。返回模型名和文本。 |
 | `/api/llm` | 请求体加 `"stream":true` 可读取 NDJSON。将各行 `assistant.delta` 的 `text` 依次拼接，成功时以包含 `model` 的 `llm.end` 结束，模型请求失败时以包含 `error` 的 `llm.error` 结束。 |
 | `/api/search` | `POST {"scope":"zhihu","query":"…","count":5}`，`scope` 可填 `zhihu` 或 `web`。站内最多 10 条，全网最多 20 条，默认 5 条。每账号每分钟 20 次。请求头带 `Cache-Control: no-cache` 可绕过缓存，且不并入进行中的相同查询。 |
@@ -255,7 +257,7 @@ npm.cmd run smoke
 | `/api/probe` | `POST {"conversationId":"…","resume":{"runId":"…"}}` 恢复最近一轮，`resume.runId` 取详情的 `resumableRunId`。恢复沿用原模型配置，无需填写 `message`、`canvasAction`、`modelId`、`reasoningLevel` 或 `mode`。两个标签同时提交时只有一个会获得执行租约。原运行仍在执行或状态已变化时返回 409。 |
 | `/api/probe` | `DELETE {"conversationId":"…","runId":"…"}` 停止 `run.start` 对应的请求。结束后会收到 `run.stopped`。 |
 | `/api/conversations` | `GET` 返回当前账号的历史清单和版本号。已保存首条消息的记录带 `atlas: {slot, question}`，分别是账号内的地点槽位和首条用户原文。 `GET ?id=…` 返回保存的结果、调用摘要和对话版本。最近一轮可恢复时带 `resumableRunId`。有录制时带 `hasReplay: true`，`GET ?id=…&replay=1` 按需读取录制。 |
-| `/api/conversations` | `GET ?id=…&preview=1` 返回 `{conversation:{revision,experiences,turnCount}}`，供地图地点读取画布预览。 |
+| `/api/conversations` | `GET ?id=…&preview=1` 返回 `{conversation:{revision,experiences,turnCount}}`，供地图地点读取画布预览；`GET ?id=…&status=1` 返回 `{conversation:{status,revision,activeRunId?}}` 供轻量状态同步。 |
 | `/api/conversations` | `PATCH {"id":"…","title":"…"}` 重命名，`DELETE {"id":"…"}` 删除探索及其录制，包括正在运行或初始化的对话。重复删除安全。提交确认前也可用创建请求的 `operationId` 取消创建。 |
 | `/api/shares` | 登录后 `GET` 返回 `{shares:[{token,title,createdAt}]}`，`GET ?conversationId=…` 返回该探索的 `{revision,snapshot:{title,experiences,turns}}` 供发布前预览。 |
 | `/api/shares` | 登录后 `POST {"conversationId":"…","revision":123}` 发布预览版本，返回 `{share:{token,title,createdAt}}`。版本变化返回 409。`DELETE {"token":"…"}` 撤销本人创建的链接，返回 `{ok:true}`。 |

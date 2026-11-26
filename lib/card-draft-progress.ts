@@ -12,8 +12,11 @@ type Token =
 const fields = new Set<string>([
   "sourceRef", "title", "nickname", "personLabel", "gender", "tags", "identity", "summary", "relevance", "sections",
 ] satisfies CardDraftField[]);
-const whitespace = /^[ \t\r\n]$/;
 const emptyPreview: ExperienceDraftPath[] = [];
+
+function isWhitespace(code: number) {
+  return code === 0x20 || code === 0x09 || code === 0x0D || code === 0x0A;
+}
 
 function isPreviewField([operation, index, field, person, personField, ...rest]: Path) {
   if (operation !== "groups" || typeof index !== "number" || index >= 12) return false;
@@ -42,10 +45,24 @@ export class CardDraftTracker {
   get preview() { return this.invalid && this.paths ? emptyPreview : this.paths; }
 
   append(chunk: string): CardDraftProgress {
-    for (const char of chunk) {
-      const code = char.length === 1 ? char.charCodeAt(0) : 0;
+    for (let i = 0; i < chunk.length; i++) {
+      const code = chunk.charCodeAt(i);
+      let char: string;
+      if (code >= 0xD800 && code <= 0xDBFF && i + 1 < chunk.length) {
+        const next = chunk.charCodeAt(i + 1);
+        if (next >= 0xDC00 && next <= 0xDFFF) {
+          char = chunk.slice(i, i + 2);
+          i += 1;
+          this.argumentChars++;
+          this.highSurrogate = false;
+          if (this.invalid || (this.token && this.readToken(this.token, char))) continue;
+          if (!this.invalid) this.readStructure(char);
+          continue;
+        }
+      }
       if (!this.highSurrogate || code < 0xDC00 || code > 0xDFFF) this.argumentChars++;
       this.highSurrogate = code >= 0xD800 && code <= 0xDBFF;
+      char = chunk[i];
       if (this.invalid || (this.token && this.readToken(this.token, char))) continue;
       if (!this.invalid) this.readStructure(char);
     }
@@ -79,7 +96,7 @@ export class CardDraftTracker {
 
   private readToken(token: Token, char: string) {
     if (token.kind === "scalar") {
-      if (!whitespace.test(char) && !",]}".includes(char)) {
+      if (!isWhitespace(char.charCodeAt(0)) && !",]}".includes(char)) {
         token.text += char;
         return true;
       }
@@ -118,7 +135,7 @@ export class CardDraftTracker {
   }
 
   private readStructure(char: string) {
-    if (whitespace.test(char)) return;
+    if (isWhitespace(char.charCodeAt(0))) return;
     const frame = this.stack.at(-1);
     if (!frame) {
       if (!this.ended && char === "{") this.beginValue(char, []);

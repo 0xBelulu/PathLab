@@ -1,18 +1,23 @@
 import type { UsageCounts, UsageDashboard, UsageRange } from "@/lib/account";
 import type { ModelCost, ModelUsage } from "@/lib/model-usage";
 import { beijingDayStart, dayMs } from "./daily-budget";
-import { environment, serverEnvironment } from "./environment";
+import { environment, serverEnvironment, type Database } from "./environment";
+
+export function recordModelUsageStatement(db: Database, owner: string, id: string, model: string, requestedAt: number,
+  usage?: ModelUsage, cost?: ModelCost) {
+  return db.prepare(`INSERT INTO model_usage_calls
+    (id, owner, requested_at, model, input_tokens, output_tokens, cached_tokens, uncached_tokens, cost_units)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
+    .bind(id, owner, requestedAt, model, usage?.input ?? null, usage?.output ?? null,
+      usage?.hit ?? null, usage?.miss ?? null, cost?.units ?? null);
+}
 
 export async function recordModelUsage(owner: string, id: string, model: string, requestedAt: number,
   usage?: ModelUsage, cost?: ModelCost) {
   const db = environment.getStore()?.DB;
   if (!db) return;
   try {
-    await db.prepare(`INSERT INTO model_usage_calls
-      (id, owner, requested_at, model, input_tokens, output_tokens, cached_tokens, uncached_tokens, cost_units)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
-      .bind(id, owner, requestedAt, model, usage?.input ?? null, usage?.output ?? null,
-        usage?.hit ?? null, usage?.miss ?? null, cost?.units ?? null).run();
+    await recordModelUsageStatement(db, owner, id, model, requestedAt, usage, cost).run();
   } catch {
     console.error("could not record model usage", id);
   }

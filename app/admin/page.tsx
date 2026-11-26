@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import type { AccountAction, ManagedAccount, UsageDashboard, UsageRange } from "@/lib/account";
+import type { AccountAction, ManagedAccount, ProbeDiagnostic, UsageDashboard, UsageRange } from "@/lib/account";
 import { api, ApiRequestError } from "@/lib/client/client-api";
 import { formatCost, formatTokens } from "@/lib/client/usage-stats";
 
@@ -25,7 +25,7 @@ export default function AdminPage() {
   const [session, setSession] = useState<"checking" | "guest" | "active">("checking");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<"accounts" | "usage">("accounts");
+  const [tab, setTab] = useState<"accounts" | "usage" | "diagnostics">("accounts");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -103,8 +103,11 @@ export default function AdminPage() {
           <nav className="admin-tabs" aria-label="后台导航">
             <button type="button" aria-pressed={tab === "accounts"} onClick={() => setTab("accounts")}>账号审核</button>
             <button type="button" aria-pressed={tab === "usage"} onClick={() => setTab("usage")}>用量统计</button>
+            <button type="button" aria-pressed={tab === "diagnostics"} onClick={() => setTab("diagnostics")}>断连日志</button>
           </nav>
-          {tab === "accounts" ? <AccountsPanel onSessionError={onSessionError} /> : <UsagePanel onSessionError={onSessionError} />}
+          {tab === "accounts" ? <AccountsPanel onSessionError={onSessionError} />
+            : tab === "usage" ? <UsagePanel onSessionError={onSessionError} />
+              : <DiagnosticsPanel onSessionError={onSessionError} />}
         </>}
       </main>
     </div>
@@ -269,6 +272,58 @@ function UsagePanel({ onSessionError }: PanelProps) {
           </table>
         </div>}
       </>}
+    </section>
+  );
+}
+
+const sourceLabels: Record<ProbeDiagnostic["source"], string> = { server: "服务端", client: "浏览器" };
+
+function DiagnosticsPanel({ onSessionError }: PanelProps) {
+  const [items, setItems] = useState<ProbeDiagnostic[]>();
+  const [error, setError] = useState("");
+  const [version, setVersion] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void api<{ diagnostics: ProbeDiagnostic[] }>("/api/admin/diagnostics", undefined, "GET", undefined, { signal: controller.signal })
+      .then(({ diagnostics }) => {
+        if (!controller.signal.aborted) setItems(diagnostics);
+      }, (cause: unknown) => {
+        if (!controller.signal.aborted && !onSessionError(cause)) setError(errorMessage(cause));
+      });
+    return () => controller.abort();
+  }, [onSessionError, version]);
+
+  return (
+    <section className="admin-panel" aria-labelledby="diagnostics-title">
+      <div className="admin-panel-heading">
+        <div>
+          <h2 id="diagnostics-title">断连日志</h2>
+          <p>最近 50 条运行失败或流中断记录（不含对话内容）</p>
+        </div>
+        <button className="secondary" type="button" onClick={() => { setError(""); setItems(undefined); setVersion((c) => c + 1); }}>刷新</button>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      {!items && !error && <p role="status">正在读取断连日志…</p>}
+      {items && (items.length === 0 ? <p className="admin-notice">暂无断连或运行异常记录。</p> : <div className="admin-table-wrap">
+        <table className="admin-table">
+          <thead><tr>
+            <th scope="col">时间</th><th scope="col">来源</th><th scope="col">账号</th><th scope="col">原因</th>
+            <th scope="col">耗时 / 静默</th><th scope="col">D1 / HTTP</th><th scope="col">标识</th>
+          </tr></thead>
+          <tbody>
+            {items.map((item) => <tr key={item.id}>
+              <td>{dateTime.format(item.createdAt)}</td>
+              <td><span className="admin-status">{sourceLabels[item.source]}</span></td>
+              <th scope="row">{item.accountName ? <><strong>{item.accountName}</strong><small>{item.username ?? item.owner}</small></> : (item.owner ?? "—")}</th>
+              <td><strong>{item.code}</strong>{item.message && <small>{item.message}</small>}</td>
+              <td>{item.elapsedMs !== null ? `${(item.elapsedMs / 1000).toFixed(1)}s` : "—"}{item.sinceLastMs !== null && <small>静默 {(item.sinceLastMs / 1000).toFixed(1)}s</small>}</td>
+              <td>{item.d1Queries !== null ? `${item.d1Queries} D1` : "—"}{item.httpStatus !== null && <small>HTTP {item.httpStatus}</small>}</td>
+              <td>{item.runId ? <small>run {item.runId.slice(0, 8)}</small> : "—"}{item.rayId && <small>ray {item.rayId}</small>}</td>
+            </tr>)}
+          </tbody>
+        </table>
+      </div>)}
     </section>
   );
 }

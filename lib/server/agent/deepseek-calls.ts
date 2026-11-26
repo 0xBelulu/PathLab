@@ -6,16 +6,21 @@ const unfinishedMarker = /^(?:(?:[|｜]\s*)+(?:D(?:S(?:M(?:L\s*)?)?)?)?)?$/;
 const leadingMarker = new RegExp(`^${marker}`);
 
 export function deepSeekVisibleLength(content: string) {
-  const start = opening.exec(content);
-  if (start) return content.slice(0, start.index).trimEnd().length;
+  const firstLt = content.indexOf("<");
+  if (firstLt < 0) return content.trimEnd().length;
+  const openLineStart = content.lastIndexOf("\n", firstLt) + 1;
+  const start = opening.exec(content.slice(openLineStart));
+  if (start) return content.slice(0, openLineStart + start.index).trimEnd().length;
   // Keep a possible opening tag and the whitespace before it until the next chunk.
-  const candidate = /(?:^|\n)[ \t]*<([^<]*)$/.exec(content);
+  const lastLt = content.lastIndexOf("<");
+  const candLineStart = content.lastIndexOf("\n", lastLt) + 1;
+  const candidate = /(?:^|\n)[ \t]*<([^<]*)$/.exec(content.slice(candLineStart));
   if (candidate) {
     const tail = candidate[1];
     const prefix = leadingMarker.exec(tail);
     if (unfinishedMarker.test(tail) || (prefix &&
       ["tool_calls>", "calls>"].some((tag) => tag.startsWith(tail.slice(prefix[0].length))))) {
-      return content.slice(0, candidate.index).trimEnd().length;
+      return content.slice(0, candLineStart + candidate.index).trimEnd().length;
     }
   }
   return content.trimEnd().length;

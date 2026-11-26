@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
-import type { ConversationDetail, ConversationPreview } from "@/lib/probe-events";
+import type { ConversationDetail, ConversationPreview, ConversationStatus } from "@/lib/probe-events";
 import { newExplorationTitle } from "@/lib/experiences";
 import { concreteSelection, configuredSelection, type ModelCatalog, type ModelSelection } from "@/lib/model-options";
 import { HistoryPanel } from "@/components/workbench/history-panel";
@@ -51,6 +51,7 @@ type Tutorial =
   | { step: "canvas"; turnId?: number; id?: string; page?: "read" | "map" }
   | { step: "map" | "done"; id: string };
 const progressRetryDelaysMs = [1_500, 3_000, 6_000, 10_000, 15_000];
+const runningPollDelaysMs = [2_500, 3_500, 5_000, 7_000];
 
 function replaceActiveConversation(id?: string) {
   const url = new URL(window.location.href);
@@ -120,6 +121,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const sending = useRef(false);
   const sendVersion = useRef(0);
   const localRun = useRef<{ controller: AbortController; conversationId?: string; runId?: string; stopRequested?: boolean } | null>(null);
+  const pendingAutoResume = useRef(false);
+  const autoResumedRunId = useRef<string | undefined>(undefined);
+  const lastFocusSyncAt = useRef(0);
   const debugRun = useRef<DebugSession | null>(null);
   const lastDebugMessage = useRef("");
   const follow = useRef(true);
@@ -317,17 +321,79 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     let ignore = false;
     let timer: ReturnType<typeof setTimeout>;
     let failures = 0;
+    let polls = 0;
 
     async function update() {
+      try {
+        const { conversation: status } = await accountApi<{ conversation: ConversationStatus }>(conversationPath(id) + "&status=1");
+        if (ignore || viewId.current !== id) return;
+        failures = 0;
+        if (status.status === "running") {
+          if (status.revision > viewRevision.current) {
+            const synced = await reconcile(id, true);
+            if (ignore || viewId.current !== id || synced.outcome === "stale") return;
+          }
+          const delayMs = runningPollDelaysMs[Math.min(polls++, runningPollDelaysMs.length - 1)];
+          timer = setTimeout(update, delayMs);
+          return;
+        }
+      } catch (error) {
+        if (ignore || viewId.current !== id) return;
+        if (error instanceof ApiRequestError && error.status === 404) {
+          setLoadError(error.message || "这条探索记录已删除。");
+          setRemoteRunning(false);
+          setStopping(false);
+          pendingAutoResume.current = false;
+          viewId.current = undefined;
+          dispatch({ type: "recover" });
+          replaceActiveConversation();
+          dispatch({ type: "event", id: nextTurn.current, event: { type: "run.error", error: {
+            code: "request_unconfirmed", message: "消息尚未确认送达，请重试。",
+          } } });
+          return;
+        }
+        if (error instanceof ApiRequestError && [401, 403].includes(error.status)) {
+          setLoadError(error.message || "登录状态已变化，请重新打开工作台。");
+          setRemoteRunning(false);
+          setStopping(false);
+          pendingAutoResume.current = false;
+          return;
+        }
+        const retryDelay = progressRetryDelaysMs[failures++];
+        if (retryDelay === undefined) {
+          setRemoteRunning(false);
+          setStopping(false);
+          pendingAutoResume.current = false;
+          setLoadError("同步进度失败，运行状态暂未确认。可以重新同步或删除对话。");
+        } else {
+          setLoadError("连接中断，正在找回已保存的进度…");
+          timer = setTimeout(update, retryDelay);
+        }
+        return;
+      }
+
       const result = await reconcile(id, true);
       if (ignore || viewId.current !== id || result.outcome === "stale") return;
       if (result.outcome === "applied") {
         failures = 0;
-        if (result.conversation.status === "running") timer = setTimeout(update, 2_500);
-        else {
+        if (result.conversation.status === "running") {
+          const delayMs = runningPollDelaysMs[Math.min(polls++, runningPollDelaysMs.length - 1)];
+          timer = setTimeout(update, delayMs);
+        } else {
           setRemoteRunning(false);
           setStopping(false);
           void refreshHistory();
+          const resumeId = result.conversation.resumableRunId;
+          if (pendingAutoResume.current && resumeId && autoResumedRunId.current !== resumeId && !quotaNotice && !sending.current) {
+            pendingAutoResume.current = false;
+            autoResumedRunId.current = resumeId;
+            setLoadError("正在自动恢复连接…");
+            void streamTurn(Math.max(1, result.conversation.turns.length), {
+              conversationId: id, resume: { runId: resumeId },
+            }, false);
+          } else {
+            pendingAutoResume.current = false;
+          }
         }
         return;
       }
@@ -335,6 +401,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
         setLoadError(result.error instanceof Error ? result.error.message : "这条探索记录已删除。");
         setRemoteRunning(false);
         setStopping(false);
+        pendingAutoResume.current = false;
         viewId.current = undefined;
         dispatch({ type: "recover" });
         replaceActiveConversation();
@@ -347,12 +414,14 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
         setLoadError(result.error instanceof Error ? result.error.message : "登录状态已变化，请重新打开工作台。");
         setRemoteRunning(false);
         setStopping(false);
+        pendingAutoResume.current = false;
         return;
       }
       const retryDelay = progressRetryDelaysMs[failures++];
       if (retryDelay === undefined) {
         setRemoteRunning(false);
         setStopping(false);
+        pendingAutoResume.current = false;
         setLoadError("同步进度失败，运行状态暂未确认。可以重新同步或删除对话。");
       } else {
         setLoadError("连接中断，正在找回已保存的进度…");
@@ -366,6 +435,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
 
   useEffect(() => {
     function refreshOnFocus() {
+      const now = Date.now();
+      if (now - lastFocusSyncAt.current < 15_000) return;
+      lastFocusSyncAt.current = now;
       void refreshHistory();
       const id = viewId.current;
       if (id && !sending.current && !remoteRunning) void reconcile(id);
@@ -552,6 +624,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
 
   function cancelCurrentRequests() {
     ++sendVersion.current;
+    pendingAutoResume.current = false;
     const request = localRun.current;
     localRun.current = null;
     request?.controller.abort();
@@ -596,7 +669,22 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
         }
         if (update.type === "run.error") setSidebarOpen(true);
         dispatch({ type: "event", id: turnId, event: update });
-      }, "/api/probe", accountId);
+      }, "/api/probe", accountId, undefined, (info) => {
+        if (request.stopRequested) return;
+        void fetch("/api/diagnostics", {
+          method: "POST",
+          keepalive: true,
+          credentials: "same-origin",
+          headers: {
+            "Content-Type": "application/json",
+            ...(accountId && { "X-PathLab-Account": accountId }),
+          },
+          body: JSON.stringify({
+            ...info,
+            conversationId: request.conversationId ?? payload.conversationId,
+          }),
+        }).catch(() => {});
+      });
     } catch (error) {
       if (localRun.current !== request) return;
       const message = error instanceof ProbeRequestError ? error.message : "读取调用结果失败，请检查连接。";
@@ -610,6 +698,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
         error.code === "operation_duplicate" || Boolean(resumeConflict));
       if (request.stopRequested && (started || !answering)) dispatch({ type: "event", id: turnId, event: { type: "run.stopped" } });
       if (recovering) {
+        pendingAutoResume.current = Boolean(!payload.resume && started && !quotaNotice && connected);
         viewId.current = target;
         replaceActiveConversation(target);
         dispatch({ type: "recover", conversationId: target });
@@ -686,6 +775,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       await accountApi("/api/probe", { conversationId, runId }, "DELETE");
       if (attempt !== detailRequest.current) return;
       if (request && localRun.current === request) {
+        pendingAutoResume.current = false;
         request.stopRequested = true;
         // Keep the stream open through its terminal frame and recording commit.
       } else if (viewId.current === conversationId) {

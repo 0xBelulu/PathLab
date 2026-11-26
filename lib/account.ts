@@ -31,3 +31,21 @@ export type UsageDashboard = {
   totals: UsageCounts & { activeAccounts: number };
   accounts: (UsageCounts & { id: string; username: string; name: string })[];
 };
+
+export type ProbeDiagnostic = {
+  id: string;
+  createdAt: number;
+  source: "server" | "client";
+  code: string;
+  message: string;
+  owner: string | null;
+  username: string | null;
+  accountName: string | null;
+  conversationId: string | null;
+  runId: string | null;
+  httpStatus: number | null;
+  elapsedMs: number | null;
+  sinceLastMs: number | null;
+  d1Queries: number | null;
+  rayId: string | null;
+};

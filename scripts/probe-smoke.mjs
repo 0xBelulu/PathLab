@@ -965,6 +965,9 @@ async function main() {
     assert.deepEqual(tool.input, { query: "校园二手 微信群" });
     const result = normal.find(({ type, id }) => type === "tool.finish" && id === tool.id);
     assert.equal(result?.output?.items?.[0]?.id, "fixture-zhihu-1");
+    const statusCheck = await (await request(origin, `/api/conversations?id=${normal[0].conversationId}&status=1`, cookie)).json();
+    assert.equal(statusCheck.conversation.status, "ready");
+    assert.ok(Number.isInteger(statusCheck.conversation.revision));
     console.log("PASS  工具成功；检查器的模型输入和响应与模拟端点一致");
 
     const continued = await readProbe(origin, cookie, {
@@ -1095,7 +1098,7 @@ async function main() {
     const expire = (id) => d1(dir, state, `UPDATE conversations SET lease_until = 1 WHERE id = '${id}'`);
     await verifyRecovery({ origin, cookie: await signIn(origin, recovery), calls, post, request, readEvents, readProbeStream, multi, restart, expire,
       shortenLease: (id) => d1(dir, state,
-        `UPDATE conversations SET lease_until = (CAST(strftime('%s','now') AS INTEGER) + 12) * 1000 WHERE id = '${id}'`),
+        `UPDATE conversations SET lease_until = (CAST(strftime('%s','now') AS INTEGER) + 22) * 1000 WHERE id = '${id}'`),
       leaseRemaining: async (id) => (await d1First(state,
         `SELECT lease_until FROM conversations WHERE id = '${id}'`))?.lease_until,
     });
@@ -1109,9 +1112,20 @@ async function main() {
     await checkAtlasGrowth(origin, deletionCookie);
     delete bindings.DAILY_MODEL_BUDGET_CNY;
     await restart();
-    await checkDailyQuota({ origin, cookie: await signIn(origin, { ...account, password: replacement }), dir, state, calls,
-      adminCookie: await signInAdmin(origin, bindings.ADMIN_ACCESS_KEY),
+    const quotaAdminCookie = await signInAdmin(origin, bindings.ADMIN_ACCESS_KEY);
+    const quotaCookie = await signIn(origin, { ...account, password: replacement });
+    await checkDailyQuota({ origin, cookie: quotaCookie, dir, state, calls,
+      adminCookie: quotaAdminCookie,
       conversationId: continued[0].conversationId });
+    assert.equal((await request(origin, "/api/admin/diagnostics", quotaCookie)).status, 401);
+    assert.equal((await post(origin, "/api/diagnostics", {
+      code: "stream_closed", message: "连接已中断", conversationId: continued[0].conversationId,
+      runId: "smoke-client-run", status: 200, elapsedMs: 1200, sinceLastReceivedMs: 300,
+    }, quotaCookie)).status, 200);
+    const { diagnostics } = await (await request(origin, "/api/admin/diagnostics", quotaAdminCookie)).json();
+    assert.ok(diagnostics.some(({ source, code, runId }) => source === "client" && code === "stream_closed" && runId === "smoke-client-run"));
+    assert.ok(diagnostics.some(({ source, code, d1Queries }) => source === "server" && code === "daily_quota_exhausted" && d1Queries > 0));
+    console.log("PASS  轻量状态同步接口与服务端/浏览器断连诊断持久化、后台鉴权查询");
   } finally {
     await stopApp(app);
     mock.closeAllConnections();

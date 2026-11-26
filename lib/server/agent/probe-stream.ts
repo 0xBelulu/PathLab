@@ -1,4 +1,5 @@
 import type { ProbeEvent } from "@/lib/probe-events";
+import { recordDiagnostic } from "../diagnostics";
 import { ApiError } from "../http";
 import type { llmSettings } from "../llm";
 import type { ConversationStore } from "./conversation-store";
@@ -6,14 +7,18 @@ import { summarize, type ActiveRun, type Conversation } from "./conversations";
 import type { recordProbe } from "./probe-recording";
 import { runProbe } from "./run";
 
-const textCheckpointMs = 1_000;
+const leaseVerifySkipMs = 10_000;
+const leaseHeartbeatMs = 15_000;
+const connectionHeartbeatMs = 10_000;
+const disconnectStopMs = 24_000;
 
 function leaseLost(error: unknown) {
   return error instanceof ApiError && error.code === "operation_interrupted";
 }
 
 export function createProbeStream({
-  store, conversation, run, settings, started, archive, recording, runId, order, stop, signal, requestSignal, streamDetails, live, waitUntil,
+  store, conversation, run, settings, started, archive, recording, runId, order,
+  stop, signal, requestSignal, streamDetails, live, waitUntil, baseD1Queries = 0, rayId,
 }: {
   store: ConversationStore;
   conversation: Conversation;
@@ -30,6 +35,8 @@ export function createProbeStream({
   streamDetails: boolean;
   live: Map<string, AbortController>;
   waitUntil?: (task: Promise<void>) => void;
+  baseD1Queries?: number;
+  rayId?: string;
 }) {
   const encoder = new TextEncoder();
   const keepalive = encoder.encode("\n");
@@ -37,6 +44,9 @@ export function createProbeStream({
   let lastSentAt: number | undefined;
   let closed = false;
   let terminalSent = false;
+  let disconnectTimedOut = false;
+  let disconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  let modelD1Queries = 0;
   function disconnect() {
     if (closed) return;
     closed = true;
@@ -44,6 +54,12 @@ export function createProbeStream({
     const now = performance.now();
     console.warn("probe browser stream disconnected", { runId, elapsedMs: Math.round(now - openedAt),
       ...(lastSentAt !== undefined && { sinceLastSentMs: Math.round(now - lastSentAt) }) });
+    // Avoid waiting for Cloudflare's 30s post-disconnect hard kill, which leaves a stale lock.
+    disconnectTimer ??= setTimeout(() => {
+      if (terminalSent || signal.aborted) return;
+      disconnectTimedOut = true;
+      stop.abort();
+    }, disconnectStopMs);
   }
   return new ReadableStream<Uint8Array>({
     start(controller) {
@@ -51,6 +67,7 @@ export function createProbeStream({
       const work = async () => {
         const startedAt = performance.now();
         const elapsed = () => (run.elapsedMs ?? 0) + Math.round(performance.now() - startedAt);
+        const totalD1Queries = () => baseD1Queries + store.queries + modelD1Queries;
         const write = (chunk: Uint8Array) => {
           if (closed || requestSignal.aborted) return;
           try {
@@ -66,8 +83,6 @@ export function createProbeStream({
         const send = (event: ProbeEvent) => write(capture(event));
         let saves = Promise.resolve();
         const pending: ProbeEvent[] = [];
-        let lastFlush = 0;
-        let lastTextId: string | undefined;
         const flush = () => {
           const saved = saves.then(async () => {
             const count = pending.length;
@@ -80,7 +95,6 @@ export function createProbeStream({
               throw new ApiError(503, "save_failed", "保存进度时遇到问题，请同步后继续本轮。");
             }
             for (const event of pending.splice(0, count)) send(event);
-            lastFlush = performance.now();
           });
           saves = saved.catch(() => {});
           return saved;
@@ -97,38 +111,43 @@ export function createProbeStream({
           } else {
             archive.events.push({ ...event });
           }
-          pending.push(event);
-          // Persist small text batches before publishing them to the browser.
-          if (!defer && (event.type !== "assistant.delta" || event.id !== lastTextId || performance.now() - lastFlush >= textCheckpointMs)) {
-            await flush();
+          if (event.type === "assistant.delta" && !defer) {
+            // Stream text to the browser immediately; resume discards unfinished assistant output anyway.
+            send(event);
+            return;
           }
-          if (event.type === "assistant.delta") lastTextId = event.id;
+          pending.push(event);
+          if (!defer) await flush();
         };
         let terminal: ProbeEvent;
         let checking = false;
-        // Poll D1 for cross-isolate stops and lease renewal, independently of the response heartbeat.
+        const verifyActive = () => Date.now() - store.lastVerifiedAt < leaseVerifySkipMs
+          ? Promise.resolve() : store.active(conversation.id);
+        // Poll D1 for cross-isolate stops and lease renewal, skipping redundant reads right after a save.
         const leaseHeartbeat = setInterval(() => {
-          if (checking) return;
+          if (checking || Date.now() - store.lastVerifiedAt < leaseVerifySkipMs) return;
           checking = true;
           void store.active(conversation.id, true).catch((error) => {
             // 只有确认停机（人工停止或租约失效）才中止；D1 瞬时错误跳过本次心跳。
             if (leaseLost(error)) stop.abort();
             else console.error("probe lease heartbeat failed", { runId }, error);
           }).finally(() => { checking = false; });
-        }, 5_000);
+        }, leaseHeartbeatMs);
         // Keep the browser connection alive even when the upstream has no output.
-        const connectionHeartbeat = setInterval(() => write(keepalive), 15_000);
+        const connectionHeartbeat = setInterval(() => write(keepalive), connectionHeartbeatMs);
         try {
           send(started);
           // The starting canvas was already saved by POST before opening the stream.
           send({ type: "experiences.update", experiences: conversation.experiences, conversation: summarize(conversation) });
           await runProbe(conversation, run, settings, emit, signal,
-            () => store.active(conversation.id), streamDetails ? send : undefined);
+            verifyActive, streamDetails ? send : undefined, (count) => { modelD1Queries += count; });
           signal.throwIfAborted();
           conversation.run = undefined;
           terminal = { type: "run.end", elapsedMs: elapsed() };
         } catch (error) {
-          if (signal.aborted || leaseLost(error)) {
+          if (disconnectTimedOut) {
+            terminal = { type: "run.error", error: { code: "run_interrupted", message: "连接已中断，已保存进度，可点击继续。" }, elapsedMs: elapsed() };
+          } else if (signal.aborted || leaseLost(error)) {
             terminal = { type: "run.stopped", elapsedMs: elapsed() };
           } else {
             const detail = error instanceof ApiError ? { code: error.code, message: error.message }
@@ -137,6 +156,7 @@ export function createProbeStream({
           }
         }
         clearInterval(leaseHeartbeat);
+        clearTimeout(disconnectTimer);
         try {
           await saves;
           archive.events.push(terminal);
@@ -160,9 +180,24 @@ export function createProbeStream({
           if (tape) await store.saveReplay(conversation.id, runId, order, tape).catch(() => {});
           write(chunk);
           terminalSent = true;
+          if (terminal.type === "run.error") {
+            await recordDiagnostic({
+              source: "server",
+              code: terminal.error.code,
+              message: terminal.error.message,
+              owner: conversation.session,
+              conversationId: conversation.id,
+              runId,
+              elapsedMs: elapsed(),
+              sinceLastMs: lastSentAt === undefined ? undefined : performance.now() - lastSentAt,
+              d1Queries: totalD1Queries(),
+              rayId,
+            });
+          }
         } finally {
           requestSignal.removeEventListener("abort", disconnect);
           clearInterval(connectionHeartbeat);
+          clearTimeout(disconnectTimer);
           live.delete(runId);
           if (!closed && !requestSignal.aborted) controller.close();
         }

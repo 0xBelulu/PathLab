@@ -118,9 +118,11 @@ export function POST(request: Request, waitUntil?: (task: Promise<void>) => void
     const recording = recordProbe({
       runId, startedAt: requestedAt, turnIndex: conversation.history.length - 1, message: archive.message,
     }, payload, operationId);
+    const baseD1Queries = isDeepSeekFlash(settings.model) ? 2 : 1; // requireSession + optional requireDailyBudget
     return ndjson(createProbeStream({
       store, conversation, run, settings, started, archive, recording, runId, order,
-      stop, signal, requestSignal: request.signal, streamDetails: payload.streamDetails === true, live, waitUntil,
+      stop, signal, requestSignal: request.signal, streamDetails: payload.streamDetails === true,
+      live, waitUntil, baseD1Queries, rayId: request.headers.get("cf-ray") ?? undefined,
     }));
   });
 }

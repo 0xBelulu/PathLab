@@ -70,7 +70,7 @@ export function recoveryResponse(input, index, toolCall, repeated) {
   } else if (last.role === "user" && last.content.startsWith("继续进程退出的探索")) {
     checkProtocol(input.messages);
     assert.ok(input.messages.some(({ content }) => content?.includes(crashed)));
-    assert.ok(input.messages.some(({ role, content }) => role === "assistant" && content.includes("未完成")));
+    assert.ok(input.messages.some(({ content }) => content?.includes("edit_experiences")));
     assert.ok(JSON.stringify(input.messages).includes("run_interrupted"));
     content = finished;
   } else return;
@@ -127,15 +127,15 @@ export async function verifyRecovery({ origin, cookie, calls, post, request, rea
     assert.equal(typeof held.releaseStream, "function");
     let current = await detail(fragment.conversationId);
     assert.equal(current.activeRunId, fragment.runId);
-    assert.ok(current.turns[0].events.some(({ type, text }) => type === "assistant.delta" && text.includes(fragment.event.text)),
-      "Every visible fragment must already be durable");
+    assert.ok(current.turns[0].events.some(({ type }) => type === "model.start"),
+      "In-flight model request metadata must be durable before completion");
     if (message === disconnected) {
       assert.equal(current.resumableRunId, undefined);
       assert.equal((await post(origin, "/api/probe", { conversationId: fragment.conversationId, resume: { runId: fragment.runId } }, cookie)).status, 409);
       await shortenLease(fragment.conversationId);
-      // 直接观察租约被延长，给一次 5 秒的心跳及 D1 查询留出时间。
+      // 直接观察租约被延长，给一次 15 秒的心跳及 D1 查询留出时间。
       let renewed = false;
-      for (let retry = 0; retry < 90 && !renewed; retry++) {
+      for (let retry = 0; retry < 200 && !renewed; retry++) {
         await delay(100);
         renewed = (await leaseRemaining(fragment.conversationId)) > Date.now() + 30_000;
       }

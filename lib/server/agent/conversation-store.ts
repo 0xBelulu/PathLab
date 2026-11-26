@@ -1,6 +1,7 @@
 import { newExplorationTitle } from "@/lib/experiences";
-import type { ConversationPreview, ConversationSummary, ProbeEvent } from "@/lib/probe-events";
+import type { ConversationPreview, ConversationStatus, ConversationSummary, ProbeEvent } from "@/lib/probe-events";
 import type { ProbeReplay } from "@/lib/probe-replay";
+import type { ResearchSource } from "@/lib/search-types";
 import type { Database, Statement } from "../environment";
 import { ApiError } from "../http";
 import { bodyChunks, deserializeConversation, readConversationState, serializeState, type Part, type Row } from "./conversation-codec";
@@ -9,7 +10,7 @@ import { assertIdle, conversationDetail, type ActiveRun, type Conversation } fro
 
 type ListedRow = Row & { atlas_slot: number | null; original_question: string | null };
 
-const leaseMs = 240_000;
+const leaseMs = 60_000;
 const columns = "id, title, updated_at, revision, active_run, lease_until, waiting";
 // 旧版导图/预演记录没有 experiences 状态段；列表直接过滤，打开时再给出明确报错。
 const currentFilter = `EXISTS (SELECT 1 FROM conversation_parts WHERE conversation_id = conversations.id
@@ -30,11 +31,15 @@ export class ConversationStore {
   private row?: Row;
   private parts = new Map<string, string>();
   private eventBodies = new WeakMap<ProbeEvent, string>();
+  private sourceBodies = new WeakMap<ResearchSource, string>();
   private lease?: string;
+  public queries = 0;
+  public lastVerifiedAt = 0;
 
   constructor(private db: Database, private owner: string) {}
 
   async list() {
+    this.queries += 1;
     const [account, records] = await this.db.batch([
       this.db.prepare("SELECT history_version FROM accounts WHERE id = ?").bind(this.owner),
       this.db.prepare(`SELECT ${columns}, atlas_slot,
@@ -58,6 +63,7 @@ export class ConversationStore {
 
   async load(id: unknown, includeReplayFlag = false): Promise<Conversation> {
     if (typeof id !== "string") throw new ApiError(404, "conversation_missing", "找不到这条探索记录。");
+    this.queries += 1;
     const [metadata, data] = await this.db.batch([
       this.db.prepare(`SELECT ${columns}${includeReplayFlag ? `,
         EXISTS (SELECT 1 FROM conversation_parts WHERE conversation_id = conversations.id
@@ -77,7 +83,8 @@ export class ConversationStore {
       this.parts.set(key, (this.parts.get(key) ?? "") + body);
     }
     return deserializeConversation(this.parts, id, this.owner, row,
-      (event, body) => this.eventBodies.set(event, body));
+      (event, body) => this.eventBodies.set(event, body),
+      (source, body) => this.sourceBodies.set(source, body));
   }
 
   async detail(id: unknown) {
@@ -89,6 +96,7 @@ export class ConversationStore {
   }
 
   async preview(id: string): Promise<ConversationPreview> {
+    this.queries += 1;
     const [metadata, state] = await this.db.batch([
       this.db.prepare(`SELECT revision, (SELECT COUNT(*) FROM conversation_parts
         WHERE conversation_id = conversations.id AND section = 'message' AND chunk = 0) AS turnCount
@@ -103,7 +111,22 @@ export class ConversationStore {
     return { ...row, experiences };
   }
 
+  async status(id: unknown): Promise<ConversationStatus> {
+    if (typeof id !== "string") throw new ApiError(404, "conversation_missing", "找不到这条探索记录。");
+    this.queries += 1;
+    const row = await this.db.prepare("SELECT revision, active_run, lease_until FROM conversations WHERE owner = ? AND id = ?")
+      .bind(this.owner, id).first<Pick<Row, "revision" | "active_run" | "lease_until">>();
+    if (!row) throw new ApiError(404, "conversation_missing", "找不到这条探索记录。");
+    const busy = Boolean(row.active_run && row.lease_until && row.lease_until > Date.now());
+    return {
+      status: busy ? "running" : "ready",
+      revision: row.revision,
+      ...(busy && row.active_run && { activeRunId: row.active_run }),
+    };
+  }
+
   async replay(id: string): Promise<ProbeReplay> {
+    this.queries += 1;
     const [metadata, data] = await this.db.batch([
       this.db.prepare("SELECT id FROM conversations WHERE owner = ? AND id = ?").bind(this.owner, id),
       this.db.prepare(`SELECT ordinal, section, body FROM conversation_parts
@@ -116,6 +139,7 @@ export class ConversationStore {
   }
 
   async saveReplay(id: string, runId: string, order: number, body: string) {
+    this.queries += 1;
     await this.db.batch([...bodyChunks(body)].map(({ offset, text }) => this.db.prepare(`
       INSERT INTO conversation_parts (conversation_id, section, ordinal, chunk, body)
       SELECT id, ?, ?, ?, ? FROM conversations WHERE owner = ? AND id = ?`)
@@ -144,8 +168,10 @@ export class ConversationStore {
     if (seed) statements.push(this.db.prepare(`INSERT INTO conversation_parts (conversation_id, section, ordinal, chunk, body)
       SELECT id, 'state', 0, 0, ? FROM conversations WHERE id = ? AND owner = ? AND active_run = ?`)
       .bind(seed, id, this.owner, lease));
+    this.queries += 1;
     const results = await this.db.batch(statements);
     if (!results.at(-1)?.meta.changes) {
+      this.queries += 1;
       const duplicate = await this.db.prepare("SELECT id FROM operations WHERE owner = ? AND id = ?")
         .bind(this.owner, operationId).first();
       throw duplicate ? new ApiError(409, "operation_duplicate", "这个请求已经提交，请查看探索记录。")
@@ -153,15 +179,22 @@ export class ConversationStore {
     }
     if (seed) this.parts.set("state:0", seed);
     this.lease = lease;
+    this.lastVerifiedAt = now;
     return lease;
   }
 
   async save(conversation: Conversation, finished: boolean) {
     if (!this.lease) throw new ApiError(409, "operation_interrupted", "操作已停止或超时。");
-    const { id, title, history, turns, run } = conversation;
+    const { id, title, history, turns, run, sources } = conversation;
     const next = new Map<string, string>();
     next.set("state:0", serializeState(conversation));
     if (run) next.set("run:0", JSON.stringify(run));
+    let sourceIndex = 0;
+    for (const [ref, source] of sources) {
+      const body = this.sourceBodies.get(source) ?? JSON.stringify([ref, source]);
+      this.sourceBodies.set(source, body);
+      next.set(`source:${sourceIndex++}`, body);
+    }
     history.forEach(({ message, events }, turnIndex) => {
       next.set(`message:${turnIndex}`, JSON.stringify(message));
       events.forEach((event, index) => {
@@ -200,9 +233,11 @@ export class ConversationStore {
     }
     changes.push(this.db.prepare(`UPDATE accounts SET history_version = history_version + 1 WHERE id = ? AND ${guard}`)
       .bind(this.owner, id, this.owner, token));
+    this.queries += 1;
     const [result] = await this.db.batch(changes);
     if (!result.meta.changes) throw new ApiError(409, "operation_interrupted", "操作已停止或超时。");
     this.parts = next;
+    this.lastVerifiedAt = now;
     conversation.revision++;
     conversation.updatedAt = now;
     conversation.busy = !finished;
@@ -212,14 +247,18 @@ export class ConversationStore {
     const now = Date.now();
     const lease = this.lease ?? null;
     const guard = "WHERE owner = ? AND id = ? AND active_run = ? AND lease_until > ?";
+    this.queries += 1;
     const row = await this.db.prepare(`SELECT lease_until FROM conversations ${guard}`)
       .bind(this.owner, id, lease, now).first<{ lease_until: number }>();
     if (!row) throw new ApiError(409, "operation_interrupted", "操作已停止或超时。");
+    this.lastVerifiedAt = now;
     if (renewLease && row.lease_until - now <= leaseMs / 2) {
       const renewedAt = Date.now();
+      this.queries += 1;
       const result = await this.db.prepare(`UPDATE conversations SET lease_until = MAX(lease_until, ?) ${guard}`)
         .bind(renewedAt + leaseMs, this.owner, id, lease, renewedAt).run();
       if (!result.meta.changes) throw new ApiError(409, "operation_interrupted", "操作已停止或超时。");
+      this.lastVerifiedAt = renewedAt;
     }
   }
 

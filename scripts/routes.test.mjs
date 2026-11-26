@@ -199,6 +199,7 @@ function conversationsRoute({ requireSession = async () => "acct" } = {}) {
     async list() { return [{ id: "c1", title: "研究一" }]; }
     async detail(id) { return { id, title: "详情" }; }
     async preview(id) { calls.push(["preview", id]); return { revision: 3, turnCount: 2 }; }
+    async status(id) { calls.push(["status", id]); return { status: "running", revision: 3, activeRunId: "r1" }; }
     async rename(id, title) { calls.push(["rename", id, title]); return { id, title }; }
     async delete(id) { calls.push(["delete", id]); }
   }
@@ -223,6 +224,10 @@ test("conversations route lists, details, renames and deletes through the store"
   assert.deepEqual(await preview.json(), { conversation: { revision: 3, turnCount: 2 } });
   assert.deepEqual(calls.at(-1), ["preview", "c2"]);
 
+  const status = await route.GET(new Request("http://localhost/api/conversations?id=c2&status=1"));
+  assert.deepEqual(await status.json(), { conversation: { status: "running", revision: 3, activeRunId: "r1" } });
+  assert.deepEqual(calls.at(-1), ["status", "c2"]);
+
   const renamed = await route.PATCH(jsonRequest({ id: "c1", title: "  新标题  " }));
   assert.deepEqual(await renamed.json(), { conversation: { id: "c1", title: "新标题" } });
   assert.deepEqual(calls.at(-1), ["rename", "c1", "新标题"]);
@@ -240,4 +245,40 @@ test("conversations route denies unauthenticated access", async () => {
   const response = await route.GET(new Request("http://localhost/api/conversations"));
   assert.equal(response.status, 401);
   assert.equal((await response.json()).error.code, "session_required");
+});
+
+// --- diagnostics route ---------------------------------------------------
+
+test("diagnostics route records client disconnect metadata and ignores empty errors gracefully", async () => {
+  const recorded = [];
+  const route = loadRoute("../lib/server/routes/diagnostics.ts", {
+    "../diagnostics": { recordDiagnostic: async (entry) => recorded.push(entry) },
+    "../http": http,
+    "../rate-limit": { limit: () => {} },
+    "../session": { requireSession: async () => "acct" },
+  });
+  assert.equal((await route.POST(jsonRequest({ message: "missing code" }))).status, 400);
+  const ok = await route.POST(jsonRequest({
+    code: "stream_closed",
+    message: "连接已中断",
+    conversationId: "c1",
+    runId: "r1",
+    status: 200,
+    elapsedMs: 1200,
+    sinceLastReceivedMs: 400,
+    rayId: "ray-1",
+  }));
+  assert.equal(ok.status, 200);
+  assert.deepEqual(recorded, [{
+    source: "client",
+    code: "stream_closed",
+    message: "连接已中断",
+    owner: "acct",
+    conversationId: "c1",
+    runId: "r1",
+    httpStatus: 200,
+    elapsedMs: 1200,
+    sinceLastMs: 400,
+    rayId: "ray-1",
+  }]);
 });

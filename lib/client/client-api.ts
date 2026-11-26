@@ -71,6 +71,16 @@ export function isRunTerminal(event: ProbeEvent) {
   return event.type === "run.end" || event.type === "run.error" || event.type === "run.stopped";
 }
 
+export type ProbeInterruptInfo = {
+  code: string;
+  message: string;
+  status?: number;
+  rayId?: string;
+  runId?: string;
+  elapsedMs: number;
+  sinceLastReceivedMs?: number;
+};
+
 export async function readProbe(
   body: object,
   signal: AbortSignal,
@@ -78,6 +88,7 @@ export async function readProbe(
   path = "/api/probe",
   accountId?: string,
   timeouts: { connect?: number; idle?: number; total?: number } = {},
+  onInterrupt?: (info: ProbeInterruptInfo) => void,
 ) {
   const startedAt = performance.now();
   let lastReceivedAt: number | undefined;
@@ -144,10 +155,14 @@ export async function readProbe(
   } catch (error) {
     if (!signal.aborted) {
       const now = performance.now();
-      console.warn("PathLab 探索流中断", { runId, status: response?.status, rayId: response?.headers.get("cf-ray") ?? undefined,
-        code: error instanceof ProbeRequestError ? error.code : error instanceof Error ? error.name : "stream_failed",
-        elapsedMs: Math.round(now - startedAt),
-        ...(lastReceivedAt !== undefined && { sinceLastReceivedMs: Math.round(now - lastReceivedAt) }) });
+      const code = error instanceof ProbeRequestError ? error.code : error instanceof Error ? error.name : "stream_failed";
+      const message = error instanceof Error ? error.message : "连接中断";
+      const rayId = response?.headers.get("cf-ray") ?? undefined;
+      const elapsedMs = Math.round(now - startedAt);
+      const sinceLastReceivedMs = lastReceivedAt === undefined ? undefined : Math.round(now - lastReceivedAt);
+      console.warn("PathLab 探索流中断", { runId, status: response?.status, rayId, code, elapsedMs,
+        ...(sinceLastReceivedMs !== undefined && { sinceLastReceivedMs }) });
+      onInterrupt?.({ code, message, status: response?.status, rayId, runId, elapsedMs, sinceLastReceivedMs });
     }
     throw error;
   } finally {

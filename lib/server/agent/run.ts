@@ -75,11 +75,12 @@ function measureContext(input: { messages: ModelMessage[]; tools?: unknown },
 
 export async function callModel(settings: ReturnType<typeof llmSettings>, messages: ModelMessage[],
   run: Pick<ActiveRun, "modelCalls" | "reasoning" | "userTextLength">, emit: Emit, signal: AbortSignal,
-  { owner, historyLength, retry, onStart, onComplete, publishStream }: {
+  { owner, historyLength, retry, onStart, onComplete, publishStream, onD1Queries }: {
     owner?: string; historyLength?: number; retry?: ModelStart; onStart?: (event: ModelStart) => Promise<void>;
     onComplete?: (id: string, message: AssistantMessage) => void; publishStream?: PublishModelStream;
+    onD1Queries?: (count: number) => void;
   } = {}) {
-  limit("llm:all", 120, 3600);
+  limit("llm:all", 1000, 3600);
   const { model, profile } = settings;
   const { reasoning } = run;
   const hideToolMarkup = profile.recoverCanvasCalls;
@@ -165,6 +166,7 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
     await finishModel();
     return { id, message };
   } finally {
+    if (exchange.d1Queries) onD1Queries?.(exchange.d1Queries);
     live?.flush();
   }
 }
@@ -254,7 +256,8 @@ async function runToolBatch(calls: ToolCall[], batch: NonNullable<ActiveRun["too
 }
 
 export async function runProbe(conversation: Conversation, run: ActiveRun, settings: ReturnType<typeof llmSettings>,
-  emit: Emit, signal: AbortSignal, active: () => Promise<void>, publishStream?: PublishModelStream): Promise<void> {
+  emit: Emit, signal: AbortSignal, active: () => Promise<void>, publishStream?: PublishModelStream,
+  onD1Queries?: (count: number) => void): Promise<void> {
   const previous = settings.profile.previousMessages(conversationHistory(conversation).flatMap((turn) => {
     // Tool exchanges and reasoning stay with the model that produced them.
     const origin = turn.modelId;
@@ -300,7 +303,7 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
     if (!retry) run.modelCalls += 1;
     try {
       await callModel(settings, messages, run, emit, signal, {
-        owner: conversation.session, historyLength: previous.length, retry, publishStream,
+        owner: conversation.session, historyLength: previous.length, retry, publishStream, onD1Queries,
         onStart: async (event) => {
           run.pendingModelId = event.id;
           await emit(event);

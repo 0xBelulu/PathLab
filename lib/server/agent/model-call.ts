@@ -1,14 +1,15 @@
 import { isDeepSeekFlash, readModelUsage } from "@/lib/model-usage";
-import { holdModelBudget, settleModelBudget } from "../daily-budget";
+import { holdModelBudget, settleModelBudget, settleModelBudgetStatement } from "../daily-budget";
+import { environment } from "../environment";
 import { ApiError, asRecord } from "../http";
 import { isEventStream, readChatStream, type ChatStreamDelta } from "../llm-stream";
 import { invalidUpstream, upstreamDetail, upstreamStatus } from "../upstream";
-import { recordModelUsage } from "../usage";
+import { recordModelUsage, recordModelUsageStatement } from "../usage";
 import { flashModelCost, modelUsageTime } from "./model-cost";
 
 export type ModelSettings = { key: string; model: string; endpoint: URL; profile: { modelTimeoutMs: number } };
 
-export type ModelExchange = { output?: unknown; httpStatus?: number; finishReason?: string; requestedAt?: number };
+export type ModelExchange = { output?: unknown; httpStatus?: number; finishReason?: string; requestedAt?: number; d1Queries?: number };
 
 export type ModelRequestMessages = { timeout: string; streamTimeout: string; unreachable: string };
 
@@ -35,7 +36,12 @@ export async function requestModel(settings: ModelSettings, input: Record<string
   callerSignal?.throwIfAborted();
   const requestedAt = Date.now();
   const hold = billing && isDeepSeekFlash(settings.model);
-  if (hold) await holdModelBudget(billing.id, requestedAt);
+  let held = false;
+  if (hold) {
+    exchange.d1Queries = (exchange.d1Queries ?? 0) + 1;
+    await holdModelBudget(billing.id, requestedAt);
+    held = true;
+  }
   const messages = { ...defaultMessages, ...options.messages };
   const timeout = new AbortController();
   const deadline = callerSignal ? AbortSignal.any([callerSignal, timeout.signal]) : timeout.signal;
@@ -101,16 +107,34 @@ export async function requestModel(settings: ModelSettings, input: Record<string
     throw new ApiError(502, "upstream_unreachable", messages.unreachable);
   } finally {
     clearTimeout(timer);
-    if (billing) {
+    if (billing && (held || exchange.requestedAt !== undefined)) {
       const usage = readModelUsage(exchange.output);
       const { model } = settings;
       const cost = flashModelCost(model, modelUsageTime(exchange.output, requestedAt), usage);
-      // Budget settlement and the account dashboard are independent of account deletion.
-      await Promise.all([
-        hold && settleModelBudget(billing.id, exchange.requestedAt === undefined ? 0 : cost?.units)
-          .catch((error) => console.error("model budget settlement failed", billing.id, error)),
-        exchange.requestedAt !== undefined && recordModelUsage(billing.owner, billing.id, model, requestedAt, usage, cost),
-      ]);
+      const settledUnits = exchange.requestedAt === undefined ? 0 : cost?.units;
+      const db = environment.getStore()?.DB;
+      const settle = held ? settleModelBudgetStatement(billing.id, settledUnits) : undefined;
+      const record = exchange.requestedAt !== undefined && db
+        ? recordModelUsageStatement(db, billing.owner, billing.id, model, requestedAt, usage, cost) : undefined;
+      if (settle && record && db) {
+        exchange.d1Queries = (exchange.d1Queries ?? 0) + 1;
+        await db.batch([settle, record]).catch(async () => {
+          // 合并批次偶发失败时各自退回单独重试，确保预算释放和统计独立。
+          exchange.d1Queries = (exchange.d1Queries ?? 0) + 2;
+          await Promise.all([
+            settleModelBudget(billing.id, settledUnits)
+              .catch((error) => console.error("model budget settlement failed", billing.id, error)),
+            recordModelUsage(billing.owner, billing.id, model, requestedAt, usage, cost),
+          ]);
+        });
+      } else {
+        if (settle || record) exchange.d1Queries = (exchange.d1Queries ?? 0) + 1;
+        await Promise.all([
+          held && settleModelBudget(billing.id, settledUnits)
+            .catch((error) => console.error("model budget settlement failed", billing.id, error)),
+          exchange.requestedAt !== undefined && recordModelUsage(billing.owner, billing.id, model, requestedAt, usage, cost),
+        ]);
+      }
     }
   }
 }

@@ -1,6 +1,7 @@
 import type { AccountDecision, ManagedAccount } from "@/lib/account";
 import { adminSessionHeader, createAdminSession, requireAdmin } from "../admin-session";
 import { limitAuth } from "../auth-rate-limit";
+import { recentDiagnostics } from "../diagnostics";
 import { serverEnvironment } from "../environment";
 import { ApiError, guard, json, readJson } from "../http";
 import { usageDashboard } from "../usage";
@@ -87,5 +88,12 @@ export function usage(request: Request) {
       throw new ApiError(400, "invalid_usage_range", "请选择有效的统计时间范围。");
     }
     return json(await usageDashboard(range));
+  });
+}
+
+export function diagnostics(request: Request) {
+  return guard(async () => {
+    requireAdmin(request);
+    return json({ diagnostics: await recentDiagnostics(50) });
   });
 }

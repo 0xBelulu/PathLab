@@ -81,3 +81,9 @@ export type ConversationPreview = {
   experiences?: ExperienceCollection;
   turnCount: number;
 };
+
+export type ConversationStatus = {
+  status: "ready" | "running";
+  revision: number;
+  activeRunId?: string;
+};

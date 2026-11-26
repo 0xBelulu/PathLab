@@ -5,18 +5,22 @@ import { api } from "@/lib/client/client-api";
 export function useDailyQuota(accountId: string, connected: boolean) {
   const [quota, setQuota] = useState<DailyQuota>();
   const request = useRef<AbortController | null>(null);
+  const lastFetchedAt = useRef(0);
   const refreshQuota = useCallback(() => {
     if (!connected) return;
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
+    lastFetchedAt.current = Date.now();
     void api<DailyQuota>("/api/quota", undefined, "GET", accountId, { signal: controller.signal }).then((data) => {
       if (!controller.signal.aborted) setQuota(data);
     }).catch(() => {});
   }, [accountId, connected]);
 
   useEffect(() => {
-    const refreshVisible = () => { if (document.visibilityState === "visible") refreshQuota(); };
+    const refreshVisible = () => {
+      if (document.visibilityState === "visible" && Date.now() - lastFetchedAt.current >= 15_000) refreshQuota();
+    };
     refreshQuota();
     const interval = window.setInterval(refreshVisible, 30_000);
     document.addEventListener("visibilitychange", refreshVisible);

@@ -14,6 +14,7 @@ export function GET(request: Request) {
     const id = params.get("id");
     if (id !== null && params.get("replay") === "1") return json(await history.replay(id));
     if (id !== null && params.get("preview") === "1") return json({ conversation: await history.preview(id) });
+    if (id !== null && params.get("status") === "1") return json({ conversation: await history.status(id) });
     return id === null ? json(await history.list()) : json({ conversation: await history.detail(id) });
   });
 }
