@@ -58,7 +58,7 @@ export default function JourneyWork({ question }: { question: string }) {
           <div className={styles.track} aria-hidden="true"><span /></div>
           {/* Local artwork ships with the statically exported landing page. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/pathlab/motion/kanshan-working.webp" alt="小山拿着放大镜和线索纸" className={styles.mascot} width={680} height={680} />
+          <img src="/pathlab/motion/kanshan-working.webp" alt="小山拿着放大镜和线索纸" className={styles.mascot} width={680} height={680} loading="lazy" decoding="async" />
           <p className={styles.characterLabel}>
             <span className={styles.pulseDot} aria-hidden="true" />
             <span>小山在工作</span>

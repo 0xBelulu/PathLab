@@ -144,12 +144,18 @@
   }
   :global([data-pathlab][data-scroll-motion="on"]) .people {
     opacity: calc(1 - var(--people-fade));
+    will-change: opacity;
   }
   :global([data-pathlab][data-scroll-motion="on"]) .person {
     translate: calc(var(--dx) * var(--walk-t)) calc(var(--dy) * var(--walk-t));
   }
+  /* 人物与纸张每帧只改合成属性，提升图层后无需重新栅格化透明大图和纸纹。 */
+  :global([data-pathlab][data-scroll-motion="on"]) :is(.person, .paper) {
+    will-change: transform;
+  }
   :global([data-pathlab][data-scroll-motion="on"]) .terrain {
     opacity: calc(1 - var(--people-fade) * .54);
+    will-change: opacity;
   }
   :global([data-pathlab][data-scroll-motion="on"]) .paperField {
     position: absolute;

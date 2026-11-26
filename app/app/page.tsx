@@ -1,5 +1,15 @@
 "use client";
 
+// 工作台相关样式只在 /app 加载，首页不再背上这 ~150KB。
+import "@/app/styles/entry.css";
+import "@/app/styles/workbench.css";
+import "@/app/styles/atlas.css";
+import "@/app/styles/atlas-motion.css";
+import "@/app/styles/canvas.css";
+import "@/app/styles/experiences.css";
+import "@/app/styles/shares.css";
+import "@/app/styles/kanshan.css";
+import "@/app/styles/motion.css";
 import { useEffect, useRef, useState } from "react";
 import type { SessionView } from "@/lib/account";
 import { AccessForm, type Login } from "@/components/auth/auth";

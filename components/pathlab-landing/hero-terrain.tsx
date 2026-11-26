@@ -157,6 +157,8 @@ export default function HeroTerrain({ className, canvasClassName }: { className?
       observer = new IntersectionObserver((entries) => {
         const entry = entries[entries.length - 1];
         onScreen = entry?.isIntersecting ?? true;
+        // 离开视口时暂停无限脉冲动画，避免合成器在页首之外持续出帧。
+        map.toggleAttribute('data-offscreen', !onScreen);
         if (onScreen) play();
         else pause();
       }, { rootMargin: '120px' });

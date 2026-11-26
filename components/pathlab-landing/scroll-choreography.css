@@ -8,5 +8,6 @@
   [data-pathlab][data-scroll-motion="on"] [data-pl-stage="closing"] [data-pl-layer="postcard"] {
     translate: calc(var(--pl-arrival) * 15px) calc(var(--pl-arrival) * 33px);
     rotate: calc(var(--pl-arrival) * -3deg);
+    will-change: transform;
   }
 }

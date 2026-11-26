@@ -209,6 +209,7 @@
   0% { opacity: .65; transform: scale(.7); }
   70%, 100% { opacity: 0; transform: scale(1.95); }
 }
+.map[data-offscreen] .markerPulse::after { animation-play-state: paused; }
 .pinLabel {
   padding: 3px 8px;
   border: 1px solid rgb(138 150 115 / .38);

@@ -52,8 +52,14 @@ export default function LandingHeader({
   }, []);
 
   useEffect(() => {
-    const updateScroll = () => setScrolled(window.scrollY > 36);
-    updateScroll();
+    let current = window.scrollY > 36;
+    setScrolled(current);
+    const updateScroll = () => {
+      const next = window.scrollY > 36;
+      if (next === current) return;
+      current = next;
+      setScrolled(next);
+    };
     window.addEventListener('scroll', updateScroll, { passive: true });
 
     const targets = Object.keys(sectionToNav)

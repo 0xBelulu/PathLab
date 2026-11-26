@@ -295,12 +295,15 @@
     padding: 0;
     pointer-events: none;
   }
+  /* 整屏交替的四层只做透明度切换，提前分层，避免每帧把整屏内容重新画进透明缓冲。 */
+  :global([data-pathlab][data-scroll-motion="on"]) .visual { will-change: opacity; }
   :global([data-pathlab][data-scroll-motion="on"]) .askVisual { z-index: 5; opacity: calc(1 - var(--send)); }
   :global([data-pathlab][data-scroll-motion="on"]) .workVisual {
     z-index: 4;
     opacity: calc(var(--work-in) * (1 - var(--work-out)));
     translate: 0 calc(-13px * var(--work-out));
     scale: calc(1 - .016 * var(--work-out));
+    will-change: opacity, transform;
   }
   :global([data-pathlab][data-scroll-motion="on"]) .canvasVisual {
     z-index: 3;
@@ -334,6 +337,8 @@
     rotate: calc(var(--tilt) * (1 - var(--gather)));
     scale: calc(1 - var(--discard) * .05);
     opacity: calc(1 - var(--discard));
+    /* 纸张每帧位移/缩放/旋转，合成层避免反复栅格化纸纹背景。 */
+    will-change: transform;
   }
   :global([data-pathlab][data-scroll-motion="on"]) .notes li:nth-child(even) { --slot-x: 53%; }
   :global([data-pathlab][data-scroll-motion="on"]) .notes li:nth-child(n+3) { --slot-y: var(--row-step); }
@@ -364,6 +369,7 @@
     margin: 0;
     opacity: calc(var(--envelope-in) * (1 - var(--send)));
     translate: 0 calc((1 - var(--envelope-in)) * 12px - var(--send) * 12px);
+    will-change: transform;
   }
   :global([data-pathlab][data-scroll-motion="on"]) .draft { display: none; }
   :global([data-pathlab][data-scroll-motion="on"]) .placeholder { display: block; opacity: calc(1 - clamp(0, calc(var(--insert) * 2), 1)); }
@@ -372,7 +378,8 @@
     transform: scale(calc(1 - var(--canvas-close) * .54));
     transform-origin: center center;
     translate: 0 calc(14px * (1 - var(--canvas-in)));
+    will-change: transform;
   }
-  :global([data-pathlab][data-scroll-motion="on"]) .mapFrame { scale: calc(.975 + var(--map-in) * .025); }
+  :global([data-pathlab][data-scroll-motion="on"]) .mapFrame { scale: calc(.975 + var(--map-in) * .025); will-change: transform; }
   :global([data-pathlab][data-scroll-motion="on"]) .primaryPin { opacity: var(--pin-in); }
 }

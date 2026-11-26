@@ -249,6 +249,7 @@
     translate: 0 calc(var(--cards-out) * -18px);
     scale: calc(1 - var(--cards-out) * .04);
     pointer-events: auto;
+    will-change: transform;
   }
 
   :global([data-pathlab][data-scroll-motion="on"]) .puzzledStage {
@@ -256,6 +257,7 @@
     translate: 0 calc((1 - var(--face-eased)) * 22px);
     scale: calc(.93 + .07 * var(--face-eased));
     pointer-events: none;
+    will-change: transform;
   }
 }
 

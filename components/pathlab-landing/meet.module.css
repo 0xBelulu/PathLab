@@ -89,9 +89,11 @@
   }
   :global([data-pathlab][data-scroll-motion="on"]) .mascot {
     translate: calc((1 - var(--approach)) * clamp(-220px, -17vw, -150px)) 0;
+    will-change: transform;
   }
   :global([data-pathlab][data-scroll-motion="on"]) .mapActor {
     translate: calc((1 - var(--approach)) * clamp(55px, 6.1vw, 96px)) 0;
+    will-change: transform;
   }
   :global([data-pathlab][data-scroll-motion="on"]) :is(.mapName, .mascotName) {
     display: block;

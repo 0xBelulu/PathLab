@@ -50,12 +50,13 @@
   inset: 0 0 auto;
   z-index: 40;
   border-bottom: 1px solid transparent;
-  transition: background-color 260ms var(--pl-lift-ease), border-color 260ms var(--pl-lift-ease), backdrop-filter 260ms var(--pl-lift-ease);
+  transition: background-color 260ms var(--pl-lift-ease), border-color 260ms var(--pl-lift-ease);
 }
+/* 固定在视口上的全宽 backdrop-filter 会让 GPU 在滚动时逐帧重算整条模糊；
+   纸张底色本来足够均匀，改用接近不透明的底色即可保持观感。 */
 .header[data-scrolled="true"] {
-  background: rgb(243 237 224 / .88);
+  background: rgb(243 237 224 / .94);
   border-bottom-color: rgb(211 201 180 / .88);
-  backdrop-filter: blur(12px) saturate(115%);
 }
 .headerInner {
   width: min(100%, 1400px);

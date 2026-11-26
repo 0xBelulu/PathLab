@@ -92,6 +92,14 @@
   :global([data-pathlab][data-atlas-scroll="on"]) .scene .opening { animation-name: opening-exit; }
   :global([data-pathlab][data-atlas-scroll="on"]) .scene .mapGroup { animation-name: atlas-move; }
   :global([data-pathlab][data-atlas-scroll="on"]) .scene .mapCanvas { animation-name: atlas-scale; }
+  /* 地图由主线程逐帧改写动画延迟，提升为合成层后只移动纹理，不再每帧重画整幅地形。 */
+  :global([data-pathlab][data-atlas-scroll="on"]) .scene :is(.mapGroup, .mapCanvas) {
+    will-change: transform;
+  }
+  /* 首屏退场时这三块文字也在逐帧淡出/位移，合成层避免反复重画文字。 */
+  :global([data-pathlab][data-atlas-scroll="on"]) .scene :is(.opening, .mapCaption, .copyText) {
+    will-change: opacity, transform;
+  }
   :global([data-pathlab][data-atlas-scroll="on"]) .scene .mapCaption {
     width: 82%;
     margin-inline: auto;

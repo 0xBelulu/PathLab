@@ -52,7 +52,11 @@ function homeHarness(request) {
   let WorkbenchPage;
   try {
     Module._load = function (id, parent, ...args) {
-      if (parent?.filename === page && Object.hasOwn(dependencies, id)) return dependencies[id];
+      if (parent?.filename === page) {
+        // 页面按路由引入的全局样式在 node 测试里没有意义，直接跳过。
+        if (id.endsWith(".css")) return {};
+        if (Object.hasOwn(dependencies, id)) return dependencies[id];
+      }
       return originalLoad.call(this, id, parent, ...args);
     };
     const loaded = new Module(page);

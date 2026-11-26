@@ -49,7 +49,7 @@ function StoryPortrait({ avatar, className }: { avatar: string; className: strin
   }
   return (
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={avatar} alt="" className={className} width={44} height={44} aria-hidden="true" />
+    <img src={avatar} alt="" className={className} width={44} height={44} loading="lazy" decoding="async" aria-hidden="true" />
   );
 }
 
