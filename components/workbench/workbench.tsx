@@ -17,6 +17,7 @@ import { AgentStatus } from "@/components/agent/trace-inspector";
 import { ExperienceGallery } from "@/components/experiences/experience-gallery";
 import { ExplorationAtlas } from "@/components/atlas/exploration-atlas";
 import { WorkspaceTabs } from "@/components/workbench/workspace-tabs";
+import { CanvasShareDialog, CanvasShareManager } from "@/components/shares/share-dialog";
 import { useReplay, type SidebarView } from "@/hooks/use-replay";
 import { useHistorySync } from "@/hooks/use-history-sync";
 import {
@@ -78,6 +79,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const browserSelection = useRef<ModelSelection | undefined>(selection);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyClosing, setHistoryClosing] = useState(false);
+  const [sharePanel, setSharePanel] = useState<{ type: "manage" } | { type: "publish"; id: string }>();
   const [section, setSection] = useState<"start" | "map" | "canvas">("start");
   const [canvasView, setCanvasView] = useState<"overview" | "group" | "detail">("overview");
   const [tutorial, setTutorial] = useState<Tutorial>();
@@ -424,7 +426,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     const saved = pendingModel(conversation.id) ?? conversation.modelSelection ?? browserSelection.current;
     setSelection(saved && concreteSelection(saved, modelCatalog.models));
     setStopping(false);
-    setSidebarOpen(true);
+    setSidebarOpen(conversation.status === "running" || !window.matchMedia("(max-width: 850px)").matches);
     setCanvasDraft("");
     setAnswerError("");
     setActiveInteraction(undefined);
@@ -976,6 +978,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   }
 
   const replay = playback.player;
+  const shareableCanvasId = section === "canvas" && !readOnly && !debugConversation ? liveChat.conversationId : undefined;
   return (
     <div className={inResearch ? "workbench canvas-workbench experience-workbench" : "workbench"} onKeyDown={(event) => {
       if (event.key !== "Escape") return;
@@ -994,6 +997,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
             startRef={startNav}
             guideMap={Boolean(tutorialMapId && !pending && canvasStepPage === "map")}
             onSelect={(next) => { if (next === "start") showStart(); else showTutorialMap(); }}
+            onManageShares={() => setSharePanel({ type: "manage" })}
             onTutorial={() => beginTutorial()} />
         </div>
         <div className="top-actions">
@@ -1017,6 +1021,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
         {atlasOpen && <ExplorationAtlas items={historyItems} accountId={accountId} headingRef={atlasHeading} loading={historyLoading}
           opening={opening} error={atlasError || historyError} offline={!connected}
           onLoadDetail={downloadPreview} onRename={renameConversation} onDelete={deleteConversation}
+          onShare={(id) => setSharePanel({ type: "publish", id })}
           manageRef={manageRecords} managing={historyOpen} onManage={() => {
             setAtlasError("");
             setHistoryClosing(false);
@@ -1058,6 +1063,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               interactionError={playback.view ? "" : answerError} submitting={playback.view ? Boolean(playback.view.answer) : answerSubmitting}
               questionDraft={questionDraftFor} onQuestionDraft={updateQuestionDraft}
               onViewChange={setCanvasView}
+              overviewAction={shareableCanvasId && <button type="button" className="canvas-share-button"
+                aria-haspopup="dialog" disabled={!connected || opening} title={!connected ? "联网后可分享画布" : undefined}
+                onClick={() => setSharePanel({ type: "publish", id: shareableCanvasId })}>
+                <Icon name="link" size={15} /><span>分享画布</span>
+              </button>}
               onSubmit={submitCanvasAction} />
             {(liveChat.hasReplay || playback.view) && <ReplayControls
               session={playback.view && replay ? { player: replay, status: playback.view.status } : undefined}
@@ -1217,6 +1227,10 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
           closing={historyClosing} onClose={closeHistory} onClosed={finishHistoryClose} onOpen={(id) => { void openConversation(id, "atlas"); }}
           onRename={renameConversation} onDelete={deleteConversation} />}
       </div>
+      {sharePanel?.type === "publish" && <CanvasShareDialog key={sharePanel.id}
+        accountId={accountId} conversationId={sharePanel.id} onClose={() => setSharePanel(undefined)} />}
+      {sharePanel?.type === "manage" && <CanvasShareManager accountId={accountId}
+        connected={connected} onClose={() => setSharePanel(undefined)} />}
       {debugMode && !atlasOpen && <DebugPanel slow={motionSlow} onSlow={() => setMotionSlow((slow) => !slow)} onRestart={restartDebug} />}
     </div>
   );

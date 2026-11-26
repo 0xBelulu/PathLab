@@ -7,6 +7,7 @@ import "./styles/atlas.css";
 import "./styles/atlas-motion.css";
 import "./styles/canvas.css";
 import "./styles/experiences.css";
+import "./styles/shares.css";
 import "./styles/kanshan.css";
 import "./styles/motion.css";
 import "./styles/admin.css";

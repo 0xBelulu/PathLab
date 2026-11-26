@@ -1,0 +1,85 @@
+import type { CanvasShare, CanvasSharePreview, PublishedCanvas, SharedCanvasContent } from "@/lib/canvas-shares";
+import { newExplorationTitle } from "@/lib/experiences";
+import { bodyChunks, readConversationState, type Part } from "./agent/conversation-codec";
+import type { Database } from "./environment";
+import { ApiError } from "./http";
+
+type ShareRow = { token: string; title: string; created_at: number };
+const shareFields = "token, title, created_at";
+
+function shareSummary({ token, title, created_at }: ShareRow): CanvasShare {
+  return { token, title, createdAt: created_at };
+}
+
+function joinParts(results: unknown[]) {
+  return (results as Pick<Part, "body">[]).map(({ body }) => body).join("");
+}
+
+export async function previewCanvasShare(db: Database, owner: string, id: string): Promise<CanvasSharePreview> {
+  const [metadata, state] = await db.batch([
+    db.prepare("SELECT title, revision, atlas_slot FROM conversations WHERE owner = ? AND id = ?").bind(owner, id),
+    db.prepare(`SELECT body FROM conversation_parts
+      WHERE conversation_id = (SELECT id FROM conversations WHERE owner = ? AND id = ?)
+        AND section = 'state' AND ordinal = 0 ORDER BY chunk`).bind(owner, id),
+  ]);
+  const row = metadata.results[0] as { title: string; revision: number; atlas_slot: number | null } | undefined;
+  if (!row) throw new ApiError(404, "conversation_missing", "找不到这条探索记录。");
+  const saved = readConversationState(joinParts(state.results));
+  if (row.atlas_slot === null) throw new ApiError(409, "canvas_unsaved", "画布正在保存，请稍后重试。");
+  const { query, revision, groups, items, questions, experiments, thoughts, continuations, order } = saved.experiences;
+  const experiences: SharedCanvasContent = {
+    query, revision, groups, items, questions, experiments, thoughts, order,
+    continuations: continuations?.map(({ id, version, invitation, response }) => ({ id, version, invitation, response })),
+  };
+  return { revision: row.revision, snapshot: { title: row.title || newExplorationTitle, experiences } };
+}
+
+export async function createCanvasShare(db: Database, owner: string, id: string, revision: number) {
+  const changed = new ApiError(409, "canvas_changed", "画布已有更新，请重新预览后生成链接。");
+  const preview = await previewCanvasShare(db, owner, id);
+  if (preview.revision !== revision) throw changed;
+  const token = crypto.randomUUID();
+  const { title, experiences } = preview.snapshot;
+  const parts = bodyChunks(JSON.stringify(experiences));
+  const results = await db.batch([
+    db.prepare(`INSERT INTO canvas_shares (token, conversation_id, revision, title, created_at)
+      SELECT ?, id, revision, ?, ? FROM conversations WHERE id = ? AND owner = ? AND revision = ?
+      ON CONFLICT (conversation_id, revision) DO NOTHING`)
+      .bind(token, title, Date.now(), id, owner, revision),
+    ...Array.from(parts, ({ offset, text }) => db.prepare(`INSERT INTO canvas_share_parts (token, chunk, body)
+      SELECT token, ?, ? FROM canvas_shares WHERE token = ?`).bind(offset, text, token)),
+    db.prepare(`SELECT ${shareFields} FROM canvas_shares
+      WHERE conversation_id = (SELECT id FROM conversations WHERE id = ? AND owner = ?) AND revision = ?`)
+      .bind(id, owner, revision),
+  ]);
+  const row = results.at(-1)?.results[0] as ShareRow | undefined;
+  if (!row) throw changed;
+  return shareSummary(row);
+}
+
+export async function listCanvasShares(db: Database, owner: string) {
+  const { results } = await db.prepare(`SELECT ${shareFields} FROM canvas_shares
+    WHERE conversation_id IN (SELECT id FROM conversations WHERE owner = ?)
+    ORDER BY created_at DESC, token`).bind(owner).all<ShareRow>();
+  return results.map(shareSummary);
+}
+
+export async function revokeCanvasShare(db: Database, owner: string, token: string) {
+  await db.prepare(`DELETE FROM canvas_shares WHERE token = ? AND
+    conversation_id IN (SELECT id FROM conversations WHERE owner = ?)`).bind(token, owner).run();
+}
+
+export async function readCanvasShare(db: Database, token: string): Promise<PublishedCanvas> {
+  const [metadata, parts] = await db.batch([
+    db.prepare(`SELECT ${shareFields} FROM canvas_shares WHERE token = ?`).bind(token),
+    db.prepare("SELECT body FROM canvas_share_parts WHERE token = ? ORDER BY chunk").bind(token),
+  ]);
+  const row = metadata.results[0] as ShareRow | undefined;
+  if (!row) throw missingCanvasShare();
+  const experiences = JSON.parse(joinParts(parts.results)) as SharedCanvasContent;
+  return { snapshot: { title: row.title, experiences }, createdAt: row.created_at };
+}
+
+export function missingCanvasShare() {
+  return new ApiError(404, "share_missing", "这个分享链接无效或已撤销。");
+}

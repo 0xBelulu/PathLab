@@ -43,7 +43,7 @@ function AtlasSurveying() {
 
 export function ExplorationAtlas({
   items, accountId, headingRef, manageRef, managing, loading, opening, error, offline,
-  onManage, onLoadDetail, onOpen, onRename, onDelete, onTopic, tutorial,
+  onManage, onLoadDetail, onOpen, onShare, onRename, onDelete, onTopic, tutorial,
 }: {
   items: ConversationSummary[];
   accountId: string;
@@ -57,6 +57,7 @@ export function ExplorationAtlas({
   onManage: () => void;
   onLoadDetail: (id: string) => Promise<ConversationPreview>;
   onOpen: (id: string) => void;
+  onShare: (id: string) => void;
   onRename: (id: string, title: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onTopic: (question: string) => void;
@@ -361,7 +362,7 @@ export function ExplorationAtlas({
                         {status === "running" && <span className="atlas-place-status">探索中</span>}
                       </button>}
                       {(expanded || editing) && <AtlasPlaceDetail panelId={panelId} item={item} question={question} accountId={accountId}
-                        offline={offline} opening={opening} onLoad={onLoadDetail} onOpen={onOpen}
+                        offline={offline} opening={opening} onLoad={onLoadDetail} onOpen={onOpen} onShare={onShare}
                         renaming={renaming?.id === id} renameBusy={renameWorking} renameReady={Boolean(renaming?.draft.trim())}
                         onStartRename={() => startRename(item)} onFinishRename={() => void commitRename()}
                         onDelete={async (id) => {

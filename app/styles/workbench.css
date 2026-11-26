@@ -43,13 +43,15 @@
   position: absolute;
   z-index: 2;
   inset: calc(100% + 7px) auto auto 0;
-  padding: 4px;
+  min-width: 142px;
+  padding: 5px;
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--paper-raised);
   box-shadow: var(--shadow-md);
 }
-.workspace-more-options .toolbar-button { width: 100%; }
+.workspace-more-options .toolbar-button { width: 100%; justify-content: flex-start; padding-inline: 10px; }
+.workspace-more-options .toolbar-button + .toolbar-button { margin-top: 3px; }
 
 .tutorial-card {
   --tutorial-ink: #354132;
@@ -2117,7 +2119,7 @@ details[open] > summary > .expand-icon,
     bottom: max(12px, env(safe-area-inset-bottom));
   }
   .workbench-main { flex-direction: column; }
-  .experience-workbench .workbench-main:has(.workspace-sidebar:not([data-collapsed="true"])) .replay-widget { --replay-top: 68px; }
+  .experience-workbench .workbench-main:has(.workspace-sidebar:not([data-collapsed="true"])) .experience-pane { --replay-top: 68px; }
   .workspace-sidebar {
     flex: 0 0 56%;
     min-width: 0;

@@ -498,7 +498,8 @@ test("category cards include title, count, portraits and at most two person clue
   }));
   const current = render(collection);
   assert.match(current, /<h1[^>]*>外地工作与两城生活<\/h1>/);
-  assert.match(current, /<details class="people-query">.*<p>问题<\/p><\/details>/);
+  assert.match(current, /class="canvas-query-toggle"[^>]* aria-expanded="false"[^>]*>.*从你的问题出发<\/button>/);
+  assert.match(current, /class="disclosure-panel people-query"[^>]* aria-hidden="true"[^>]*>.*<p>问题<\/p>/);
   assert.match(current, /aria-label="去了外地，但每周见面，3 位"/);
   assert.match(current, /class="group-card-count">3 位/);
   assert.match(current, /class="group-card-portrait" src="\/avatars\/line-bob\.png" alt="" aria-hidden="true"/);

@@ -5,9 +5,9 @@ import { safeLink } from "@/lib/client/safe-link";
 import { Icon } from "@/components/ui/icons";
 import { BackButton, PersonCard, Portrait, draftPersonKey, type DraftPerson } from "@/components/experiences/experience-cards";
 
-export function GroupPage({ group, items, draftPeople, headingRef, onBack, onRead }: {
+export function GroupPage({ group, items, draftPeople, headingRef, onBack, onRead, idPrefix }: {
   group: ExperienceGroup; items: Experience[]; draftPeople?: DraftPerson[]; headingRef: React.RefObject<HTMLHeadingElement | null>;
-  onBack: () => void; onRead: (id: string) => void;
+  onBack: () => void; onRead: (id: string) => void; idPrefix?: string;
 }) {
   return <div className="people-desk group-page">
     <nav className="group-page-nav"><BackButton onBack={onBack}>返回类别卡片</BackButton></nav>
@@ -18,7 +18,7 @@ export function GroupPage({ group, items, draftPeople, headingRef, onBack, onRea
     </div>
     <div className="postcard-grid">
       {[
-        ...items.map((item) => <PersonCard key={item.id} item={item} onOpen={() => onRead(item.id)} />),
+        ...items.map((item) => <PersonCard key={item.id} item={item} idPrefix={idPrefix} onOpen={() => onRead(item.id)} />),
         ...(draftPeople ?? []).map((item) => <PersonCard key={draftPersonKey(item)} item={item} />),
       ]}
     </div>

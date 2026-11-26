@@ -8,13 +8,13 @@ import {
 import { Icon } from "@/components/ui/icons";
 import { QuestionsForm } from "@/components/canvas/questions-form";
 
-export type CanvasInteractionProps = { disabled: boolean; submitting: boolean; error: string; onSubmit: (action: CanvasAction) => void };
+export type CanvasInteractionProps = { disabled: boolean; readOnly?: boolean; submitting: boolean; error: string; onSubmit: (action: CanvasAction) => void };
 
-export function CanvasQuestionCard({ question, draft, onDraftChange, disabled, submitting, error, onSubmit }: CanvasInteractionProps & {
+export function CanvasQuestionCard({ question, draft, onDraftChange, disabled, readOnly, submitting, error, onSubmit }: CanvasInteractionProps & {
   question: CanvasQuestion; draft?: QuestionDraft; onDraftChange?: (draft: QuestionDraft) => void;
 }) {
   const { id, version, answer } = question;
-  return <section className="canvas-exhibit canvas-question" id={"canvas-question-" + id}
+  return <section className="canvas-exhibit canvas-question" id={readOnly ? undefined : "canvas-question-" + id}
     data-answered={answer !== undefined} tabIndex={-1} aria-label={question.question}>
     {answer !== undefined ? <>
       <span className="canvas-exhibit-caption"><Icon name="check" size={14} />已提交</span>
@@ -24,15 +24,18 @@ export function CanvasQuestionCard({ question, draft, onDraftChange, disabled, s
       </div>
     </> : <>
       <span className="canvas-exhibit-caption"><Icon name="question" size={14} />留给你的问题</span>
-      <QuestionsForm key={version} pending={{ id, questions: [question] }} error={error} draft={draft} onDraftChange={onDraftChange}
+      {readOnly ? <div className="canvas-question-body">
+        <h2>{question.question}</h2>
+        {question.type !== "text" && <ul className="shared-question-options">{question.options.map((option) => <li key={option}>{option}</li>)}</ul>}
+      </div> : <QuestionsForm key={version} pending={{ id, questions: [question] }} error={error} draft={draft} onDraftChange={onDraftChange}
         submitting={submitting} disabled={disabled}
-        onAnswer={(answers) => onSubmit({ type: "answer", id, version, answer: answers[id] })} />
+        onAnswer={(answers) => onSubmit({ type: "answer", id, version, answer: answers[id] })} />}
     </>}
   </section>;
 }
 
-export function CanvasContinuationCard({ continuation, disabled, submitting, error, onSubmit }: CanvasInteractionProps & {
-  continuation: CanvasContinuation;
+export function CanvasContinuationCard({ continuation, disabled, readOnly, submitting, error, onSubmit }: CanvasInteractionProps & {
+  continuation: Omit<CanvasContinuation, "request">;
 }) {
   const heading = useId();
   const [draft, setDraft] = useState("");
@@ -44,7 +47,7 @@ export function CanvasContinuationCard({ continuation, disabled, submitting, err
     {response !== undefined && <span className="canvas-exhibit-caption"><Icon name="check" size={14} />已继续</span>}
     <h2 id={heading}>{invitation}</h2>
     {response !== undefined ? response !== invitation && <p className="canvas-saved-answer">{response}</p>
-      : <form className="questions-form" onSubmit={(event) => {
+      : !readOnly && <form className="questions-form" onSubmit={(event) => {
         event.preventDefault();
         if (!unavailable) onSubmit({ type: "continue_exploration", id, version, ...(text && { text }) });
       }}>
@@ -65,7 +68,7 @@ export function CanvasContinuationCard({ continuation, disabled, submitting, err
   </section>;
 }
 
-export function CanvasExperimentCard({ experiment, disabled, submitting, error, onSubmit }: CanvasInteractionProps & { experiment: CanvasExperiment }) {
+export function CanvasExperimentCard({ experiment, disabled, readOnly, submitting, error, onSubmit }: CanvasInteractionProps & { experiment: CanvasExperiment }) {
   const heading = useId();
   const [values, setValues] = useState(() => initialExperimentValues(experiment));
   const results = evaluateExperiment(experiment, values);
@@ -113,12 +116,12 @@ export function CanvasExperimentCard({ experiment, disabled, submitting, error, 
         })}
       </div>
     </div>
-    <footer>
+    {!readOnly && <footer>
       {error && <p className="call-error" role="alert">{error}</p>}
       <button type="button" className="secondary" disabled={disabled || submitting}
         onClick={() => onSubmit({ type: "share_experiment", id: experiment.id, version: experiment.version, values })}>
         {submitting ? "正在分享…" : "分享这次结果"} <Icon name="arrow" size={14} />
       </button>
-    </footer>
+    </footer>}
   </section>;
 }

@@ -31,9 +31,65 @@
   letter-spacing: -.045em;
   overflow-wrap: anywhere;
 }
-.people-query { max-width: 640px; margin-top: 20px; color: var(--ink-faint); font-size: 12px; }
-.people-query summary { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
-.people-query p { margin-top: 10px; padding-left: 23px; white-space: pre-wrap; }
+.experience-pane:has(.replay-widget) .people-desk:has(.canvas-heading-tools) {
+  padding-block-start: max(clamp(30px, 4.5vw, 68px), calc(var(--replay-top, 16px) + 42px));
+}
+.canvas-heading-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 13px;
+  margin-top: 14px;
+}
+.canvas-heading-tools > button {
+  min-height: 36px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: var(--ink-faint);
+  font-size: .82rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.canvas-heading-tools > .canvas-query-toggle {
+  color: var(--ink-soft);
+  font-size: 1rem;
+  font-weight: 550;
+}
+.canvas-heading-tools > button:is(:hover, :focus-visible):not(:disabled),
+.canvas-heading-tools > .canvas-query-toggle[aria-expanded="true"] { color: var(--paper-pencil); }
+.canvas-heading-tools > button:focus-visible { outline-color: var(--paper-pencil); }
+.canvas-heading-tools > .canvas-share-button {
+  position: relative;
+  padding-inline: 13px 4px;
+  color: var(--paper-pencil);
+}
+.canvas-share-button::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 0;
+  height: 14px;
+  border-inline-start: 1px solid var(--paper-rule);
+  translate: 0 -50%;
+}
+.canvas-share-button > span {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 42%, transparent);
+  text-underline-offset: .28em;
+}
+.canvas-share-button:is(:hover, :focus-visible):not(:disabled) > span { text-decoration-color: currentColor; }
+.people-query { max-width: 640px; color: var(--ink-faint); font-size: .82rem; }
+.people-query p {
+  margin: 3px 0 7px 7px;
+  padding-inline-start: 15px;
+  border-inline-start: 1px solid var(--paper-rule);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (pointer: coarse) {
+  .canvas-heading-tools > button { min-height: 44px; }
+}
 .canvas-board { margin-top: clamp(86px, 7.6cqw, 92px); }
 .canvas-card-grid { position: relative; align-items: start; }
 .canvas-card-grid > :is(.canvas-experiment, .canvas-section-break, .canvas-thought) { grid-column: 1 / -1; }

@@ -420,7 +420,7 @@
   padding-inline-start: clamp(7px, 1.4cqw, 14px);
   border-inline-start: 1px solid var(--line);
 }
-.atlas-detail-controls > button, .atlas-confirm-actions > button {
+:is(.atlas-detail-controls, .atlas-confirm-actions) > button {
   justify-content: flex-start;
   min-height: 38px;
   padding: 5px 8px;
@@ -431,7 +431,7 @@
   font-size: .8rem;
   white-space: nowrap;
 }
-.atlas-detail-controls > button:hover:not(:disabled), .atlas-confirm-actions > button:hover:not(:disabled) {
+:is(.atlas-detail-controls, .atlas-confirm-actions) > button:hover:not(:disabled) {
   border-color: var(--place-rim);
 }
 .atlas-detail-controls > .atlas-detail-open, .atlas-confirm-actions > .atlas-detail-open {
@@ -561,5 +561,11 @@
 
 @container atlas-map (max-width: 310px) {
   .atlas-place-detail { grid-template-columns: minmax(0, 1fr); max-height: min(65dvh, 350px); }
-  .atlas-detail-controls { padding: 8px 0 0; border-inline-start: 0; border-top: 1px solid var(--line); }
+  .atlas-detail-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 8px 0 0;
+    border-inline-start: 0;
+    border-top: 1px solid var(--line);
+  }
+  .atlas-detail-edit { grid-column: 1 / -1; }
 }

@@ -54,8 +54,8 @@ export function syncPocket(entries: PocketEntry[], items: Experience[], drafts: 
   return next;
 }
 
-export function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot, position, onOpen }: {
-  group: ExperienceGroup; items: Experience[]; draftPeople?: DraftPerson[]; snapshot?: boolean; position: number; onOpen?: () => void;
+export function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot, position, onOpen, idPrefix = "" }: {
+  group: ExperienceGroup; items: Experience[]; draftPeople?: DraftPerson[]; snapshot?: boolean; position: number; onOpen?: () => void; idPrefix?: string;
 }) {
   const previewId = useId();
   const [pocket, setPocket] = useState(() => ({ items, draftPeople, entries: syncPocket([], items, draftPeople, snapshot) }));
@@ -86,7 +86,7 @@ export function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot,
     clue: [personLabel, ...(tags ?? []), title, summary]
       .find((text) => text && text !== group.title && text !== nickname) ?? title,
   }));
-  return <button className="postcard group-postcard" type="button" id={"category-" + group.id}
+  return <button className="postcard group-postcard" type="button" id={idPrefix + "category-" + group.id}
     data-paper={position % 3} data-tilt={position % 4 === 3 ? "left" : undefined}
     data-drawing={drafting || undefined} data-draft-entry={!onOpen || undefined} disabled={!onOpen}
     aria-label={onOpen ? group.title + "，" + items.length + " 位" : group.title + "，草稿"}
@@ -138,11 +138,11 @@ export function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot,
   </button>;
 }
 
-export function PersonCard({ item, onOpen }: { item: Experience | DraftPerson; onOpen?: () => void }) {
+export function PersonCard({ item, onOpen, idPrefix = "" }: { item: Experience | DraftPerson; onOpen?: () => void; idPrefix?: string }) {
   const saved = "source" in item ? item : undefined;
   const name = saved ? experienceName(saved) : item.nickname;
   const sourceRef = "source" in item ? item.source.ref : item.sourceRef;
-  return <button className="postcard person-postcard" type="button" id={saved ? "person-" + saved.id : undefined}
+  return <button className="postcard person-postcard" type="button" id={saved ? idPrefix + "person-" + saved.id : undefined}
     data-drawing={!saved || undefined} data-draft-entry={!saved || undefined} disabled={!saved}
     aria-label={(saved ? "阅读" + name + "的经历" : name + "，草稿") + (item.personLabel ? "，" + item.personLabel : "")} onClick={onOpen}>
     <span className="person-postcard-content">

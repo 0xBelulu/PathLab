@@ -43,7 +43,7 @@ function ThoughtBranchItem({ branch, root, alternate, ...state }: BranchState & 
   </li>;
 }
 
-export function CanvasThoughtCard({ thought, disabled, submitting, error, onSubmit }: CanvasInteractionProps & { thought: CanvasThought }) {
+export function CanvasThoughtCard({ thought, disabled, readOnly, submitting, error, onSubmit }: CanvasInteractionProps & { thought: CanvasThought }) {
   const heading = useId();
   const [choices, setChoices] = useState<ReadonlySet<string>>(() => new Set());
   const [note, setNote] = useState("");
@@ -79,14 +79,14 @@ export function CanvasThoughtCard({ thought, disabled, submitting, error, onSubm
       </header>
       <div className="thought-body">
         {branches.length > 0 && (!locked || selection.paths.length > 0) && <div className="thought-map">
-          <p className="thought-map-caption">{locked ? "你提交的路径" : "可以沿多个方向继续"}</p>
-          <ThoughtBranchList branches={branches} root selected={selected} locked={locked} disabled={unavailable} toggle={toggle} />
+          <p className="thought-map-caption">{locked ? readOnly ? "已提交的路径" : "你提交的路径" : "可以沿多个方向继续"}</p>
+          <ThoughtBranchList branches={branches} root selected={selected} locked={locked} disabled={!readOnly && unavailable} toggle={toggle} />
         </div>}
         {response ? <footer className="thought-receipt">
           <p className="thought-receipt-status"><Icon name="check" size={14} />已提交 · 本轮探索的前提</p>
           {response.note && <p className="thought-note">{response.note}</p>}
-          <p className="thought-map-caption">想法有变化，可以在侧栏补充。</p>
-        </footer> : <form className="thought-form" onSubmit={(event) => {
+          {!readOnly && <p className="thought-map-caption">想法有变化，可以在侧栏补充。</p>}
+        </footer> : !readOnly && <form className="thought-form" onSubmit={(event) => {
           event.preventDefault();
           const text = note.trim();
           if (unavailable || (!selection.choices.length && !text)) return;

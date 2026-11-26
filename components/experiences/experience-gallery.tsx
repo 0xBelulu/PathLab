@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { type Experience, type ExperienceBlockRef, type ExperienceCollection,
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { type Experience, type ExperienceBlockRef,
   type ExperienceDraftPath, type ExperienceGroup } from "@/lib/experiences";
+import type { SharedCanvasContent } from "@/lib/canvas-shares";
 import type { CanvasQuestion, QuestionDraft } from "@/lib/canvas-interactions";
 import type { CanvasDraft } from "@/lib/client/call-utils";
 import { CanvasContinuationCard, CanvasExperimentCard, CanvasQuestionCard, type CanvasInteractionProps } from "@/components/canvas/canvas-interactions";
 import { CanvasThoughtCard } from "@/components/canvas/canvas-thought";
+import { Reveal } from "@/components/ui/disclosure";
 import { Icon } from "@/components/ui/icons";
 import { KanshanGreeting, WorkingKanshan } from "@/components/ui/kanshan";
 import { GroupCard, draftKey, draftPersonKey, savedPersonKey, type DraftPerson } from "@/components/experiences/experience-cards";
@@ -17,7 +19,7 @@ export { experienceAvatar } from "@/components/experiences/experience-cards";
 
 const emptyItems: Experience[] = [];
 
-function canvasDrafts(collection: ExperienceCollection, paths: ExperienceDraftPath[] = []) {
+function canvasDrafts(collection: SharedCanvasContent, paths: ExperienceDraftPath[] = []) {
   const savedOrDrafted = new Set(collection.items.map(savedPersonKey));
   const byGroup = new Map<string, DraftPerson[]>();
   const newGroups = new Map<string, ExperienceGroup>();
@@ -45,9 +47,10 @@ function canvasDrafts(collection: ExperienceCollection, paths: ExperienceDraftPa
 
 export function ExperienceGallery({
   title, collection, draftPaths, draftFallbacks, draftedTitles, snapshot, paused, activity, finished, failed, canInteract, activeInteraction, interactionError, submitting, onSubmit,
-  questionDraft, onQuestionDraft, onViewChange,
+  questionDraft, onQuestionDraft, onViewChange, shared, overviewAction,
 }: {
-  title: string; collection: ExperienceCollection; activity?: string; finished: boolean; failed: boolean; canInteract: boolean;
+  title: string; collection: SharedCanvasContent; activity?: string; finished: boolean; failed: boolean; canInteract: boolean;
+  shared?: boolean; overviewAction?: ReactNode;
   draftPaths?: ExperienceDraftPath[]; draftedTitles?: Record<string, string>; snapshot?: boolean; paused?: boolean;
   draftFallbacks?: CanvasDraft[];
   activeInteraction?: string; interactionError: string; submitting: boolean;
@@ -58,6 +61,10 @@ export function ExperienceGallery({
 }) {
   const [groupId, setGroupId] = useState<string>();
   const [personId, setPersonId] = useState<string>();
+  const [queryOpen, setQueryOpen] = useState(false);
+  const galleryId = useId();
+  const queryId = galleryId + "-query";
+  const idPrefix = shared ? galleryId + "-" : "";
   const scrollRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const returnFocus = useRef<string | undefined>(undefined);
@@ -93,14 +100,14 @@ export function ExperienceGallery({
     const container = scrollRef.current;
     if (!container) return;
     container.scrollTop = positions.current.get(page) ?? 0;
-    const trigger = returnFocus.current && document.getElementById(returnFocus.current);
+    const trigger = returnFocus.current && document.getElementById(idPrefix + returnFocus.current);
     (trigger || headingRef.current)?.focus({ preventScroll: true });
     returnFocus.current = undefined;
-  }, [page]);
+  }, [page, idPrefix]);
 
   function interactionProps(id: string): CanvasInteractionProps {
     return {
-      disabled: !canInteract,
+      disabled: !canInteract, readOnly: shared,
       submitting: submitting && activeInteraction === id, error: activeInteraction === id ? interactionError : "", onSubmit,
     };
   }
@@ -119,7 +126,7 @@ export function ExperienceGallery({
   groups.forEach((category, index) => {
     const ref = `path:${category.id}` as const;
     const drawnTitle = draftedTitles?.[category.id];
-    blocks.set(ref, <GroupCard key={drawnTitle === category.title ? draftKey(drawnTitle) : ref} group={category} position={index} snapshot={snapshot}
+    blocks.set(ref, <GroupCard key={drawnTitle === category.title ? draftKey(drawnTitle) : ref} group={category} position={index} snapshot={snapshot} idPrefix={idPrefix}
       draftPeople={drafts.byGroup.get(category.id)}
       items={itemsByGroup.get(category.id) ?? emptyItems}
       onOpen={() => {
@@ -224,7 +231,7 @@ export function ExperienceGallery({
     {person ? <ExperienceDetail item={person} headingRef={headingRef} onBack={() => {
       returnFocus.current = "person-" + person.id;
       setPersonId(undefined);
-    }} /> : group ? <GroupPage group={group} items={itemsByGroup.get(group.id) ?? emptyItems}
+    }} /> : group ? <GroupPage group={group} items={itemsByGroup.get(group.id) ?? emptyItems} idPrefix={idPrefix}
       draftPeople={drafts.byGroup.get(group.id)}
       headingRef={headingRef} onBack={() => {
         returnFocus.current = "category-" + group.id;
@@ -237,7 +244,14 @@ export function ExperienceGallery({
     <div className="people-desk" hidden={page !== "categories"}>
       <header className="people-heading">
         <h1 tabIndex={-1} ref={page === "categories" ? headingRef : undefined}>{title}</h1>
-        <details className="people-query"><summary><Icon name="search" size={15} />从你的问题出发</summary><p>{collection.query}</p></details>
+        <div className="canvas-heading-tools">
+          <button type="button" className="canvas-query-toggle" aria-controls={queryId} aria-expanded={queryOpen}
+            onClick={() => setQueryOpen((open) => !open)}>
+            <Icon name="search" />{shared ? "原始问题" : "从你的问题出发"}
+          </button>
+          {overviewAction}
+        </div>
+        <Reveal id={queryId} className="people-query" open={queryOpen}><p>{collection.query}</p></Reveal>
       </header>
       {hasCards || activity ? <div className="canvas-board">
         <div className="canvas-board-head" data-active={Boolean(activity) || undefined}
@@ -258,8 +272,8 @@ export function ExperienceGallery({
             style={{ "--canvas-seat-row": firstCard + 1, "--canvas-seat-span": firstRowSpan || undefined } as CSSProperties} />}
         </div>}
       </div> : <div className="people-empty"><Icon name="search" size={30} />
-        <h2>{failed ? "这轮探索还没完成" : "这轮还没有画布内容"}</h2>
-        <p>{failed ? "可以打开「探索对话」查看进度，或发条消息继续。" : "可以打开「探索对话」，从你在意的地方接着聊。"}</p>
+        <h2>{shared ? "这份画布还没有卡片" : failed ? "这轮探索还没完成" : "这轮还没有画布内容"}</h2>
+        {!shared && <p>{failed ? "可以打开「探索对话」查看进度，或发条消息继续。" : "可以打开「探索对话」，从你在意的地方接着聊。"}</p>}
       </div>}
     </div>
   </section>;

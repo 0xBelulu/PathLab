@@ -3,12 +3,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { Icon } from "@/components/ui/icons";
 
-export function WorkspaceTabs({ active, startRef, guideMap, onSelect, onTutorial }: {
+export function WorkspaceTabs({ active, startRef, guideMap, onSelect, onTutorial, onManageShares }: {
   active?: "start" | "map";
   startRef: Ref<HTMLButtonElement>;
   guideMap?: boolean;
   onSelect: (section: "start" | "map") => void;
   onTutorial: () => void;
+  onManageShares: () => void;
 }) {
   const navRef = useRef<HTMLElement>(null);
   const indicatorRef = useRef<HTMLSpanElement>(null);
@@ -79,6 +80,11 @@ export function WorkspaceTabs({ active, startRef, guideMap, onSelect, onTutorial
           更多<Icon name="chevron" size={12} />
         </button>
         <div className="workspace-more-options" id="workspace-more-options" hidden={!moreOpen}>
+          <button className="toolbar-button" type="button" aria-haspopup="dialog" onClick={() => {
+            moreButton.current?.focus();
+            setMoreOpen(false);
+            onManageShares();
+          }}><Icon name="link" />分享管理</button>
           <button className="toolbar-button" type="button" onClick={() => { setMoreOpen(false); onTutorial(); }}>
             <Icon name="compass" />新手教程
           </button>

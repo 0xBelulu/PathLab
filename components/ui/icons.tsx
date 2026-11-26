@@ -2,7 +2,7 @@ export type IconName =
   | "trace" | "new" | "send" | "stop" | "close" | "search" | "chevron" | "copy" | "check"
   | "arrow" | "thinking" | "history" | "document" | "question" | "eye" | "eyeOff" | "logout"
   | "plus" | "minus" | "fit" | "external" | "clock" | "alert" | "branch" | "spark" | "lock"
-  | "user" | "play" | "pause" | "grip" | "map" | "compass" | "edit" | "trash";
+  | "user" | "play" | "pause" | "grip" | "map" | "compass" | "edit" | "trash" | "link";
 
 const paths: Record<IconName, string> = {
   trace: "M3 4h18v16H3z M15 4v16 M18 8h.01 M18 12h.01",
@@ -39,6 +39,7 @@ const paths: Record<IconName, string> = {
   compass: "M12 1v3m0 16v3M1 12h3m16 0h3M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17Z M15.5 7.5l-2 6-5 3 2-6z",
   edit: "m4 16 12-12 4 4L8 20H4z m10-10 4 4",
   trash: "M4 6h16M9 6V3h6v3M6 6l1 14h10l1-14M10 10v6m4-6v6",
+  link: "M10 13.5 14 9.5M8.5 15 7 16.5a3.2 3.2 0 0 1-4.5-4.5l4-4a3.2 3.2 0 0 1 4.5 0M15.5 9 17 7.5a3.2 3.2 0 0 1 4.5 4.5l-4 4a3.2 3.2 0 0 1-4.5 0",
 };
 
 export function Icon({ name, size = 16, className }: { name: IconName; size?: number; className?: string }) {

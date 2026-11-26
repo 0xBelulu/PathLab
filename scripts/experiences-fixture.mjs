@@ -437,6 +437,39 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.equal((await request(origin, previewPath, otherCookie)).status, 404);
   const preview = (await (await request(origin, previewPath, cookie)).json()).conversation;
   assert.deepEqual(preview, { revision: detail.revision, turnCount: detail.turns.length, experiences: collection });
+  const sharesPath = "/api/shares";
+  const previewSharePath = (conversationId) => sharesPath + "?conversationId=" + conversationId;
+  const publicSharePath = ({ token }) => "/api/shared-canvas?token=" + token;
+  const getSharePreview = async (conversationId, owner) => {
+    const result = await request(origin, previewSharePath(conversationId), owner);
+    assert.equal(result.status, 200, await result.clone().text());
+    return result.json();
+  };
+  const publishShare = async (conversationId, revision, owner) => {
+    const result = await post(origin, sharesPath, { conversationId, revision }, owner);
+    assert.equal(result.status, 200, await result.clone().text());
+    return (await result.json()).share;
+  };
+  const getPublicShare = async (share) => {
+    const result = await request(origin, publicSharePath(share));
+    assert.equal(result.status, 200, await result.clone().text());
+    assert.equal(result.headers.get("cache-control"), "no-store");
+    assert.equal(result.headers.get("x-robots-tag"), "noindex, nofollow");
+    return result.json();
+  };
+  assert.equal((await request(origin, sharesPath)).status, 401);
+  assert.equal((await request(origin, previewSharePath(id), otherCookie)).status, 404);
+  const sharePreview = await getSharePreview(id, cookie);
+  assert.deepEqual(sharePreview, { revision: detail.revision, snapshot: { title: explorationTitle, experiences: collection } });
+  assert.equal((await post(origin, sharesPath, { conversationId: id, revision: sharePreview.revision }, otherCookie)).status, 404);
+  const [firstShare, retriedShare] = await Promise.all(Array.from({ length: 2 }, () => publishShare(id, sharePreview.revision, cookie)));
+  assert.deepEqual(retriedShare, firstShare);
+  assert.notEqual(firstShare.token, id);
+  const originalShare = { snapshot: sharePreview.snapshot, createdAt: firstShare.createdAt };
+  assert.deepEqual(await getPublicShare(firstShare), originalShare);
+  assert.deepEqual((await (await request(origin, sharesPath, otherCookie)).json()).shares, []);
+  assert.equal((await request(origin, sharesPath, otherCookie, "DELETE", { token: firstShare.token })).status, 200);
+  assert.deepEqual(await getPublicShare(firstShare), originalShare);
   assert.ok(detail.turns[0].events.some(({ type }) => type === "tool.start"));
   assert.ok(!detail.turns[0].events.some(({ type }) => type === "experiences.update" || type === "model.stream"));
   const [firstRecording] = await verifyReplay(cookie, [events]);
@@ -495,6 +528,19 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.deepEqual(changedReceipt[1].fields, ["title", "personLabel", "tags"]);
   assert.equal((await historyItem()).title, renamedExplorationTitle);
   assert.deepEqual((await historyItem()).atlas, atlas);
+  const staleShare = await post(origin, sharesPath, { conversationId: id, revision: sharePreview.revision }, cookie);
+  assert.equal(staleShare.status, 409);
+  assert.equal((await staleShare.json()).error.code, "canvas_changed");
+  assert.deepEqual(await getPublicShare(firstShare), originalShare, "the public snapshot preserves the original title and cards");
+  const updatedPreview = await getSharePreview(id, cookie);
+  const updatedShare = await publishShare(id, updatedPreview.revision, cookie);
+  assert.notEqual(updatedShare.token, firstShare.token);
+  assert.deepEqual((await getPublicShare(updatedShare)).snapshot, { title: renamedExplorationTitle, experiences: next });
+  assert.deepEqual((await (await request(origin, sharesPath, cookie)).json()).shares, [updatedShare, firstShare]);
+  assert.equal((await request(origin, sharesPath, cookie, "DELETE", { token: updatedShare.token })).status, 200);
+  assert.equal((await request(origin, publicSharePath(updatedShare))).status, 404);
+  assert.deepEqual((await (await request(origin, sharesPath, cookie)).json()).shares, [firstShare]);
+  console.log("PASS  画布公开分享、同版本去重、快照不可变、仅本人可管理及撤销");
   const empty = await readEvents(await post(origin, "/api/probe", { mode: "experiences", message: "测试经历空结果" }, cookie));
   assert.ok(!empty.some(({ type }) => type === "model.stream"));
   assert.equal(empty.at(-1).type, "run.end");
@@ -630,8 +676,12 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.equal(stopped.at(-1).type, "run.stopped");
   const [{ frames }] = await verifyReplay(cookie, [stopped]);
   assert.deepEqual(frames.filter(({ type }) => type === "stop").map(({ runId }) => runId), [target.runId]);
+  const stoppedPreview = await getSharePreview(target.conversationId, cookie);
+  const stoppedShare = await publishShare(target.conversationId, stoppedPreview.revision, cookie);
+  assert.deepEqual((await getPublicShare(stoppedShare)).snapshot, stoppedPreview.snapshot);
   assert.equal((await request(origin, "/api/conversations", cookie, "DELETE", { id: target.conversationId })).status, 200);
   assert.equal((await request(origin, replayPath(target.conversationId), cookie)).status, 404);
+  assert.equal((await request(origin, publicSharePath(stoppedShare))).status, 404);
   console.log("PASS  重放录制与实时流一致，跨进程恢复，按账号隔离，支持提交和主动停止，随探索删除");
 
   const thoughtStart = await readEvents(await post(origin, "/api/probe", {
@@ -681,6 +731,10 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   const [offer] = initialContinuationCanvas.continuations;
   assert.deepEqual(initialContinuationCanvas.order, ["path:" + initialContinuationCanvas.groups[0].id, "continuation:" + offer.id]);
   assert.equal(offer.response, undefined);
+  const continuationPreview = await getSharePreview(continuationId, continuationCookie);
+  const continuationShare = await publishShare(continuationId, continuationPreview.revision, continuationCookie);
+  assert.deepEqual((await getPublicShare(continuationShare)).snapshot.experiences.continuations,
+    [{ id: offer.id, version: offer.version, invitation: offer.invitation }]);
   const proceed = (canvasAction) => post(origin, "/api/probe", { conversationId: continuationId, canvasAction,
     ...(multi && { modelId: "spark" }) }, continuationCookie);
   const accept = { type: "continue_exploration", id: offer.id, version: offer.version };
@@ -752,6 +806,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
     assert.deepEqual(await usage.json(), usageBeforeRestart, "worker restarts leave the usage ledger unchanged");
     const cards = (await (await request(origin, `/api/conversations?id=${id}`, cookie)).json()).conversation;
     assert.deepEqual(cards.experiences, next, "cards and long source material survive a worker restart");
+    assert.deepEqual(await getPublicShare(firstShare), originalShare, "snapshots survive a worker restart");
     const canvas = (await (await request(origin, "/api/conversations?id=" + canvasId, otherCookie)).json()).conversation;
     assert.deepEqual(canvas.experiences, editedCanvas, "a submitted canvas survives a worker restart");
     assert.equal(canvas.turns.length, 5);

@@ -27,7 +27,7 @@ function previewCards(collection: ExperienceCollection) {
   return preview;
 }
 
-export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, opening, renaming, renameBusy, renameReady, onLoad, onOpen, onStartRename, onFinishRename, onDelete }: {
+export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, opening, renaming, renameBusy, renameReady, onLoad, onOpen, onShare, onStartRename, onFinishRename, onDelete }: {
   panelId: string;
   item: ConversationSummary;
   question: string;
@@ -39,6 +39,7 @@ export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, 
   renameReady: boolean;
   onLoad: (id: string) => Promise<ConversationPreview>;
   onOpen: (id: string) => void;
+  onShare: (id: string) => void;
   onStartRename: () => void;
   onFinishRename: () => void;
   onDelete: (id: string) => Promise<void>;
@@ -136,7 +137,7 @@ export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, 
     </div>
     <div className="atlas-detail-controls">
       {confirmingDelete ? <form className="history-edit atlas-detail-edit" onSubmit={remove}>
-        <p>删除「{title}」及其画布内容？</p>
+        <p>删除「{title}」及其画布内容？同步删除后，公开分享也会失效。</p>
         {editError && <p className="error" role="alert">{editError}</p>}
         <div className="history-actions">
           <button className="secondary" type="button" disabled={working} autoFocus onClick={cancelDelete}>取消</button>
@@ -149,13 +150,19 @@ export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, 
         {renaming ? <button type="button" className="atlas-detail-rename-done" disabled={renameBusy || !renameReady}
           onClick={onFinishRename}>
           <Icon name="check" />完成
-        </button> : <button type="button" disabled={opening || offline || status === "running"} onClick={onStartRename}>
-          <Icon name="edit" />重命名
-        </button>}
-        <button className="atlas-detail-delete" type="button" disabled={opening}
-          onClick={() => { setEditError(""); setConfirmingDelete(true); }}>
-          <Icon name="trash" />删除
-        </button>
+        </button> : <>
+          <button type="button" aria-haspopup="dialog" disabled={opening || offline}
+            title={offline ? "联网后可分享画布" : undefined} onClick={() => onShare(id)}>
+            <Icon name="link" />分享画布
+          </button>
+          <button type="button" disabled={opening || offline || status === "running"} onClick={onStartRename}>
+            <Icon name="edit" />重命名
+          </button>
+          <button type="button" className="atlas-detail-delete" disabled={opening}
+            onClick={() => { setEditError(""); setConfirmingDelete(true); }}>
+            <Icon name="trash" />删除
+          </button>
+        </>}
       </>}
     </div>
   </section>;

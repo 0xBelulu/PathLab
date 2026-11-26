@@ -82,7 +82,7 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, readOn
                 {editing.mode === "rename" ? <label>探索名称
                   <input type="text" value={title} maxLength={100} required disabled={working} autoFocus
                     onChange={(event) => setTitle(event.target.value)} />
-                </label> : <p>删除「{item.title}」及其画布内容？</p>}
+                </label> : <p>删除「{item.title}」及其画布内容？同步删除后，公开分享也会失效。</p>}
                 {actionError && <p className="call-error" role="alert">{actionError}</p>}
                 <div className="history-actions">
                   <button className="secondary" type="button" disabled={working} autoFocus={editing.mode === "delete"}
