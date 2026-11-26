@@ -1066,7 +1066,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               overviewAction={shareableCanvasId && <button type="button" className="canvas-share-button"
                 aria-haspopup="dialog" disabled={!connected || opening} title={!connected ? "联网后可分享画布" : undefined}
                 onClick={() => setSharePanel({ type: "publish", id: shareableCanvasId })}>
-                <Icon name="link" size={15} /><span>分享画布</span>
+                <Icon name="share" size={14} /><span>分享画布</span>
               </button>}
               onSubmit={submitCanvasAction} />
             {(liveChat.hasReplay || playback.view) && <ReplayControls

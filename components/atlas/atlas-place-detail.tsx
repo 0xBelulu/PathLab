@@ -153,7 +153,7 @@ export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, 
         </button> : <>
           <button type="button" aria-haspopup="dialog" disabled={opening || offline}
             title={offline ? "联网后可分享画布" : undefined} onClick={() => onShare(id)}>
-            <Icon name="link" />分享画布
+            <Icon name="share" />分享画布
           </button>
           <button type="button" disabled={opening || offline || status === "running"} onClick={onStartRename}>
             <Icon name="edit" />重命名
