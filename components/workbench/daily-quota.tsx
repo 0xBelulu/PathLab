@@ -1,20 +1,17 @@
 import { useEffect, useRef, useState } from "react";
+import { Icon } from "@/components/ui/icons";
 import { quotaBusy, quotaExhausted, type DailyQuota } from "@/lib/daily-quota";
 
-const hoverCloseDelayMs = 120;
-const hoverRefreshCooldownMs = 3_000;
-
-export function QuotaIndicator({ quota, connected, onOpen }: {
+export function QuotaIndicator({ quota, connected, accountName, onOpen, onLogout }: {
   quota?: DailyQuota;
   connected: boolean;
+  accountName?: string;
   onOpen: () => void;
+  onLogout: () => void;
 }) {
-  const [pinned, setPinned] = useState(false);
-  const [hovered, setHovered] = useState(false);
+  const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  const closeTimer = useRef<number | undefined>(undefined);
-  const lastRefresh = useRef(0);
-  const open = pinned || hovered;
+  const trigger = useRef<HTMLButtonElement>(null);
   const percent = quota?.remainingPercent;
   const low = percent !== undefined && percent <= 15;
   const note = !connected ? "联网后可查看剩余额度。"
@@ -23,28 +20,10 @@ export function QuotaIndicator({ quota, connected, onOpen }: {
         : quota.status === "exhausted" ? quotaExhausted
           : "每日 00:00（北京时间）恢复。";
 
-  function clearCloseTimer() {
-    window.clearTimeout(closeTimer.current);
-    closeTimer.current = undefined;
-  }
-
-  function refresh(force = false) {
-    const now = Date.now();
-    if (!force && now - lastRefresh.current < hoverRefreshCooldownMs) return;
-    lastRefresh.current = now;
-    onOpen();
-  }
-
-  useEffect(() => () => clearCloseTimer(), []);
-
   useEffect(() => {
     if (!open) return;
     function dismiss(event: PointerEvent) {
-      if (event.target instanceof Node && !root.current?.contains(event.target)) {
-        clearCloseTimer();
-        setPinned(false);
-        setHovered(false);
-      }
+      if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
     }
     document.addEventListener("pointerdown", dismiss);
     return () => document.removeEventListener("pointerdown", dismiss);
@@ -53,54 +32,56 @@ export function QuotaIndicator({ quota, connected, onOpen }: {
   return <div className="daily-quota" ref={root}
     data-low={low || undefined}
     data-unavailable={percent === undefined || undefined}
-    onPointerEnter={(event) => {
-      if (event.pointerType !== "mouse") return;
-      clearCloseTimer();
-      if (!open) refresh();
-      setHovered(true);
-    }}
-    onPointerLeave={(event) => {
-      if (event.pointerType !== "mouse") return;
-      clearCloseTimer();
-      closeTimer.current = window.setTimeout(() => setHovered(false), hoverCloseDelayMs);
-    }}
     onKeyDown={(event) => {
       if (event.key !== "Escape" || !open) return;
       event.stopPropagation();
-      clearCloseTimer();
-      setPinned(false);
-      setHovered(false);
+      setOpen(false);
+      trigger.current?.focus();
     }}
     onBlur={(event) => {
-      if (!event.currentTarget.contains(event.relatedTarget)) setPinned(false);
+      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
     }}>
-    <button type="button" className="daily-quota-trigger" aria-expanded={open} aria-controls="daily-quota-detail"
-      aria-label={percent === undefined ? "查看今日额度" : `今日额度剩余 ${percent}%`}
+    <button type="button" ref={trigger} className="daily-quota-trigger" aria-expanded={open}
+      aria-haspopup="dialog" aria-controls="daily-quota-detail"
+      aria-label={percent === undefined ? "账号与今日额度" : `账号与今日额度，剩余 ${percent}%`}
       onClick={() => {
-        clearCloseTimer();
-        if (pinned) {
-          setPinned(false);
-          setHovered(false);
-        } else {
-          if (!open) refresh(true);
-          setPinned(true);
-        }
+        if (!open) onOpen();
+        setOpen((current) => !current);
       }}>
+      <Icon name="user" size={14} />
       <span className="daily-quota-label" aria-hidden="true">额度</span>
       {percent !== undefined && <span className="daily-quota-value" aria-hidden="true">{percent}%</span>}
     </button>
-    <div className="daily-quota-detail" id="daily-quota-detail" hidden={!open}>
-      <p className="daily-quota-heading">公开版每日共享额度</p>
-      {percent !== undefined && <div className="daily-quota-meter">
-        <div className="daily-quota-meter-row">
-          <span>今日剩余</span>
-          <strong>{percent}%</strong>
-        </div>
-        <div className="daily-quota-bar" aria-hidden="true">
-          <span style={{ width: `${percent}%` }} />
+    <div className="daily-quota-detail" id="daily-quota-detail" role="dialog" aria-label="账号与每日额度" hidden={!open}>
+      {accountName && <div className="account-quota-user">
+        <span className="account-quota-avatar" aria-hidden="true"><Icon name="user" size={14} /></span>
+        <div className="account-quota-identity">
+          <span className="account-quota-role">当前账号</span>
+          <strong className="account-quota-name" title={accountName}>{accountName}</strong>
         </div>
       </div>}
-      <p className="daily-quota-note">{note}</p>
+      <div className="account-quota-section">
+        <p className="daily-quota-heading">公开版每日共享额度</p>
+        {percent !== undefined && <div className="daily-quota-meter">
+          <div className="daily-quota-meter-row">
+            <span>今日剩余</span>
+            <strong>{percent}%</strong>
+          </div>
+          <div className="daily-quota-bar" aria-hidden="true">
+            <span style={{ width: `${percent}%` }} />
+          </div>
+        </div>}
+        <p className="daily-quota-note">{note}</p>
+      </div>
+      <div className="account-quota-actions">
+        <button type="button" className="account-quota-logout" onClick={() => {
+          setOpen(false);
+          onLogout();
+        }}>
+          <Icon name="logout" size={15} />
+          <span>退出登录</span>
+        </button>
+      </div>
     </div>
   </div>;
 }

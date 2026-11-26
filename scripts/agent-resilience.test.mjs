@@ -33,6 +33,7 @@ const { ConversationQuestion } = require("../components/canvas/conversation-ques
 const { ModelDraftRows, modelDraftActivity } = require("../components/agent/model-call.tsx");
 const { ExperienceGallery, experienceAvatar } = require("../components/experiences/experience-gallery.tsx");
 const { AgentStatus } = require("../components/agent/trace-inspector.tsx");
+const { QuotaIndicator } = require("../components/workbench/daily-quota.tsx");
 const { contextSegments, diffSegments, buildSnapshot, initialSnapshot } = require("../lib/client/context-assembly.ts");
 const { summarizeModelUsage, completedModelCalls } = require("../lib/client/usage-stats.ts");
 const React = require("react");
@@ -1249,19 +1250,34 @@ test("offline questions do not say submitting, and busy or offline chats remain 
 
 test("a disabled composer explains connection failures and exposes reconnect or sign-in", () => {
   const props = { modelCatalog: { models: [{ id: "deepseek", name: "DeepSeek", reasoningLevels: [] }] },
-    zhihuReady: true, accountId: "account", connected: false, checkingConnection: false, connectionError: "",
+    zhihuReady: true, accountId: "account", accountName: "测试成员", connected: false, checkingConnection: false, connectionError: "",
     sessionExpired: false, cacheError: "", onReconnect() {}, onLogout() {},
   };
   const disconnected = renderToStaticMarkup(React.createElement(Workbench, props));
   assert.ok(disconnected.includes("连接尚未确认，请重新连接后发送。"));
   assert.ok(disconnected.includes("重新连接</button>"));
   assert.ok(disconnected.includes('aria-describedby="message-send-status"'));
+  assert.ok(disconnected.includes("测试成员"));
+  assert.ok(disconnected.includes("退出登录"));
+  assert.ok(!disconnected.includes("run-indicator"));
+  assert.ok(!disconnected.includes("agent-status-toggle"));
+  assert.ok(!disconnected.includes("new-chat"));
+  assert.ok(!disconnected.includes("sign-out-button"));
   const expired = renderToStaticMarkup(React.createElement(Workbench, { ...props,
     sessionExpired: true, connectionError: "登录已失效，请重新登录后发送。",
   }));
   assert.ok(expired.includes("登录已失效，请重新登录后发送。"));
   assert.ok(expired.includes("重新登录</button>"));
   assert.ok(!expired.includes("重新连接</button>"));
+  const quotaView = renderToStaticMarkup(React.createElement(QuotaIndicator, {
+    connected: true, accountName: "测试成员",
+    quota: { status: "ok", remainingPercent: 79, resetAt: Date.now() + 60_000 },
+    onOpen() {}, onLogout() {},
+  }));
+  assert.ok(quotaView.includes('aria-label="账号与今日额度，剩余 79%"'));
+  assert.ok(quotaView.includes("79%"));
+  assert.ok(quotaView.includes("测试成员"));
+  assert.ok(quotaView.includes("退出登录"));
 });
 
 function memoryIndexedDB() {

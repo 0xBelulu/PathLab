@@ -88,6 +88,7 @@ test("cached sessions stop retrying after three failures and reconnect without r
   try {
     await flush();
     const cached = home.view();
+    assert.equal(cached.props.accountName, session.account.name);
     assert.equal(cached.props.connected, false);
     assert.equal(cached.props.checkingConnection, false);
     assert.match(cached.props.connectionError, /重新连接/);

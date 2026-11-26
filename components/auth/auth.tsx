@@ -88,15 +88,3 @@ export function AccessForm({ login }: { login: Login }) {
     </form>
   );
 }
-
-export function SignOut({ onLogout }: { onLogout: () => void }) {
-
-  return (
-    <div className="sign-out">
-      <button className="secondary sign-out-button" type="button" title="退出登录" onClick={onLogout}>
-        <Icon name="logout" size={15} />
-        <span>退出登录</span>
-      </button>
-    </div>
-  );
-}

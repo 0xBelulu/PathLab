@@ -134,7 +134,7 @@ export default function WorkbenchPage() {
   }, []);
 
   if (session) return <Workbench key={session.account.id} accountId={session.account.id}
-    modelCatalog={session.modelCatalog} zhihuReady={session.zhihuReady}
+    accountName={session.account.name} modelCatalog={session.modelCatalog} zhihuReady={session.zhihuReady}
     connected={connected} checkingConnection={checkingConnection} connectionError={connectionError} sessionExpired={sessionExpired}
     onReconnect={() => reconnect.current()} cacheError={cacheError} onLogout={signOut} />;
 

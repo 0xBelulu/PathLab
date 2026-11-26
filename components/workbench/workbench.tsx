@@ -7,7 +7,6 @@ import { newExplorationTitle } from "@/lib/experiences";
 import { concreteSelection, configuredSelection, type ModelCatalog, type ModelSelection } from "@/lib/model-options";
 import { HistoryPanel } from "@/components/workbench/history-panel";
 import { clearPendingModel, pendingModel, preferredModel, rememberModel } from "@/lib/client/model-preferences";
-import { SignOut } from "@/components/auth/auth";
 import { api, ApiRequestError, conversationPath, ProbeRequestError, readProbe } from "@/lib/client/client-api";
 import { localConversation, saveLocalConversation } from "@/lib/client/local-history";
 import { ReplayControls } from "@/components/replay/replay-controls";
@@ -59,8 +58,8 @@ function replaceActiveConversation(id?: string) {
   window.history.replaceState(null, "", url);
 }
 
-export function Workbench({ modelCatalog, zhihuReady, accountId, connected, checkingConnection, connectionError, sessionExpired, onReconnect, cacheError, onLogout }: {
-  modelCatalog: ModelCatalog; zhihuReady: boolean; accountId: string; connected: boolean;
+export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, connected, checkingConnection, connectionError, sessionExpired, onReconnect, cacheError, onLogout }: {
+  modelCatalog: ModelCatalog; zhihuReady: boolean; accountId: string; accountName?: string; connected: boolean;
   checkingConnection: boolean; connectionError: string; sessionExpired: boolean; onReconnect: () => void;
   cacheError: string; onLogout: () => void;
 }) {
@@ -104,7 +103,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const workspaceMain = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const agentStatusToggle = useRef<HTMLButtonElement>(null);
+  const conversationTabRef = useRef<HTMLButtonElement>(null);
+  const agentTabRef = useRef<HTMLButtonElement>(null);
   const manageRecords = useRef<HTMLButtonElement>(null);
   const startNav = useRef<HTMLButtonElement>(null);
   const atlasHeading = useRef<HTMLHeadingElement>(null);
@@ -155,8 +155,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
   const liveDrafts = preparingTool || activeModel?.streamPhase === "finishing" ? activeModel?.drafts : undefined;
   const draftActivity = liveDrafts ? modelDraftActivity(liveDrafts) : undefined;
   const isThinking = Boolean(activeModel?.streamedThought && !activeModel.streamPhase);
-  const modelActivity = liveDrafts ? modelDraftActivity(liveDrafts)
-    : preparingTool ? "正在准备工具调用" : isThinking ? "正在思考" : undefined;
   const pending = visibleStreaming || (!playback.view && remoteRunning);
   // 缓存派生草稿路径，侧栏等无关状态变化时不重算；流事件仍会触发（chat 引用变化）。
   const draftPaths = useMemo(() => (pending ? visibleDraftPaths(chat) : undefined), [pending, chat]);
@@ -197,7 +195,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           : invalidReasoning ? "原来的思考档位已不可用，请选择新的档位。"
             : opening ? "正在打开对话，请稍候。" : "";
   const composerNotice = readOnly ? "" : sendBlockedReason || (debugFirstSend ? "" : connectionError);
-  const runState = pending ? "running" : undefined;
   const historyConversationId = isDebugConversation(liveChat.conversationId) ? undefined
     : liveChat.conversationId ?? localRun.current?.conversationId;
   const historyItem = historyItems.find(({ id }) => id === historyConversationId);
@@ -786,7 +783,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
     if (!inResearch) {
       setSidebarView("conversation");
       setSidebarOpen(false);
-      agentStatusToggle.current?.focus();
       return;
     }
     setSidebarOpen(false);
@@ -1001,11 +997,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             onTutorial={() => beginTutorial()} />
         </div>
         <div className="top-actions">
-          {!playback.view && runState && <span className="run-indicator" role="status" aria-live="polite" data-state={runState}>
-            <span className="run-dot" aria-hidden="true" />
-            <span className="run-text">{modelActivity ?? "正在探索"}</span>
-          </span>}
-          <button className="toolbar-button new-chat" type="button" onClick={() => {
+          {(inResearch || atlasOpen) && <button className="toolbar-button new-chat" type="button" onClick={() => {
             closeTutorial();
             closeAtlas(false);
             startOver();
@@ -1013,20 +1005,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             window.requestAnimationFrame(() => inputRef.current?.focus());
           }}
             aria-label="新建探索" title="新建探索">
-            <Icon name="new" /> <span>新建探索</span>
-          </button>
-          {!atlasOpen && inResearch && <button className="toolbar-button agent-status-toggle" type="button" ref={agentStatusToggle} aria-expanded={agentStatusOpen}
-            aria-controls="agent-status-panel" aria-label="Agent 状态" title="Agent 状态"
-            onClick={() => {
-              setLetterEntering(false);
-              if (agentStatusOpen) setSidebarView("conversation");
-              else openAgentStatus();
-            }}>
-            <Icon name="trace" /> <span>Agent 状态</span>
+            <Icon name="new" size={15} /> <span>新建探索</span>
           </button>}
           {!connected && <span className="offline-label" role="status">{checkingConnection ? "正在连接" : sessionExpired ? "登录已失效" : "连接未确认"}</span>}
-          <QuotaIndicator quota={quota} connected={connected} onOpen={refreshQuota} />
-          <SignOut onLogout={() => { playback.exit(false); onLogout(); }} />
+          <QuotaIndicator quota={quota} connected={connected} accountName={accountName}
+            onOpen={refreshQuota} onLogout={() => { playback.exit(false); onLogout(); }} />
         </div>
       </header>
       <div className="workbench-layout">
@@ -1096,9 +1079,32 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
           </aside>}
           <WorkspaceSidebar isSidebar={inResearch || agentStatusOpen} hidden={inResearch && !sidebarOpen}>
           {(inResearch || agentStatusOpen) && <header className="panel-heading workspace-sidebar-heading">
-            <div>
-              <h2 id="workspace-sidebar-heading">{agentStatusOpen ? "Agent 状态" : "探索对话"}</h2>
-              <p className="panel-meta">{agentStatusOpen ? "探索 Agent" : "查看运行过程，也可以继续追问"}</p>
+            <div className="sidebar-view-tabs" role="tablist" aria-label="侧栏视图" onKeyDown={(event) => {
+              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "Home" && event.key !== "End") return;
+              event.preventDefault();
+              const next: SidebarView = event.key === "Home" ? "conversation"
+                : event.key === "End" ? "agent"
+                  : agentStatusOpen ? "conversation" : "agent";
+              if (next === "conversation") {
+                setSidebarView("conversation");
+                conversationTabRef.current?.focus();
+              } else {
+                openAgentStatus();
+                agentTabRef.current?.focus();
+              }
+            }}>
+              <button type="button" role="tab" ref={conversationTabRef} id="sidebar-tab-conversation"
+                className="sidebar-view-tab" aria-selected={!agentStatusOpen} aria-controls="research-conversation"
+                tabIndex={!agentStatusOpen ? 0 : -1}
+                onClick={() => setSidebarView("conversation")}>
+                探索对话
+              </button>
+              <button type="button" role="tab" ref={agentTabRef} id="sidebar-tab-agent"
+                className="sidebar-view-tab" aria-selected={agentStatusOpen} aria-controls="agent-status-panel"
+                tabIndex={agentStatusOpen ? 0 : -1}
+                onClick={() => openAgentStatus()}>
+                Agent 状态
+              </button>
             </div>
             <div className="workspace-sidebar-actions">
               <button type="button" className="icon-button sidebar-collapse" ref={conversationCollapse}
@@ -1199,7 +1205,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, connected, chec
             onTutorialReasoningInteract={tutorialSend ? () => setTutorial((current) =>
               current?.step === "send" && !current.reasoningTouched ? { ...current, reasoningTouched: true } : current) : undefined} />
           </section>
-          <section className="agent-status-panel" id="agent-status-panel" aria-labelledby="workspace-sidebar-heading" hidden={!agentStatusOpen}>
+          <section className="agent-status-panel" id="agent-status-panel" aria-labelledby="sidebar-tab-agent" hidden={!agentStatusOpen}>
             <AgentStatus key={playback.view ? "replay-" + playback.view.pass : chat.conversationId} turns={chat.turns}
               modelUsage={modelUsage} />
           </section>
