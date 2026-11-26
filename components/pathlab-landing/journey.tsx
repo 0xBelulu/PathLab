@@ -1,5 +1,5 @@
 import chapter from './chapter.module.css';
-import { AtlasFinishSvg } from './cartography';
+import { Icon } from '@/components/ui/icons';
 import JourneyWork from './journey-work';
 import JourneyCanvas from './journey-canvas';
 import s from './journey.module.css';
@@ -37,18 +37,33 @@ function Envelope() {
 
 function AtlasFinish() {
   return (
-    <div className={s.mapFrame} role="img" aria-label="探索地图示意，标有不想一直往上爬、换个城市和重新联系老朋友" data-paper>
+    <div className={s.mapFrame} role="img" aria-label="探索地图示意，标有不想一直往上爬、换个城市、重新联系老朋友等探索站" data-paper>
       <span data-paper-sheen aria-hidden="true" />
-      <AtlasFinishSvg className={s.contours} />
-      <span className={s.mapTitle} aria-hidden="true">探索地图 <i /> PATHLAB</span>
-      <span className={`${s.pin} ${s.pinA}`} aria-hidden="true"><i /><span>换个城市</span></span>
-      <span className={`${s.pin} ${s.pinB}`} aria-hidden="true"><i /><span>重新联系老朋友</span></span>
-      <span className={`${s.pin} ${s.pinC}`} aria-hidden="true"><i /><span>把喜欢的事留给自己</span></span>
-      <span className={`${s.pin} ${s.primaryPin}`} aria-hidden="true" data-journey-pin>
-        <i className={s.primaryMarker} />
-        <span>{chosen}</span>
+      <span className={s.ringsSage} aria-hidden="true" />
+      <span className={s.ringsMist} aria-hidden="true" />
+      <span className={`${s.place} ${s.placeLavender}`} aria-hidden="true">
+        <i className={s.placeMarker} />
+        <span className={s.placeCard}>喜欢的事，一定要变成工作吗</span>
       </span>
-      <span className={s.mapFoot} aria-hidden="true">探索地图 · ARCHIVE</span>
+      <span className={`${s.place} ${s.placeSage}`} aria-hidden="true">
+        <i className={s.placeMarker} />
+        <span className={s.placeCard}>重新联系老朋友</span>
+      </span>
+      <span className={`${s.place} ${s.placeBlue}`} aria-hidden="true">
+        <i className={s.placeMarker} />
+        <span className={s.placeCard}>换个城市，会不会更像自己</span>
+      </span>
+      <span className={`${s.place} ${s.placePrimary}`} aria-hidden="true" data-journey-pin>
+        <i className={s.placeMarker} />
+        <span className={s.placeCard}>{chosen}</span>
+      </span>
+      <span className={`${s.place} ${s.placeOchre}`} aria-hidden="true">
+        <i className={s.placeMarker} />
+        <span className={s.placeCard}>把喜欢的事留给自己</span>
+      </span>
+      <span className={s.mapCompass} aria-hidden="true">
+        <Icon name="compass" size={38} />
+      </span>
     </div>
   );
 }

@@ -1,4 +1,5 @@
 .wash {
+  overflow-x: clip;
   background-color: #f3ede0;
   background-image:
     radial-gradient(90% 60% at 80% 10%, rgb(255 253 247 / .45), transparent 65%),
@@ -62,29 +63,34 @@
   --tilt: -1.4deg;
   position: relative;
   min-width: 0;
-  padding: clamp(11px, 1.55vw, 19px) clamp(12px, 1.75vw, 22px);
+  padding: clamp(14px, 1.85vw, 24px) clamp(15px, 2.05vw, 26px);
   color: #2b382d;
   background-color: #fcf9f0;
-  background-image: url('/pathlab/paper-tooth.webp');
-  background-size: 300px 300px;
-  background-blend-mode: multiply;
+  background-image:
+    linear-gradient(140deg, rgb(255 254 250 / .58), transparent 54%),
+    url('/pathlab/paper-tooth.webp');
+  background-size: auto, 300px 300px;
+  background-blend-mode: normal, multiply;
   border: 1px solid #d2cbb8;
   border-radius: 3px;
-  box-shadow: 1px 3px 0 -1px #d7d0be66, 0 10px 18px -14px rgb(46 42 30 / .32);
+  box-shadow:
+    inset 0 1px 0 rgb(255 254 250 / .78),
+    1px 3px 0 -1px #d7d0be66,
+    0 12px 22px -14px rgb(46 42 30 / .34);
   rotate: var(--tilt);
 }
 .notes li:nth-child(even) { --tilt: 1.4deg; }
-.notes li:nth-child(3), .notes li:nth-child(6) { background: #f8f0e2; }
-.notes li:nth-child(5), .notes .chosen { background: #edf1e5; border-color: #c2ccb6; }
+.notes li:nth-child(3), .notes li:nth-child(6) { background-color: #f8f0e2; }
+.notes li:nth-child(5), .notes .chosen { background-color: #edf1e5; border-color: #c2ccb6; }
 .notes small {
   display: block;
-  margin-bottom: .3em;
+  margin-bottom: .35em;
   color: var(--pl-rust-soft);
-  font: 500 .75rem/1.3 var(--pl-mono);
+  font: 500 .8rem/1.3 var(--pl-mono);
   letter-spacing: .12em;
 }
 .notes li > span {
-  font: 600 clamp(1rem, 1.55vw, 1.24rem)/1.52 var(--pl-serif-cn);
+  font: 600 clamp(1.04rem, 1.65vw, 1.32rem)/1.52 var(--pl-serif-cn);
   letter-spacing: -.012em;
   text-wrap: pretty;
 }
@@ -115,7 +121,7 @@
   overflow: hidden;
   border: 1px solid #d6cebc;
   border-radius: 7px;
-  min-height: clamp(150px, 31cqw, 232px);
+  min-height: clamp(168px, 34cqw, 258px);
   padding: var(--input-pad, clamp(16px, 3.5cqw, 26px));
   background-color: #fffdf7;
   background-image: url('/pathlab/paper-tooth.webp');
@@ -123,7 +129,7 @@
   background-blend-mode: multiply;
   box-shadow: 0 8px 20px -16px rgb(56 46 31 / .35);
 }
-.draft { color: var(--pl-ink); font: 500 clamp(.98rem, 2.4cqw, 1.2rem)/1.65 var(--pl-sans); }
+.draft { color: var(--pl-ink); font: 500 clamp(1.04rem, 2.55cqw, 1.3rem)/1.65 var(--pl-sans); }
 .placeholder { display: none; color: var(--pl-ink-faint); font-size: clamp(.88rem, 2.1cqw, .98rem); }
 .composeBar {
   position: absolute;
@@ -156,91 +162,150 @@
 
 .mapFrame {
   width: 100%;
-  aspect-ratio: 680 / 420;
-  border: 1px solid #c7c3b2;
-  border-radius: 5px;
+  aspect-ratio: 680 / 470;
+  border: 1px solid #d6ccb8;
+  border-radius: 12px;
   box-shadow:
-    inset 0 1px 0 rgb(255 254 250 / .88),
-    1px 4px 0 -1px #d7d0be99,
-    0 24px 48px -28px rgb(42 54 38 / .42);
-  background-color: #fbf8f0;
-  background-image:
-    radial-gradient(118% 90% at 15% 15%, rgb(255 254 249 / .8), transparent 64%),
-    url('/pathlab/paper-tooth.webp');
-  background-size: auto, 340px 340px;
-  background-blend-mode: normal, multiply;
+    inset 0 1px 0 rgb(255 254 250 / .75),
+    0 2px 0 -1px #e7decb,
+    0 24px 50px -30px rgb(45 38 28 / .3);
+  background:
+    radial-gradient(circle, rgb(110 98 77 / .14) .75px, transparent .9px) 0 0 / 18px 18px,
+    radial-gradient(ellipse closest-side, #e1e9e5, transparent) 22% -16% / 88% 72%,
+    radial-gradient(ellipse closest-side, #e4e8d7, transparent) -12% 72% / 76% 66%,
+    radial-gradient(ellipse closest-side, #eddcd3, transparent) 58% 60% / 68% 58%,
+    url('/pathlab/paper-tooth.webp') 0 0 / 360px 360px,
+    #f5efdf;
+  background-repeat: repeat, no-repeat, no-repeat, no-repeat, repeat;
+  background-blend-mode: normal, normal, normal, normal, multiply, normal;
   color: var(--pl-ink);
   isolation: isolate;
   position: relative;
   overflow: hidden;
+  --sage-size: 76% 68%;
+  --sage-pos: -10% 76%;
+  --mist-size: 88% 74%;
+  --mist-pos: 26% -14%;
 }
-.mapFrame::after {
-  content: "";
+.ringsSage,
+.ringsMist {
   position: absolute;
-  inset: 11px;
+  inset: 0;
   pointer-events: none;
-  border: 1px solid rgb(122 136 113 / .34);
-  border-radius: 2px;
+  background-position: var(--ring-pos);
+  background-size: var(--ring-size);
+  background-repeat: no-repeat;
+  -webkit-mask: radial-gradient(ellipse closest-side, #000 14%, transparent) var(--ring-pos) / var(--ring-size) no-repeat;
+  mask: radial-gradient(ellipse closest-side, #000 14%, transparent) var(--ring-pos) / var(--ring-size) no-repeat;
 }
-.contours { position: absolute; inset: 0; width: 100%; height: 100%; }
-.mapTitle, .mapFoot {
+.ringsSage {
+  --ring-pos: var(--sage-pos);
+  --ring-size: var(--sage-size);
+  background-image: repeating-radial-gradient(
+    ellipse,
+    transparent 0 11px,
+    rgb(101 119 97 / .17) 12px 12.6px,
+    transparent 13.6px 19px
+  );
+}
+.ringsMist {
+  --ring-pos: var(--mist-pos);
+  --ring-size: var(--mist-size);
+  background-image: repeating-radial-gradient(
+    ellipse,
+    transparent 0 14px,
+    rgb(96 115 119 / .15) 15px 15.8px,
+    transparent 16.8px 23px
+  );
+}
+.mapCompass {
   position: absolute;
-  font: 500 clamp(.68rem, 1.15vw, .86rem)/1.35 var(--pl-mono);
-  letter-spacing: .1em;
+  right: 4.5%;
+  bottom: 6%;
+  color: #857455;
+  opacity: .72;
+  pointer-events: none;
 }
-.mapTitle { inset: 7.5% auto auto 5.8%; color: #364b39; }
-.mapTitle i {
-  display: inline-block;
-  height: .82em;
-  border-inline-start: 1px solid var(--pl-rust);
-  margin-inline: .35em;
-  transform: skew(-12deg);
-}
-.mapFoot { inset: auto 5.8% 6% auto; color: #5b6856; }
-.pin {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.place {
+  --place-rim: #a2ae94;
+  --place-ink: #5e7154;
+  --place-paper: #f7faef;
   position: absolute;
-  translate: -8px -50%;
-  width: max-content;
-  max-width: 64%;
-  color: #2d4434;
-  font: 550 clamp(.7rem, 1.05vw, .9rem)/1.35 var(--pl-serif-cn);
-  background: rgb(255 253 247 / .97);
-  border: 1px solid #9eae96;
-  border-radius: 3px;
-  padding: 4px 8px;
-  box-shadow: 0 6px 14px -8px rgb(46 52 38 / .34);
+  z-index: 2;
+  translate: -50% -50%;
+  width: min(29%, 196px);
 }
-.pin i {
-  width: 7px;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  flex: 0 0 7px;
-  background: #5c7857;
-  outline: #fcf9ee solid 1.5px;
-}
-.pinA { left: 20%; top: 62%; }
-.pinB { left: 62%; top: 26%; }
-.pinC { left: 58%; top: 75%; }
-.primaryPin {
+.placeMarker {
+  position: absolute;
   left: 50%;
-  top: 50%;
-  translate: -10px -50%;
-  color: #6b2522;
-  border-color: rgb(179 34 42 / .55);
-  background: #fffaf5;
+  top: -15px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--place-ink);
+  box-shadow: 0 0 0 4px var(--place-paper), 0 0 0 5px var(--place-rim);
+  translate: -50% 0;
 }
-.primaryPin .primaryMarker { background: var(--pl-rust); }
+.placeCard {
+  display: block;
+  padding: clamp(7px, 1.3vw, 11px) clamp(10px, 1.6vw, 15px);
+  border: 1px solid var(--place-rim);
+  border-radius: 4px;
+  background: var(--place-paper);
+  box-shadow: 0 5px 14px -8px rgb(52 44 29 / .38);
+  color: var(--pl-ink);
+  font: 600 clamp(.74rem, 1.25vw, .96rem)/1.44 var(--pl-serif-cn);
+  text-align: center;
+  text-wrap: balance;
+}
+.placeLavender {
+  left: 22%;
+  top: 26%;
+  --place-rim: #b7a4b3;
+  --place-ink: #815f77;
+  --place-paper: #f9f1f6;
+}
+.placeSage {
+  left: 53%;
+  top: 23%;
+  --place-rim: #a2ae94;
+  --place-ink: #5e7154;
+  --place-paper: #f7faef;
+}
+.placeBlue {
+  left: 80%;
+  top: 35%;
+  --place-rim: #9eafb4;
+  --place-ink: #5a737d;
+  --place-paper: #f1f7f7;
+}
+.placePrimary {
+  left: 37%;
+  top: 57%;
+  --place-rim: #c98a81;
+  --place-ink: #b3222a;
+  --place-paper: #fffaf5;
+}
+.placeOchre {
+  left: 69%;
+  top: 72%;
+  --place-rim: #baaa88;
+  --place-ink: #826841;
+  --place-paper: #fbf6e8;
+}
 
 @media (max-width: 670px) {
   .notes li { rotate: none; }
   .notes li > span { font-size: .96rem; }
   .visual { margin-top: 18px; }
-  .pinC { left: 53%; }
-  .pinB { left: 58%; }
-  .primaryPin { left: 43%; }
+  .mapFrame { aspect-ratio: 680 / 500; }
+  .place { width: 39%; }
+  .placeMarker { top: -12px; width: 7px; height: 7px; }
+  .placeLavender { left: 26%; top: 24%; }
+  .placeSage { left: 73%; top: 21%; }
+  .placeBlue { left: 76%; top: 50%; }
+  .placePrimary { left: 30%; top: 55%; }
+  .placeOchre { left: 62%; top: 80%; }
 }
 
 @media (min-width: 1080px) {
@@ -256,7 +321,7 @@
     background-blend-mode: normal, normal, normal, multiply;
   }
   .journey {
-    width: min(100%, 1260px);
+    width: min(100%, 1440px);
   }
 }
 
@@ -279,23 +344,31 @@
     --insert: clamp(0, calc((var(--ask-p) - .218) * 13.8), 1);
     --paper-out: clamp(0, calc((var(--ask-p) - .293) * 34.5), 1);
     --send: clamp(0, calc((var(--distance) - 1.07) * 6.4), 1);
-    --work-in: clamp(0, calc((var(--distance) - 1.23) * 6.2), 1);
-    --work-beat: calc(var(--distance) - 1.24);
+    --work-in: clamp(0, calc((var(--distance) - 1.19) * 6.4), 1);
+    --work-beat: calc(var(--distance) - 1.18);
     --work-out: clamp(0, calc((var(--follow-p) - .545) * 24), 1);
     --canvas-beat: var(--follow-p);
     --canvas-in: clamp(0, calc((var(--canvas-beat) - .59) * 26), 1);
     --canvas-close: clamp(0, calc((var(--exit-p) - .791) * 7.5), 1);
     --map-in: clamp(0, calc((var(--exit-p) - .82) * 9.8), 1);
-    --pin-in: clamp(0, calc((var(--exit-p) - .91) * 21), 1);
+    --pin-a: clamp(0, calc((var(--exit-p) - .84) * 16), 1);
+    --pin-b: clamp(0, calc((var(--exit-p) - .87) * 16), 1);
+    --pin-c: clamp(0, calc((var(--exit-p) - .9) * 16), 1);
+    --pin-d: clamp(0, calc((var(--exit-p) - .92) * 16), 1);
+    --pin-in: clamp(0, calc((var(--exit-p) - .94) * 16), 1);
   }
   :global([data-pathlab][data-scroll-motion="on"]) .journey {
     display: grid;
-    grid-template-columns: minmax(0, .73fr) minmax(0, 1.27fr);
+    grid-template-columns: minmax(0, .82fr) minmax(0, 1.18fr);
     grid-template-rows: minmax(calc(var(--ask-run) * 100svh), auto) minmax(calc(var(--work-run) * 100svh), auto) minmax(calc(var(--map-run) * 100svh), auto);
-    column-gap: clamp(37px, 4.8vw, 75px);
+    column-gap: clamp(36px, 4.4vw, 68px);
   }
-  :global([data-pathlab][data-scroll-motion="on"]) .chapter { grid-column: 1; --copy-top: clamp(145px, 29svh, 322px); padding: var(--copy-top) 0 32px; }
-  :global([data-pathlab][data-scroll-motion="on"]) .askChapter { grid-row: 1; }
+  :global([data-pathlab][data-scroll-motion="on"]) .chapter {
+    grid-column: 1;
+    --copy-top: clamp(185px, calc(50svh - 115px), 400px);
+    padding: clamp(48px, 8svh, 90px) 0 48px;
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .askChapter { grid-row: 1; padding-top: var(--copy-top); }
   :global([data-pathlab][data-scroll-motion="on"]) .workChapter { grid-row: 2; }
   :global([data-pathlab][data-scroll-motion="on"]) .mapChapter { grid-row: 3; }
   :global([data-pathlab][data-scroll-motion="on"]) .chapter .copy {
@@ -331,9 +404,9 @@
   }
   :global([data-pathlab][data-scroll-motion="on"]) .mapVisual { z-index: 2; opacity: var(--map-in); }
   :global([data-pathlab][data-scroll-motion="on"]) .pickStage {
-    height: min(70svh, 510px);
-    --notes-top: 10%;
-    --envelope-top: 26%;
+    height: min(76svh, 580px);
+    --notes-top: 7%;
+    --envelope-top: 24%;
     --flap: clamp(14px, 3cqw, 22px);
     --input-pad: clamp(16px, 3.5cqw, 26px);
   }
@@ -341,17 +414,17 @@
     position: absolute;
     inset: 0;
     display: block;
-    --row-step: clamp(92px, 16.4cqw, 114px);
-    --pad-x: clamp(12px, 1.75vw, 22px);
-    --pad-y: clamp(11px, 1.55vw, 19px);
+    --row-step: clamp(128px, 19.5cqw, 152px);
+    --pad-x: clamp(15px, 2.05vw, 26px);
+    --pad-y: clamp(14px, 1.85vw, 24px);
   }
   :global([data-pathlab][data-scroll-motion="on"]) .notes li {
     --slot-x: 0%;
     --slot-y: 0px;
     position: absolute;
     inset: auto;
-    width: 47%;
-    min-height: calc(var(--row-step) - 16px);
+    width: 47.5%;
+    min-height: clamp(94px, 15cqw, 118px);
     left: calc(var(--slot-x) * (1 - var(--gather)) + 26.5% * var(--gather));
     top: calc(var(--notes-top) + var(--slot-y) * (1 - var(--gather)));
     rotate: calc(var(--tilt) * (1 - var(--gather)));
@@ -369,7 +442,7 @@
        paper treatment dissolves there; the drafted question remains. */
     left: calc((var(--slot-x) * (1 - var(--gather)) + 26.5% * var(--gather)) * (1 - var(--insert)) + (clamp(12px, 2.5cqw, 20px) + var(--input-pad) - var(--pad-x)) * var(--insert));
     top: calc(var(--notes-top) * (1 - var(--insert)) + (var(--envelope-top) + var(--flap) + var(--input-pad) - var(--pad-y)) * var(--insert));
-    translate: calc(24cqw * var(--send)) calc(-36px * var(--send));
+    translate: calc(50cqw * var(--send)) calc(-112px * var(--send));
     scale: 1;
     opacity: calc(1 - var(--send));
     background: rgb(237 241 229 / calc(1 - var(--paper-out)));
@@ -388,7 +461,7 @@
     inset: var(--envelope-top) 0 auto;
     margin: 0;
     opacity: calc(var(--envelope-in) * (1 - var(--send)));
-    translate: 0 calc((1 - var(--envelope-in)) * 12px - var(--send) * 12px);
+    translate: 0 calc((1 - var(--envelope-in)) * 12px - var(--send) * 24px);
     will-change: transform;
   }
   :global([data-pathlab][data-scroll-motion="on"]) .draft { display: none; }
@@ -400,6 +473,45 @@
     translate: 0 calc(14px * (1 - var(--canvas-in)));
     will-change: transform;
   }
-  :global([data-pathlab][data-scroll-motion="on"]) .mapFrame { scale: calc(.975 + var(--map-in) * .025); will-change: transform; }
-  :global([data-pathlab][data-scroll-motion="on"]) .primaryPin { opacity: var(--pin-in); }
+  /* 参照应用内探索地图样式：保持 .visual 的 sticky 定位，放大尺寸并以粉彩站点卡、同心等高线与罗盘落位。 */
+  :global([data-pathlab][data-scroll-motion="on"]) .mapFrame {
+    width: 100%;
+    height: min(74svh, 540px);
+    aspect-ratio: auto;
+    scale: calc(.975 + var(--map-in) * .025);
+    will-change: transform;
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .place {
+    will-change: transform, opacity;
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .placeLavender {
+    --pin-ease: calc(var(--pin-a) * (2 - var(--pin-a)));
+    opacity: var(--pin-ease);
+    scale: calc(.92 + .08 * var(--pin-ease));
+    translate: -50% calc(-50% + (1 - var(--pin-ease)) * 10px);
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .placeSage {
+    --pin-ease: calc(var(--pin-b) * (2 - var(--pin-b)));
+    opacity: var(--pin-ease);
+    scale: calc(.92 + .08 * var(--pin-ease));
+    translate: -50% calc(-50% + (1 - var(--pin-ease)) * 10px);
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .placeBlue {
+    --pin-ease: calc(var(--pin-c) * (2 - var(--pin-c)));
+    opacity: var(--pin-ease);
+    scale: calc(.92 + .08 * var(--pin-ease));
+    translate: -50% calc(-50% + (1 - var(--pin-ease)) * 10px);
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .placeOchre {
+    --pin-ease: calc(var(--pin-d) * (2 - var(--pin-d)));
+    opacity: var(--pin-ease);
+    scale: calc(.92 + .08 * var(--pin-ease));
+    translate: -50% calc(-50% + (1 - var(--pin-ease)) * 10px);
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .placePrimary {
+    --pin-ease: calc(var(--pin-in) * (2 - var(--pin-in)));
+    opacity: var(--pin-ease);
+    scale: calc(.9 + .1 * var(--pin-ease));
+    translate: -50% calc(-50% + (1 - var(--pin-ease)) * 12px);
+  }
 }

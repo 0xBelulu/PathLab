@@ -56,23 +56,8 @@ function StoryPortrait({ avatar, className }: { avatar: string; className: strin
 export default function JourneyCanvas({ question }: { question: string }) {
   return (
     <figure className={s.canvas} aria-label="探索画布示意">
-      <div className={s.paper}>
-        <header className={s.bar}>
-          <div className={s.breadcrumb}>
-            <span className={s.mark} aria-hidden="true" />
-            <span>路径实验室</span>
-            <span className={s.slash} aria-hidden="true">/</span>
-            <span>探索画布</span>
-          </div>
-          <div className={s.toolbar}>
-            <span className={s.replay}>
-              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
-                <path d="M3.2 8a4.8 4.8 0 1 1 2.1 4m-2.1-4V4.6M3.2 8h3.4M8 5.3v2.8l1.8 1" stroke="currentColor" strokeWidth="1.15" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              任务回放
-            </span>
-          </div>
-        </header>
+      <div className={s.paper} data-paper>
+        <span data-paper-sheen aria-hidden="true" />
         <div className={s.body}>
           <div className={s.titleRow}>
             <p className={s.questionLabel}>当前探索</p>

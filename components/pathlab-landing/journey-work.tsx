@@ -1,30 +1,50 @@
 import styles from './journey-work.module.css';
 
-const steps = [
+const rows = [
   {
     icon: 'think',
-    label: '思考',
-    detail: '把「向上爬」拆成工作、收入和对成就的期待。',
+    verb: '思考',
+    arg: '把「向上爬」拆成工作内容、收入预期与日常节奏',
+    meta: '耗时 3 秒',
+    settled: false,
   },
   {
     icon: 'search',
-    label: '知乎站内搜索',
-    detail: '不当管理者 · 职业选择 · 亲身经历',
+    verb: '知乎站内搜索',
+    arg: '婉拒管理岗 专心做技术 后来怎么样了 亲身经历',
+    meta: '8 条结果',
+    settled: false,
   },
   {
-    icon: 'layout',
-    label: '整理画布',
-    detail: '整理可继续探索的角度，留给你选。',
+    icon: 'search',
+    verb: '知乎站内搜索',
+    arg: '不想一直向上爬 转行或自由职业 生活变化 经历',
+    meta: '6 条结果',
+    settled: false,
+  },
+  {
+    icon: 'read',
+    verb: '阅读亲历',
+    arg: '从检索结果里细读 3 位答主的真实处境与代价',
+    meta: '3 篇',
+    settled: false,
+  },
+  {
+    icon: 'canvas',
+    verb: '整理画布',
+    arg: '生成思考角度与人物线索',
+    meta: '完成',
+    settled: true,
   },
 ] as const;
 
-type Step = (typeof steps)[number]['icon'];
+type StepIconKind = (typeof rows)[number]['icon'];
 
-function StepIcon({ icon }: { icon: Step }) {
+function StepIcon({ icon }: { icon: StepIconKind }) {
   return (
     <svg
-      width="16"
-      height="16"
+      width="14"
+      height="14"
       viewBox="0 0 16 16"
       fill="none"
       aria-hidden="true"
@@ -34,16 +54,21 @@ function StepIcon({ icon }: { icon: Step }) {
       strokeLinejoin="round"
     >
       {icon === 'think' ? (
-        <path d="M8 1.8c.4 3.6 2.6 5.8 6.2 6.2C10.6 8.4 8.4 10.6 8 14.2 7.6 10.6 5.4 8.4 1.8 8 5.4 7.6 7.6 5.4 8 1.8Z" />
+        <>
+          <path d="M5.6 10.6c-.9-.7-1.5-1.8-1.5-3.1a3.9 3.9 0 1 1 7.8 0c0 1.3-.6 2.4-1.5 3.1-.3.3-.5.7-.5 1.1v.4H6.1v-.4c0-.4-.2-.8-.5-1.1Z" />
+          <path d="M6.5 13.8h3" />
+        </>
       ) : icon === 'search' ? (
         <>
-          <circle cx="6.9" cy="6.9" r="3.9" />
-          <path d="m9.75 9.75 3.05 3.05" />
+          <circle cx="7" cy="7" r="4" />
+          <path d="m10 10 3.2 3.2" />
         </>
+      ) : icon === 'read' ? (
+        <path d="M2.5 3.5h4.2c.7 0 1.3.5 1.3 1.2v8.1c0-.5-.5-.9-1.2-.9H2.5v-8.4Zm11 0H9.3c-.7 0-1.3.5-1.3 1.2v8.1c0-.5.5-.9 1.2-.9h4.3v-8.4Z" />
       ) : (
         <>
-          <rect x="2.25" y="2.75" width="11.5" height="10.5" rx="1.25" />
-          <path d="M2.25 5.75h11.5M6.7 5.75v7.5" />
+          <rect x="2.75" y="2.25" width="10.5" height="11.5" rx="1.4" />
+          <path d="M5.2 5.6h5.6M5.2 8.2h5.6M5.2 10.8h3.5" />
         </>
       )}
     </svg>
@@ -53,40 +78,32 @@ function StepIcon({ icon }: { icon: Step }) {
 export default function JourneyWork({ question }: { question: string }) {
   return (
     <section className={styles.pane} aria-label="小山的探索过程，示意">
-      <div className={styles.stage}>
-        <div className={styles.character}>
-          <div className={styles.track} aria-hidden="true"><span /></div>
-          {/* Local artwork ships with the statically exported landing page. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/pathlab/motion/kanshan-working.webp" alt="小山拿着放大镜和线索纸" className={styles.mascot} width={680} height={680} loading="lazy" decoding="async" />
-          <p className={styles.characterLabel}>
-            <span className={styles.pulseDot} aria-hidden="true" />
-            <span>小山在工作</span>
-          </p>
+      <div className={styles.questionSlipWrap}>
+        <div className={styles.questionSlip} data-paper>
+          <span data-paper-sheen aria-hidden="true" />
+          <p className={styles.question}>{question}</p>
         </div>
-        <div className={styles.conversation}>
-          <div className={styles.questionCard}>
-            <span className={styles.questionTag}>探询起点</span>
-            <p className={styles.question}>{question}</p>
-          </div>
-          <div className={styles.log}>
-            <div className={styles.logHead}>
-              <b>探索过程</b>
-              <span>实时记录</span>
-            </div>
-            <ol className={styles.stepList}>
-              {steps.map(({ icon, label, detail }) => (
-                <li key={icon} className={styles.step}>
-                  <span className={styles.stepIcon}><StepIcon icon={icon} /></span>
-                  <div>
-                    <b>{label}</b>
-                    <p>{detail}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </div>
+      </div>
+
+      <div className={styles.sheet} data-paper>
+        <span data-paper-sheen aria-hidden="true" />
+        <div className={styles.sheetHead}>
+          <span>已工作 18 秒</span>
         </div>
+
+        <ol className={styles.rowList}>
+          {rows.map(({ icon, verb, arg, meta, settled }, idx) => (
+            <li key={`${icon}-${idx}`} className={styles.row}>
+              <span className={styles.rowIcon}><StepIcon icon={icon} /></span>
+              <span className={styles.rowVerb}>{verb}</span>
+              <span className={styles.rowArg}>{arg}</span>
+              <span className={styles.rowMeta}>
+                <i className={settled ? styles.dotSettled : styles.dot} aria-hidden="true" />
+                {meta}
+              </span>
+            </li>
+          ))}
+        </ol>
       </div>
     </section>
   );
