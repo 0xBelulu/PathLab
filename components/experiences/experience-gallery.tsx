@@ -46,17 +46,18 @@ function canvasDrafts(collection: SharedCanvasContent, paths: ExperienceDraftPat
 }
 
 export function ExperienceGallery({
-  title, collection, draftPaths, draftFallbacks, draftedTitles, snapshot, paused, activity, finished, failed, canInteract, activeInteraction, interactionError, submitting, onSubmit,
-  questionDraft, onQuestionDraft, onViewChange, shared, overviewAction,
+  title, collection, draftPaths, draftFallbacks, draftedTitles, snapshot, paused, activity, finished, failed, canStage, activeInteraction, interactionError, submitting,
+  questionDraft, onQuestionDraft, stagedActionFor, onStage, onViewChange, shared, overviewAction,
 }: {
-  title: string; collection: SharedCanvasContent; activity?: string; finished: boolean; failed: boolean; canInteract: boolean;
+  title: string; collection: SharedCanvasContent; activity?: string; finished: boolean; failed: boolean; canStage?: boolean;
   shared?: boolean; overviewAction?: ReactNode;
   draftPaths?: ExperienceDraftPath[]; draftedTitles?: Record<string, string>; snapshot?: boolean; paused?: boolean;
   draftFallbacks?: CanvasDraft[];
   activeInteraction?: string; interactionError: string; submitting: boolean;
-  onSubmit: CanvasInteractionProps["onSubmit"];
+  onStage?: CanvasInteractionProps["onStage"];
   questionDraft?: (question: CanvasQuestion) => QuestionDraft;
   onQuestionDraft?: (question: CanvasQuestion, draft: QuestionDraft) => void;
+  stagedActionFor?: (card: Pick<CanvasQuestion, "id" | "version">) => CanvasInteractionProps["stagedAction"];
   onViewChange?: (view: "overview" | "group" | "detail") => void;
 }) {
   const [groupId, setGroupId] = useState<string>();
@@ -105,10 +106,11 @@ export function ExperienceGallery({
     returnFocus.current = undefined;
   }, [page, idPrefix]);
 
-  function interactionProps(id: string): CanvasInteractionProps {
+  function interactionProps(card: Pick<CanvasQuestion, "id" | "version">): CanvasInteractionProps {
+    const active = activeInteraction === card.id;
     return {
-      disabled: !canInteract, readOnly: shared,
-      submitting: submitting && activeInteraction === id, error: activeInteraction === id ? interactionError : "", onSubmit,
+      disabled: !canStage, readOnly: shared, stagedAction: stagedActionFor?.(card),
+      submitting: submitting && active, error: active ? interactionError : "", onStage,
     };
   }
 
@@ -119,7 +121,7 @@ export function ExperienceGallery({
   const blocks = new Map<ExperienceBlockRef, ReactNode>();
   for (const question of questions) {
     const ref = `question:${question.id}` as const;
-    blocks.set(ref, <CanvasQuestionCard key={ref} question={question} {...interactionProps(question.id)}
+    blocks.set(ref, <CanvasQuestionCard key={ref} question={question} {...interactionProps(question)}
       draft={questionDraft?.(question)}
       onDraftChange={onQuestionDraft ? (draft) => onQuestionDraft(question, draft) : undefined} />);
   }
@@ -138,16 +140,16 @@ export function ExperienceGallery({
   });
   for (const experiment of experiments) {
     const ref = `experiment:${experiment.id}` as const;
-    blocks.set(ref, <CanvasExperimentCard key={ref + "/" + experiment.version} experiment={experiment} {...interactionProps(experiment.id)} />);
+    blocks.set(ref, <CanvasExperimentCard key={ref + "/" + experiment.version} experiment={experiment} {...interactionProps(experiment)} />);
   }
   for (const thought of thoughts) {
     const ref = `thought:${thought.id}` as const;
-    blocks.set(ref, <CanvasThoughtCard key={ref + "/" + thought.version} thought={thought} {...interactionProps(thought.id)} />);
+    blocks.set(ref, <CanvasThoughtCard key={ref + "/" + thought.version} thought={thought} {...interactionProps(thought)} />);
   }
   for (const continuation of continuations) {
     const ref = `continuation:${continuation.id}` as const;
     blocks.set(ref, <CanvasContinuationCard key={ref + "/" + continuation.version}
-      continuation={continuation} {...interactionProps(continuation.id)} />);
+      continuation={continuation} {...interactionProps(continuation)} />);
   }
   // 旧记录中未列出的卡片仍追加到末尾。
   const orderedBlocks: { ref?: ExperienceBlockRef; node: ReactNode; layout: "single" | "wide" | "section" }[] = [];

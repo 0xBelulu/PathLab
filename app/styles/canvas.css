@@ -55,6 +55,16 @@
 .conversation-rail button:focus-visible { outline-offset: -3px; }
 .conversation-rail-chevron { display: inline-flex; transform: rotate(180deg); }
 .conversation-rail button > span:not(.conversation-rail-chevron) { writing-mode: vertical-rl; letter-spacing: .08em; }
+.rail-answer-count {
+  min-width: 18px;
+  padding: 1px 4px;
+  border-radius: var(--radius-pill);
+  background: var(--sage-wash);
+  color: var(--sage);
+  font-size: .7rem;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
 
 @media (max-width: 850px) {
   .conversation-rail { flex-basis: auto; border-inline-start: 0; border-block-start: 1px solid var(--line); }

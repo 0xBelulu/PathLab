@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import {
-  evaluateExperiment, experimentOperations, formatExperimentValue, formatQuestionAnswer, initialExperimentValues,
-  validExperimentValue, type CanvasExperiment, type CanvasQuestion, type CanvasSubmission, type ExperimentInput, type ExperimentOutput,
+  evaluateExperiment, experimentOperations, experimentSubmission, formatExperimentValue, formatQuestionAnswer, initialExperimentValues,
+  validExperimentValue, type CanvasExperiment, type CanvasItemSubmission, type CanvasQuestion, type CanvasSubmission, type ExperimentInput, type ExperimentOutput,
+  type QuestionSubmission,
 } from "@/lib/canvas-interactions";
 import type { ExperienceCollection } from "@/lib/experiences";
 import { ApiError, asRecord, requiredText } from "../http";
@@ -197,26 +198,44 @@ export function parseExperiment(value: Record<string, unknown>, existing?: Canva
   return experiment;
 }
 
-export function resolveCanvasAction(collection: ExperienceCollection | undefined, raw: unknown) {
-  const action = asRecord(raw);
-  if (!collection || !action || typeof action.id !== "string" || !Number.isInteger(action.version)) {
-    throw new ApiError(400, "invalid_canvas_action", "请在当前画布上提交回答、想法或实验结果。");
+function invalidCanvasAction(): never {
+  throw new ApiError(400, "invalid_canvas_action", "请在当前画布上提交回答、想法或实验结果。");
+}
+
+function resolveQuestionAnswer(collection: ExperienceCollection, action: Record<string, unknown> | undefined) {
+  if (!action || typeof action.id !== "string" || !Number.isInteger(action.version)) invalidCanvasAction();
+  const question = collection.questions?.find(({ id }) => id === action.id);
+  if (!question || question.version !== action.version || question.answer !== undefined) {
+    throw new ApiError(409, "question_stale", "问题已变化或已提交，请同步后检查暂存的回答。");
   }
-  if (action.type === "answer") {
-    const question = collection.questions?.find(({ id }) => id === action.id);
-    if (!question || question.version !== action.version || question.answer !== undefined) {
-      throw new ApiError(409, "question_stale", "问题已变化或已提交，请重新打开研究记录。");
-    }
-    const answer = validateQuestionAnswers({ [question.id]: action.answer }, [question])[question.id];
-    if (answer == null) throw new ApiError(400, "invalid_answers", "请先填写答案再提交。");
-    const canvasSubmission = {
-      type: "question", id: question.id, version: question.version, question: question.question, questionType: question.type, answer,
-    } satisfies CanvasSubmission;
-    const message = `画布问答｜${question.question}\n我的回答：${formatQuestionAnswer(answer)}`;
-    return { question, answer, message, canvasSubmission };
+  const answer = validateQuestionAnswers({ [question.id]: action.answer }, [question])[question.id];
+  if (answer == null) throw new ApiError(400, "invalid_answers", "请先填写答案再提交。");
+  const canvasSubmission: QuestionSubmission = {
+    type: "question", id: question.id, version: question.version, question: question.question, questionType: question.type, answer,
+  };
+  const message = `画布问答｜${question.question}\n我的回答：${formatQuestionAnswer(answer)}`;
+  return { canvasSubmission, message, apply: () => { question.answer = answer; } };
+}
+
+type ResolvedCanvasAction<T extends CanvasSubmission = CanvasSubmission> = {
+  message: string;
+  canvasSubmission: T;
+  apply?: () => void;
+  origin?: string;
+};
+
+function resolveCanvasItem(collection: ExperienceCollection, action: Record<string, unknown> | undefined): ResolvedCanvasAction<CanvasItemSubmission> {
+  if (!action || typeof action.id !== "string" || !Number.isInteger(action.version)) invalidCanvasAction();
+  if (action.type === "answer") return resolveQuestionAnswer(collection, action);
+  if (action.type === "respond_thought") {
+    const { thought, thoughtResponse, message, canvasSubmission } = resolveThoughtResponse(collection, action);
+    return { message, canvasSubmission, apply: () => { thought.response = thoughtResponse; } };
   }
-  if (action.type === "respond_thought") return resolveThoughtResponse(collection, action);
-  if (action.type === "continue_exploration") return resolveContinuation(collection, action);
+  if (action.type === "continue_exploration") {
+    const { continuation, message, canvasSubmission } = resolveContinuation(collection, action);
+    const origin = message === continuation.request ? undefined : "\n\n发起这条补充的画布邀请\n" + continuation.invitation;
+    return { message, canvasSubmission, origin, apply: () => { continuation.response = message; } };
+  }
   if (action.type !== "share_experiment") throw new ApiError(400, "invalid_canvas_action", "无法识别画布操作。");
   const experiment = collection.experiments?.find(({ id }) => id === action.id);
   if (!experiment || experiment.version !== action.version) {
@@ -231,18 +250,40 @@ export function resolveCanvasAction(collection: ExperienceCollection | undefined
     if (!validExperimentValue(input, value)) throw new ApiError(400, "invalid_experiment_values", input.label + "的值不在可选范围内。");
     return [input, value] as const;
   });
-  const settings = validated.map(([input, value]) => ({
-    id: input.id, label: input.label, value: input.kind === "choice"
-      ? input.options.find((option) => option.value === value)!.label : formatExperimentValue(value, input.unit),
-  }));
-  const results = evaluateExperiment(experiment, Object.fromEntries(validated.map(([input, value]) => [input.id, value])))
-    .map(({ output: { id, label, unit, meterMax }, value, feedback }) => ({ id, label, unit, meterMax, value, feedback }));
-  const canvasSubmission = {
-    type: "experiment", id: experiment.id, version: experiment.version, title: experiment.title, settings, results,
-  } satisfies CanvasSubmission;
+  const canvasSubmission = experimentSubmission(experiment, Object.fromEntries(validated.map(([input, value]) => [input.id, value])));
+  const { settings, results } = canvasSubmission;
   const settingText = settings.map(({ label, value }) => `${label}：${value}`).join("；");
   const resultText = results.map(({ label, value, unit, feedback }) =>
     `${label}：${value === null ? "无法计算" : formatExperimentValue(value, unit)}${feedback ? `（${feedback}）` : ""}`).join("；");
   const message = [`分享实验｜${experiment.title}`, "我的设置：" + settingText, "实验结果：" + resultText].join("\n");
   return { message, canvasSubmission };
+}
+
+export function resolveCanvasAction(collection: ExperienceCollection | undefined, raw: unknown): ResolvedCanvasAction {
+  const action = asRecord(raw);
+  if (!collection || !action) invalidCanvasAction();
+  const questionsOnly = action.type === "answer_questions";
+  if (!questionsOnly && action.type !== "submit_canvas") return resolveCanvasItem(collection, action);
+
+  const entries = questionsOnly ? action.answers : action.actions;
+  if (!Array.isArray(entries) || !entries.length) {
+    throw new ApiError(400, questionsOnly ? "invalid_answers" : "invalid_canvas_action", "请至少暂存一项画布内容。");
+  }
+  const resolved = entries.map((entry: unknown) => questionsOnly
+    ? resolveQuestionAnswer(collection, asRecord(entry)) : resolveCanvasItem(collection, asRecord(entry)));
+  const items = resolved.map(({ canvasSubmission }) => canvasSubmission);
+  if (new Set(items.map(({ id }) => id)).size !== items.length) {
+    throw new ApiError(400, questionsOnly ? "invalid_answers" : "invalid_canvas_action", "每张卡片只能提交一次。");
+  }
+  const text = action.message === undefined ? undefined : requiredText(action.message, 2_000, "补充消息");
+  const sections = resolved.map(({ message, canvasSubmission }) => canvasSubmission.type === "continuation"
+    ? `继续邀请｜${canvasSubmission.invitation}\n${canvasSubmission.accepted ? "接受邀请" : "我的想法"}：${message}` : message);
+  if (text) sections.push(`补充消息｜${text}`);
+  const notes = text ? { message: text } : {};
+  const canvasSubmission: CanvasSubmission = questionsOnly
+    ? { type: "questions", answers: items.filter((item) => item.type === "question"), ...notes }
+    : { type: "batch", items, ...notes };
+  const updates = resolved.flatMap(({ apply }) => apply ? [apply] : []);
+  const apply = updates.length ? () => { updates.forEach((save) => save()); } : undefined;
+  return { message: sections.join("\n\n"), canvasSubmission, apply };
 }

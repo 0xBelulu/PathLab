@@ -1,14 +1,23 @@
 "use client";
 
 import { useId, type FormEvent } from "react";
-import type { QuestionAnswers, QuestionDraft, UserQuestion } from "@/lib/canvas-interactions";
+import type { QuestionAnswer, QuestionAnswers, QuestionDraft, UserQuestion } from "@/lib/canvas-interactions";
 import { useQuestionValues } from "@/hooks/question-values";
-import { Icon } from "@/components/ui/icons";
+import { StageButton } from "@/components/canvas/stage-button";
 
-export function QuestionsForm({ pending, error, submitting, disabled = false, onAnswer, draft, onDraftChange }: {
-  pending: { id: string; questions: UserQuestion[] }; error: string; submitting: boolean; disabled?: boolean;
+export function QuestionStageButton({ answer, stagedAnswer, disabled, submitting, className }: {
+  answer: QuestionAnswer | undefined; stagedAnswer?: NonNullable<QuestionAnswer>; disabled?: boolean; submitting?: boolean; className?: string;
+}) {
+  const staged = stagedAnswer !== undefined;
+  return <StageButton label="暂存回答" staged={staged} unchanged={staged && JSON.stringify(answer) === JSON.stringify(stagedAnswer)}
+    disabled={disabled || answer == null} submitting={submitting} className={className} />;
+}
+
+export function QuestionsForm({ pending, submitting, disabled = false, onAnswer, draft, onDraftChange, stagedAnswer }: {
+  pending: { id: string; questions: UserQuestion[] }; submitting: boolean; disabled?: boolean;
   onAnswer: (answers: QuestionAnswers) => void;
   draft?: QuestionDraft; onDraftChange?: (draft: QuestionDraft) => void;
+  stagedAnswer?: NonNullable<QuestionAnswer>;
 }) {
   const namePrefix = useId();
   const { valueFor, customFor, setText, setChoice, setCustomText, answers } = useQuestionValues({ pending, draft, onDraftChange });
@@ -52,11 +61,7 @@ export function QuestionsForm({ pending, error, submitting, disabled = false, on
   return (
     <form className="call-content questions-form" aria-label="确认问题" onSubmit={submit}>
       <div className="canvas-question-body">{fields}</div>
-      {error && <p className="call-error" role="alert">{error}</p>}
-      <button type="submit" disabled={!canSubmit}>
-        {submitting ? <><span className="spinner" aria-hidden="true" />正在提交…</>
-          : <>提交回答 <Icon name="arrow" size={14} /></>}
-      </button>
+      <QuestionStageButton answer={Object.values(answers)[0]} stagedAnswer={stagedAnswer} disabled={!canSubmit} submitting={submitting} />
     </form>
   );
 }

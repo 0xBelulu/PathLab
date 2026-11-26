@@ -1,6 +1,6 @@
 import { toolNames } from "@/lib/tool-names";
 import { randomUUID } from "node:crypto";
-import { confirmsContinuation, continuationTextLimit, type CanvasContinuation, type CanvasSubmission } from "@/lib/canvas-interactions";
+import { continuationSubmission, continuationTextLimit, type CanvasContinuation } from "@/lib/canvas-interactions";
 import type { ExperienceCollection } from "@/lib/experiences";
 import { ApiError, requiredText } from "../http";
 import type { ActiveRun } from "./conversations";
@@ -46,11 +46,6 @@ export function resolveContinuation(collection: ExperienceCollection, action: Re
     throw new ApiError(409, "continuation_stale", "这个继续邀请已处理或失效，请刷新画布。");
   }
   const custom = action.text === undefined ? undefined : requiredText(action.text, continuationTextLimit, "你的想法");
-  const accepted = custom === undefined || confirmsContinuation(custom);
-  const message = accepted ? continuation.request : custom;
-  const canvasSubmission = {
-    type: "continuation", id: continuation.id, version: continuation.version, invitation: continuation.invitation,
-    response: message, accepted,
-  } satisfies CanvasSubmission;
-  return { continuation, message, canvasSubmission };
+  const canvasSubmission = continuationSubmission(continuation, custom);
+  return { continuation, message: canvasSubmission.response, canvasSubmission };
 }

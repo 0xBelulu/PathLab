@@ -3,30 +3,29 @@
 import { useId, useState, type FormEvent } from "react";
 import {
   answerFromDraft, applyChoice, applyCustom, formatQuestionAnswer,
-  type CanvasAction, type CanvasQuestion, type QuestionDraft,
+  type CanvasAction, type CanvasQuestion, type QuestionAnswer, type QuestionDraft,
 } from "@/lib/canvas-interactions";
 import { Reveal } from "@/components/ui/disclosure";
 import { Icon } from "@/components/ui/icons";
+import { QuestionStageButton } from "@/components/canvas/questions-form";
 
-export function ConversationQuestion({ question, answeredInConversation, draft, onDraftChange, submitting, disabled, error, onSubmit }: {
+export function ConversationQuestion({ question, answeredInConversation, draft, onDraftChange, stagedAnswer, disabled, onStage }: {
   question: CanvasQuestion;
   answeredInConversation: boolean;
   draft: QuestionDraft;
   onDraftChange: (draft: QuestionDraft) => void;
-  submitting: boolean;
+  stagedAnswer?: NonNullable<QuestionAnswer>;
   disabled: boolean;
-  error: string;
-  onSubmit: (action: CanvasAction) => void;
+  onStage: (action: CanvasAction) => void;
 }) {
   const panelId = useId();
   const [open, setOpen] = useState(false);
   const answer = answerFromDraft(question, draft);
-  const canSubmit = answer !== undefined && !submitting && !disabled;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canSubmit) return;
-    onSubmit({ type: "answer", id: question.id, version: question.version, answer });
+    if (disabled || answer == null) return;
+    onStage({ type: "answer", id: question.id, version: question.version, answer });
   }
 
   if (answeredInConversation) {
@@ -56,8 +55,8 @@ export function ConversationQuestion({ question, answeredInConversation, draft, 
       <span className="conversation-question-row">
         <span className="icon-box"><Icon name="question" size={13} /></span>
         <span className="cq-name">留给你的问题</span>
-        <span className="cq-status" data-state={submitting ? "submitting" : "idle"}>
-          <i />{submitting ? "提交中" : "待回答"}
+        <span className="cq-status" data-state={stagedAnswer !== undefined ? "staged" : "idle"}>
+          <i />{stagedAnswer !== undefined ? "已暂存" : "待回答"}
         </span>
         <span className="expand-icon"><Icon name="chevron" size={12} /></span>
       </span>
@@ -65,7 +64,7 @@ export function ConversationQuestion({ question, answeredInConversation, draft, 
     </button>
     <Reveal id={panelId} open={open}>
       <form className="cq-form" aria-label={question.question} onSubmit={submit}>
-        <fieldset className="cq-fieldset" disabled={disabled || submitting}>
+        <fieldset className="cq-fieldset" disabled={disabled}>
           {question.type === "text" ? <textarea className="cq-custom" rows={2} maxLength={500}
             aria-label={question.question} placeholder="填写你的回答" value={draft.custom}
             onChange={(event) => onDraftChange({ ...draft, custom: event.target.value })} />
@@ -85,12 +84,8 @@ export function ConversationQuestion({ question, answeredInConversation, draft, 
                 onChange={(event) => onDraftChange(applyCustom(draft, question.type, event.target.value))} />
             </>}
         </fieldset>
-        {error && <p className="call-error" role="alert">{error}</p>}
         <div className="cq-actions">
-          <button type="submit" className="cq-submit" disabled={!canSubmit}>
-            {submitting ? <><span className="spinner" aria-hidden="true" />正在提交…</>
-              : <>提交回答 <Icon name="arrow" size={13} /></>}
-          </button>
+          <QuestionStageButton answer={answer} stagedAnswer={stagedAnswer} disabled={disabled} className="cq-submit" />
           <span className="cq-sync" data-active={answer !== undefined}>与画布同步</span>
         </div>
       </form>

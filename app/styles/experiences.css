@@ -370,6 +370,12 @@ h2.canvas-section-break {
 .canvas-question .questions-form > button { border-radius: 3px; background: var(--paper-pencil); }
 .canvas-question .questions-form > button:hover:not(:disabled) { background: #3d5039; }
 .canvas-question .questions-form > button.secondary { color: var(--paper-pencil); background: #eae9d9; }
+.canvas-question .questions-form > button[type="submit"][data-staged="true"], .conversation-question .cq-submit[data-staged="true"],
+.thought-actions > button[data-staged="true"], .canvas-experiment footer .secondary[data-staged="true"] {
+  background: var(--sage-wash);
+  color: var(--paper-pencil);
+  opacity: 1;
+}
 .canvas-saved-answer { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--paper-rule); line-height: 1.65; white-space: pre-wrap; }
 .canvas-continuation .questions-form { margin-top: 13px; gap: 8px; }
 .canvas-continuation .research-question textarea { width: 100%; }
@@ -591,8 +597,7 @@ button.conversation-question-head:hover { background: var(--paper-sunken); }
   white-space: nowrap;
 }
 .conversation-question .cq-status i { width: 5px; height: 5px; border-radius: 50%; background: var(--amber); }
-.conversation-question .cq-status[data-state="answered"] i { background: var(--sage); }
-.conversation-question .cq-status[data-state="submitting"] i { background: var(--accent); animation: pulse-dot 1.1s var(--ease-in-out) infinite; }
+.conversation-question .cq-status:is([data-state="answered"], [data-state="staged"]) i { background: var(--sage); }
 .conversation-question .cq-question {
   display: -webkit-box;
   -webkit-box-orient: vertical;

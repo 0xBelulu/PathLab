@@ -56,7 +56,7 @@ function sameOrigin(request: Request) {
   }
 }
 
-export async function readJson(request: Request) {
+export async function readJson(request: Request, maxBytes = 12_288) {
   const fetchSite = request.headers.get("sec-fetch-site");
   // 部分客户端不发送 sec-fetch-site，此时用 Origin 与 Host 兜底校验跨站请求。
   if (fetchSite ? fetchSite !== "same-origin" && fetchSite !== "none" : !sameOrigin(request)) {
@@ -77,7 +77,7 @@ export async function readJson(request: Request) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > 12_288) {
+      if (size > maxBytes) {
         await reader.cancel().catch(() => {});
         throw new ApiError(413, "body_too_large", "请求内容太长。");
       }

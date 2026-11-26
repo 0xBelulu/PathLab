@@ -1,4 +1,4 @@
-import { formatExperimentValue, type CanvasSubmission, type SubmittedThoughtBranch } from "@/lib/canvas-interactions";
+import { canvasItemTitle, formatExperimentValue, type CanvasItemSubmission, type CanvasSubmission, type QuestionSubmission, type SubmittedThoughtBranch } from "@/lib/canvas-interactions";
 import { Icon } from "@/components/ui/icons";
 
 function ThoughtBranches({ branches }: { branches: SubmittedThoughtBranch[] }) {
@@ -10,7 +10,7 @@ function ThoughtBranches({ branches }: { branches: SubmittedThoughtBranch[] }) {
   </ul>;
 }
 
-function SubmittedAnswer({ answer, questionType }: Extract<CanvasSubmission, { type: "question" }>) {
+function QuestionAnswerContent({ answer, questionType }: Pick<QuestionSubmission, "answer" | "questionType">) {
   let choices: string[] = [];
   let text = "";
   if (typeof answer === "string") {
@@ -49,31 +49,48 @@ function SubmittedExperiment({ results, settings }: Extract<CanvasSubmission, { 
 const submissionLabels = {
   thought: "Thought 回应",
   question: "问答",
+  questions: "问答",
+  batch: "画布内容",
   experiment: "实验结果",
   continuation: "回应继续邀请",
 };
+
+export function CanvasItemDetails({ item }: { item: CanvasItemSubmission }) {
+  return <>
+    {item.type === "thought" && <>
+      {item.branches.length > 0 && <ThoughtBranches branches={item.branches} />}
+      {item.note && <p className="submitted-text">{item.note}</p>}
+    </>}
+    {item.type === "question" && <QuestionAnswerContent {...item} />}
+    {item.type === "experiment" && <SubmittedExperiment {...item} />}
+    {item.type === "continuation" && <p className="submitted-text">
+      <span className="submitted-response-label">{item.accepted ? "接受邀请" : "我的想法"}：</span>{item.response}
+    </p>}
+  </>;
+}
+
+function CanvasItemContent({ item }: { item: CanvasItemSubmission }) {
+  return <>
+    <h3>{canvasItemTitle(item)}</h3>
+    <CanvasItemDetails item={item} />
+  </>;
+}
 
 export function CanvasSubmissionCard({ submission }: { submission: CanvasSubmission }) {
   const { type } = submission;
   const label = type === "continuation" && submission.accepted ? "已接受继续邀请" : submissionLabels[type];
   return <article className="canvas-submission" data-kind={type} aria-label={label}>
     <span className="submitted-label">{label}</span>
-    {type === "thought" && <>
-      <h3>{submission.title}</h3>
-      {submission.branches.length > 0 && <ThoughtBranches branches={submission.branches} />}
-      {submission.note && <p className="submitted-text">{submission.note}</p>}
-    </>}
-    {type === "question" && <>
-      <h3>{submission.question}</h3>
-      <SubmittedAnswer {...submission} />
-    </>}
-    {type === "experiment" && <>
-      <h3>{submission.title}</h3>
-      <SubmittedExperiment {...submission} />
-    </>}
-    {type === "continuation" && <>
+    {type === "questions" || type === "batch" ? <>
+      <ul className="submitted-canvas-items">
+        {(type === "batch" ? submission.items : submission.answers).map((item) => <li key={item.id}>
+          <CanvasItemContent item={item} />
+        </li>)}
+      </ul>
+      {submission.message && <p className="submitted-text submitted-follow-up">{submission.message}</p>}
+    </> : type === "continuation" ? <>
       <p className="submitted-text">{submission.response}</p>
       {!submission.accepted && <p className="submitted-invitation">{submission.invitation}</p>}
-    </>}
+    </> : <CanvasItemContent item={submission} />}
   </article>;
 }

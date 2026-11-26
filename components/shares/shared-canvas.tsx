@@ -35,8 +35,7 @@ function SharedConversationTurn({ turn, number }: { turn: SharedTurn; number: nu
 export function SharedCanvas({ snapshot }: { snapshot: CanvasSnapshot }) {
   const [view, setView] = useState<"canvas" | "conversation">("canvas");
   const canvas = <ExperienceGallery title={snapshot.title} collection={snapshot.experiences}
-    shared finished failed={false} paused canInteract={false} submitting={false}
-    interactionError="" onSubmit={() => {}} />;
+    shared finished failed={false} paused submitting={false} interactionError="" />;
   if (!snapshot.turns) return canvas;
 
   return <div className="shared-exploration">

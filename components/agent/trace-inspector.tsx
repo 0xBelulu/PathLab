@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useEffect, useMemo, useState } from "react";
-import type { CanvasSubmission } from "@/lib/canvas-interactions";
+import { canvasItemTitle, type CanvasSubmission } from "@/lib/canvas-interactions";
 import type { ProbeError } from "@/lib/probe-events";
 import { flashContextWindow, isDeepSeekFlash } from "@/lib/model-usage";
 import { buildSnapshot, formatContextBytes, initialSnapshot, turnSnapshot, type ContextSegment, type ContextSnapshot } from "@/lib/client/context-assembly";
@@ -22,6 +22,8 @@ type TraceTurn = {
 const submissionKinds: Record<CanvasSubmission["type"], string> = {
   thought: "Thought",
   question: "问答",
+  questions: "问答",
+  batch: "画布内容",
   experiment: "实验",
   continuation: "继续",
 };
@@ -29,6 +31,8 @@ const submissionKinds: Record<CanvasSubmission["type"], string> = {
 function turnMessage(turn: TraceTurn) {
   const submission = turn.canvasSubmission;
   if (submission?.type === "question") return submission.question;
+  if (submission?.type === "questions") return submission.message || submission.answers.map(({ question }) => question).join("、");
+  if (submission?.type === "batch") return submission.message || submission.items.map(canvasItemTitle).join("、");
   if (submission?.type === "thought" || submission?.type === "experiment") return submission.title;
   if (submission?.type === "continuation") return submission.response || submission.invitation;
   return turn.message;

@@ -130,20 +130,22 @@ Agent 第一次写画布时一并生成简短的探索标题，画布抬头、�
 
 ## 画布问题、Thought、实验与继续邀请
 
-「整理画布」成功写入的提问会出现在本轮回复末尾，而不是夹在正文中间。收起时只显示问题，展开后可以选选项或补充自己的回答；对话里的选择与画布上的问答卡共用同一份草稿，提交前两边同步。问题支持 `text`、`single_choice` 和 `multiple_choice`。选中选项后即可点击「提交回答」，补充文字可留空。缺少关键前提时，Agent 可以只放问题就结束本轮，也可以在一次调用里把问题和其他有用的内容一起写好。问题不会阻塞本轮，暂时不答也可以直接在侧栏继续聊。明确提交答案后，问答在画布上显示为只读，并带着这条答案开启新一轮。
+问答、Thought、实验和继续邀请都可以暂存到对话输入框上方的「本次发送」。每项预览显示实际会发送的内容。可以逐项移除，或在原卡编辑后点击「更新暂存」。暂存保留在当前对话页面中。点击对话的发送按钮后，所有暂存内容和输入框中的补充消息（选填）一起开启一轮对话。
 
-Thought 用短标题点题，引子默认只用一句短话，从用户明确说过的处境出发，给出一个值得想的假设、观察或问题。有不同方向值得继续时，可以附上分支。勾选方向后会显示该方向的追问或子选项，也可以在任一层停下或只写文字。提交后，选中的完整路径和文字留在原卡上，并作为一条用户消息开启新一轮。已提交的内容不可修改或删除，可以在侧栏补充新的看法。
+「整理画布」成功写入的提问会出现在本轮回复末尾。收起时只显示问题，展开后可以选选项或填写自己的回答。对话与画布上的同一道题共用一份草稿，支持 `text`、`single_choice` 和 `multiple_choice`。「暂存回答」保存题目和当前答案的预览。已提交的问答显示为只读。
+
+Thought 用短标题点题，引子默认只用一句短话，从用户明确说过的处境出发，给出一个值得想的假设、观察或问题。有不同方向值得继续时，可以附上分支。勾选方向后会显示该方向的追问或子选项，也可以在任一层停下或只写文字。「暂存想法」预览选中的完整路径和补写的文字。发送后，这些内容以只读形式留在原卡上，可以在侧栏补充新的看法。
 
 实验围绕一个适合试调的实际取舍，采用少量输入，每个输出回答一个不同的问题。例如调午休时长和往返时间，看看还剩多久能待在图书馆。新增实验要有 `title`、`inputs` 和 `outputs`，可提供 `description` 说明玩法和数字假设。
 
 - 每个输入含 `id`、`label`、`kind`、`initial`。滑块另含 `min`、`max`，可选 `step` 和 `unit`。省略 `step` 或传 `step:"any"` 时连续滑动。若指定步长无法从下限走到上限或范围内的初值，服务端保留原范围和初值，改用连续滑动。选择另含 `options:[{label,value}]`。
 - 每个输出含 `id`、`label`、`operation`、`values`，可选 `unit`、`meterMax` 和按阈值显示的 `feedback:[{atLeast,text}]`。参数可以是数字常量、输入 ID 或排列在前的输出 ID。白名单计算支持 `sum`、`difference`、`product`、`ratio`、`min` 和 `max`。
 
-服务端校验配置。前端本地实时计算输出，数值跟随控件更新，有量程的结果条平滑过渡。试调不会发起请求。「分享这次结果」把当前设置和服务端复算的结果作为一条新消息提交给 Agent。实验的配置随画布恢复，未分享的试调是当前打开页面的临时状态。
+服务端校验配置。前端本地实时计算输出，数值跟随控件更新，有量程的结果条平滑过渡。「暂存结果」预览当时的参数和输出。继续试调时，点击「更新暂存」可替换预览中的这一项。发送时服务端根据暂存参数复算结果，实验仍可继续试调和再次暂存。
 
-`offer_continuation({request})` 在画布末尾追加一张继续卡。Agent 从用户明确表达过的兴趣里挑一个具体、可执行的下一步。用户在卡面上看到 `request`（最多 500 字），确认后原样发送。需要更短的卡面文案时，可另填含义相同的 `invitation`（最多 160 字）。每轮最多新增一张。尚未回应的卡跨轮保留，用户随时可以点「好，继续」，也可以在卡内写自己的想法并发送。侧栏的简短确认会接受最近创建且尚未回应的邀请。自定义内容作为用户消息，邀请随上下文传给 Agent。已提交的卡显示「已继续」和实际发送的内容。继续卡的待回应和已提交状态都跟随历史恢复及回放。
+`offer_continuation({request})` 在画布末尾追加一张继续卡。Agent 从用户明确表达过的兴趣里挑一个具体、可执行的下一步。`request`（最多 500 字）是接受时发送的请求。需要更短的卡面文案时，可另填含义相同的 `invitation`（最多 160 字）。每轮最多新增一张。尚未回应的卡跨轮保留，可以点击「暂存邀请」预览接受时发送的请求，也可以在卡内写自己的想法后点「暂存想法」。清单为空时，从侧栏发送简短确认仍会接受最近创建且尚未回应的邀请。自定义内容作为用户消息，邀请随上下文传给 Agent。已提交的卡显示「已继续」和实际发送的内容。
 
-上述提交在新一轮的用户消息处显示为只读卡片。Thought 按选中的分支分组，补写的想法单独一段。画布和侧栏的回答都显示问答卡，上一轮的原提问收为「已回答」。实验卡显示分享当时的设置和复算结果。继续邀请卡区分接受邀请和补写想法，并显示实际发出的内容。卡片随历史、离线缓存和任务回放恢复，缺少提交快照的旧消息仍显示文字气泡。
+上述内容在新一轮的用户消息处合并为一张只读卡，按暂存顺序显示每项内容，补充消息单独一段。原提问收为「已回答」。卡片随历史、离线缓存和任务回放恢复，缺少提交快照的旧消息仍显示文字气泡。
 
 ### 画布编排
 
@@ -250,10 +252,10 @@ npm.cmd run smoke
 | `/api/llm` | 请求体加 `"stream":true` 可读取 NDJSON。将各行 `assistant.delta` 的 `text` 依次拼接，成功时以包含 `model` 的 `llm.end` 结束，模型请求失败时以包含 `error` 的 `llm.error` 结束。 |
 | `/api/search` | `POST {"scope":"zhihu","query":"…","count":5}`，`scope` 可填 `zhihu` 或 `web`。站内最多 10 条，全网最多 20 条，默认 5 条。每账号每分钟 20 次。请求头带 `Cache-Control: no-cache` 可绕过缓存，且不并入进行中的相同查询。 |
 | `/api/probe` | `POST {"message":"…","conversationId":"…","modelId":"spark","reasoningLevel":"…"}`。新探索传 `mode:"experiences"` 并省略 `conversationId`。返回 NDJSON 调用事件流，画布通过 `experiences.update` 推送。 |
-| `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"answer","id":"问题 ID","version":1,"answer":"回答"}}` 提交画布回答。多选及自定义回答沿用下面的答案格式。服务端验证问题及版本后保存回答，开启一轮新的对话，`run.start.message` 带问题与回答。 |
+| `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"submit_canvas","actions":[{"type":"answer","id":"问题 ID","version":1,"answer":"回答"},{"type":"share_experiment","id":"实验 ID","version":1,"values":{"输入 ID":4}}],"message":"补充消息"}}` 在同一轮提交一项或多项画布内容。`actions` 可混合 `answer`、`respond_thought`、`share_experiment` 和 `continue_exploration`，每张卡只出现一次。`message` 可省略，最多 2,000 字。服务端先校验整批，任一卡片过期时返回 409，页面保留清单供调整。旧的单卡操作和 `answer_questions`（`answers` 为 `{id,version,answer}` 数组）仍支持。 |
 | `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"respond_thought","id":"Thought ID","version":1,"choices":["方向 ID","子选项 ID"],"note":"补充想法"}}` 提交 Thought。子选项要带齐上级 ID，只写文字时传 `choices:[]`，可省略 `note`。版本变化或已提交时返回 409。服务端保存回应后开启新轮，`run.start.message` 带选中的完整路径和文字。 |
 | `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"continue_exploration","id":"继续卡 ID","version":1}}` 接受继续邀请。可在 `canvasAction` 中传 `text` 提交自己的想法，最多 500 字。服务端保存消息并开启新一轮，`run.start.message` 带实际发送的内容。已处理或过期时返回 409。 |
-| `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"share_experiment","id":"实验 ID","version":1,"values":{"输入 ID":4}}}` 分享实验。按控件 ID 提交全部当前数值，新轮的 `run.start.message` 带服务端生成的消息。版本变化或问题已回答时返回 409。 |
+| `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"share_experiment","id":"实验 ID","version":1,"values":{"输入 ID":4}}}` 分享实验。按控件 ID 提交全部当前数值，新轮的 `run.start.message` 带服务端生成的消息。实验过期时返回 409。 |
 | `/api/probe` | `POST {"conversationId":"…","resume":{"runId":"…"}}` 继续最近一轮，`resume.runId` 取流末帧 `run.handoff.runId` 或详情的 `resumableRunId`。继续时沿用原模型配置，省略 `message`、`canvasAction`、`modelId`、`reasoningLevel` 和 `mode`。两个标签同时提交时只有一个会获得执行租约。原运行仍在执行或状态已变化时返回 409。 |
 | `/api/probe` | `DELETE {"conversationId":"…","runId":"…"}` 停止 `run.start` 对应的请求或等待接力的断点。`run.stopped` 可从该请求的流或已保存的历史读取。 |
 | `/api/conversations` | `GET` 返回当前账号的历史清单和版本号。已保存首条消息的记录带 `atlas: {slot, question}`，分别是账号内的地点槽位和首条用户原文。 `GET ?id=…` 返回保存的结果、调用摘要和对话版本。最近一轮可恢复时带 `resumableRunId`。有录制时带 `hasReplay: true`，`GET ?id=…&replay=1` 按需读取录制。 |
@@ -267,7 +269,7 @@ DeepSeek Flash 请求在开始前遇到共享额度不足时返回 `429` 和 `Re
 
 发送请求体时使用 JSON。探索记录、对话、LLM 和搜索都要求登录 Cookie。主对话的 POST 可传 `operationId` 以防同一操作重复执行。启动新对话时，该 ID 也是会话 ID。浏览器的带账号请求还会发送 `X-PathLab-Account`，账号须与 Cookie 一致。
 
-画布提交开启新轮时，`run.start` 带 `message` 文本和可选的 `canvasSubmission` 快照。快照含原卡 `id`、`version` 和 `type`。`thought` 带 `title`、选中的 `branches`（节点含 `id`、`label` 和可选 `children`）及可选 `note`。`question` 带 `question`、`questionType` 和已校验的 `answer`。`experiment` 带 `title`、`settings`（`id`、`label`、格式化后的 `value`）和 `results`（`id`、`label`、数值或 `null` 的 `value`、可选 `unit`、`meterMax` 和 `feedback`）。`continuation` 带 `invitation`、实际发送的 `response` 和表示是否接受邀请的 `accepted`。开场事件在普通历史和录制中保留这份快照。
+画布提交开启新轮时，`run.start` 带 `message` 文本和可选的 `canvasSubmission` 快照。`submit_canvas` 的快照类型为 `batch`，包含按发送顺序排列的 `items`（单卡快照数组）和可选的 `message`（补充消息）。旧的批量问答快照类型为 `questions`，用 `answers` 保存问答列表。批次的 `run.start.operationId` 与请求的操作 ID 一致，可用于恢复发送确认。单卡快照含原卡 `id`、`version` 和 `type`。`question` 带 `question`、`questionType` 和已校验的 `answer`。`thought` 带 `title`、选中的 `branches`（节点含 `id`、`label` 和可选 `children`）及可选 `note`。`experiment` 带 `title`、`settings`（`id`、`label`、格式化后的 `value`）和 `results`（`id`、`label`、数值或 `null` 的 `value`、可选 `unit`、`meterMax` 和 `feedback`）。`continuation` 带 `invitation`、实际发送的 `response` 和表示是否接受邀请的 `accepted`。开场事件在普通历史和录制中保留这份快照。
 
 恢复时 `run.start.runId` 是本次执行的新 ID，`resume.runId` 是先前执行的 ID。如果恢复会重试未完成的模型调用，`resume.discardedModelId` 指向先前尝试的模型调用 ID。恢复请求和先前执行在回放中共用 `turnIndex`，管理后台按原提问计一次。
 

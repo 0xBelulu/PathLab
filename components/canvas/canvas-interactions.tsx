@@ -7,13 +7,18 @@ import {
 } from "@/lib/canvas-interactions";
 import { Icon } from "@/components/ui/icons";
 import { QuestionsForm } from "@/components/canvas/questions-form";
+import { StageButton } from "@/components/canvas/stage-button";
 
-export type CanvasInteractionProps = { disabled: boolean; readOnly?: boolean; submitting: boolean; error: string; onSubmit: (action: CanvasAction) => void };
+export type CanvasInteractionProps = {
+  disabled: boolean; readOnly?: boolean; submitting: boolean; error: string;
+  stagedAction?: CanvasAction; onStage?: (action: CanvasAction) => void;
+};
 
-export function CanvasQuestionCard({ question, draft, onDraftChange, disabled, readOnly, submitting, error, onSubmit }: CanvasInteractionProps & {
+export function CanvasQuestionCard({ question, draft, onDraftChange, disabled, readOnly, submitting, stagedAction, onStage }: Omit<CanvasInteractionProps, "error"> & {
   question: CanvasQuestion; draft?: QuestionDraft; onDraftChange?: (draft: QuestionDraft) => void;
 }) {
   const { id, version, answer } = question;
+  const stagedAnswer = stagedAction?.type === "answer" ? stagedAction.answer ?? undefined : undefined;
   return <section className="canvas-exhibit canvas-question" id={readOnly ? undefined : "canvas-question-" + id}
     data-answered={answer !== undefined} tabIndex={-1} aria-label={question.question}>
     {answer !== undefined ? <>
@@ -27,21 +32,25 @@ export function CanvasQuestionCard({ question, draft, onDraftChange, disabled, r
       {readOnly ? <div className="canvas-question-body">
         <h2>{question.question}</h2>
         {question.type !== "text" && <ul className="shared-question-options">{question.options.map((option) => <li key={option}>{option}</li>)}</ul>}
-      </div> : <QuestionsForm key={version} pending={{ id, questions: [question] }} error={error} draft={draft} onDraftChange={onDraftChange}
-        submitting={submitting} disabled={disabled}
-        onAnswer={(answers) => onSubmit({ type: "answer", id, version, answer: answers[id] })} />}
+      </div> : <QuestionsForm key={version} pending={{ id, questions: [question] }} draft={draft} onDraftChange={onDraftChange}
+        submitting={submitting} disabled={disabled} stagedAnswer={stagedAnswer}
+        onAnswer={(answers) => {
+          if (answers[id] != null) onStage?.({ type: "answer", id, version, answer: answers[id] });
+        }} />}
     </>}
   </section>;
 }
 
-export function CanvasContinuationCard({ continuation, disabled, readOnly, submitting, error, onSubmit }: CanvasInteractionProps & {
+export function CanvasContinuationCard({ continuation, disabled, readOnly, submitting, error, stagedAction, onStage }: CanvasInteractionProps & {
   continuation: Omit<CanvasContinuation, "request">;
 }) {
   const heading = useId();
-  const [draft, setDraft] = useState("");
+  const staged = stagedAction?.type === "continue_exploration" ? stagedAction : undefined;
+  const [draft, setDraft] = useState(staged?.text ?? "");
   const { id, version, invitation, response } = continuation;
   const text = draft.trim();
   const unavailable = disabled || submitting;
+  const unchanged = staged !== undefined && (staged.text ?? "") === text;
   return <section className="canvas-exhibit canvas-question canvas-continuation"
     aria-labelledby={heading} data-answered={response !== undefined}>
     {response !== undefined && <span className="canvas-exhibit-caption"><Icon name="check" size={14} />已继续</span>}
@@ -49,11 +58,10 @@ export function CanvasContinuationCard({ continuation, disabled, readOnly, submi
     {response !== undefined ? response !== invitation && <p className="canvas-saved-answer">{response}</p>
       : !readOnly && <form className="questions-form" onSubmit={(event) => {
         event.preventDefault();
-        if (!unavailable) onSubmit({ type: "continue_exploration", id, version, ...(text && { text }) });
+        if (!unavailable && !unchanged) onStage?.({ type: "continue_exploration", id, version, ...(text && { text }) });
       }}>
-        <button type="submit" disabled={unavailable}>
-          {submitting ? "正在继续…" : text ? "发送想法" : "好，继续"} <Icon name="arrow" size={14} />
-        </button>
+        <StageButton label={text ? "暂存想法" : "暂存邀请"} staged={staged !== undefined} unchanged={unchanged}
+          disabled={disabled} submitting={submitting} />
         <div className="research-question">
           <textarea aria-label="输入你的想法" placeholder="输入你的想法…" rows={1} maxLength={continuationTextLimit}
             disabled={unavailable} value={draft} onChange={(event) => setDraft(event.target.value)}
@@ -68,9 +76,11 @@ export function CanvasContinuationCard({ continuation, disabled, readOnly, submi
   </section>;
 }
 
-export function CanvasExperimentCard({ experiment, disabled, readOnly, submitting, error, onSubmit }: CanvasInteractionProps & { experiment: CanvasExperiment }) {
+export function CanvasExperimentCard({ experiment, disabled, readOnly, submitting, error, stagedAction, onStage }: CanvasInteractionProps & { experiment: CanvasExperiment }) {
   const heading = useId();
-  const [values, setValues] = useState(() => initialExperimentValues(experiment));
+  const staged = stagedAction?.type === "share_experiment" ? stagedAction : undefined;
+  const [values, setValues] = useState(() => staged?.values ?? initialExperimentValues(experiment));
+  const unchanged = staged !== undefined && experiment.inputs.every(({ id }) => values[id] === staged.values[id]);
   const results = evaluateExperiment(experiment, values);
 
   return <section className="canvas-exhibit canvas-experiment" aria-labelledby={heading}>
@@ -118,10 +128,9 @@ export function CanvasExperimentCard({ experiment, disabled, readOnly, submittin
     </div>
     {!readOnly && <footer>
       {error && <p className="call-error" role="alert">{error}</p>}
-      <button type="button" className="secondary" disabled={disabled || submitting}
-        onClick={() => onSubmit({ type: "share_experiment", id: experiment.id, version: experiment.version, values })}>
-        {submitting ? "正在分享…" : "分享这次结果"} <Icon name="arrow" size={14} />
-      </button>
+      <StageButton className="secondary" label="暂存结果" staged={staged !== undefined} unchanged={unchanged}
+        disabled={disabled} submitting={submitting}
+        onClick={() => onStage?.({ type: "share_experiment", id: experiment.id, version: experiment.version, values })} />
     </footer>}
   </section>;
 }

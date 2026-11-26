@@ -29,8 +29,10 @@ import { ModelDraftRows, modelDraftActivity } from "@/components/agent/model-cal
 import { WorkspaceSidebar } from "@/components/workbench/workspace-sidebar";
 import type { ExperienceCollection } from "@/lib/experiences";
 import {
-  confirmsContinuation, emptyQuestionDraft, questionDraftKey, type CanvasAction, type CanvasQuestion, type CanvasSubmission, type QuestionDraft,
+  confirmsContinuation, emptyQuestionDraft, questionDraftKey, type CanvasAction, type CanvasActionBatch,
+  type CanvasQuestion, type QuestionDraft,
 } from "@/lib/canvas-interactions";
+import { previewCanvasAction, type StagedCanvasItem } from "@/lib/client/canvas-submissions";
 import { ConversationQuestion } from "@/components/canvas/conversation-question";
 import { CanvasSubmissionCard } from "@/components/canvas/canvas-submission";
 import { completedModelCalls, contextTokens, summarizeModelUsage } from "@/lib/client/usage-stats";
@@ -47,6 +49,7 @@ import { examples } from "@/lib/client/examples";
 
 type ConversationEntry = "link" | "atlas";
 type LocalRun = { controller: AbortController; conversationId: string; runId?: string; stopRequested?: boolean; stopTask?: Promise<void> };
+type PendingCanvasSend = { conversationId: string; operationId: string; draft: string; items: StagedCanvasItem[] };
 type Tutorial =
   | { step: "send"; reasoningTouched?: boolean }
   | { step: "canvas"; turnId?: number; id?: string; page?: "read" | "map" }
@@ -99,6 +102,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const [motionSlow, setMotionSlow] = useState(false);
   const [answerSubmitting, setAnswerSubmitting] = useState(false);
   const [questionDrafts, setQuestionDrafts] = useState<Record<string, QuestionDraft>>({});
+  const [stagedItems, setStagedItems] = useState<StagedCanvasItem[]>([]);
+  const pendingCanvasSend = useRef<PendingCanvasSend | undefined>(undefined);
   const [stopping, setStopping] = useState(false);
   const [remoteRunning, setRemoteRunning] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -153,7 +158,10 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   chatIdRef.current = chat.conversationId;
   const latest = chat.turns.at(-1);
   const answeredInConversation = useMemo(() => new Set(chat.turns.flatMap(({ canvasSubmission }) =>
-    canvasSubmission?.type === "question" ? [canvasSubmission.id] : [])), [chat.turns]);
+    canvasSubmission?.type === "question" ? [canvasSubmission.id]
+      : canvasSubmission?.type === "questions" ? canvasSubmission.answers.map(({ id }) => id)
+      : canvasSubmission?.type === "batch" ? canvasSubmission.items.filter(({ type }) => type === "question").map(({ id }) => id)
+      : [])), [chat.turns]);
   const visibleStreaming = playback.view ? Boolean(playback.view.streaming) : streaming;
   const activeModel = visibleStreaming && latest?.status === "running"
     ? latest.entries.findLast((entry): entry is ModelCall => entry.kind === "model" && !entry.interrupted && entry.durationMs === undefined)
@@ -191,6 +199,10 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     && (debugMode ? debugFirstSend : connected && !quotaNotice);
   const selectionLocked = readOnly || !preferencesReady || opening || pending;
   const busy = pending || opening;
+  const canStage = inResearch && !readOnly && !debugMode && !busy && Boolean(chat.conversationId);
+  const liveExperiences = liveChat.experiences;
+  const unavailableItems = useMemo(() => new Set(stagedItems.flatMap(({ action }) =>
+    previewCanvasAction(liveExperiences, action) ? [] : [action.id])), [liveExperiences, stagedItems]);
   busyRef.current = busy;
   const sendBlockedReason = readOnly ? "" : debugMode && !debugFirstSend
     ? "调试模式只模拟首轮发送，点左下角「重播」再看一次。"
@@ -487,6 +499,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     if (isDebugConversation(conversation.id) || deletedConversations.current.has(conversation.id) ||
         viewId.current !== conversation.id || conversation.revision < viewRevision.current) return;
     viewRevision.current = conversation.revision;
+    const canvasSend = pendingCanvasSend.current;
+    if (canvasSend?.conversationId === conversation.id && conversation.turns.some(({ events }) =>
+      events.some((event) => event.type === "run.start" && event.operationId === canvasSend.operationId))) {
+      confirmCanvasSend(canvasSend.operationId);
+    }
     dispatch({ type: "restore", detail: conversation });
     nextTurn.current = conversation.turns.length;
     setRemoteRunning(connected && conversation.status === "running");
@@ -635,11 +652,14 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     setStopping(false);
   }
 
-  async function streamTurn(id: number, payload: { conversationId?: string; resume?: { runId: string }; message?: string } & Record<string, unknown>,
+  async function streamTurn(id: number, payload: { conversationId?: string; resume?: { runId: string }; message?: string;
+    canvasAction?: CanvasAction | CanvasActionBatch } & Record<string, unknown>,
     answering: boolean, autoRecovery = false) {
     const viewAttempt = detailRequest.current;
     const operationId = crypto.randomUUID();
     const target = payload.conversationId ?? operationId;
+    const sendingCanvas = payload.canvasAction?.type === "submit_canvas";
+    if (sendingCanvas) pendingCanvasSend.current = { conversationId: target, operationId, draft: canvasDraft, items: stagedItems };
     const request: LocalRun = { controller: new AbortController(), conversationId: target };
     localRun.current = request;
     sending.current = true;
@@ -648,6 +668,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     let started = false;
     let turnId = id;
     let recovering = false;
+    let syncCanvasChanges = false;
     try {
       const end = await readProbeTurn({ ...payload, operationId, streamDetails: true }, request.controller.signal, (update) => {
         if (localRun.current !== request || deletedConversations.current.has(target)) return;
@@ -657,6 +678,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
           if (request.stopRequested && update.runId) stopLocalSlice(request, update.runId);
           if (!started) {
             started = true;
+            if (sendingCanvas) confirmCanvasSend(update.operationId);
             if (update.message) {
               turnId = ++nextTurn.current;
               dispatch({ type: "submit", id: turnId, message: update.message });
@@ -709,6 +731,10 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       }
       const recovery = probeRecovery(error, started, Boolean(payload.resume) || started);
       recovering = !request.stopRequested && Boolean(recovery);
+      if (sendingCanvas && !recovering && error instanceof ProbeRequestError) {
+        if (pendingCanvasSend.current?.operationId === operationId) pendingCanvasSend.current = undefined;
+        syncCanvasChanges = error.code.endsWith("_stale") || error.code === "conversation_busy";
+      }
       if (request.stopRequested && (started || !answering)) dispatch({ type: "event", id: turnId, event: { type: "run.stopped" } });
       if (recovering) {
         pendingAutoResume.current = !autoRecovery && started && !quotaNotice && connected;
@@ -733,7 +759,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       setStreaming(false);
       setAnswerSubmitting(false);
       setStopping(false);
-      if (!recovering && (started || !payload.conversationId || request.stopRequested)) {
+      if (!recovering && (started || !payload.conversationId || request.stopRequested || syncCanvasChanges)) {
         if (!started && !payload.conversationId) {
           void downloadConversation(target).then((detail) => {
             if (viewAttempt === detailRequest.current && viewId.current === undefined && nextTurn.current === id && !sending.current) restore(detail);
@@ -869,7 +895,21 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const message = draft.trim();
-    if (!message || !canSend || busy) return;
+    if (!canSend || busy || sending.current || playback.session.current) return;
+    if (inResearch && stagedItems.length) {
+      if (!latest || !chat.conversationId || unavailableItems.size) return;
+      setActiveInteraction(undefined);
+      setAnswerError("");
+      setLoadError("");
+      setTutorial((current) => current?.step === "canvas" ? { ...current, page: "read" } : current);
+      follow.current = true;
+      const actions = stagedItems.map(({ action }) => action);
+      void streamTurn(latest.id, { conversationId: chat.conversationId,
+        canvasAction: { type: "submit_canvas", actions, ...(message && { message }) },
+        modelId: model?.id, reasoningLevel: reasoningLevel ?? undefined }, true);
+      return;
+    }
+    if (!message) return;
     if (!inResearch && hasCanvas) {
       if (tutorial?.step === "canvas") setTutorial(undefined);
       startOver();
@@ -932,6 +972,42 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     return questionDrafts[questionDraftKey(question)] ?? emptyQuestionDraft;
   }
 
+  function stagedActionFor(card: Pick<CanvasQuestion, "id" | "version">) {
+    if (!readOnly) return stagedItems.find(({ action }) => action.id === card.id && action.version === card.version)?.action;
+  }
+
+  function stagedQuestionAnswerFor(question: CanvasQuestion) {
+    const staged = stagedActionFor(question);
+    return staged?.type === "answer" ? staged.answer ?? undefined : undefined;
+  }
+
+  function stageCanvasAction(action: CanvasAction) {
+    if (!canStage || sending.current || playback.session.current) return;
+    const preview = previewCanvasAction(liveExperiences, action);
+    if (!preview) return;
+    const staged = { action, preview };
+    setStagedItems((previous) => previous.some((item) => item.action.id === action.id)
+      ? previous.map((item) => item.action.id === action.id ? staged : item) : [...previous, staged]);
+    setAnswerError("");
+    setSidebarView("conversation");
+    if (!window.matchMedia("(max-width: 850px)").matches) setSidebarOpen(true);
+  }
+
+  function removeStagedItem(id: string) {
+    if (busy || sending.current) return;
+    setStagedItems((previous) => previous.filter(({ action }) => action.id !== id));
+    setAnswerError("");
+  }
+
+  function confirmCanvasSend(operationId?: string) {
+    const sent = pendingCanvasSend.current;
+    if (!sent || sent.operationId !== operationId) return;
+    pendingCanvasSend.current = undefined;
+    setStagedItems((previous) => previous.filter((item) => !sent.items.includes(item)));
+    setCanvasDraft((current) => current === sent.draft ? "" : current);
+    setAnswerError("");
+  }
+
   function updateQuestionDraft(question: CanvasQuestion, next: QuestionDraft) {
     setQuestionDrafts((previous) => {
       const key = questionDraftKey(question);
@@ -961,6 +1037,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     setLoadError("");
     setAnswerError("");
     setQuestionDrafts({});
+    setStagedItems([]);
+    pendingCanvasSend.current = undefined;
     setActiveInteraction(undefined);
     setSidebarView("conversation");
     setCanvasDraft("");
@@ -1174,17 +1252,17 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               activity={canvasActivity}
               finished={!atlasOpen && !pending && latest?.status === "done"}
               failed={latest?.status === "error" || latest?.status === "stopped"}
-              canInteract={!readOnly && !busy && canSend}
+              canStage={canStage}
               activeInteraction={playback.view ? playback.view.answer?.interactionId : activeInteraction}
               interactionError={playback.view ? "" : answerError} submitting={playback.view ? Boolean(playback.view.answer) : answerSubmitting}
               questionDraft={questionDraftFor} onQuestionDraft={updateQuestionDraft}
+              stagedActionFor={stagedActionFor} onStage={stageCanvasAction}
               onViewChange={setCanvasView}
               overviewAction={shareableCanvasId && <button type="button" className="canvas-share-button"
                 aria-haspopup="dialog" disabled={!connected || opening} title={!connected ? "联网后可分享探索" : undefined}
                 onClick={() => setSharePanel({ type: "publish", id: shareableCanvasId })}>
                 <Icon name="share" size={14} /><span>分享探索</span>
-              </button>}
-              onSubmit={submitCanvasAction} />
+              </button>} />
             {(liveChat.hasReplay || playback.view) && <ReplayControls
               session={playback.view && replay ? { player: replay, status: playback.view.status } : undefined}
               entryRef={replayToggle} playButtonRef={replayControl} loading={playback.loading} disabled={busy}
@@ -1195,12 +1273,13 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
             data-collapsed={sidebarOpen ? "true" : undefined}
             inert={sidebarOpen} aria-hidden={sidebarOpen || undefined}>
             <button type="button" ref={conversationToggle} aria-controls="research-conversation" aria-expanded={false}
-              aria-label="展开侧栏" onClick={() => {
+              aria-label={!readOnly && stagedItems.length ? `展开侧栏，${stagedItems.length} 项暂存内容` : "展开侧栏"} onClick={() => {
                 setSidebarOpen(true);
                 window.requestAnimationFrame(() => conversationCollapse.current?.focus());
               }}>
               <span className="conversation-rail-chevron"><Icon name="chevron" size={15} /></span>
               <span>{agentStatusOpen ? "Agent 状态" : "探索对话"}</span>
+              {!readOnly && stagedItems.length > 0 && <small className="rail-answer-count" aria-hidden="true">{stagedItems.length}</small>}
             </button>
           </aside>}
           <WorkspaceSidebar isSidebar={inResearch || agentStatusOpen} hidden={inResearch && !sidebarOpen}>
@@ -1277,14 +1356,10 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
                       {canvasQuestions.map(({ key, canvasId, question }) => {
                         const prompt = canvasId ? experiences?.questions?.find((item) => item.id === canvasId) : undefined;
                         if (!prompt) return <p key={key} className="assistant-message canvas-question-message">{question}</p>;
-                        const submittedHere = !playback.view && answerSubmitting && activeInteraction === prompt.id;
                         return <ConversationQuestion key={key} question={prompt}
                           answeredInConversation={answeredInConversation.has(prompt.id)}
                           draft={questionDraftFor(prompt)} onDraftChange={(next) => updateQuestionDraft(prompt, next)}
-                          submitting={submittedHere}
-                          disabled={readOnly || !connected || busy}
-                          error={!playback.view && activeInteraction === prompt.id ? answerError : ""}
-                          onSubmit={submitCanvasAction} />;
+                          stagedAnswer={stagedQuestionAnswerFor(prompt)} disabled={!canStage} onStage={stageCanvasAction} />;
                       })}
                       {turn.status === "running" && !(turn === latest && (liveDrafts || isThinking)) && (
                         pending ? <p className="working" role="status"><span />
@@ -1312,6 +1387,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
             letterEntering={letterEntering} modelCatalog={modelCatalog} model={model} reasoningOptions={reasoningOptions}
             reasoningLevel={reasoningLevel} invalidReasoning={invalidReasoning} selection={selection}
             selectionLocked={selectionLocked} draft={draft} modelUsage={modelUsage} lastContext={lastContext}
+            stagedItems={stagedItems} unavailableItems={unavailableItems} canvasSendError={activeInteraction === undefined ? answerError : ""}
+            onRemoveItem={removeStagedItem}
             inputRef={inputRef}
             onDraftChange={setDraft} onSubmit={submit} onStop={() => { void stopRun(); }}
             onLetterSettled={() => setLetterEntering(false)}

@@ -81,17 +81,32 @@ export type CanvasAction = { id: string; version: number } & (
   | { type: "share_experiment"; values: Record<string, number> }
 );
 
-export type CanvasSubmission = { id: string; version: number } & (
-  | { type: "thought"; title: string; branches: SubmittedThoughtBranch[]; note?: string }
-  | { type: "question"; question: string; questionType: CanvasQuestion["type"]; answer: NonNullable<QuestionAnswer> }
-  | { type: "continuation"; invitation: string; response: string; accepted: boolean }
-  | {
-    type: "experiment";
-    title: string;
-    settings: { id: string; label: string; value: string }[];
-    results: (Pick<ExperimentOutput, "id" | "label" | "unit" | "meterMax"> & { value: number | null; feedback?: string })[];
-  }
-);
+export type CanvasAnswer = Pick<CanvasQuestion, "id" | "version"> & { answer: NonNullable<QuestionAnswer> };
+export type CanvasActionBatch = { type: "submit_canvas"; actions: CanvasAction[]; message?: string };
+export type QuestionSubmission = CanvasAnswer & { type: "question"; question: string; questionType: CanvasQuestion["type"] };
+
+export type CanvasItemSubmission =
+  | QuestionSubmission
+  | ({ id: string; version: number } & (
+    | { type: "thought"; title: string; branches: SubmittedThoughtBranch[]; note?: string }
+    | { type: "continuation"; invitation: string; response: string; accepted: boolean }
+    | {
+      type: "experiment";
+      title: string;
+      settings: { id: string; label: string; value: string }[];
+      results: (Pick<ExperimentOutput, "id" | "label" | "unit" | "meterMax"> & { value: number | null; feedback?: string })[];
+    }
+  ));
+
+export type CanvasSubmission = CanvasItemSubmission
+  | { type: "questions"; answers: QuestionSubmission[]; message?: string }
+  | { type: "batch"; items: CanvasItemSubmission[]; message?: string };
+
+export function canvasItemTitle(item: CanvasItemSubmission) {
+  if (item.type === "question") return item.question;
+  if (item.type === "continuation") return item.invitation;
+  return item.title;
+}
 
 export type QuestionDraft = { choices: string[]; custom: string };
 export const emptyQuestionDraft: QuestionDraft = { choices: [], custom: "" };
@@ -165,4 +180,21 @@ export function evaluateExperiment(experiment: CanvasExperiment, inputs: Record<
 const experimentNumber = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 4 });
 export function formatExperimentValue(value: number, unit?: string) {
   return [experimentNumber.format(value), unit].filter(Boolean).join(" ");
+}
+
+export function experimentSubmission(experiment: CanvasExperiment, values: Record<string, number>): Extract<CanvasItemSubmission, { type: "experiment" }> {
+  const settings = experiment.inputs.map((input) => ({
+    id: input.id, label: input.label, value: input.kind === "choice"
+      ? input.options.find((option) => option.value === values[input.id])!.label
+      : formatExperimentValue(values[input.id], input.unit),
+  }));
+  const results = evaluateExperiment(experiment, values)
+    .map(({ output: { id, label, unit, meterMax }, value, feedback }) => ({ id, label, unit, meterMax, value, feedback }));
+  return { type: "experiment", id: experiment.id, version: experiment.version, title: experiment.title, settings, results };
+}
+
+export function continuationSubmission(continuation: CanvasContinuation, text?: string): Extract<CanvasItemSubmission, { type: "continuation" }> {
+  const { id, version, invitation, request } = continuation;
+  const accepted = text === undefined || confirmsContinuation(text);
+  return { type: "continuation", id, version, invitation, response: accepted ? request : text, accepted };
 }

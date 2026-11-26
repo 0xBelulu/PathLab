@@ -9,14 +9,17 @@ import { Icon } from "@/components/ui/icons";
 import { KanshanGreeting } from "@/components/ui/kanshan";
 import { ModelPicker, ReasoningPicker } from "@/components/agent/model-pickers";
 import { examples } from "@/lib/client/examples";
+import { canvasItemTitle } from "@/lib/canvas-interactions";
+import type { StagedCanvasItem } from "@/lib/client/canvas-submissions";
+import { CanvasItemDetails } from "@/components/canvas/canvas-submission";
 
 export function ComposerPanel({
   inResearch, atlasOpen, opening, readOnly, busy, hasCanvas, pending, connected, checkingConnection,
   connectionError, sessionExpired, loadError, hasConversation, canSend, canStop, visibleStopping,
   sendBlockedReason, composerNotice, preferencesReady, zhihuReady, letterEntering, modelCatalog, model,
-  reasoningOptions, reasoningLevel, invalidReasoning, selection, selectionLocked, draft, modelUsage,
+  reasoningOptions, reasoningLevel, invalidReasoning, selection, selectionLocked, draft, stagedItems, unavailableItems, canvasSendError, modelUsage,
   lastContext, inputRef, onDraftChange, onSubmit, onStop, onLetterSettled, onReconcile, onChangeSelection,
-  onOpenAgentStatus, onShowCurrentCanvas, onLogout, onReconnect, tutorialReasoning, tutorialHighlight, onTutorialReasoningInteract,
+  onOpenAgentStatus, onShowCurrentCanvas, onLogout, onReconnect, onRemoveItem, tutorialReasoning, tutorialHighlight, onTutorialReasoningInteract,
 }: {
   inResearch: boolean;
   atlasOpen: boolean;
@@ -47,6 +50,9 @@ export function ComposerPanel({
   selection?: ModelSelection;
   selectionLocked: boolean;
   draft: string;
+  stagedItems: StagedCanvasItem[];
+  unavailableItems: ReadonlySet<string>;
+  canvasSendError: string;
   modelUsage: UsageSummary;
   lastContext?: number;
   inputRef: RefObject<HTMLTextAreaElement | null>;
@@ -60,11 +66,15 @@ export function ComposerPanel({
   onShowCurrentCanvas: () => void;
   onLogout: () => void;
   onReconnect: () => void;
+  onRemoveItem: (id: string) => void;
   tutorialReasoning?: boolean;
   tutorialHighlight?: { reasoning?: boolean; send?: boolean; example?: boolean };
   onTutorialReasoningInteract?: () => void;
 }) {
   const [exampleIndex, setExampleIndex] = useState(0);
+  const hasStaged = !readOnly && inResearch && stagedItems.length > 0;
+  const hasContent = hasStaged || Boolean(draft.trim());
+  const unavailable = hasStaged && unavailableItems.size > 0;
   return (
     <section className="compose-area" aria-label="发送消息">
       {opening && !inResearch && <p className="load-notice muted" role="status"><span className="ink-loader" aria-hidden="true" />正在打开探索记录…</p>}
@@ -88,8 +98,34 @@ export function ComposerPanel({
             if (event.target === event.currentTarget) onLetterSettled();
           } : undefined}>
           {!inResearch && <KanshanGreeting pose="home" active={!atlasOpen} />}
+          {hasStaged && <section className="composer-staged-preview" aria-label="本次发送">
+            <div className="composer-staged-heading">
+              <h2>本次发送</h2>
+              <span role="status">{stagedItems.length}{stagedItems.every(({ preview }) => preview.type === "question") ? " 条回答" : " 项内容"}</span>
+            </div>
+            <ul className="composer-staged-list">
+              {stagedItems.map(({ preview }) => {
+                const title = canvasItemTitle(preview);
+                return <li className="composer-staged-row" key={preview.id}>
+                  <div className="composer-staged-item-heading">
+                    <h3>{title}</h3>
+                    <button type="button" className="composer-staged-remove" aria-label={`移除 · ${title}`} disabled={busy}
+                      onClick={() => {
+                        onRemoveItem(preview.id);
+                        inputRef.current?.focus({ preventScroll: true });
+                      }}>移除</button>
+                  </div>
+                  <div className="composer-staged-copy">
+                    <CanvasItemDetails item={preview} />
+                    {unavailableItems.has(preview.id) && <p className="call-error">卡片已变化，请移除这项内容或重新暂存。</p>}
+                  </div>
+                </li>;
+              })}
+            </ul>
+            {canvasSendError && <p className="call-error composer-staged-error" role="alert">{canvasSendError}</p>}
+          </section>}
           <label className="visually-hidden" htmlFor="idea-message">你的消息</label>
-          <textarea id="idea-message" ref={inputRef} value={readOnly ? "" : draft} maxLength={2000} rows={2} required disabled={opening || readOnly}
+          <textarea id="idea-message" ref={inputRef} value={readOnly ? "" : draft} maxLength={2000} rows={2} required={!hasStaged} disabled={opening || readOnly}
             onChange={(event) => onDraftChange(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
@@ -97,7 +133,7 @@ export function ComposerPanel({
                 event.currentTarget.form?.requestSubmit();
               }
             }}
-            placeholder={inResearch ? "补充一个条件，或说说想往哪儿探索…" : "写下你正在想的事…"} />
+            placeholder={hasStaged ? "补充一句（选填）" : inResearch ? "补充一个条件，或说说想往哪儿探索…" : "写下你正在想的事…"} />
           {modelCatalog.models.length > 0 && <div className="composer-options" data-preferences-ready={preferencesReady}>
             <ModelPicker models={modelCatalog.models} value={selection?.modelId} disabled={selectionLocked}
               onChange={(id) => {
@@ -117,9 +153,10 @@ export function ComposerPanel({
           {inResearch && canStop ? <button className="send-button stop-button" type="button" onClick={onStop}
             disabled={visibleStopping || readOnly} aria-label={visibleStopping ? "正在停止" : "停止本轮"} title={visibleStopping ? "正在停止" : "停止本轮"}>
             <Icon name="stop" size={18} />
-          </button> : <button className="primary send-button" type="submit" disabled={busy || !canSend || !draft.trim()} aria-label="发送消息"
+          </button> : <button className="primary send-button" type="submit" disabled={busy || !canSend || !hasContent || unavailable} aria-label="发送消息"
             data-tutorial-highlight={tutorialHighlight?.send ? "accent" : undefined}
-            aria-describedby={sendBlockedReason ? "message-send-status" : undefined} title={sendBlockedReason || (!draft.trim() ? "请输入消息" : "发送消息")}>
+            aria-describedby={sendBlockedReason ? "message-send-status" : undefined}
+            title={sendBlockedReason || (unavailable ? "请先处理已变化的卡片" : !hasContent ? "请输入消息" : "发送消息")}>
             <Icon name="send" size={19} />
           </button>}
         </form>

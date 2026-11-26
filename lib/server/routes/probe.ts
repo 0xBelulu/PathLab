@@ -26,20 +26,6 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
   }
   if (existing && canvasAction !== undefined) assertIdle(existing);
   const submission = canvasAction === undefined ? undefined : resolveCanvasAction(existing?.experiences, canvasAction);
-  const continuation = submission && "continuation" in submission ? submission.continuation : undefined;
-  function recordSubmission() {
-    if (!existing) return;
-    if (submission && "question" in submission && submission.question) {
-      submission.question.answer = submission.answer;
-      existing.experiences.revision += 1;
-    } else if (submission && "thought" in submission) {
-      submission.thought.response = submission.thoughtResponse;
-      existing.experiences.revision += 1;
-    } else if (continuation && submission) {
-      continuation.response = submission.message;
-      existing.experiences.revision += 1;
-    }
-  }
 
   const input = submission?.message ?? requiredText(message, 2_000, "想法或追问");
   const settings = llmSettings(modelId);
@@ -51,18 +37,21 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
   // 最近一个已完成轮次已经覆盖的画布版本。中断轮次没有记录，会按旧值重新注入。
   const covered = conversationHistory(conversation).reduce((state, turn) => turn.canvasRevision === undefined ? state
     : { revision: turn.canvasRevision, title: turn.canvasTitle ?? "" }, { revision: -1, title: "" });
-  recordSubmission();
-  const origin = continuation && input !== continuation.request ? "\n\n发起这条补充的画布邀请\n" + continuation.invitation : "";
+  if (submission?.apply) {
+    submission.apply();
+    conversation.experiences.revision += 1;
+  }
   // 画布索引只在版本前进时并入本轮用户消息；之后整轮不再改写，保证前缀稳定。
   const checkpoint = conversation.experiences.revision !== covered.revision || conversation.title !== covered.title
     ? "\n\n" + canvasCheckpoint(conversation.experiences, conversation.title) : "";
   const run: ActiveRun = {
-    modelId: settings.id, reasoning, messages: [{ role: "user", content: input + origin + checkpoint }], modelCalls: 0,
+    modelId: settings.id, reasoning, messages: [{ role: "user", content: input + (submission?.origin ?? "") + checkpoint }], modelCalls: 0,
     userTextLength: input.length, canvasRevision: conversation.experiences.revision, canvasTitle: conversation.title,
     resumeModel: { model: settings.model, endpoint: settings.endpoint.href, profileId: settings.profileId },
   };
   conversation.modelSelection = { modelId: settings.id, reasoningLevel: reasoning?.id ?? null };
-  const startDetails = submission && { message: submission.message, canvasSubmission: submission.canvasSubmission };
+  const startDetails = submission && { message: submission.message, canvasSubmission: submission.canvasSubmission,
+    ...((submission.canvasSubmission.type === "questions" || submission.canvasSubmission.type === "batch") && { operationId }) };
   return { conversation, run, settings, archive, startDetails, newTurn: true };
 }
 
@@ -93,7 +82,7 @@ export function POST(request: Request, waitUntil?: (task: Promise<void>) => void
   const requestedAt = Date.now();
   return guard(async () => {
     const session = await requireSession(request);
-    const payload = await readJson(request);
+    const payload = await readJson(request, 32_768);
     request.signal.throwIfAborted();
     const operationId = payload.operationId === undefined ? randomUUID() : requiredText(payload.operationId, 64, "操作 ID");
     const store = new ConversationStore(serverEnvironment().DB, session);

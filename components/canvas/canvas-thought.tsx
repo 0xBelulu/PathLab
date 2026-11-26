@@ -5,6 +5,7 @@ import { thoughtNoteLimit, thoughtSelection, type CanvasThought, type ThoughtBra
 import type { CanvasInteractionProps } from "@/components/canvas/canvas-interactions";
 import { Reveal } from "@/components/ui/disclosure";
 import { Icon } from "@/components/ui/icons";
+import { StageButton } from "@/components/canvas/stage-button";
 
 type BranchState = { selected: ReadonlySet<string>; locked: boolean; disabled: boolean; toggle: (id: string) => void };
 
@@ -43,15 +44,19 @@ function ThoughtBranchItem({ branch, root, alternate, ...state }: BranchState & 
   </li>;
 }
 
-export function CanvasThoughtCard({ thought, disabled, readOnly, submitting, error, onSubmit }: CanvasInteractionProps & { thought: CanvasThought }) {
+export function CanvasThoughtCard({ thought, disabled, readOnly, submitting, error, stagedAction, onStage }: CanvasInteractionProps & { thought: CanvasThought }) {
   const heading = useId();
-  const [choices, setChoices] = useState<ReadonlySet<string>>(() => new Set());
-  const [note, setNote] = useState("");
+  const staged = stagedAction?.type === "respond_thought" ? stagedAction : undefined;
+  const [choices, setChoices] = useState<ReadonlySet<string>>(() => new Set(staged?.choices));
+  const [note, setNote] = useState(staged?.note ?? "");
   const { id, version, title, intro, branches, response } = thought;
   const selected = response ? new Set(response.choices) : choices;
   const locked = response !== undefined;
   const selection = thoughtSelection(branches, selected);
   const unavailable = disabled || submitting;
+  const text = note.trim();
+  const unchanged = staged !== undefined && text === (staged.note ?? "") &&
+    selection.choices.length === staged.choices.length && selection.choices.every((choice, index) => choice === staged.choices[index]);
 
   function toggle(branchId: string) {
     setChoices((previous) => {
@@ -88,9 +93,8 @@ export function CanvasThoughtCard({ thought, disabled, readOnly, submitting, err
           {!readOnly && <p className="thought-map-caption">想法有变化，可以在侧栏补充。</p>}
         </footer> : !readOnly && <form className="thought-form" onSubmit={(event) => {
           event.preventDefault();
-          const text = note.trim();
-          if (unavailable || (!selection.choices.length && !text)) return;
-          onSubmit({ type: "respond_thought", id, version, choices: selection.choices, ...(text && { note: text }) });
+          if (unavailable || unchanged || (!selection.choices.length && !text)) return;
+          onStage?.({ type: "respond_thought", id, version, choices: selection.choices, ...(text && { note: text }) });
         }}>
           <label>
             <span className="thought-map-caption">你的想法（选填）</span>
@@ -100,9 +104,8 @@ export function CanvasThoughtCard({ thought, disabled, readOnly, submitting, err
           {error && <p className="call-error" role="alert">{error}</p>}
           <div className="thought-actions">
             <span className="thought-map-caption" role="status">{selection.paths.length > 0 ? "已选 " + selection.paths.length + " 条路径" : ""}</span>
-            <button type="submit" disabled={unavailable || (!selection.choices.length && !note.trim())}>
-              {submitting ? "正在提交…" : "提交想法"} <Icon name="arrow" size={14} />
-            </button>
+            <StageButton label="暂存想法" staged={staged !== undefined} unchanged={unchanged}
+              disabled={!selection.choices.length && !text || disabled} submitting={submitting} />
           </div>
         </form>}
       </div>

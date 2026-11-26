@@ -946,11 +946,11 @@ test("ordinary cards keep the saved order and start a new section at an explicit
   });
   assert.equal(conversation.experiences.order.at(-1), `continuation:${offer.id}`);
   const withOffer = renderToStaticMarkup(React.createElement(ExperienceGallery, {
-    title: "新探索", collection: conversation.experiences, canInteract: true,
+    title: "新探索", collection: conversation.experiences, canStage: true,
   }));
   assert.doesNotMatch(withOffer, /canvas-section-break/);
   assert.match(withOffer, /class="canvas-exhibit canvas-question canvas-continuation"/);
-  assert.match(withOffer, /好，继续.*输入你的想法…/);
+  assert.match(withOffer, /暂存邀请.*输入你的想法…/);
   callExperienceTool("edit_experiences", conversation, { layout: { after: spareRef, place: [{ section: "" }] } });
   assert.equal(conversation.experiences.order.at(-1), `continuation:${offer.id}`);
   const divided = renderToStaticMarkup(React.createElement(ExperienceGallery, { title: "新探索", collection: conversation.experiences }));
@@ -1108,27 +1108,30 @@ test("shared question drafts compose the same answers for canvas and conversatio
   assert.equal(answerFromDraft(text, { choices: [], custom: "好" }), "好");
 });
 
-test("canvas question enables submission with a selected option and no custom text", () => {
+test("canvas question can stage a selected option and identifies a staged draft", () => {
   const question = { id: "q1", version: 1, question: "去哪？", type: "single_choice", options: ["A", "B"] };
-  const props = { question, disabled: false, submitting: false, error: "", onSubmit() {}, onDraftChange() {} };
+  const props = { question, disabled: false, submitting: false, onStage() {}, onDraftChange() {} };
   const draft = { choices: ["B"], custom: "" };
+  const stagedAction = (answer) => ({ type: "answer", id: question.id, version: question.version, answer });
   const render = (overrides) => renderToStaticMarkup(React.createElement(CanvasQuestionCard, { ...props, draft, ...overrides }));
 
   assert.match(render({ draft: { choices: [], custom: "" } }), /<button type="submit" disabled=""/);
   assert.match(render(), /<button type="submit">/);
+  assert.match(render({ stagedAction: stagedAction("B") }), /<button type="submit" disabled="" data-staged="true">已暂存/);
+  assert.match(render({ stagedAction: stagedAction("A") }), /<button type="submit">更新暂存/);
   assert.match(render({ disabled: true }), /<button type="submit" disabled=""/);
   assert.match(render({ submitting: true }), /<button type="submit" disabled=""/);
 });
 
 test("conversation question keeps options behind a collapsed head and shows a saved answer", () => {
   const question = { id: "q1", version: 1, question: "读完这三年，你最想拿到的是哪一样？", type: "single_choice", options: ["A", "B"] };
-  const base = { question, draft: { choices: [], custom: "" }, onDraftChange() {}, submitting: false, disabled: false, error: "", onSubmit() {} };
+  const base = { question, draft: { choices: [], custom: "" }, onDraftChange() {}, disabled: false, onStage() {} };
   const markup = renderToStaticMarkup(React.createElement(ConversationQuestion, base));
   assert.match(markup, /留给你的问题/);
   assert.match(markup, /aria-expanded="false"/);
   assert.match(markup, /class="disclosure-panel"/);
   assert.match(markup, /data-open="false"/);
-  assert.match(markup, /提交回答/);
+  assert.match(markup, /暂存回答/);
   assert.match(markup, /type="radio"/);
   const answered = renderToStaticMarkup(React.createElement(ConversationQuestion, { ...base, question: { ...question, answer: "B" } }));
   assert.match(answered, /已提交/);
@@ -1592,7 +1595,7 @@ test("probe cancellation works and explicit legacy total deadlines still apply",
 test("offline questions do not say submitting, and busy or offline chats remain deletable", () => {
   const form = renderToStaticMarkup(React.createElement(QuestionsForm, { pending: { id: "q", questions: [
     { id: "one", type: "text", question: "已知条件" },
-  ] }, submitting: false, disabled: true, error: "", onAnswer() {} }));
+  ] }, submitting: false, disabled: true, onAnswer() {} }));
   assert.ok(!form.includes("正在提交"));
   assert.ok(form.includes("<fieldset disabled="));
   const history = renderToStaticMarkup(React.createElement(HistoryPanel, {
