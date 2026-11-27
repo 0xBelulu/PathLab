@@ -1,5 +1,5 @@
 .workbench-main[hidden] { display: none; }
-.notebook-tab[aria-expanded="true"] { color: var(--sage); }
+.notebook-tab[aria-expanded="true"]:not([aria-current="page"]) { background: var(--sage-wash); color: var(--sage); }
 .notebook-window {
   position: absolute;
   container-type: inline-size;

@@ -266,6 +266,7 @@
 }
 .toolbar-button[aria-expanded="true"] { background: var(--accent-wash); color: var(--accent); }
 .workspace-sections .toolbar-button[aria-current="page"] {
+  background: transparent;
   color: var(--sage);
   font-weight: 600;
 }
