@@ -2,32 +2,40 @@
   transform: translate(var(--canvas-x, 0px), var(--canvas-y, 0px)) scale(var(--canvas-scale, 1));
   transform-origin: top left;
 }
+/* 画布控件与工具栏按钮共用一套外观：无底板，悬停时才浮出浅纸色。 */
 .canvas-zoom {
   display: flex;
   align-items: center;
-  gap: 3px;
-  padding: 2px 4px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-xs);
-  background: var(--paper-raised);
-  box-shadow: var(--shadow-sm);
+  gap: 2px;
 }
 .canvas-zoom-level {
-  min-width: 4ch;
+  min-width: 4.5ch;
   color: var(--ink-soft);
-  font-size: .75rem;
+  font-size: .79rem;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
 button.canvas-zoom-level {
-  min-height: 30px;
-  padding: 0 2px;
-  border-radius: var(--radius-xs);
+  height: 34px;
+  padding: 0 4px;
+  border-radius: 8px;
 }
-button.canvas-zoom-level:hover { background: var(--sage-wash); color: var(--sage); }
-.canvas-zoom .icon-button { width: 29px; height: 30px; }
-.canvas-zoom .text-button { gap: 4px; padding-inline: 6px; color: var(--sage); white-space: nowrap; }
+button.canvas-zoom-level:hover { background: var(--paper-sunken); color: var(--ink); }
+.canvas-zoom .icon-button { width: 34px; height: 34px; border-radius: 8px; }
+.canvas-zoom .text-button {
+  gap: 5px;
+  height: 34px;
+  padding: 0 9px;
+  border-radius: 8px;
+  color: var(--ink-soft);
+  font-size: .79rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.canvas-zoom .text-button:hover:not(:disabled) { background: var(--paper-sunken); color: var(--ink); }
+.canvas-zoom .text-button:hover > svg { transform: none; }
 @media (hover: none) {
   .canvas-zoom :is(.text-button, .icon-button, button.canvas-zoom-level) { min-height: 40px; }
-  .canvas-zoom .icon-button { min-width: 36px; }
+  .canvas-zoom .icon-button { min-width: 40px; }
 }
