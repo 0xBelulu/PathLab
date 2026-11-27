@@ -14,6 +14,7 @@ import { AgentStatus } from "@/components/agent/trace-inspector";
 import { ExperienceGallery } from "@/components/experiences/experience-gallery";
 import { ExplorationAtlas } from "@/components/atlas/exploration-atlas";
 import { WorkspaceTabs } from "@/components/workbench/workspace-tabs";
+import { SidebarViewTabs } from "@/components/workbench/sidebar-view-tabs";
 import { CanvasShareDialog, CanvasShareManager } from "@/components/shares/share-dialog";
 import { useReplay, type SidebarView } from "@/hooks/use-replay";
 import { useHistorySync } from "@/hooks/use-history-sync";
@@ -817,33 +818,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
           </aside>}
           <WorkspaceSidebar isSidebar={showCanvas || (!inResearch && agentStatusOpen)} hidden={showCanvas && !sidebarOpen}>
           {(inResearch || agentStatusOpen) && <header className="panel-heading workspace-sidebar-heading">
-            <div className="sidebar-view-tabs" role="tablist" aria-label="侧栏视图" onKeyDown={(event) => {
-              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "Home" && event.key !== "End") return;
-              event.preventDefault();
-              const next: SidebarView = event.key === "Home" ? "conversation"
-                : event.key === "End" ? "agent"
-                  : agentStatusOpen ? "conversation" : "agent";
-              if (next === "conversation") {
-                setSidebarView("conversation");
-                conversationTabRef.current?.focus();
-              } else {
-                openAgentStatus();
-                agentTabRef.current?.focus();
-              }
-            }}>
-              <button type="button" role="tab" ref={conversationTabRef} id="sidebar-tab-conversation"
-                className="sidebar-view-tab" aria-selected={!agentStatusOpen} aria-controls="research-conversation"
-                tabIndex={!agentStatusOpen ? 0 : -1}
-                onClick={() => setSidebarView("conversation")}>
-                {conversationOnly ? "对话" : "探索对话"}
-              </button>
-              <button type="button" role="tab" ref={agentTabRef} id="sidebar-tab-agent"
-                className="sidebar-view-tab" aria-selected={agentStatusOpen} aria-controls="agent-status-panel"
-                tabIndex={agentStatusOpen ? 0 : -1}
-                onClick={() => openAgentStatus()}>
-                Agent 状态
-              </button>
-            </div>
+            <SidebarViewTabs view={sidebarView} conversationOnly={conversationOnly}
+              conversationRef={conversationTabRef} agentRef={agentTabRef}
+              onSelect={(next) => next === "conversation" ? setSidebarView("conversation") : openAgentStatus()} />
             {conversationOnly ? replayControls : <div className="workspace-sidebar-actions">
               <button type="button" className="icon-button sidebar-collapse" ref={conversationCollapse}
                 aria-label={inResearch ? "收起侧栏" : "关闭 Agent 状态"} aria-expanded

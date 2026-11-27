@@ -25,17 +25,20 @@
 .workspace-nav { display: flex; align-items: center; gap: clamp(8px, 1.6vw, 17px); min-width: 0; }
 .workspace-nav .wordmark { flex: none; font-size: 1.58rem; }
 .workspace-sections { position: relative; display: flex; align-items: center; gap: 4px; }
-.workspace-tab-indicator {
+/* 标签切换的滑动指示器：JS 只负责宽度与位移，过渡统一放在这里。 */
+.sliding-tab-indicator {
   position: absolute;
-  inset-block: 0;
   left: 0;
   width: 0;
-  border-radius: 8px;
-  background: var(--sage-wash);
   opacity: 0;
   pointer-events: none;
 }
-.workspace-tab-indicator[data-visible="true"] { opacity: 1; }
+.sliding-tab-indicator[data-visible="true"] { opacity: 1; }
+.workspace-tab-indicator {
+  inset-block: 0;
+  border-radius: 8px;
+  background: var(--sage-wash);
+}
 .workspace-sections .toolbar-button { position: relative; z-index: 1; }
 .workspace-more { position: relative; }
 .workspace-more > button > svg { transform: rotate(90deg); }
@@ -275,7 +278,7 @@
   color: var(--sage);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .workspace-tab-indicator[data-ready="true"] {
+  .sliding-tab-indicator[data-ready="true"] {
     transition:
       transform var(--dur-3) var(--ease-spring),
       width var(--dur-3) var(--ease-spring),
@@ -362,14 +365,24 @@
 .workspace-sidebar:only-child { margin-inline-start: auto; }
 .workspace-sidebar .workspace-sidebar-heading { flex: none; align-items: center; padding: 11px 14px 11px 16px; }
 .sidebar-view-tabs {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 2px;
   padding: 3px;
   border-radius: 9px;
+  overflow: clip;
   background: var(--paper-sunken);
 }
+.sidebar-tab-indicator {
+  inset-block: 3px;
+  border-radius: 6px;
+  background: var(--paper-raised);
+  box-shadow: var(--shadow-xs);
+}
 .sidebar-view-tab {
+  position: relative;
+  z-index: 1;
   height: 28px;
   padding: 0 11px;
   border-radius: 6px;
@@ -379,11 +392,10 @@
   white-space: nowrap;
 }
 .sidebar-view-tab:hover:not(:disabled, [aria-selected="true"]) { color: var(--ink); }
+.sidebar-view-tab:focus-visible { outline-offset: -2px; }
 .sidebar-view-tab[aria-selected="true"] {
-  background: var(--paper-raised);
   color: var(--ink);
   font-weight: 620;
-  box-shadow: var(--shadow-xs);
 }
 .workspace-sidebar-actions { display: flex; align-items: center; gap: 6px; }
 .workspace-sidebar-actions .text-button { white-space: nowrap; }
