@@ -120,10 +120,10 @@ export function AtlasPreview({ item, canvasId, offsetStyle, offline, opening, on
       <h2 id={`${confirmId}-title`}>从这里出发？</h2>
       {offline && <p>当前离线，问题会留在信纸里。</p>}
       <div className="atlas-confirm-actions">
-        <button className="atlas-detail-open" type="button" disabled={opening} onClick={onStart}>
+        <button className="paper-action atlas-detail-open" type="button" disabled={opening} onClick={onStart}>
           开始探索<Icon name="arrow" />
         </button>
-        <button type="button" onClick={onCancel}>取消</button>
+        <button className="paper-action" type="button" onClick={onCancel}>取消</button>
       </div>
     </section>
   </div>;
