@@ -144,21 +144,21 @@ export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, 
           <button className="destructive" type="submit" disabled={working}>确认删除</button>
         </div>
       </form> : <>
-        <button className="atlas-detail-open" type="button" ref={openButton} disabled={opening} onClick={() => onOpen(id)}>
+        <button className="paper-action atlas-detail-open" type="button" ref={openButton} disabled={opening} onClick={() => onOpen(id)}>
           打开画布<Icon name="arrow" />
         </button>
-        {renaming ? <button type="button" className="atlas-detail-rename-done" disabled={renameBusy || !renameReady}
+        {renaming ? <button type="button" className="paper-action atlas-detail-rename-done" disabled={renameBusy || !renameReady}
           onClick={onFinishRename}>
           <Icon name="check" />完成
         </button> : <>
-          <button type="button" aria-haspopup="dialog" disabled={opening || offline}
+          <button type="button" className="paper-action" aria-haspopup="dialog" disabled={opening || offline}
             title={offline ? "联网后可分享探索" : undefined} onClick={() => onShare(id)}>
             <Icon name="share" />分享探索
           </button>
-          <button type="button" disabled={opening || offline || status === "running"} onClick={onStartRename}>
+          <button type="button" className="paper-action" disabled={opening || offline || status === "running"} onClick={onStartRename}>
             <Icon name="edit" />重命名
           </button>
-          <button type="button" className="atlas-detail-delete" disabled={opening}
+          <button type="button" className="paper-action atlas-detail-delete" disabled={opening}
             onClick={() => { setEditError(""); setConfirmingDelete(true); }}>
             <Icon name="trash" />删除
           </button>

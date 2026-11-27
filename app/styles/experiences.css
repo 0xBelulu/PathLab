@@ -60,12 +60,10 @@
   min-height: 32px;
   gap: 6px;
   padding: 0 11px 0 10px;
-  border: 1px solid #cfc6b4;
-  border-radius: var(--radius-xs);
+  border-color: #cfc6b4;
   background: #fbf8ef;
   color: var(--paper-pencil);
   font-size: .82rem;
-  font-weight: 550;
   box-shadow: 1px 2px 0 -1px #c8bead80, 0 6px 12px -10px #4e433b70;
 }
 .canvas-heading-tools > .canvas-share-button:is(:hover, :focus-visible):not(:disabled) {

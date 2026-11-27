@@ -1258,7 +1258,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               questionDraft={questionDraftFor} onQuestionDraft={updateQuestionDraft}
               stagedActionFor={stagedActionFor} onStage={stageCanvasAction} onUnstage={removeStagedItem}
               onViewChange={setCanvasView}
-              overviewAction={shareableCanvasId && <button type="button" className="canvas-share-button"
+              overviewAction={shareableCanvasId && <button type="button" className="paper-action canvas-share-button"
                 aria-haspopup="dialog" disabled={!connected || opening} title={!connected ? "联网后可分享探索" : undefined}
                 onClick={() => setSharePanel({ type: "publish", id: shareableCanvasId })}>
                 <Icon name="share" size={14} /><span>分享探索</span>

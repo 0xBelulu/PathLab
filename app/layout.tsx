@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { instrumentSans, instrumentSerif, plexMono } from "./fonts";
 import "./styles/tokens.css";
+import "./styles/base.css";
 
 export const metadata: Metadata = {
   title: "PathLab｜路径实验室",

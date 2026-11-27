@@ -1,6 +1,7 @@
 "use client";
 
 // 工作台相关样式只在 /app 加载，首页不再背上这 ~150KB。
+import "@/app/styles/base.css";
 import "@/app/styles/entry.css";
 import "@/app/styles/workbench.css";
 import "@/app/styles/atlas.css";

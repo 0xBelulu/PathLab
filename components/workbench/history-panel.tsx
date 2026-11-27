@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ConversationSummary } from "@/lib/probe-events";
 import { Icon } from "@/components/ui/icons";
+import { EmptyState, SkeletonList } from "@/components/ui/feedback";
 
 const timestamp = new Intl.DateTimeFormat("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
@@ -51,10 +52,10 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, readOn
   }
 
   return (
-    <aside className={closing ? "history-panel is-closing" : "history-panel"} id="research-history" role="dialog" aria-modal="true" aria-labelledby="history-title"
+    <aside className={closing ? "history-panel paper-surface is-closing" : "history-panel paper-surface"} id="research-history" role="dialog" aria-modal="true" aria-labelledby="history-title"
       onAnimationEnd={(event) => { if (closing && event.target === event.currentTarget) onClosed(); }}>
       <div className="panel-heading">
-        <div>
+        <div className="panel-heading-copy">
           <h2 id="history-title">管理记录</h2>
         </div>
         <button className="icon-button panel-close" type="button" aria-label="关闭记录管理" title="关闭记录管理"
@@ -64,17 +65,10 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, readOn
         {notice && <p className="history-notice" role="status">{notice}</p>}
         {disabled && <p className="history-notice" role="status"><span className="ink-loader" aria-hidden="true" />正在打开画布…</p>}
         {loading && <span className="visually-hidden" role="status">正在读取探索记录…</span>}
-        {loading && items.length === 0 && <ul className="history-skeleton" aria-hidden="true">
-          {[0, 1, 2, 3].map((item) => <li key={item} />)}
-        </ul>}
+        {loading && items.length === 0 && <SkeletonList count={4} drawer />}
         {error && <p className="history-notice call-error" role="alert">{error}</p>}
-        {!loading && !error && items.length === 0 && <div className="history-empty">
-          <span className="empty-mark" aria-hidden="true"><Icon name="history" size={22} /></span>
-          <div className="history-empty-copy">
-            <h3>还没有探索记录</h3>
-            <p>从一个你最近在想的问题开始。</p>
-          </div>
-        </div>}
+        {!loading && !error && items.length === 0 && <EmptyState drawer icon={<Icon name="history" size={22} />}
+          title="还没有探索记录" description={<p>从一个你最近在想的问题开始。</p>} />}
         <ul>
           {items.map((item) => <li key={item.id} className={item.id === activeId ? "history-item is-current" : "history-item"}>
             {editing?.id === item.id ? (
@@ -102,9 +96,9 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, readOn
                   {item.status === "running" && <span className="history-state" data-status="running">探索中</span>}
                 </div>
                 <div className="history-actions">
-                  <button className="history-action" type="button" disabled={readOnly || disabled || working || item.status === "running"}
+                  <button className="paper-action is-quiet history-action" type="button" disabled={readOnly || disabled || working || item.status === "running"}
                     aria-label={`重命名「${item.title}」`} onClick={() => edit("rename", item)}>重命名</button>
-                  <button className="history-action" type="button" disabled={working}
+                  <button className="paper-action is-quiet history-action" type="button" disabled={working}
                     aria-label={`删除「${item.title}」`} onClick={() => edit("delete", item)}>删除</button>
                 </div>
               </div>

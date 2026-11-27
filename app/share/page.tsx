@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import "@/app/styles/base.css";
 import "@/app/styles/entry.css";
 import "@/app/styles/workbench.css";
 import "@/app/styles/canvas.css";

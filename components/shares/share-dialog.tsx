@@ -2,9 +2,11 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/ui/icons";
+import { EmptyState, SkeletonList } from "@/components/ui/feedback";
 import { SharedCanvas } from "@/components/shares/shared-canvas";
 import { canvasSharePath, type CanvasShare, type CanvasSharePreview } from "@/lib/canvas-shares";
 import { api, ApiRequestError } from "@/lib/client/client-api";
+import { copyText } from "@/lib/client/clipboard";
 
 const sharesApi = "/api/shares";
 const shareTime = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
@@ -25,14 +27,14 @@ export function ShareDialog({ title, subtitle, wide, onClose, children }: {
     onClose();
   }
 
-  return <dialog className="share-dialog" data-wide={wide || undefined} ref={dialogRef}
+  return <dialog className="share-dialog paper-surface" data-wide={wide || undefined} ref={dialogRef}
     aria-labelledby={heading} onClick={(event) => { if (event.target === event.currentTarget) close(); }}
     onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}
     onCancel={(event) => { event.preventDefault(); close(); }}>
-    <header className="share-dialog-heading">
-      <div className="share-dialog-title">
+    <header className="share-dialog-heading panel-heading">
+      <div className="share-dialog-title panel-heading-copy">
         <h2 id={heading}>{title}</h2>
-        {subtitle && <p className="share-dialog-subtitle">{subtitle}</p>}
+        {subtitle && <p className="share-dialog-subtitle panel-heading-subtitle">{subtitle}</p>}
       </div>
       <button className="icon-button panel-close" type="button" autoFocus aria-label="关闭分享面板" title="关闭" onClick={close}>
         <Icon name="close" size={18} />
@@ -46,12 +48,7 @@ type LinkStatus = { url: string; copied: boolean };
 
 async function copyCanvasLink(token: string): Promise<LinkStatus> {
   const url = new URL(canvasSharePath(token), window.location.origin).href;
-  try {
-    await navigator.clipboard.writeText(url);
-    return { url, copied: true };
-  } catch {
-    return { url, copied: false };
-  }
+  return { url, copied: await copyText(url) };
 }
 
 function ShareLink({ link }: { link: LinkStatus }) {
@@ -117,17 +114,17 @@ export function CanvasShareDialog({ accountId, conversationId, onClose }: {
       <SharedCanvas key={preview.revision} snapshot={preview.snapshot} />
     </div> : <div className="share-dialog-notice">
       {loadError ? <><p className="call-error" role="alert">{loadError}</p>
-        <button type="button" className="share-action share-action-copy" onClick={reload}>重新加载</button></>
+        <button type="button" className="paper-action share-action share-action-copy" onClick={reload}>重新加载</button></>
         : <p className="share-dialog-loading" role="status"><span className="ink-loader" aria-hidden="true" />正在读取画布预览…</p>}
     </div>}
     {preview && <footer className="share-dialog-footer">
       {published ? <>
         <ShareLink link={published.link} />
         <div className="share-actions">
-          <a className="share-action share-action-open" href={canvasSharePath(published.share.token)} target="_blank" rel="noreferrer">
+          <a className="paper-action is-primary share-action share-action-open" href={canvasSharePath(published.share.token)} target="_blank" rel="noreferrer">
             <span>查看公开页</span><Icon name="external" size={12} />
           </a>
-          <button className="share-action share-action-copy" data-copied={published.link.copied || undefined} type="button" onClick={async () => {
+          <button className="paper-action share-action share-action-copy" data-copied={published.link.copied || undefined} type="button" onClick={async () => {
             const link = await copyCanvasLink(published.share.token);
             setPublished({ ...published, link });
           }}>
@@ -140,7 +137,7 @@ export function CanvasShareDialog({ accountId, conversationId, onClose }: {
           <p>任何拿到链接的人都可以查看画布、对话和执行过程，无需登录。</p>
           {publishError && <p className="call-error" role="alert">{publishError}</p>}
         </div>
-        {changed ? <button type="button" className="share-action share-action-copy" onClick={reload}>重新预览</button>
+        {changed ? <button type="button" className="paper-action share-action share-action-copy" onClick={reload}>重新预览</button>
           : <button type="button" className="primary share-publish-button" disabled={publishing} onClick={() => void publish()}>
             <Icon name="link" size={14} />{publishing ? "正在生成…" : "生成链接并复制"}
           </button>}
@@ -191,37 +188,20 @@ export function CanvasShareManager({ accountId, connected, onClose }: {
 
   return <ShareDialog title="分享管理" onClose={onClose}>
     <div className="share-manager-content">
-      {!connected ? <div className="share-manager-empty">
-        <span className="empty-mark" aria-hidden="true"><Icon name="link" size={20} /></span>
-        <div className="share-manager-empty-copy">
-          <h3>暂无法读取分享</h3>
-          <p role="status">联网并登录后可查看和管理分享。</p>
-        </div>
-      </div>
-        : loadError ? <div className="share-manager-empty">
-          <span className="empty-mark is-error" aria-hidden="true"><Icon name="alert" size={20} /></span>
-          <div className="share-manager-empty-copy">
-            <h3>暂时无法读取分享</h3>
-            <p className="call-error" role="alert">{loadError}</p>
-          </div>
-          <button type="button" className="share-action share-action-copy" onClick={() => {
+      {!connected ? <EmptyState icon={<Icon name="link" size={20} />} title="暂无法读取分享"
+        description={<p role="status">联网并登录后可查看和管理分享。</p>} />
+        : loadError ? <EmptyState error icon={<Icon name="alert" size={20} />} title="暂时无法读取分享"
+          description={<p className="call-error" role="alert">{loadError}</p>}
+          action={<button type="button" className="paper-action share-action share-action-copy" onClick={() => {
             setLoadError("");
             setAttempt((value) => value + 1);
-          }}>重新加载</button>
-        </div>
+          }}>重新加载</button>} />
         : !shares ? <>
           <span className="visually-hidden" role="status">正在读取分享…</span>
-          <ul className="share-skeleton" aria-hidden="true">
-            {[0, 1].map((item) => <li key={item} />)}
-          </ul>
+          <SkeletonList count={2} />
         </>
-        : shares.length === 0 ? <div className="share-manager-empty">
-          <span className="empty-mark" aria-hidden="true"><Icon name="share" size={20} /></span>
-          <div className="share-manager-empty-copy">
-            <h3>还没有分享的探索</h3>
-            <p role="status">在画布标题下或地图地点详情点击「分享探索」，即可生成公开链接。</p>
-          </div>
-        </div>
+        : shares.length === 0 ? <EmptyState icon={<Icon name="share" size={20} />} title="还没有分享的探索"
+          description={<p role="status">在画布标题下或地图地点详情点击「分享探索」，即可生成公开链接。</p>} />
         : <>
           <div className="share-manager-summary">
             <span>共 {shares.length} 条公开快照</span>
@@ -241,12 +221,12 @@ export function CanvasShareManager({ accountId, connected, onClose }: {
                     <time dateTime={new Date(createdAt).toISOString()}>{shareTime.format(createdAt)}</time>
                   </span>
                   {!confirming && <div className="share-actions">
-                    <a className="share-action share-action-open" href={canvasSharePath(token)} target="_blank" rel="noreferrer"
+                    <a className="paper-action is-primary share-action share-action-open" href={canvasSharePath(token)} target="_blank" rel="noreferrer"
                       aria-label={`查看公开页：${title}`}>
                       <span>查看公开页</span>
                       <Icon name="external" size={12} />
                     </a>
-                    <button type="button" className="share-action share-action-copy"
+                    <button type="button" className="paper-action share-action share-action-copy"
                       data-copied={isCopied || undefined}
                       aria-label={`${isCopied ? "已复制" : "复制链接"}：${title}`}
                       onClick={async () => {
@@ -256,7 +236,7 @@ export function CanvasShareManager({ accountId, connected, onClose }: {
                       <Icon name={isCopied ? "check" : "copy"} size={13} />
                       <span>{isCopied ? "已复制" : "复制链接"}</span>
                     </button>
-                    <button type="button" className="share-action share-action-revoke" disabled={working}
+                    <button type="button" className="paper-action is-danger-quiet share-action share-action-revoke" disabled={working}
                       ref={(node) => {
                         if (node) revokeButtons.current.set(token, node);
                         else revokeButtons.current.delete(token);
@@ -274,12 +254,12 @@ export function CanvasShareManager({ accountId, connected, onClose }: {
                     {revokeError && <p className="call-error" role="alert">{revokeError}</p>}
                   </div>
                   <div className="share-confirm-actions">
-                    <button className="share-action share-action-copy" type="button" disabled={working} autoFocus
+                    <button className="paper-action share-action share-action-copy" type="button" disabled={working} autoFocus
                       onClick={() => {
                         setConfirm(undefined);
                         window.requestAnimationFrame(() => revokeButtons.current.get(token)?.focus());
                       }}>取消</button>
-                    <button className="share-action share-action-danger" type="button" disabled={working}
+                    <button className="paper-action is-danger share-action share-action-danger" type="button" disabled={working}
                       onClick={() => void revoke(token)}>
                       {working ? "正在撤销…" : "确认撤销"}
                     </button>

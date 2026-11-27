@@ -1,0 +1,215 @@
+/* 共享纸签控件：暖纸浮层、面板标题、纸签动作、空状态与骨架屏。 */
+
+:root {
+  --scrim-ink: 45 38 28;
+  --scrim-glass: blur(2.5px) saturate(105%);
+  --scrim-strong: rgb(var(--scrim-ink) / .38);
+  --scrim-veil: rgb(var(--scrim-ink) / .22);
+  --scrim-mid: rgb(var(--scrim-ink) / .26);
+  --scrim-soft: rgb(var(--scrim-ink) / .12);
+  --scrim-faint: rgb(var(--scrim-ink) / .07);
+}
+
+/* 暖纸浮层：HistoryPanel 抽屉与 ShareDialog 弹窗共用的底纹、内高光和暖棕阴影。 */
+.paper-surface {
+  background:
+    radial-gradient(130% 82% at 100% 0%, rgb(255 253 246 / .72), rgb(255 253 246 / 0) 62%),
+    var(--paper-fiber) 0 0 / 420px 420px,
+    linear-gradient(#f8f5ef, #f3efe6);
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / .65) inset,
+    0 18px 36px -26px rgb(45 38 28 / .32),
+    0 44px 88px -44px rgb(45 38 28 / .48);
+}
+
+/* 暖色磨砂遮罩：抽屉从一侧淡出，原生 dialog 从中心压暗，模糊参数保持一致。 */
+.drawer-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: radial-gradient(120% 120% at 100% 50%, var(--scrim-mid), var(--scrim-soft) 62%, var(--scrim-faint));
+  backdrop-filter: var(--scrim-glass);
+  animation: fade-in var(--dur-3) var(--ease-out);
+}
+.drawer-scrim.is-closing {
+  animation: fade-out var(--dur-3) var(--ease-out) both;
+  pointer-events: none;
+}
+
+/* 面板标题栏：侧栏、记录抽屉与分享弹窗共用排版，关闭按钮尺寸一致。 */
+.panel-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 15px 18px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.panel-heading-copy { min-width: 0; }
+.panel-heading h2 {
+  margin: 0;
+  color: var(--ink);
+  font: 600 1.05rem/1.4 var(--font-serif-cn);
+  letter-spacing: .02em;
+}
+.panel-heading-subtitle {
+  margin-top: 2px;
+  color: var(--ink-faint);
+  font-size: .75rem;
+  line-height: 1.5;
+}
+.panel-heading .panel-close { flex: none; }
+
+/* 小方角纸签动作：默认纸签、鼠尾草绿主操作、危险操作与复制反馈。 */
+.paper-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 29px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--paper-raised);
+  color: var(--ink-soft);
+  font-size: .76rem;
+  font-weight: 550;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    border-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out);
+}
+.paper-action:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--paper-sunken);
+  color: var(--ink);
+}
+.paper-action.is-primary {
+  border-color: #c8d1be;
+  background: #eff3e8;
+  color: #364734;
+}
+.paper-action.is-primary:hover:not(:disabled) {
+  border-color: #93a189;
+  background: #e3ead8;
+  color: #2b3a29;
+}
+.paper-action.is-quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-faint);
+}
+.paper-action.is-quiet:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--paper-sunken);
+  color: var(--ink);
+}
+/* 状态类必须带上悬停分支，避免被通用 :hover 规则覆盖。 */
+.paper-action[data-copied="true"] {
+  border-color: #c2ccb9;
+  background: var(--sage-wash);
+  color: var(--paper-pencil, var(--sage));
+}
+.paper-action[data-copied="true"]:hover:not(:disabled) {
+  border-color: #9fad94;
+  background: #dce4d6;
+  color: #2f3e2d;
+}
+.paper-action.is-danger {
+  border-color: var(--error);
+  background: var(--error);
+  color: #fff;
+}
+.paper-action.is-danger:hover:not(:disabled) {
+  border-color: #7c2c1f;
+  background: #7c2c1f;
+  color: #fff;
+}
+.paper-action.is-danger-quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--error);
+}
+.paper-action.is-danger-quiet:hover:not(:disabled) {
+  border-color: rgb(157 56 40 / .34);
+  background: var(--error-wash);
+  color: #7c2c1f;
+}
+
+/* 双环空状态：居中衬线标题 + 可选说明与操作。 */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--empty-gap, 15px);
+  margin: auto;
+  padding: var(--empty-padding, 34px 16px 40px);
+  color: var(--ink-faint);
+  text-align: center;
+}
+.empty-state .empty-mark {
+  position: relative;
+  width: var(--empty-mark-size, 50px);
+  height: var(--empty-mark-size, 50px);
+  border: 0;
+  background: var(--sage-wash);
+  color: var(--sage);
+  box-shadow: inset 0 0 0 1px rgb(92 106 89 / .16);
+}
+.empty-state .empty-mark::before {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+}
+.empty-state .empty-mark.is-error {
+  background: var(--error-wash);
+  color: var(--error);
+  box-shadow: inset 0 0 0 1px rgb(157 56 40 / .18);
+}
+.empty-state.is-drawer {
+  --empty-gap: 18px;
+  --empty-padding: 26px 22px 58px;
+  --empty-mark-size: 52px;
+}
+.empty-state-copy { max-width: 40ch; }
+.empty-state-copy h3 {
+  color: var(--ink);
+  font: 600 1.02rem/1.45 var(--font-serif-cn);
+  letter-spacing: .015em;
+}
+.empty-state.is-drawer .empty-state-copy h3 { font-size: 1.03rem; }
+.empty-state-copy p { margin-top: 6px; font-size: .8rem; line-height: 1.68; text-wrap: balance; }
+.empty-state.is-drawer .empty-state-copy p { margin-top: 7px; line-height: 1.72; }
+@media (prefers-reduced-motion: no-preference) {
+  .empty-state { animation: fade-up var(--dur-3) var(--ease-out) both; }
+}
+
+/* shimmer 骨架列表：记录抽屉两行紧凑，分享管理使用带边框的卡片高度。 */
+.skeleton-list {
+  display: grid;
+  gap: var(--skeleton-gap, 10px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.skeleton-list > li {
+  height: var(--skeleton-height, 82px);
+  border: var(--skeleton-border, 1px solid var(--line));
+  border-radius: var(--radius-sm);
+  background: linear-gradient(100deg, var(--paper-raised) 20%, #faf7f0 40%, var(--paper-raised) 60%) 0 0 / 220% 100%;
+  animation: shimmer 1.6s linear infinite;
+}
+.skeleton-list.is-drawer {
+  --skeleton-gap: 6px;
+  --skeleton-height: 61px;
+  --skeleton-border: 0;
+}
