@@ -12,6 +12,7 @@ export const prompts = {
   stopSearch: "测试中止搜索",
   success: "测试校园二手交易想法",
   followUp: "继续说说如何验证迁移意愿",
+  atlasCards: "把这次探索的问题写到画布上",
   degraded: "测试自习室预约想法",
   repeatedSearch: "测试同一轮继续检索",
   liveChunks: "测试逐段回复",
@@ -24,6 +25,7 @@ export const answers = {
   [prompts.stopSearch]: "搜索中止前已写入的问题卡仍保留。",
   [prompts.success]: "材料支持群消息不易查找，迁移意愿仍需验证。",
   [prompts.followUp]: "先试用一份可搜索的商品清单，记录主动从清单发起的询价。",
+  [prompts.atlasCards]: "这次的问题已经写在画布上。",
   [prompts.degraded]: "站内两次检索受限，预约需求仍需验证。",
   [prompts.repeatedSearch]: "已完成两批检索。",
   [prompts.liveChunks]: "第一段已经收到。第二段随后到达。",
@@ -54,6 +56,8 @@ function modelResponse(input, index, deepseek) {
       toolCall("keep-question", "edit_experiences", { questions }),
       searchCall("stop-search", "search_zhihu", prompts.stopSearch),
     ];
+  } else if (user === prompts.atlasCards && last.role === "user") {
+    calls = [toolCall("atlas-question", "edit_experiences", { title: "验证迁移意愿", questions })];
   } else if (user === prompts.brokenStream && last.role === "user") {
     calls = [toolCall("unfinished-edit", "edit_experiences", { questions })];
   } else if (user === prompts.success && last.role === "user") {

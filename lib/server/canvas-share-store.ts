@@ -18,20 +18,20 @@ function joinParts(results: unknown[]) {
 
 export async function previewCanvasShare(db: Database, owner: string, id: string): Promise<CanvasSharePreview> {
   const [metadata, state] = await db.batch([
-    db.prepare("SELECT title, revision, atlas_slot, lease_until FROM conversations WHERE owner = ? AND id = ?").bind(owner, id),
+    db.prepare("SELECT title, revision, lease_until FROM conversations WHERE owner = ? AND id = ?").bind(owner, id),
     db.prepare(`SELECT section, ordinal, body FROM conversation_parts
       WHERE conversation_id = (SELECT id FROM conversations WHERE owner = ? AND id = ?)
         AND (section IN ('state', 'message') OR section GLOB 'event-*')
       ORDER BY section, ordinal, chunk`).bind(owner, id),
   ]);
-  const row = metadata.results[0] as { title: string; revision: number; atlas_slot: number | null; lease_until: number | null } | undefined;
+  const row = metadata.results[0] as { title: string; revision: number; lease_until: number | null } | undefined;
   if (!row) throw new ApiError(404, "conversation_missing", "找不到这条探索记录。");
-  if (row.atlas_slot === null) throw new ApiError(409, "canvas_unsaved", "画布正在保存，请稍后重试。");
   const parts = new Map<string, string>();
   for (const { section, ordinal, body } of state.results as Part[]) {
     const key = `${section}:${ordinal}`;
     parts.set(key, (parts.get(key) ?? "") + body);
   }
+  if (!parts.has("message:0")) throw new ApiError(409, "canvas_unsaved", "画布正在保存，请稍后重试。");
   const saved = readConversationState(parts.get("state:0"));
   const { query, revision, groups, items, questions, experiments, thoughts, continuations, order } = saved.experiences;
   const experiences: SharedCanvasContent = {

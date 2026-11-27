@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import type { ConversationDetail } from "@/lib/probe-events";
-import { newExplorationTitle } from "@/lib/experiences";
+import { hasExperienceCards, newExplorationTitle } from "@/lib/experiences";
 import { concreteSelection, configuredSelection, type ModelCatalog, type ModelSelection } from "@/lib/model-options";
 import { HistoryPanel } from "@/components/workbench/history-panel";
 import { clearPendingModel, pendingModel, preferredModel, rememberModel } from "@/lib/client/model-preferences";
@@ -21,7 +21,7 @@ import { applyReplayStep, experienceActivity, reduceChat, visibleDraftPaths } fr
 export { applyReplayStep };
 import { modelDraftActivity } from "@/components/agent/model-call";
 import { WorkspaceSidebar } from "@/components/workbench/workspace-sidebar";
-import { confirmsContinuation, type CanvasAction } from "@/lib/canvas-interactions";
+import { toolNames } from "@/lib/tool-names";
 import { completedModelCalls, contextTokens, summarizeModelUsage } from "@/lib/client/usage-stats";
 import { createDebugSession, debugEnabled, isDebugConversation, type DebugSession } from "@/lib/client/debug-probe";
 import { runFirstSendTransition } from "@/lib/client/motion";
@@ -94,7 +94,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const [opening, setOpening] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [answerError, setAnswerError] = useState("");
-  const [activeInteraction, setActiveInteraction] = useState<string>();
   const [streaming, setStreaming] = useState(false);
   const [debugMode, setDebugMode] = useState(false);
   const [motionSlow, setMotionSlow] = useState(false);
@@ -199,9 +198,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const busy = pending || opening;
   const canStage = inResearch && !readOnly && !debugMode && !busy && Boolean(chat.conversationId);
   const notebookEnabled = section === "canvas" && !readOnly && !debugMode && Boolean(liveChat.conversationId) && !isDebugConversation(liveChat.conversationId);
-  const canPickNotebook = notebookEnabled && !notebook.loading && Boolean(notebook.activeBook) && !opening && Boolean(liveChat.experiences && (
-    liveChat.experiences.groups.length || liveChat.experiences.thoughts?.length || liveChat.experiences.questions?.length ||
-    liveChat.experiences.experiments?.length || liveChat.experiences.continuations?.length));
+  const liveCanvasHasCards = hasExperienceCards(liveChat.experiences);
+  const canPickNotebook = notebookEnabled && !notebook.loading && Boolean(notebook.activeBook) && !opening && liveCanvasHasCards;
   const savedNotebookCards = useMemo(() => new Set(notebook.entries.filter(({ conversationId, kind }) =>
     kind === "card" && conversationId === liveChat.conversationId).map(({ target }) => target)), [liveChat.conversationId, notebook.entries]);
   const liveExperiences = liveChat.experiences;
@@ -221,12 +219,16 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const historyItem = historyItems.find(({ id }) => id === historyConversationId);
   const activeTutorialCanvas = section === "canvas" && !playback.view && tutorial?.step === "canvas" &&
     (tutorial.id ? tutorial.id === liveChat.conversationId : tutorial.turnId === latest?.id) ? tutorial : undefined;
-  const tutorialMapId = activeTutorialCanvas && !busy && !debugConversation ? liveChat.conversationId : undefined;
-  const tutorialHasCards = Boolean(experiences && (experiences.groups.length || experiences.questions?.length ||
-    experiences.thoughts?.length || experiences.experiments?.length || experiences.continuations?.length));
+  const canvasHasCards = hasExperienceCards(experiences);
+  const tutorialMapId = activeTutorialCanvas && canvasHasCards && !busy && !debugConversation ? liveChat.conversationId : undefined;
   const tutorialHasGroups = Boolean(experiences?.groups.length);
   const canvasActivity = pending && latest?.status === "running"
     ? draftActivity ?? experienceActivity(latest.entries, activeModel) : undefined;
+  const preparingCanvas = pending && Boolean(activeModel?.drafts || chat.canvasDrafts || latest?.entries.some((entry) =>
+    entry.kind === "tool" && !entry.interrupted && entry.durationMs === undefined &&
+    (entry.name === toolNames.editExperiences || entry.name === toolNames.offerContinuation)));
+  const showCanvas = inResearch && (canvasHasCards || preparingCanvas || Boolean(activeTutorialCanvas || (playback.view && liveCanvasHasCards)));
+  const conversationOnly = inResearch && !showCanvas;
   const tutorialSend = section === "start" && tutorial?.step === "send" ? tutorial : undefined;
   const recommendedReasoning = reasoningOptions?.reasoningLevels.find(({ id }) => id === "high");
   const inviteToTutorial = section === "start" && tutorialPrompt && !tutorial && connected && !debugMode &&
@@ -333,9 +335,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
 
   useEffect(() => {
     const container = scrollRef.current;
-    if (!sidebarOpen || agentStatusOpen || !container) return;
+    if ((!sidebarOpen && showCanvas) || agentStatusOpen || !container) return;
     if (follow.current) container.scrollTop = container.scrollHeight;
-  }, [chat.turns, sidebarOpen, agentStatusOpen]);
+  }, [chat.turns, sidebarOpen, showCanvas, agentStatusOpen]);
 
   useEffect(() => {
     if (!notebookNotice) return;
@@ -366,7 +368,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     setSidebarOpen(conversation.status === "running" || !window.matchMedia("(max-width: 850px)").matches);
     setCanvasDraft("");
     setAnswerError("");
-    setActiveInteraction(undefined);
     setSidebarView("conversation");
     follow.current = true;
     replaceActiveConversation(conversation.id);
@@ -475,7 +476,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     if (!canSend || busy || sending.current || playback.session.current) return;
     if (inResearch && staging.stagedItems.length) {
       if (!latest || !chat.conversationId || staging.unavailableItems.size) return;
-      setActiveInteraction(undefined);
       setAnswerError("");
       setLoadError("");
       setTutorial((current) => current?.step === "canvas" ? { ...current, page: "read" } : current);
@@ -494,12 +494,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       void startTurn(message, () => setHomeDraft(""), true);
       return;
     }
-    const continuation = experiences?.continuations?.findLast(({ response }) => response === undefined);
-    if (continuation && confirmsContinuation(message)) {
-      setDraft("");
-      submitCanvasAction({ type: "continue_exploration", id: continuation.id, version: continuation.version });
-      return;
-    }
     void startTurn(message, () => setDraft(""));
   }
 
@@ -515,25 +509,14 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   }
 
   function collapseSidebar() {
-    if (!inResearch) {
+    if (!showCanvas) {
       setSidebarView("conversation");
       setSidebarOpen(false);
+      if (conversationOnly) conversationTabRef.current?.focus();
       return;
     }
     setSidebarOpen(false);
     window.requestAnimationFrame(() => conversationToggle.current?.focus());
-  }
-
-  function submitCanvasAction(action: CanvasAction) {
-    if (debugMode || playback.session.current || !chat.conversationId || !latest || !connected || busy || sending.current || !canSend) return;
-    setTutorial((current) => current?.step === "canvas" ? { ...current, page: "read" } : current);
-    setActiveInteraction(action.id);
-    setAnswerError("");
-    follow.current = true;
-    setSidebarView("conversation");
-    setSidebarOpen(true);
-    void runner.streamTurn(latest.id, { conversationId: chat.conversationId, canvasAction: action,
-      modelId: model?.id, reasoningLevel: reasoningLevel ?? undefined }, true);
   }
 
   function resumeTurn() {
@@ -564,7 +547,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     setLoadError("");
     setAnswerError("");
     staging.clearStaging();
-    setActiveInteraction(undefined);
     setSidebarView("conversation");
     setCanvasDraft("");
     setCanvasView("overview");
@@ -620,7 +602,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     });
   }
 
-  const canvasStepFailed = Boolean(!pending && !tutorialHasCards && (latest?.status === "error" || latest?.status === "stopped"));
+  const canvasStepFailed = Boolean(!pending && !canvasHasCards && (latest?.status === "error" || latest?.status === "stopped"));
   const canvasStepPage = activeTutorialCanvas?.page === "map" && tutorialMapId ? "map" : "read";
 
   function restartDebug() {
@@ -704,15 +686,20 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const readyNotebookJump = notebookEnabled && !opening && notebookJump?.conversationId === liveChat.conversationId ? notebookJump : undefined;
 
   const replay = playback.player;
+  const replayControls = (liveChat.hasReplay || playback.view) && <ReplayControls
+    session={playback.view && replay ? { player: replay, status: playback.view.status } : undefined}
+    entryRef={replayToggle} playButtonRef={replayControl} loading={playback.loading} disabled={busy}
+    error={playback.error} onOpen={() => { void playback.open(); }} onExit={() => playback.exit()} />;
   const shareableCanvasId = section === "canvas" && !readOnly && !debugConversation ? liveChat.conversationId : undefined;
   return (
-    <div className={inResearch ? "workbench canvas-workbench experience-workbench" : "workbench"} onKeyDown={(event) => {
+    <div className={showCanvas ? "workbench canvas-workbench experience-workbench"
+      : conversationOnly ? "workbench canvas-workbench conversation-workbench" : "workbench"} onKeyDown={(event) => {
       if (event.key !== "Escape") return;
       if (historyOpen) closeHistory();
       else if (floatingNotebook && pickingCards) setPickingBookId(undefined);
       else if (notebookView) closeNotebook();
       else if (atlasOpen) showStart();
-      else if (sidebarOpen) collapseSidebar();
+      else if (agentStatusOpen || (sidebarOpen && showCanvas)) collapseSidebar();
       else if (readOnly) playback.exit();
     }}>
       <header className="workbench-header" inert={historyOpen}>
@@ -783,7 +770,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               }
             : undefined} />}
         <main className="workbench-main" id="workbench-main" ref={workspaceMain} tabIndex={-1} hidden={atlasOpen || fullNotebook} aria-busy={busy}>
-          {inResearch && <div className="experience-pane" ref={experiencePane}>
+          {showCanvas && <div className="experience-pane" ref={experiencePane}>
             <ExperienceGallery key={playback.view ? "replay-" + playback.view.pass : "live"}
               collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [], order: [] }}
               title={playback.view ? chat.titleInfo?.title ?? newExplorationTitle : explorationTitle}
@@ -795,7 +782,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               finished={!atlasOpen && !pending && latest?.status === "done"}
               failed={latest?.status === "error" || latest?.status === "stopped"}
               canStage={canStage}
-              activeInteraction={playback.view ? playback.view.answer?.interactionId : activeInteraction}
+              activeInteraction={playback.view?.answer?.interactionId}
               interactionError={playback.view ? "" : answerError} submitting={playback.view ? Boolean(playback.view.answer) : answerSubmitting}
               questionDraft={staging.questionDraftFor} onQuestionDraft={staging.updateQuestionDraft}
               stagedActionFor={staging.stagedActionFor} onStage={staging.stageCanvasAction} onUnstage={staging.removeStagedItem}
@@ -808,17 +795,14 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
                 onClick={() => setSharePanel({ type: "publish", id: shareableCanvasId })}>
                 <Icon name="share" size={14} /><span>分享探索</span>
               </button>} />
-            {(liveChat.hasReplay || playback.view) && <ReplayControls
-              session={playback.view && replay ? { player: replay, status: playback.view.status } : undefined}
-              entryRef={replayToggle} playButtonRef={replayControl} loading={playback.loading} disabled={busy}
-              error={playback.error} onOpen={() => { void playback.open(); }} onExit={() => playback.exit()} />}
-            <CanvasTutorialNote tutorial={activeTutorialCanvas} pending={pending} hasCards={tutorialHasCards}
+            {replayControls}
+            <CanvasTutorialNote tutorial={activeTutorialCanvas} pending={pending} hasCards={canvasHasCards}
               activity={canvasActivity} failed={canvasStepFailed} page={canvasStepPage} mapId={tutorialMapId}
               canvasView={canvasView} hasGroups={tutorialHasGroups} retryDraft={liveChat.turns[0]?.message}
               onClose={closeTutorial} onBegin={beginTutorial} onShowMap={showTutorialMap}
               onPage={(target, page) => setTutorial((current) => current === target ? { ...current, page } : current)} />
           </div>}
-          {inResearch && <aside className="conversation-rail" aria-label="已收起的侧栏"
+          {showCanvas && <aside className="conversation-rail" aria-label="已收起的侧栏"
             data-collapsed={sidebarOpen ? "true" : undefined}
             inert={sidebarOpen} aria-hidden={sidebarOpen || undefined}>
             <button type="button" ref={conversationToggle} aria-controls="research-conversation" aria-expanded={false}
@@ -831,7 +815,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               {!readOnly && staging.stagedItems.length > 0 && <small className="rail-answer-count" aria-hidden="true">{staging.stagedItems.length}</small>}
             </button>
           </aside>}
-          <WorkspaceSidebar isSidebar={inResearch || agentStatusOpen} hidden={inResearch && !sidebarOpen}>
+          <WorkspaceSidebar isSidebar={showCanvas || (!inResearch && agentStatusOpen)} hidden={showCanvas && !sidebarOpen}>
           {(inResearch || agentStatusOpen) && <header className="panel-heading workspace-sidebar-heading">
             <div className="sidebar-view-tabs" role="tablist" aria-label="侧栏视图" onKeyDown={(event) => {
               if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "Home" && event.key !== "End") return;
@@ -851,7 +835,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
                 className="sidebar-view-tab" aria-selected={!agentStatusOpen} aria-controls="research-conversation"
                 tabIndex={!agentStatusOpen ? 0 : -1}
                 onClick={() => setSidebarView("conversation")}>
-                探索对话
+                {conversationOnly ? "对话" : "探索对话"}
               </button>
               <button type="button" role="tab" ref={agentTabRef} id="sidebar-tab-agent"
                 className="sidebar-view-tab" aria-selected={agentStatusOpen} aria-controls="agent-status-panel"
@@ -860,15 +844,15 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
                 Agent 状态
               </button>
             </div>
-            <div className="workspace-sidebar-actions">
+            {conversationOnly ? replayControls : <div className="workspace-sidebar-actions">
               <button type="button" className="icon-button sidebar-collapse" ref={conversationCollapse}
                 aria-label={inResearch ? "收起侧栏" : "关闭 Agent 状态"} aria-expanded
                 aria-controls={agentStatusOpen ? "agent-status-panel" : "research-conversation"}
                 onClick={collapseSidebar}><Icon name="chevron" size={17} /></button>
-            </div>
+            </div>}
           </header>}
-          <section className={inResearch ? "conversation canvas-conversation" : "conversation is-empty"}
-            id="research-conversation" aria-label="研究对话" hidden={agentStatusOpen}>
+          <section className={showCanvas ? "conversation canvas-conversation" : inResearch ? "conversation" : "conversation is-empty"}
+            id="research-conversation" aria-label={conversationOnly ? "对话" : "探索对话"} hidden={agentStatusOpen}>
           <div className="conversation-scroll" ref={scrollRef} onScroll={(event) => {
             const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
             follow.current = scrollHeight - scrollTop - clientHeight < 72;
@@ -891,7 +875,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
           </div>
           <ComposerPanel
             inResearch={inResearch} atlasOpen={atlasOpen} opening={opening} readOnly={readOnly}
-            busy={busy} hasCanvas={hasCanvas} pending={pending} connected={connected}
+            busy={busy} hasCanvas={hasCanvas} canvasHasCards={liveCanvasHasCards} pending={pending} connected={connected}
             checkingConnection={checkingConnection} connectionError={connectionError} sessionExpired={sessionExpired}
             loadError={loadError} hasConversation={Boolean(chat.conversationId)}
             canSend={canSend} canStop={canStop} visibleStopping={visibleStopping} sendBlockedReason={sendBlockedReason}
@@ -900,7 +884,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
             reasoningLevel={reasoningLevel} invalidReasoning={invalidReasoning} selection={selection}
             selectionLocked={selectionLocked} draft={draft} modelUsage={modelUsage} lastContext={lastContext}
             stagedItems={staging.stagedItems} unavailableItems={staging.unavailableItems}
-            canvasSendError={activeInteraction === undefined ? answerError : ""}
+            canvasSendError={answerError}
             onRemoveItem={staging.removeStagedItem}
             inputRef={inputRef}
             onDraftChange={setDraft} onSubmit={submit} onStop={() => { void runner.stopRun(); }}

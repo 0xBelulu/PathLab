@@ -1,0 +1,1 @@
+ALTER TABLE conversations ADD COLUMN atlas_turn INTEGER NOT NULL DEFAULT 0;

@@ -362,7 +362,7 @@ async function checkStop(origin, cookie, otherCookie, calls) {
     const { conversations } = await (await request(origin, "/api/conversations", cookie)).json();
     const location = conversations.find(({ id }) => id === target.conversationId);
     assert.equal(location.status, "ready");
-    assert.equal(location.atlas.question, message);
+    assert.equal(location.atlas?.question, eventType === "tool.start" ? message : undefined);
     const started = events.find(({ type }) => type === "model.start");
     assert.ok(started.contextBytes.user > 0);
     assert.deepEqual(conversation.turns.at(-1).events.find(({ type }) => type === "model.start"), started);
@@ -400,12 +400,16 @@ async function checkStop(origin, cookie, otherCookie, calls) {
 
 async function checkAtlasGrowth(origin, cookie) {
   const history = async () => (await (await request(origin, "/api/conversations", cookie)).json()).conversations;
-  const explore = () => readProbe(origin, cookie, { mode: "experiences", message: prompts.followUp });
-  const streams = await Promise.all([explore(), explore()]);
+  const [{ conversationId: chatId }] = await readProbe(origin, cookie, { mode: "experiences", message: prompts.followUp });
+  const [chat] = await history();
+  assert.equal(chat.id, chatId);
+  assert.equal(chat.atlas, undefined, "Text-only conversations stay in history without taking an atlas slot");
+  const explore = (conversationId) => readProbe(origin, cookie, { mode: "experiences", message: prompts.atlasCards, conversationId });
+  const streams = await Promise.all([explore(chatId), explore()]);
   assert.notEqual(streams[0][0].conversationId, streams[1][0].conversationId);
   const [first, second] = (await history()).sort((a, b) => a.atlas.slot - b.atlas.slot);
   assert.deepEqual([first.atlas, second.atlas], [
-    { slot: 0, question: prompts.followUp }, { slot: 1, question: prompts.followUp },
+    { slot: 0, question: prompts.atlasCards }, { slot: 1, question: prompts.atlasCards },
   ]);
   assert.equal((await request(origin, "/api/conversations", cookie, "DELETE", { id: first.id })).status, 200);
   const [{ conversationId }] = await explore();
@@ -413,7 +417,7 @@ async function checkAtlasGrowth(origin, cookie) {
   assert.deepEqual(remaining.map(({ id }) => id).sort(), [second.id, conversationId].sort());
   assert.equal(remaining.find(({ id }) => id === second.id).atlas.slot, 1);
   assert.equal(remaining.find(({ id }) => id === conversationId).atlas.slot, 2);
-  console.log("PASS  同时新建的探索获得不同地点，删除后其余地点保持原位");
+  console.log("PASS  聊天保留在历史，首张卡对应的轮次落到地图，并行写入及删除后槽位稳定");
 }
 
 async function checkStreaming(origin, cookie, calls) {

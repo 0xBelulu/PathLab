@@ -1,4 +1,4 @@
-import { newExplorationTitle } from "@/lib/experiences";
+import { hasExperienceCards, newExplorationTitle } from "@/lib/experiences";
 import type { ConversationPreview, ConversationStatus, ConversationSummary, ProbeEvent } from "@/lib/probe-events";
 import type { ProbeReplay } from "@/lib/probe-replay";
 import type { ResearchSource } from "@/lib/search-types";
@@ -55,7 +55,7 @@ export class ConversationStore {
       this.db.prepare(`SELECT ${columns}, atlas_slot,
         CASE WHEN atlas_slot IS NOT NULL THEN (
           SELECT json_extract(body, '$') FROM conversation_parts WHERE conversation_id = conversations.id
-            AND section = 'message' AND ordinal = 0 AND chunk = 0
+            AND section = 'message' AND ordinal = conversations.atlas_turn AND chunk = 0
         ) END AS original_question
         FROM conversations WHERE owner = ? AND ${currentFilter}
         ORDER BY updated_at DESC`).bind(this.owner),
@@ -198,7 +198,7 @@ export class ConversationStore {
 
   async save(conversation: Conversation, finished: boolean) {
     if (!this.lease) throw new ApiError(409, "operation_interrupted", "操作已停止或超时。");
-    const { id, title, history, turns, run, sources } = conversation;
+    const { id, title, history, turns, run, sources, experiences } = conversation;
     const next = new Map<string, string>();
     next.set("state:0", serializeState(conversation));
     if (run) next.set("run:0", JSON.stringify(run));
@@ -226,7 +226,9 @@ export class ConversationStore {
     const token = crypto.randomUUID();
     const now = Date.now();
     const guard = "EXISTS (SELECT 1 FROM conversations WHERE id = ? AND owner = ? AND commit_id = ?)";
-    const atlasAssignment = !this.parts.has("message:0") && next.has("message:0") ? `,
+    const placeOnAtlas = history.length > 0 && hasExperienceCards(experiences);
+    const atlasAssignment = placeOnAtlas ? `,
+      atlas_turn = CASE WHEN atlas_slot IS NULL THEN ? ELSE atlas_turn END,
       atlas_slot = COALESCE(atlas_slot, (
         SELECT COALESCE(MAX(placed.atlas_slot), -1) + 1 FROM conversations AS placed
           WHERE placed.owner = conversations.owner AND placed.atlas_slot IS NOT NULL
@@ -234,8 +236,8 @@ export class ConversationStore {
     const changes = [this.db.prepare(`UPDATE conversations SET revision = revision + 1,
       title = ?, updated_at = ?, waiting = 0, active_run = ?, lease_until = ?, commit_id = ?${atlasAssignment}
       WHERE id = ? AND owner = ? AND active_run = ? AND lease_until > ?`)
-      .bind(title, now, finished ? null : this.lease, finished ? null : now + leaseMs,
-        token, id, this.owner, this.lease, now)];
+      .bind(title, now, finished ? null : this.lease, finished ? null : now + leaseMs, token,
+        ...(placeOnAtlas ? [history.length - 1] : []), id, this.owner, this.lease, now)];
     for (const key of new Set([...this.parts.keys(), ...next.keys()])) {
       const body = next.get(key);
       if (this.parts.get(key) === body) continue;

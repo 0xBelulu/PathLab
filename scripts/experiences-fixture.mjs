@@ -706,7 +706,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.equal(truncated.at(-1).type, "run.error");
   assert.equal(truncated.at(-1).error.code, "llm_length");
   assert.deepEqual((await history()).find((item) => item.id === truncated[0].conversationId).atlas,
-    { slot: 3, question: "测试经历截断" });
+    { slot: 2, question: "测试经历截断" });
   await verifyReplay(cookie, [truncated]);
   assert.equal(truncated.filter(({ type }) => type === "model.start").length, 3, "a length stop must not start another model call");
   assert.equal(truncated.filter(({ type, error }) => type === "model.finish" && error?.code === "llm_length").length, 1);

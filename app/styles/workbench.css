@@ -314,6 +314,8 @@
   min-height: 0;
 }
 .workspace-conversation-home, .agent-status-panel { flex: 1; }
+.conversation-workbench .workspace-sidebar-heading { position: relative; min-height: 54px; }
+.conversation-workbench { --replay-top: 9px; }
 .workspace-sidebar {
   --sidebar-width: clamp(300px, 30vw, 440px);
   --sidebar-content-width: var(--sidebar-preferred-width, var(--sidebar-width));

@@ -80,6 +80,11 @@ export type ExperienceCollection = {
   order: ExperienceCanvasEntry[];
 };
 
+export function hasExperienceCards(collection?: ExperienceCollection) {
+  return Boolean(collection && (collection.groups.length || collection.questions?.length || collection.thoughts?.length ||
+    collection.experiments?.length || collection.continuations?.length));
+}
+
 export function experienceName(item: Pick<Experience, "nickname" | "personLabel" | "title">) {
   return item.nickname || item.personLabel || item.title;
 }

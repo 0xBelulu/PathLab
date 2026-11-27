@@ -21,7 +21,7 @@ const stagedKindLabels: Record<CanvasItemSubmission["type"], string> = {
 };
 
 export function ComposerPanel({
-  inResearch, atlasOpen, opening, readOnly, busy, hasCanvas, pending, connected, checkingConnection,
+  inResearch, atlasOpen, opening, readOnly, busy, hasCanvas, canvasHasCards, pending, connected, checkingConnection,
   connectionError, sessionExpired, loadError, hasConversation, canSend, canStop, visibleStopping,
   sendBlockedReason, composerNotice, preferencesReady, zhihuReady, letterEntering, modelCatalog, model,
   reasoningOptions, reasoningLevel, invalidReasoning, selection, selectionLocked, draft, stagedItems, unavailableItems, canvasSendError, modelUsage,
@@ -34,6 +34,7 @@ export function ComposerPanel({
   readOnly: boolean;
   busy: boolean;
   hasCanvas: boolean;
+  canvasHasCards?: boolean;
   pending: boolean;
   connected: boolean;
   checkingConnection: boolean;
@@ -145,7 +146,7 @@ export function ComposerPanel({
                 event.currentTarget.form?.requestSubmit();
               }
             }}
-            placeholder={hasStaged ? "补充一句（选填）" : inResearch ? "补充一个条件，或说说想往哪儿探索…" : "写下你正在想的事…"} />
+            placeholder={hasStaged ? "补充一句（选填）" : inResearch ? "接着说，或换个话题…" : "写下你正在想的事…"} />
           {modelCatalog.models.length > 0 && <div className="composer-options" data-preferences-ready={preferencesReady}>
             <ModelPicker models={modelCatalog.models} value={selection?.modelId} disabled={selectionLocked}
               onChange={(id) => {
@@ -204,7 +205,7 @@ export function ComposerPanel({
             }}>换一换</button>
         </div>
         {hasCanvas && <button className="toolbar-button current-canvas" type="button" onClick={onShowCurrentCanvas}>
-          {pending ? "查看当前进度" : "返回当前画布"}<Icon name="arrow" />
+          {pending ? "查看当前进度" : canvasHasCards ? "返回当前画布" : "返回当前对话"}<Icon name="arrow" />
         </button>}
       </>}
       {!readOnly && preferencesReady && (!model || invalidReasoning || !zhihuReady) && <p className="muted setup-hint">

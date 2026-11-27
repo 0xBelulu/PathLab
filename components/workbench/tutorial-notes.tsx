@@ -92,7 +92,7 @@ export function CanvasTutorialNote({
         </button>
         <button type="button" className="tutorial-action quiet" onClick={() => onPage(tutorial, "read")}>返回</button>
       </>}>
-      <p>每次探索都会自动留在「地图」上，方便以后随时找回。点击「去地图看看」或顶部「地图」，看看刚才的问题落在了哪里。</p>
+      <p>写好卡片的探索会留在「地图」上，方便以后找回。点「去地图看看」，看看刚才的问题落在了哪里。</p>
     </TutorialNote>;
   }
   return <TutorialNote placement="canvas" step={2} page={mapId ? { current: 1, total: 2 } : undefined} pageKey="read"
