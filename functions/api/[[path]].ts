@@ -10,10 +10,11 @@ import * as applications from "@/lib/server/routes/applications";
 import * as admin from "@/lib/server/routes/admin";
 import * as canvasShares from "@/lib/server/routes/canvas-shares";
 import * as diagnostics from "@/lib/server/routes/diagnostics";
+import * as notebook from "@/lib/server/routes/notebook";
 
 type Handler = (request: Request, waitUntil?: (task: Promise<void>) => void) => Promise<Response>;
 const routes = new Map<string, Record<string, Handler>>([
-  ["/api/session", session], ["/api/conversations", conversations],
+  ["/api/session", session], ["/api/conversations", conversations], ["/api/notebook", notebook],
   ["/api/shares", { GET: canvasShares.GET, POST: canvasShares.POST, DELETE: canvasShares.DELETE }],
   ["/api/shared-canvas", { GET: canvasShares.publicCanvas }],
   ["/api/probe", probe], ["/api/llm", llm], ["/api/search", search],

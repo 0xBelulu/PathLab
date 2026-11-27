@@ -1,5 +1,7 @@
 "use client";
 
+import type { NotebookCardAttributes } from "@/lib/client/notebook-source";
+
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { experienceName, experiencePersonKey, type Experience, type ExperienceDraftPerson, type ExperienceGender, type ExperienceGroup } from "@/lib/experiences";
 import { Icon } from "@/components/ui/icons";
@@ -54,8 +56,9 @@ export function syncPocket(entries: PocketEntry[], items: Experience[], drafts: 
   return next;
 }
 
-export function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot, position, onOpen, idPrefix = "" }: {
+export function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot, position, onOpen, idPrefix = "", notebookCard }: {
   group: ExperienceGroup; items: Experience[]; draftPeople?: DraftPerson[]; snapshot?: boolean; position: number; onOpen?: () => void; idPrefix?: string;
+  notebookCard?: NotebookCardAttributes;
 }) {
   const previewId = useId();
   const [pocket, setPocket] = useState(() => ({ items, draftPeople, entries: syncPocket([], items, draftPeople, snapshot) }));
@@ -86,7 +89,7 @@ export function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot,
     clue: [personLabel, ...(tags ?? []), title, summary]
       .find((text) => text && text !== group.title && text !== nickname) ?? title,
   }));
-  return <button className="postcard group-postcard" type="button" id={idPrefix + "category-" + group.id}
+  return <button className="postcard group-postcard" type="button" id={idPrefix + "category-" + group.id} {...notebookCard}
     data-paper={position % 3} data-tilt={position % 4 === 3 ? "left" : undefined}
     data-drawing={drafting || undefined} data-draft-entry={!onOpen || undefined} disabled={!onOpen}
     aria-label={onOpen ? group.title + "，" + items.length + " 位" : group.title + "，草稿"}
@@ -138,11 +141,14 @@ export function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot,
   </button>;
 }
 
-export function PersonCard({ item, onOpen, idPrefix = "" }: { item: Experience | DraftPerson; onOpen?: () => void; idPrefix?: string }) {
+export function PersonCard({ item, onOpen, idPrefix = "", notebookCard }: {
+  item: Experience | DraftPerson; onOpen?: () => void; idPrefix?: string;
+  notebookCard?: NotebookCardAttributes;
+}) {
   const saved = "source" in item ? item : undefined;
   const name = saved ? experienceName(saved) : item.nickname;
   const sourceRef = "source" in item ? item.source.ref : item.sourceRef;
-  return <button className="postcard person-postcard" type="button" id={saved ? idPrefix + "person-" + saved.id : undefined}
+  return <button className="postcard person-postcard" type="button" id={saved ? idPrefix + "person-" + saved.id : undefined} {...notebookCard}
     data-drawing={!saved || undefined} data-draft-entry={!saved || undefined} disabled={!saved}
     aria-label={(saved ? "阅读" + name + "的经历" : name + "，草稿") + (item.personLabel ? "，" + item.personLabel : "")} onClick={onOpen}>
     <span className="person-postcard-content">
@@ -157,7 +163,7 @@ export function PersonCard({ item, onOpen, idPrefix = "" }: { item: Experience |
           <Portrait item={saved} className="person-preview-avatar" />
           <span>{name}{item.nickname && item.personLabel && <small>{item.personLabel}</small>}</span>
         </span>
-        <span className="person-postcard-summary">{saved.summary}</span>
+        <span className="person-postcard-summary" data-notebook-quote={notebookCard?.["data-notebook-card"]}>{saved.summary}</span>
       </span>}
     </span>
     <span className="postcard-footer">{saved ? <>读这段经历 <Icon name="arrow" size={17} /></> : "草稿"}</span>

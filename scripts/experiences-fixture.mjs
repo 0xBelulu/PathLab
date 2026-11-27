@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { canvasMark, isCanvas, lastMessage } from "./helpers/fixture-llm.mjs";
 
 const usageTime = Date.parse("2026-11-20T10:00:00+08:00");
@@ -459,6 +460,32 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.equal(detail.title, explorationTitle);
   assert.equal(detail.hasReplay, true);
   assert.deepEqual(detail.experiences, collection);
+  const notebookPath = "/api/notebook";
+  const notebookList = async (owner) => {
+    const response = await request(origin, notebookPath, owner);
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    return response.json();
+  };
+  const person = collection.items[0];
+  const notebookCard = { id: randomUUID(), conversationId: id, exploration: explorationTitle,
+    target: `person:${person.id}`, kind: "card", title: person.title, text: person.summary, createdAt: Date.now() };
+  const notebookQuote = { ...notebookCard, id: randomUUID(), kind: "quote", text: person.summary.slice(0, 8) };
+  assert.equal((await request(origin, notebookPath)).status, 401);
+  assert.equal((await post(origin, notebookPath, notebookCard, otherCookie)).status, 404);
+  for (const entry of [notebookCard, notebookCard, { ...notebookCard, id: randomUUID() }, notebookQuote]) {
+    const saved = await post(origin, notebookPath, entry, cookie);
+    assert.equal(saved.status, 200, await saved.clone().text());
+  }
+  const notebookBeforeUndo = await notebookList(cookie);
+  assert.deepEqual(notebookBeforeUndo.entries.map(({ id }) => id).sort(), [notebookCard.id, notebookQuote.id].sort());
+  assert.deepEqual((await notebookList(otherCookie)).entries, []);
+  assert.equal((await request(origin, notebookPath, otherCookie, "DELETE", { id: notebookCard.id })).status, 200);
+  assert.equal((await request(origin, notebookPath, cookie, "DELETE", { id: notebookQuote.id })).status, 200);
+  assert.equal((await post(origin, notebookPath, notebookQuote, cookie)).status, 200);
+  const notebookAfterUndo = await notebookList(cookie);
+  assert.ok(notebookAfterUndo.version > notebookBeforeUndo.version);
+  assert.deepEqual(notebookAfterUndo.entries, [notebookCard], "a retried capture stays undone");
   const previewPath = `/api/conversations?id=${id}&preview=1`;
   assert.equal((await request(origin, previewPath, otherCookie)).status, 404);
   const preview = (await (await request(origin, previewPath, cookie)).json()).conversation;
@@ -923,6 +950,9 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
     assert.deepEqual(await usage.json(), usageBeforeRestart, "worker restarts leave the usage ledger unchanged");
     const cards = (await (await request(origin, `/api/conversations?id=${id}`, cookie)).json()).conversation;
     assert.deepEqual(cards.experiences, next, "cards and long source material survive a worker restart");
+    assert.deepEqual(await notebookList(cookie), notebookAfterUndo, "the notebook survives a worker restart");
+    assert.equal((await request(origin, notebookPath, cookie, "DELETE", { id: notebookCard.id })).status, 200);
+    console.log("PASS  手记按账号隔离、重复收录去重、撤销后可安全重试，重启后仍可读取");
     assert.deepEqual(await getPublicShare(firstShare), originalShare, "snapshots survive a worker restart");
     const canvas = (await (await request(origin, "/api/conversations?id=" + canvasId, otherCookie)).json()).conversation;
     assert.deepEqual(canvas.experiences, editedCanvas, "a submitted canvas survives a worker restart");

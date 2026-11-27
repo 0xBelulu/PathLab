@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { modelThought, type ModelCall } from "@/lib/client/call-utils";
 import { turnCanvasQuestions, type Turn } from "@/lib/client/chat-state";
 import type { CanvasAction, CanvasQuestion, QuestionAnswer, QuestionDraft } from "@/lib/canvas-interactions";
@@ -9,13 +10,15 @@ import { InlineCall } from "@/components/workbench/inline-call";
 import { ModelDraftRows } from "@/components/agent/model-call";
 import { CanvasSubmissionCard } from "@/components/canvas/canvas-submission";
 import { ConversationQuestion } from "@/components/canvas/conversation-question";
+import { revealNotebookSource } from "@/lib/client/notebook-source";
+import type { NotebookEntry } from "@/lib/notebook";
 
 /** 对话轮次流：用户消息 / 画布提交、研究过程折叠、问题卡与恢复按钮。 */
 export function ConversationTurns({
   turns, latest, playbackView, visibleStreaming, activeModel, liveDrafts, isThinking, pending, preparingTool,
   experiences, answeredInConversation, canStage, debugMode, readOnly, connected, quotaNotice, busy, stopping,
   resumableRunId, questionDraftFor, updateQuestionDraft, stagedQuestionAnswerFor, stageCanvasAction,
-  removeStagedItem, onResume,
+  removeStagedItem, onResume, notebookEnabled, notebookJump, onNotebookSourceMissing,
 }: {
   turns: Turn[];
   latest?: Turn;
@@ -42,7 +45,19 @@ export function ConversationTurns({
   stageCanvasAction: (action: CanvasAction) => void;
   removeStagedItem: (id: string) => void;
   onResume: () => void;
+  notebookEnabled?: boolean;
+  notebookJump?: NotebookEntry;
+  onNotebookSourceMissing?: () => void;
 }) {
+  useEffect(() => {
+    if (!notebookJump) return;
+    const frame = window.requestAnimationFrame(() => {
+      const source = document.querySelector<HTMLElement>(`#research-conversation [data-notebook-quote="${CSS.escape(notebookJump.target)}"]`);
+      if (source) revealNotebookSource(source, notebookJump.text);
+      else onNotebookSourceMissing?.();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [notebookJump, onNotebookSourceMissing]);
   return <>
     {turns.map((turn, turnIndex) => {
       const turnNumber = playbackView ? turn.id : turnIndex + 1;
@@ -55,6 +70,7 @@ export function ConversationTurns({
       const showSummary = ended && process.some((entry) => entry.kind !== "model" || entry.error || modelThought(entry));
       const entries = process.map((entry, index) => {
         if (entry.kind === "assistant") return <AssistantMessage key={`${entry.id}-${index}`} text={entry.text}
+          notebookId={notebookEnabled && ended ? entry.id : undefined}
           streaming={turn === latest && entry.id === activeModel?.id && (!activeModel.streamPhase || activeModel.streamPhase === "answer")} />;
         return (
           <InlineCall key={entry.id} call={entry} ended={ended}
@@ -67,10 +83,11 @@ export function ConversationTurns({
           {turn.canvasSubmission ? <CanvasSubmissionCard submission={turn.canvasSubmission} />
             : <p className="user-message">{turn.message}</p>}
           <div className="response-flow">
-            {entries.length > 0 && <ConversationProcess showSummary={showSummary} hasReply={reply !== undefined} elapsedMs={turn.elapsedMs}>
+            {entries.length > 0 && <ConversationProcess showSummary={showSummary} hasReply={reply !== undefined} elapsedMs={turn.elapsedMs}
+              notebookJump={process.some((entry) => entry.kind === "assistant" && `reply:${entry.id}` === notebookJump?.target) ? notebookJump : undefined}>
               {entries}
             </ConversationProcess>}
-            {reply && <AssistantMessage text={reply.text} />}
+            {reply && <AssistantMessage text={reply.text} notebookId={notebookEnabled ? reply.id : undefined} />}
             {<ModelDraftRows drafts={turn === latest ? liveDrafts : undefined} />}
             {canvasQuestions.map(({ key, canvasId, question }) => {
               const prompt = canvasId ? experiences?.questions?.find((item) => item.id === canvasId) : undefined;

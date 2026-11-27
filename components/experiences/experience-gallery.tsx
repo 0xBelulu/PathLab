@@ -14,6 +14,8 @@ import { KanshanGreeting, WorkingKanshan } from "@/components/ui/kanshan";
 import { GroupCard, draftKey, draftPersonKey, savedPersonKey, type DraftPerson } from "@/components/experiences/experience-cards";
 import { ExperienceDetail, GroupPage } from "@/components/experiences/experience-detail";
 import { CanvasDraftCard, CanvasPreviews, CanvasWaitHead } from "@/components/canvas/canvas-previews";
+import { revealNotebookSource, type NotebookCardAttributes } from "@/lib/client/notebook-source";
+import type { NotebookEntry, NotebookTarget } from "@/lib/notebook";
 
 export { experienceAvatar } from "@/components/experiences/experience-cards";
 
@@ -47,7 +49,7 @@ function canvasDrafts(collection: SharedCanvasContent, paths: ExperienceDraftPat
 
 export function ExperienceGallery({
   title, collection, draftPaths, draftFallbacks, draftedTitles, snapshot, paused, activity, finished, failed, canStage, activeInteraction, interactionError, submitting,
-  questionDraft, onQuestionDraft, stagedActionFor, onStage, onUnstage, onViewChange, shared, overviewAction,
+  questionDraft, onQuestionDraft, stagedActionFor, onStage, onUnstage, onViewChange, shared, overviewAction, notebook,
 }: {
   title: string; collection: SharedCanvasContent; activity?: string; finished: boolean; failed: boolean; canStage?: boolean;
   shared?: boolean; overviewAction?: ReactNode;
@@ -60,6 +62,11 @@ export function ExperienceGallery({
   onQuestionDraft?: (question: CanvasQuestion, draft: QuestionDraft) => void;
   stagedActionFor?: (card: Pick<CanvasQuestion, "id" | "version">) => CanvasInteractionProps["stagedAction"];
   onViewChange?: (view: "overview" | "group" | "detail") => void;
+  notebook?: {
+    picking: boolean; saved: ReadonlySet<NotebookTarget>;
+    onSelect: (target: NotebookTarget, origin: DOMRect) => void;
+    jump?: NotebookEntry; onJumpMissing: () => void;
+  };
 }) {
   const [groupId, setGroupId] = useState<string>();
   const [personId, setPersonId] = useState<string>();
@@ -91,6 +98,9 @@ export function ExperienceGallery({
   const page = person ? "person-" + person.id : group ? "category-" + group.id : "categories";
   const viewKind = person ? "detail" : group ? "group" : "overview";
   const lastPage = useRef(page);
+  const lastJump = useRef<NotebookEntry | undefined>(undefined);
+  const jump = notebook?.jump;
+  const onJumpMissing = notebook?.onJumpMissing;
 
   useEffect(() => {
     onViewChange?.(viewKind);
@@ -107,6 +117,37 @@ export function ExperienceGallery({
     returnFocus.current = undefined;
   }, [page, idPrefix]);
 
+  useLayoutEffect(() => {
+    if (!jump || lastJump.current === jump || jump.target.startsWith("reply:")) return;
+    if (jump.target.startsWith("person:")) {
+      const item = collection.items.find(({ id }) => id === jump.target.slice(7));
+      if (item && (item.id !== personId || item.groupId !== groupId)) {
+        setGroupId(item.groupId);
+        setPersonId(item.id);
+        return;
+      }
+    } else if (groupId || personId) {
+      setGroupId(undefined);
+      setPersonId(undefined);
+      return;
+    }
+    lastJump.current = jump;
+    const attribute = jump.kind === "quote" ? "data-notebook-quote" : "data-notebook-card";
+    const source = scrollRef.current?.querySelector<HTMLElement>(`[${attribute}="${CSS.escape(jump.target)}"]:not([hidden] *)`);
+    if (source) revealNotebookSource(source, jump.kind === "quote" ? jump.text : undefined);
+    else onJumpMissing?.();
+  }, [collection.items, groupId, jump, onJumpMissing, personId]);
+
+  function notebookCard(target: NotebookTarget, nativeButton = false): NotebookCardAttributes | undefined {
+    if (!notebook) return;
+    return { "data-notebook-card": target, "data-notebook-saved": notebook.picking && notebook.saved.has(target) || undefined,
+      ...(!nativeButton && { tabIndex: notebook.picking ? 0 : -1 }) };
+  }
+
+  function cardAt(target: EventTarget | null) {
+    return target instanceof Element ? target.closest<HTMLElement>("[data-notebook-card]") : null;
+  }
+
   function interactionProps(card: Pick<CanvasQuestion, "id" | "version">): CanvasInteractionProps {
     const active = activeInteraction === card.id;
     return {
@@ -122,7 +163,7 @@ export function ExperienceGallery({
   const blocks = new Map<ExperienceBlockRef, ReactNode>();
   for (const question of questions) {
     const ref = `question:${question.id}` as const;
-    blocks.set(ref, <CanvasQuestionCard key={ref} question={question} {...interactionProps(question)}
+    blocks.set(ref, <CanvasQuestionCard key={ref} question={question} {...interactionProps(question)} notebookCard={notebookCard(ref)}
       draft={questionDraft?.(question)}
       onDraftChange={onQuestionDraft ? (draft) => onQuestionDraft(question, draft) : undefined} />);
   }
@@ -130,7 +171,7 @@ export function ExperienceGallery({
     const ref = `path:${category.id}` as const;
     const drawnTitle = draftedTitles?.[category.id];
     blocks.set(ref, <GroupCard key={drawnTitle === category.title ? draftKey(drawnTitle) : ref} group={category} position={index} snapshot={snapshot} idPrefix={idPrefix}
-      draftPeople={drafts.byGroup.get(category.id)}
+      draftPeople={drafts.byGroup.get(category.id)} notebookCard={notebookCard(ref, true)}
       items={itemsByGroup.get(category.id) ?? emptyItems}
       onOpen={() => {
         rememberPosition();
@@ -141,16 +182,18 @@ export function ExperienceGallery({
   });
   for (const experiment of experiments) {
     const ref = `experiment:${experiment.id}` as const;
-    blocks.set(ref, <CanvasExperimentCard key={ref + "/" + experiment.version} experiment={experiment} {...interactionProps(experiment)} />);
+    blocks.set(ref, <CanvasExperimentCard key={ref + "/" + experiment.version} experiment={experiment}
+      {...interactionProps(experiment)} notebookCard={notebookCard(ref)} />);
   }
   for (const thought of thoughts) {
     const ref = `thought:${thought.id}` as const;
-    blocks.set(ref, <CanvasThoughtCard key={ref + "/" + thought.version} thought={thought} {...interactionProps(thought)} />);
+    blocks.set(ref, <CanvasThoughtCard key={ref + "/" + thought.version} thought={thought}
+      {...interactionProps(thought)} notebookCard={notebookCard(ref)} />);
   }
   for (const continuation of continuations) {
     const ref = `continuation:${continuation.id}` as const;
     blocks.set(ref, <CanvasContinuationCard key={ref + "/" + continuation.version}
-      continuation={continuation} {...interactionProps(continuation)} />);
+      continuation={continuation} {...interactionProps(continuation)} notebookCard={notebookCard(ref)} />);
   }
   // 旧记录中未列出的卡片仍追加到末尾。
   const orderedBlocks: { ref?: ExperienceBlockRef; node: ReactNode; layout: "single" | "wide" | "section" }[] = [];
@@ -230,12 +273,29 @@ export function ExperienceGallery({
     : -1;
   const firstRowSpan = (firstRowEnd < 0 ? orderedBlocks.length : firstRowEnd) - firstCard;
 
-  return <section className="people-workspace" ref={scrollRef} aria-label="探索画布" data-replay-paused={paused || undefined}>
-    {person ? <ExperienceDetail item={person} headingRef={headingRef} onBack={() => {
+  return <section className="people-workspace" ref={scrollRef} aria-label="探索画布" data-replay-paused={paused || undefined}
+    data-notebook-picking={notebook?.picking || undefined} onClickCapture={(event) => {
+      const card = cardAt(event.target);
+      if (!notebook || !card) return;
+      const selection = window.getSelection();
+      const selectedCardText = event.detail > 0 && card.matches("button") && selection && !selection.isCollapsed &&
+        card.contains(selection.anchorNode) && card.contains(selection.focusNode);
+      if (!notebook.picking && !selectedCardText) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (notebook.picking) notebook.onSelect(card.dataset.notebookCard as NotebookTarget, card.getBoundingClientRect());
+    }} onKeyDownCapture={(event) => {
+      const card = cardAt(event.target);
+      if (!notebook?.picking || !card || card.matches("button") || (event.key !== "Enter" && event.key !== " ")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      notebook.onSelect(card.dataset.notebookCard as NotebookTarget, card.getBoundingClientRect());
+    }}>
+    {person ? <ExperienceDetail item={person} headingRef={headingRef} notebookCard={notebookCard(`person:${person.id}`)} onBack={() => {
       returnFocus.current = "person-" + person.id;
       setPersonId(undefined);
     }} /> : group ? <GroupPage group={group} items={itemsByGroup.get(group.id) ?? emptyItems} idPrefix={idPrefix}
-      draftPeople={drafts.byGroup.get(group.id)}
+      draftPeople={drafts.byGroup.get(group.id)} notebookCard={notebookCard}
       headingRef={headingRef} onBack={() => {
         returnFocus.current = "category-" + group.id;
         setGroupId(undefined);

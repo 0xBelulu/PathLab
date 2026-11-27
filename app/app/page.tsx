@@ -15,6 +15,7 @@ import "@/app/styles/experiences.css";
 import "@/app/styles/shares.css";
 import "@/app/styles/kanshan.css";
 import "@/app/styles/motion.css";
+import "@/app/styles/notebook.css";
 import { useEffect, useRef, useState } from "react";
 import type { SessionView } from "@/lib/account";
 import { AccessForm, type Login } from "@/components/auth/auth";

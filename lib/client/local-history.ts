@@ -1,6 +1,10 @@
 import type { SessionView } from "@/lib/account";
 import type { ConversationDetail, ConversationSummary } from "@/lib/probe-events";
 import type { ProbeReplay } from "@/lib/probe-replay";
+import { notebookSourceKey, type NotebookChange, type NotebookSnapshot } from "@/lib/notebook";
+
+export type LocalNotebook = NotebookSnapshot & { pending: NotebookChange[] };
+export const emptyNotebook: LocalNotebook = { version: -1, entries: [], pending: [] };
 
 export type HistoryManifest = { version: number; conversations: ConversationSummary[] };
 type CachedManifest = HistoryManifest & { removed?: string[]; pendingDeletes?: string[] };
@@ -88,6 +92,34 @@ export function localManifest(account: string) {
 
 export function localConversation(account: string, id: string) {
   return read<ConversationDetail>("details", [account, id]);
+}
+
+export function notebookEntries({ entries, pending }: LocalNotebook) {
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  for (const { id, entry } of pending) {
+    if (entry) byId.set(id, entry);
+    else byId.delete(id);
+  }
+  const keys = new Set<string>();
+  return [...byId.values()].sort((left, right) => right.createdAt - left.createdAt || right.id.localeCompare(left.id))
+    .filter((entry) => {
+      const key = notebookSourceKey(entry);
+      if (keys.has(key)) return false;
+      keys.add(key);
+      return true;
+    });
+}
+
+export async function changeLocalNotebook(account: string, change: (current: LocalNotebook) => LocalNotebook) {
+  const transaction = (await database()).transaction("details", "readwrite");
+  const done = completion(transaction);
+  const store = transaction.objectStore("details");
+  const key = [account, "notebook", "entries"];
+  const current = (await value(store.get(key)) as LocalNotebook | undefined) ?? emptyNotebook;
+  const next = change(current);
+  if (next !== current) store.put(next, key);
+  await done;
+  return next;
 }
 
 export async function localReplay(account: string, id: string) {

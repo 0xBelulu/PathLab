@@ -3,10 +3,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { Icon } from "@/components/ui/icons";
 
-export function WorkspaceTabs({ active, startRef, guideMap, onSelect, onTutorial, onManageShares }: {
+export function WorkspaceTabs({ active, startRef, guideMap, notebook, notebookRef, onNotebook, onSelect, onTutorial, onManageShares }: {
   active?: "start" | "map";
   startRef: Ref<HTMLButtonElement>;
   guideMap?: boolean;
+  notebook?: "floating" | "full"; notebookRef: Ref<HTMLButtonElement>; onNotebook: () => void;
   onSelect: (section: "start" | "map") => void;
   onTutorial: () => void;
   onManageShares: () => void;
@@ -42,7 +43,7 @@ export function WorkspaceTabs({ active, startRef, guideMap, onSelect, onTutorial
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", place);
     };
-  }, [active]);
+  }, [active, notebook]);
 
   useEffect(() => {
     if (!moreOpen) return;
@@ -66,6 +67,12 @@ export function WorkspaceTabs({ active, startRef, guideMap, onSelect, onTutorial
         data-tutorial-ready={guideMap || undefined}
         onClick={() => { if (active !== "map") onSelect("map"); }}>
         <Icon name="map" />地图
+      </button>
+      <button className="toolbar-button notebook-tab" type="button" ref={notebookRef}
+        aria-current={notebook === "full" ? "page" : undefined} aria-expanded={notebook ? true : undefined}
+        aria-controls={notebook === "floating" ? "notebook-preview" : notebook === "full" ? "notebook-page" : undefined}
+        onClick={onNotebook}>
+        <Icon name="notebook" />手记
       </button>
       <div className="workspace-more" ref={moreRef} onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setMoreOpen(false);

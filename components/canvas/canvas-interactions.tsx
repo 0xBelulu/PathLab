@@ -8,19 +8,21 @@ import {
 import { Icon } from "@/components/ui/icons";
 import { QuestionsForm } from "@/components/canvas/questions-form";
 import { StageButton } from "@/components/canvas/stage-button";
+import type { NotebookCardAttributes } from "@/lib/client/notebook-source";
 
 export type CanvasInteractionProps = {
   disabled: boolean; readOnly?: boolean; submitting: boolean; error: string;
   stagedAction?: CanvasAction; onStage?: (action: CanvasAction) => void; onUnstage?: (id: string) => void;
+  notebookCard?: NotebookCardAttributes;
 };
 
-export function CanvasQuestionCard({ question, draft, onDraftChange, disabled, readOnly, submitting, stagedAction, onStage, onUnstage }: Omit<CanvasInteractionProps, "error"> & {
+export function CanvasQuestionCard({ question, draft, onDraftChange, disabled, readOnly, submitting, stagedAction, onStage, onUnstage, notebookCard }: Omit<CanvasInteractionProps, "error"> & {
   question: CanvasQuestion; draft?: QuestionDraft; onDraftChange?: (draft: QuestionDraft) => void;
 }) {
   const { id, version, answer } = question;
   const stagedAnswer = stagedAction?.type === "answer" ? stagedAction.answer ?? undefined : undefined;
   return <section className="canvas-exhibit canvas-question" id={readOnly ? undefined : "canvas-question-" + id}
-    data-answered={answer !== undefined} tabIndex={-1} aria-label={question.question}>
+    data-answered={answer !== undefined} tabIndex={-1} aria-label={question.question} {...notebookCard}>
     {answer !== undefined ? <>
       <span className="canvas-exhibit-caption"><Icon name="check" size={14} />已提交</span>
       <div className="canvas-question-body">
@@ -42,7 +44,7 @@ export function CanvasQuestionCard({ question, draft, onDraftChange, disabled, r
   </section>;
 }
 
-export function CanvasContinuationCard({ continuation, disabled, readOnly, submitting, error, stagedAction, onStage }: CanvasInteractionProps & {
+export function CanvasContinuationCard({ continuation, disabled, readOnly, submitting, error, stagedAction, onStage, notebookCard }: CanvasInteractionProps & {
   continuation: Omit<CanvasContinuation, "request">;
 }) {
   const heading = useId();
@@ -53,7 +55,7 @@ export function CanvasContinuationCard({ continuation, disabled, readOnly, submi
   const unavailable = disabled || submitting;
   const unchanged = staged !== undefined && (staged.text ?? "") === text;
   return <section className="canvas-exhibit canvas-question canvas-continuation"
-    aria-labelledby={heading} data-answered={response !== undefined}>
+    aria-labelledby={heading} data-answered={response !== undefined} {...notebookCard}>
     {response !== undefined && <span className="canvas-exhibit-caption"><Icon name="check" size={14} />已继续</span>}
     <h2 id={heading}>{invitation}</h2>
     {response !== undefined ? response !== invitation && <p className="canvas-saved-answer">{response}</p>
@@ -77,14 +79,14 @@ export function CanvasContinuationCard({ continuation, disabled, readOnly, submi
   </section>;
 }
 
-export function CanvasExperimentCard({ experiment, disabled, readOnly, submitting, error, stagedAction, onStage }: CanvasInteractionProps & { experiment: CanvasExperiment }) {
+export function CanvasExperimentCard({ experiment, disabled, readOnly, submitting, error, stagedAction, onStage, notebookCard }: CanvasInteractionProps & { experiment: CanvasExperiment }) {
   const heading = useId();
   const staged = stagedAction?.type === "share_experiment" ? stagedAction : undefined;
   const [values, setValues] = useState(() => staged?.values ?? initialExperimentValues(experiment));
   const unchanged = staged !== undefined && experiment.inputs.every(({ id }) => values[id] === staged.values[id]);
   const results = evaluateExperiment(experiment, values);
 
-  return <section className="canvas-exhibit canvas-experiment" aria-labelledby={heading}>
+  return <section className="canvas-exhibit canvas-experiment" aria-labelledby={heading} {...notebookCard}>
     <header>
       <span className="canvas-exhibit-caption">小实验</span>
       <h2 id={heading}>{experiment.title}</h2>

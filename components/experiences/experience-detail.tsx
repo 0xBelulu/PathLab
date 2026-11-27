@@ -4,37 +4,42 @@ import type { Experience, ExperienceGroup } from "@/lib/experiences";
 import { safeLink } from "@/lib/client/safe-link";
 import { Icon } from "@/components/ui/icons";
 import { BackButton, PersonCard, Portrait, draftPersonKey, type DraftPerson } from "@/components/experiences/experience-cards";
+import type { NotebookCardAttributes } from "@/lib/client/notebook-source";
+import type { NotebookTarget } from "@/lib/notebook";
 
-export function GroupPage({ group, items, draftPeople, headingRef, onBack, onRead, idPrefix }: {
+export function GroupPage({ group, items, draftPeople, headingRef, onBack, onRead, idPrefix, notebookCard }: {
   group: ExperienceGroup; items: Experience[]; draftPeople?: DraftPerson[]; headingRef: React.RefObject<HTMLHeadingElement | null>;
   onBack: () => void; onRead: (id: string) => void; idPrefix?: string;
+  notebookCard?: (target: NotebookTarget, nativeButton?: boolean) => NotebookCardAttributes | undefined;
 }) {
   return <div className="people-desk group-page">
     <nav className="group-page-nav"><BackButton onBack={onBack}>返回类别卡片</BackButton></nav>
-    <header className="people-heading"><h1 tabIndex={-1} ref={headingRef}>{group.title}</h1></header>
+    <header className="people-heading" {...notebookCard?.(`path:${group.id}`)}><h1 tabIndex={-1} ref={headingRef}>{group.title}</h1></header>
     <div className="people-shelf-label">
       <span>{items.length} 位当事人</span>
       <span>昵称为代称，头像为插画</span>
     </div>
     <div className="postcard-grid">
       {[
-        ...items.map((item) => <PersonCard key={item.id} item={item} idPrefix={idPrefix} onOpen={() => onRead(item.id)} />),
+        ...items.map((item) => <PersonCard key={item.id} item={item} idPrefix={idPrefix}
+          notebookCard={notebookCard?.(`person:${item.id}`, true)} onOpen={() => onRead(item.id)} />),
         ...(draftPeople ?? []).map((item) => <PersonCard key={draftPersonKey(item)} item={item} />),
       ]}
     </div>
   </div>;
 }
 
-export function ExperienceDetail({ item, onBack, headingRef }: {
+export function ExperienceDetail({ item, onBack, headingRef, notebookCard }: {
   item: Experience; onBack: () => void; headingRef: React.RefObject<HTMLHeadingElement | null>;
+  notebookCard?: NotebookCardAttributes;
 }) {
   // 与搜索预览一致过滤非 http(s)/带凭证的链接；离线本机记录可被改写。
   const sourceHref = safeLink(item.source.url);
-  return <article className="experience-letter">
+  return <article className="experience-letter" data-notebook-quote={notebookCard?.["data-notebook-card"]}>
     <nav className="letter-nav"><BackButton onBack={onBack}>返回人物卡片</BackButton>
       {sourceHref ? <a href={sourceHref} target="_blank" rel="noreferrer">知乎原文 <Icon name="external" size={13} /></a>
         : <span>知乎原文链接不可用</span>}</nav>
-    <header className="letter-heading">
+    <header className="letter-heading" {...notebookCard}>
       <div className="letter-person"><Portrait item={item} className="letter-avatar" />
         <div>{item.nickname && <p className="letter-nickname">{item.nickname}<span>阅读昵称</span></p>}
           {item.nickname && item.personLabel && <p className="letter-person-description">{item.personLabel}</p>}

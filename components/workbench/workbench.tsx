@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import type { ConversationDetail } from "@/lib/probe-events";
 import { newExplorationTitle } from "@/lib/experiences";
@@ -38,6 +38,12 @@ import { useConversationSync } from "@/hooks/use-conversation-sync";
 import { useProbeRunner, type LocalRun } from "@/hooks/use-probe-runner";
 import { ConversationTurns } from "@/components/workbench/conversation-turns";
 import { CanvasTutorialNote, StartTutorialNote } from "@/components/workbench/tutorial-notes";
+import { NotebookPanel } from "@/components/notebook/notebook-panel";
+import { NotebookWindow } from "@/components/notebook/notebook-window";
+import { NotebookSelection } from "@/components/notebook/notebook-selection";
+import { useNotebook } from "@/hooks/use-notebook";
+import { notebookQuoteLimit, type NotebookEntry, type NotebookTarget } from "@/lib/notebook";
+import { animateNotebookCard, notebookCardContent } from "@/lib/client/notebook-source";
 
 export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, connected, checkingConnection, connectionError, sessionExpired, onReconnect, cacheError, onLogout }: {
   modelCatalog: ModelCatalog; zhihuReady: boolean; accountId: string; accountName?: string; connected: boolean;
@@ -62,6 +68,19 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const [sharePanel, setSharePanel] = useState<{ type: "manage" } | { type: "publish"; id: string }>();
   const [section, setSection] = useState<"start" | "map" | "canvas">("start");
   const [canvasView, setCanvasView] = useState<"overview" | "group" | "detail">("overview");
+  const [notebookView, setNotebookView] = useState<"floating" | "full">();
+  const [pickingCards, setPickingCards] = useState(false);
+  const [notebookJump, setNotebookJump] = useState<NotebookEntry>();
+  const [notebookNotice, setNotebookNotice] = useState<{ text: string; undo?: string }>();
+  const notebookNav = useRef<HTMLButtonElement>(null);
+  const notebookClose = useRef<HTMLButtonElement>(null);
+  const notebookLanding = useRef<HTMLSpanElement>(null);
+  const notebook = useNotebook(accountId, connected, Boolean(notebookView));
+  const fullNotebook = notebookView === "full";
+  const floatingNotebook = notebookView === "floating" && section === "canvas";
+  const notebookSourceMissing = useCallback(() => {
+    setNotebookNotice({ text: "原内容已变动，保存时的内容仍可在手记中查看。" });
+  }, []);
   const [tutorial, setTutorial] = useState<Tutorial>();
   const [tutorialPrompt, setTutorialPrompt] = useState(false);
   const tutorialKey = `pathlab:tutorial:${accountId}`;
@@ -83,6 +102,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const agentStatusOpen = sidebarView === "agent";
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const workspaceMain = useRef<HTMLElement>(null);
+  const experiencePane = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const conversationTabRef = useRef<HTMLButtonElement>(null);
   const agentTabRef = useRef<HTMLButtonElement>(null);
@@ -174,6 +194,12 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const selectionLocked = readOnly || !preferencesReady || opening || pending;
   const busy = pending || opening;
   const canStage = inResearch && !readOnly && !debugMode && !busy && Boolean(chat.conversationId);
+  const notebookEnabled = section === "canvas" && !readOnly && !debugMode && Boolean(liveChat.conversationId) && !isDebugConversation(liveChat.conversationId);
+  const canPickNotebook = notebookEnabled && !opening && Boolean(liveChat.experiences && (
+    liveChat.experiences.groups.length || liveChat.experiences.thoughts?.length || liveChat.experiences.questions?.length ||
+    liveChat.experiences.experiments?.length || liveChat.experiences.continuations?.length));
+  const savedNotebookCards = useMemo(() => new Set(notebook.entries.filter(({ conversationId, kind }) =>
+    kind === "card" && conversationId === liveChat.conversationId).map(({ target }) => target)), [liveChat.conversationId, notebook.entries]);
   const liveExperiences = liveChat.experiences;
   busyRef.current = busy;
   const sendBlockedReason = readOnly ? "" : debugMode && !debugFirstSend
@@ -306,6 +332,12 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     if (!sidebarOpen || agentStatusOpen || !container) return;
     if (follow.current) container.scrollTop = container.scrollHeight;
   }, [chat.turns, sidebarOpen, agentStatusOpen]);
+
+  useEffect(() => {
+    if (!notebookNotice) return;
+    const timer = window.setTimeout(() => setNotebookNotice(undefined), 5200);
+    return () => window.clearTimeout(timer);
+  }, [notebookNotice]);
 
   useEffect(() => () => {
     const request = localRun.current;
@@ -532,6 +564,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     setSidebarView("conversation");
     setCanvasDraft("");
     setCanvasView("overview");
+    setNotebookView(undefined);
+    setPickingCards(false);
+    setNotebookJump(undefined);
     setSection((current) => current === "map" ? current : "start");
     setLetterEntering(false);
     nextTurn.current = 0;
@@ -597,12 +632,69 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     setSidebarOpen(true);
   }
 
+  function closeNotebook() {
+    setPickingCards(false);
+    setNotebookView(undefined);
+    window.requestAnimationFrame(() => notebookNav.current?.focus());
+  }
+
+  function openNotebook(view: "floating" | "full") {
+    setPickingCards(false);
+    setNotebookView(view);
+    window.requestAnimationFrame(() => notebookClose.current?.focus());
+  }
+
+  async function captureNotebook(target: NotebookTarget, kind: "card" | "quote", quote = "", origin?: DOMRect) {
+    const conversationId = liveChat.conversationId;
+    if (!notebookEnabled || !conversationId || (kind === "card" && (!floatingNotebook || !pickingCards))) return;
+    if (quote.length > notebookQuoteLimit) {
+      setNotebookNotice({ text: `一次可摘录 ${notebookQuoteLimit} 字，请缩短选区。` });
+      return;
+    }
+    const content = target.startsWith("reply:") ? { title: "Agent 回复", text: "" } : notebookCardContent(liveExperiences, target);
+    if (!content) return;
+    const entry = await notebook.add({ conversationId, target, kind, exploration: explorationTitle.slice(0, 100),
+      title: content.title.slice(0, 240), text: kind === "quote" ? quote : content.text.slice(0, notebookQuoteLimit) });
+    if (!entry) {
+      setNotebookNotice({ text: "这条内容已在手记里。" });
+      return;
+    }
+    if (origin) animateNotebookCard(origin, notebookLanding.current, entry.title);
+    setNotebookNotice({ text: kind === "quote" ? "已摘录到手记" : "卡片已存到手记", undo: entry.id });
+  }
+
+  async function openNotebookSource(entry: NotebookEntry) {
+    if (opening) return;
+    let opened = false;
+    await sync.openConversation(entry.conversationId, "atlas", () => {
+      opened = true;
+      setNotebookView(undefined);
+      setPickingCards(false);
+      if (entry.target.startsWith("reply:")) {
+        follow.current = false;
+        setSidebarView("conversation");
+        setSidebarOpen(true);
+      }
+      setNotebookJump({ ...entry });
+    });
+    if (!opened) setNotebookNotice({ text: connected ? "暂时无法打开原探索，手记内容仍可查看。" : "原探索未保存在本机，联网后可打开。" });
+  }
+
+  const notebookPanel = {
+    entries: notebook.entries, loading: notebook.loading, pending: notebook.pendingCount, error: notebook.error,
+    closeRef: notebookClose, onClose: closeNotebook, onOpen: (entry: NotebookEntry) => { void openNotebookSource(entry); },
+    onRemove: (id: string) => { void notebook.remove(id); }, onSync: connected ? () => { void notebook.refresh(); } : undefined,
+  };
+  const readyNotebookJump = notebookEnabled && !opening && notebookJump?.conversationId === liveChat.conversationId ? notebookJump : undefined;
+
   const replay = playback.player;
   const shareableCanvasId = section === "canvas" && !readOnly && !debugConversation ? liveChat.conversationId : undefined;
   return (
     <div className={inResearch ? "workbench canvas-workbench experience-workbench" : "workbench"} onKeyDown={(event) => {
       if (event.key !== "Escape") return;
       if (historyOpen) closeHistory();
+      else if (floatingNotebook && pickingCards) setPickingCards(false);
+      else if (notebookView) closeNotebook();
       else if (atlasOpen) showStart();
       else if (sidebarOpen) collapseSidebar();
       else if (readOnly) playback.exit();
@@ -613,10 +705,17 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
           <span className="wordmark-cn">路径实验室</span>
           <span className="header-divider" aria-hidden="true" />
           <WorkspaceTabs
-            active={activeTab}
+            active={fullNotebook ? undefined : activeTab}
             startRef={startNav}
+            notebook={notebookView} notebookRef={notebookNav}
+            onNotebook={() => notebookView ? closeNotebook() : openNotebook(inResearch && !atlasOpen ? "floating" : "full")}
             guideMap={Boolean(tutorialMapId && !pending && canvasStepPage === "map")}
-            onSelect={(next) => { if (next === "start") showStart(); else showTutorialMap(); }}
+            onSelect={(next) => {
+              setNotebookView(undefined);
+              setPickingCards(false);
+              setNotebookJump(undefined);
+              if (next === "start") showStart(); else showTutorialMap();
+            }}
             onManageShares={() => setSharePanel({ type: "manage" })}
             onTutorial={() => beginTutorial()} />
         </div>
@@ -638,7 +737,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       </header>
       <div className="workbench-layout">
         {historyOpen && <button type="button" className={historyClosing ? "drawer-scrim is-closing" : "drawer-scrim"} tabIndex={-1} aria-label="关闭记录管理" onClick={closeHistory} />}
-        {atlasOpen && <ExplorationAtlas items={historyItems} accountId={accountId} headingRef={atlasHeading} loading={historyLoading}
+        {fullNotebook && <NotebookPanel {...notebookPanel} compact={false} />}
+        {atlasOpen && !fullNotebook && <ExplorationAtlas items={historyItems} accountId={accountId} headingRef={atlasHeading} loading={historyLoading}
           opening={opening} error={atlasError || historyError} offline={!connected}
           onLoadDetail={sync.downloadPreview} onRename={renameConversation} onDelete={deleteConversation}
           onShare={(id) => setSharePanel({ type: "publish", id })}
@@ -666,8 +766,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
                 onRefresh: () => { void refreshHistory(); },
               }
             : undefined} />}
-        <main className="workbench-main" id="workbench-main" ref={workspaceMain} tabIndex={-1} hidden={atlasOpen} aria-busy={busy}>
-          {inResearch && <div className="experience-pane">
+        <main className="workbench-main" id="workbench-main" ref={workspaceMain} tabIndex={-1} hidden={atlasOpen || fullNotebook} aria-busy={busy}>
+          {inResearch && <div className="experience-pane" ref={experiencePane}>
             <ExperienceGallery key={playback.view ? "replay-" + playback.view.pass : "live"}
               collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [], order: [] }}
               title={playback.view ? chat.titleInfo?.title ?? newExplorationTitle : explorationTitle}
@@ -684,6 +784,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               questionDraft={staging.questionDraftFor} onQuestionDraft={staging.updateQuestionDraft}
               stagedActionFor={staging.stagedActionFor} onStage={staging.stageCanvasAction} onUnstage={staging.removeStagedItem}
               onViewChange={setCanvasView}
+              notebook={notebookEnabled ? { picking: floatingNotebook && pickingCards && canPickNotebook, saved: savedNotebookCards,
+                onSelect: (target, origin) => { void captureNotebook(target, "card", "", origin); },
+                jump: readyNotebookJump, onJumpMissing: notebookSourceMissing } : undefined}
               overviewAction={shareableCanvasId && <button type="button" className="paper-action canvas-share-button"
                 aria-haspopup="dialog" disabled={!connected || opening} title={!connected ? "联网后可分享探索" : undefined}
                 onClick={() => setSharePanel({ type: "publish", id: shareableCanvasId })}>
@@ -765,6 +868,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
                 questionDraftFor={staging.questionDraftFor} updateQuestionDraft={staging.updateQuestionDraft}
                 stagedQuestionAnswerFor={staging.stagedQuestionAnswerFor}
                 stageCanvasAction={staging.stageCanvasAction} removeStagedItem={staging.removeStagedItem}
+                notebookEnabled={notebookEnabled} notebookJump={readyNotebookJump?.target.startsWith("reply:") ? readyNotebookJump : undefined}
+                onNotebookSourceMissing={notebookSourceMissing}
                 onResume={resumeTurn} />
             </div>
           </div>
@@ -809,11 +914,26 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
             opening={opening} draft={draft} reasoningOptions={reasoningOptions} recommendedReasoning={recommendedReasoning}
             onBegin={beginTutorial} onDismiss={() => saveTutorialPreference("dismissed")} onClose={closeTutorial} />}
         </main>
+        {floatingNotebook && <NotebookWindow {...notebookPanel} accountId={accountId} canvasRef={experiencePane}
+          picking={pickingCards && canPickNotebook} canPick={canPickNotebook} landingRef={notebookLanding}
+          onExpand={() => openNotebook("full")} onPick={() => {
+            if (!pickingCards) window.getSelection()?.removeAllRanges();
+            setPickingCards(!pickingCards);
+          }} />}
         {historyOpen && <HistoryPanel items={historyView} activeId={historyConversationId} loading={historyLoading} error={atlasError || historyError}
           disabled={opening} readOnly={!connected} notice={[deletionNotice || (!connected ? "当前显示本机历史。可删除本机记录，联网后同步删除。" : ""), localError || cacheError].filter(Boolean).join(" ")}
           closing={historyClosing} onClose={closeHistory} onClosed={finishHistoryClose} onOpen={(id) => { void sync.openConversation(id, "atlas"); }}
           onRename={renameConversation} onDelete={deleteConversation} />}
       </div>
+      {notebookEnabled && !fullNotebook && !pickingCards && <NotebookSelection key={liveChat.conversationId}
+        onSave={(target, text) => { void captureNotebook(target, "quote", text); }} />}
+      {notebookNotice && <div className="notebook-notice">
+        <span role="status">{notebookNotice.text}</span>
+        {notebookNotice.undo && <button type="button" className="text-button" onClick={() => {
+          void notebook.remove(notebookNotice.undo!);
+          setNotebookNotice({ text: "已撤销" });
+        }}>撤销</button>}
+      </div>}
       {sharePanel?.type === "publish" && <CanvasShareDialog key={sharePanel.id}
         accountId={accountId} conversationId={sharePanel.id} onClose={() => setSharePanel(undefined)} />}
       {sharePanel?.type === "manage" && <CanvasShareManager accountId={accountId}
