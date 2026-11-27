@@ -30,7 +30,6 @@ notepad .dev.vars
 | `ADMIN_ACCESS_KEY` | 独立的后台登录密钥。用 `npm.cmd run --silent admin:key` 生成，生产与预览分别设置。 |
 | `LLM_DEEPSEEK_API_KEY` | DeepSeek API Key 原文。 |
 | `DAILY_MODEL_BUDGET_CNY` | 可选。同一环境的 DeepSeek Flash 每日共享预算，单位为人民币元，默认 `3`。此配置只在服务端使用。 |
-| `LLM_SPARK_API_KEY` | 讯飞星火 MaaS API Key。X2.6 暂停启用，已有密钥可保留。 |
 | `ZHIHU_ACCESS_SECRET` | 在知乎开放平台个人中心申请的 Access Secret，填写凭证原文。后端会补齐 Bearer 前缀并生成秒级时间戳。 |
 | `ZHIHU_BASE_URL` | 可选。知乎开放平台 API 根地址覆盖（网关/代理场景），冒烟测试依赖此项指向模拟服务。 |
 | `ZHIHU_SEARCH_INTERVAL_MS` | 可选。搜索请求的发送间隔，默认 `500` 毫秒。冒烟测试设为 `0` 以跳过固定发送间隔。 |
@@ -202,13 +201,13 @@ Thought 用短标题点题，引子默认只用一句短话，从用户明确说
 
 ### 多模型配置
 
-[.env.example](.env.example) 只启用 DeepSeek，并将其设为默认模型。讯飞星火 X2.6 暂停启用，已有 `LLM_SPARK_*` 配置和密钥可以保留。已有环境可把 `LLM_MODELS` 和 `LLM_DEFAULT_MODEL` 都设为 `deepseek`。本地修改 `.dev.vars` 后重启 Wrangler，线上在 Pages 生产和预览环境分别更新变量。
+[.env.example](.env.example) 默认只启用 DeepSeek，并将其设为默认模型。如需接入其他兼容模型，可把多个别名填入 `LLM_MODELS`。本地修改 `.dev.vars` 后重启 Wrangler，线上在 Pages 生产和预览环境分别更新变量。
 
 `LLM_MODELS` 列出启用的模型别名，只有列出的模型可以选择和调用。`LLM_DEFAULT_MODEL` 可选，省略时默认选第一项。每个别名对应 `LLM_别名大写_` 前缀，必须填写 `API_KEY` 和 `MODEL`，也可填写 `NAME`、`PROFILE`、`BASE_URL`、`TOKEN_LIMIT_FIELD` 和 `REASONING_LEVELS`。留空 `LLM_MODELS` 时，可继续使用单模型配置 `LLM_API_KEY`、`LLM_MODEL` 和其他对应的 `LLM_*` 字段。
 
 各模型独立校验。配置有误的别名会从可用列表略过，并在模型目录的 `warnings` 中说明，其他模型继续可用。默认模型不可用时，默认选择列表中的首个可用模型。显式请求配置有误的别名仍会返回其具体错误。
 
-讯飞 `spark` profile 使用 Bearer API Key 和 `max_completion_tokens`，支持「关闭 / 自动 / 开启」思考模式。地址可填控制台给出的完整 `/chat/completions` 端点。运行中每条消息使用发送时选定的模型。换模型后依然可以追问，其他模型的历史轮次只传用户消息和最终回答。[星火 MaaS Chat API](https://maas.xfyun.cn/doc/guide/3%E3%80%81API%20%E6%8E%A5%E5%8F%A3/3.1%20%E6%98%9F%E7%81%AB%E6%A8%A1%E5%9E%8B%20API/3.1.1%20Chat)
+`PROFILE` 支持 `deepseek` 和 `generic`（OpenAI 兼容，默认）。运行中每条消息使用发送时选定的模型。换模型后依然可以追问，其他模型的历史轮次只传用户消息和最终回答。
 
 供应商密钥填在被 Git 忽略的 `.dev.vars` 或 Pages Functions 的秘密变量中。
 
@@ -216,7 +215,7 @@ Thought 用短标题点题，引子默认只用一句短话，从用户明确说
 
 ## API 冒烟测试
 
-运行 `npm.cmd run smoke:probe -- --multi` 验收当前人物卡流程：工具列表、分批提交、无效来源隔离、超过 1,600 字的来源全文保留、详情与调用轨迹保存、读取大纲与详情（来源返回节选）、增删改、两家模型切换、进程重启恢复、账号隔离和空结果。先构建，再加 `--serve` 可保留模拟卡片工作台；模型和搜索均为本地模拟，不消耗真实额度。
+运行 `npm.cmd run smoke:probe -- --multi` 验收当前人物卡流程：工具列表、分批提交、无效来源隔离、超过 1,600 字的来源全文保留、详情与调用轨迹保存、读取大纲与详情（来源返回节选）、增删改、多模型切换、进程重启恢复、账号隔离和空结果。先构建，再加 `--serve` 可保留模拟卡片工作台；模型和搜索均为本地模拟，不消耗真实额度。
 
 反复检查动画时，先构建，再加 `--serve` 可保留一个可直接播放的模拟探索工作台，每次启动使用独立的临时 D1，模型和知乎调用次数均为零。
 
@@ -246,7 +245,7 @@ npm.cmd run smoke
 
 默认地址是 `http://127.0.0.1:8788`。可传入其他应用地址。
 
-`npm.cmd run smoke:probe` 默认使用 generic 单模型跑同一套人物卡验收，加 `-- --deepseek` 可验证 DeepSeek 思考档位，加 `-- --multi` 可验证两家模型、跨模型追问和管理后台验收。先构建，再加 `--serve` 可保留模拟卡片工作台。终端会给出网址及临时用户名和密码，按 Ctrl+C 退出。
+`npm.cmd run smoke:probe` 默认使用 generic 单模型跑同一套人物卡验收，加 `-- --deepseek` 可验证 DeepSeek 思考档位，加 `-- --multi` 可验证多模型别名、跨模型追问和管理后台验收。先构建，再加 `--serve` 可保留模拟卡片工作台。终端会给出网址及临时用户名和密码，按 Ctrl+C 退出。
 
 ## 后端入口
 
@@ -260,10 +259,10 @@ npm.cmd run smoke
 | `/api/admin/usage` | 管理员 `GET ?range=7d` 获取总计与账号明细。范围可用 `today`、`7d`、`30d`。金额单位为一亿分之一元。 |
 | `/api/admin/diagnostics` | 管理员 `GET` 返回最近 50 条断连与运行异常诊断记录（不含对话内容）。 |
 | `/api/diagnostics` | 登录后 `POST` 上报浏览器端捕获的探索流断连元数据（错误码、状态码、`CF-Ray`、耗时）。 |
-| `/api/llm` | `POST {"prompt":"…","modelId":"spark"}`，省略 `modelId` 使用默认模型。提示词最多 1500 字，每账号每分钟 8 次、全实例每小时 120 次。返回模型名和文本。 |
+| `/api/llm` | `POST {"prompt":"…","modelId":"deepseek"}`，省略 `modelId` 使用默认模型。提示词最多 1500 字，每账号每分钟 8 次、全实例每小时 120 次。返回模型名和文本。 |
 | `/api/llm` | 请求体加 `"stream":true` 可读取 NDJSON。将各行 `assistant.delta` 的 `text` 依次拼接，成功时以包含 `model` 的 `llm.end` 结束，模型请求失败时以包含 `error` 的 `llm.error` 结束。 |
 | `/api/search` | `POST {"scope":"zhihu","query":"…","count":5}`，`scope` 可填 `zhihu` 或 `web`。站内最多 10 条，全网最多 20 条，默认 5 条。每账号每分钟 20 次。请求头带 `Cache-Control: no-cache` 可绕过缓存，且不并入进行中的相同查询。 |
-| `/api/probe` | `POST {"message":"…","conversationId":"…","modelId":"spark","reasoningLevel":"…"}`。新探索传 `mode:"experiences"` 并省略 `conversationId`。返回 NDJSON 调用事件流，画布通过 `experiences.update` 推送。 |
+| `/api/probe` | `POST {"message":"…","conversationId":"…","modelId":"deepseek","reasoningLevel":"…"}`。新探索传 `mode:"experiences"` 并省略 `conversationId`。返回 NDJSON 调用事件流，画布通过 `experiences.update` 推送。 |
 | `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"submit_canvas","actions":[{"type":"answer","id":"问题 ID","version":1,"answer":"回答"},{"type":"share_experiment","id":"实验 ID","version":1,"values":{"输入 ID":4}}],"message":"补充消息"}}` 在同一轮提交一项或多项画布内容。`actions` 可混合 `answer`、`respond_thought`、`share_experiment` 和 `continue_exploration`，每张卡只出现一次。`message` 可省略，最多 2,000 字。服务端先校验整批，任一卡片过期时返回 409，页面保留清单供调整。旧的单卡操作和 `answer_questions`（`answers` 为 `{id,version,answer}` 数组）仍支持。 |
 | `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"respond_thought","id":"Thought ID","version":1,"choices":["方向 ID","子选项 ID"],"note":"补充想法"}}` 提交 Thought。子选项要带齐上级 ID，只写文字时传 `choices:[]`，可省略 `note`。版本变化或已提交时返回 409。服务端保存回应后开启新轮，`run.start.message` 带选中的完整路径和文字。 |
 | `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"continue_exploration","id":"继续卡 ID","version":1}}` 接受继续邀请。可在 `canvasAction` 中传 `text` 提交自己的想法，最多 500 字。服务端保存消息并开启新一轮，`run.start.message` 带实际发送的内容。已处理或过期时返回 409。 |

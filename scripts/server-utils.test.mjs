@@ -307,6 +307,7 @@ test("admin sessions only accept the dedicated signed cookie and expire on key r
 
 test("configuredProfile rejects unknown profiles and unsupported reasoning levels", () => {
   assert.throws(() => configuredProfile("unknown"), (error) => error instanceof ApiError && error.code === "llm_config");
+  assert.throws(() => configuredProfile("spark"), (error) => error instanceof ApiError && error.code === "llm_config");
   assert.throws(() => configuredProfile("generic", "high"), (error) => error.code === "llm_config");
   assert.throws(() => configuredProfile("deepseek", "high,bogus"), (error) => error.code === "llm_config");
 
@@ -325,25 +326,15 @@ test("configuredProfile rejects unknown profiles and unsupported reasoning level
 test("selectedReasoning uses defaults and rejects levels the model does not support", () => {
   assert.equal(selectedReasoning(configuredProfile("generic"), undefined), undefined);
   assert.equal(selectedReasoning(configuredProfile("deepseek"), undefined).id, "high");
-  assert.equal(selectedReasoning(configuredProfile("spark"), undefined).id, "on");
   assert.equal(selectedReasoning(configuredProfile("deepseek"), "low").id, "low");
   assert.throws(() => selectedReasoning(configuredProfile("deepseek"), "auto"),
     (error) => error instanceof ApiError && error.status === 400 && error.code === "invalid_reasoning");
 });
 
-test("model profiles emit provider-specific request options and error mapping", () => {
+test("model profiles emit provider-specific request options", () => {
   const deepseek = configuredProfile("deepseek");
   assert.deepEqual(deepseek.requestOptions("off"), { reasoning_effort: "none" });
   assert.deepEqual(deepseek.requestOptions("high"), { reasoning_effort: "high" });
   assert.deepEqual(deepseek.requestOptions(undefined), {});
   assert.equal(deepseek.streamProbe, true);
-
-  const spark = configuredProfile("spark");
-  assert.deepEqual(spark.requestOptions("off"), { thinking: { type: "disabled" } });
-  assert.deepEqual(spark.requestOptions("on"), { thinking: { type: "enabled" } });
-  assert.deepEqual(spark.requestOptions("auto"), { thinking: { type: "auto" } });
-  assert.deepEqual(spark.requestMessages([{ role: "assistant", content: null }, { role: "user", content: "u" }]),
-    [{ role: "assistant", content: "" }, { role: "user", content: "u" }]);
-  assert.equal(spark.responseError({ code: 0 }), undefined);
-  assert.equal(spark.responseError({ code: 101 }).code, "spark_upstream");
 });

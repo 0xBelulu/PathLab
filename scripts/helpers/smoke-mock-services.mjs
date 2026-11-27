@@ -41,12 +41,11 @@ const smokePrompts = new Set([...Object.values(prompts), "我想先知道下一�
 function isSmokePrompt(input) {
   const user = lastUser(input.messages)?.content ?? "";
   const text = seamText(user);
-  return smokePrompts.has(text) || text === "测试截断" || text.startsWith("测试星火业务错误")
-    || text.startsWith("上条回复中的工具调用未被处理");
+  return smokePrompts.has(text) || text === "测试截断" || text.startsWith("上条回复中的工具调用未被处理");
 }
 
 function modelResponse(input, index, deepseek) {
-  const spark = input.model === "spark-x2.6";
+  const generic = input.model === "generic-chat";
   const last = lastMessage(input.messages);
   const user = seamText(lastUser(input.messages).content);
   let calls = [];
@@ -83,7 +82,7 @@ function modelResponse(input, index, deepseek) {
   const message = calls.length
     ? { role: "assistant", content: null, tool_calls: calls }
     : { role: "assistant", content: rawToolMarkup ?? answers[user] ?? "这是本地测试端点。" };
-  if ((spark && input.thinking?.type !== "disabled") || (!spark && deepseek && input.reasoning_effort !== "none")) {
+  if (deepseek && !generic && input.reasoning_effort !== "none") {
     message.reasoning_content = `fixture reasoning ${index}`;
   }
   const truncated = user === "测试截断";
@@ -101,7 +100,7 @@ function modelResponse(input, index, deepseek) {
 async function sendModelStream(response, call) {
   const { input, output } = call;
   const prompt = seamText(lastUser(input.messages).content);
-  const spark = input.model === "spark-x2.6";
+  const alt = input.model === "deepseek-alt" || input.model === "generic-chat";
   const { choices: [{ message, finish_reason }], usage, ...metadata } = output;
   const frame = (choices, extra) => `data: ${JSON.stringify({ ...metadata, ...extra,
     object: "chat.completion.chunk", choices })}\r\n\r\n`;
@@ -167,8 +166,8 @@ async function sendModelStream(response, call) {
     if (call.breakStream) return response.end();
     response.write(deltaFrame({ content: chars.join("") }));
   }
-  response.write(frame([{ index: 0, delta: {}, finish_reason }], spark ? undefined : { usage }));
-  if (spark) response.write(frame([], { usage }));
+  response.write(frame([{ index: 0, delta: {}, finish_reason }], alt ? undefined : { usage }));
+  if (alt) response.write(frame([], { usage }));
   response.end("data: [DONE]\r\n\r\n");
 }
 
@@ -212,26 +211,20 @@ export function createModelMock({ calls, searches, resumeSearches, deepseek }) {
       let body = "";
       for await (const chunk of request.setEncoding("utf8")) body += chunk;
       const input = JSON.parse(body);
-      const spark = input.model === "spark-x2.6";
-      assert.equal(request.url, spark ? "/v2/chat/completions" : "/v1/chat/completions");
-      assert.equal(request.headers.authorization, spark ? "Bearer pathlab-test-spark" : "Bearer pathlab-test-llm");
+      const generic = input.model === "generic-chat";
+      const alt = input.model === "deepseek-alt" || generic;
+      assert.equal(request.url, alt ? "/v2/chat/completions" : "/v1/chat/completions");
+      assert.equal(request.headers.authorization, alt ? "Bearer pathlab-test-backup" : "Bearer pathlab-test-llm");
       const prompt = seamText(lastUser(input.messages).content);
       // deletion/recovery 只认各自的前缀，其余返回 undefined；experiences-fixture 的
       // catch-all 分支必须放在最后，避免接管其他 fixture 的提示词。
       const simulated = isSmokePrompt(input) ? undefined : deletionResponse(input, calls.length, toolCall)
         ?? recoveryResponse(input, calls.length, toolCall, calls.some((call) => call.body === body))
         ?? experiencesResponse(input, calls.length, toolCall);
-      const expectedStream = simulated || input.tools ? spark || deepseek : prompt === prompts.liveChunks;
+      const expectedStream = simulated || input.tools ? deepseek && !generic : prompt === prompts.liveChunks;
       assert.equal(input.stream, expectedStream);
       if ((prompt === prompts.stopModel || simulated?.holdStream) && !input.stream) {
         // Keep the response open until the app aborts the upstream request.
-        return;
-      }
-      if (spark && prompt.startsWith("测试星火业务错误")) {
-        const body = JSON.stringify({ code: 101, message: "Fixture rejection" });
-        const sse = prompt.endsWith("SSE");
-        response.writeHead(200, { "Content-Type": sse ? "text/event-stream" : "application/json" });
-        response.end(sse ? `data: ${body}\n\n` : body);
         return;
       }
       const output = simulated?.output ?? modelResponse(input, calls.length, deepseek);

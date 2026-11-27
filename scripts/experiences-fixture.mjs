@@ -620,7 +620,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.equal((await historyItem()).title, renamedExplorationTitle);
   assert.deepEqual((await historyItem()).atlas, atlas);
   const changed = await probe({ conversationId: id, streamDetails: true,
-    message: "测试经历修改：读一下阿舟的详情，修改他的标签并删除小禾。", ...(multi && { modelId: "spark", reasoningLevel: "auto" }) });
+    message: "测试经历修改：读一下阿舟的详情，修改他的标签并删除小禾。", ...(multi && { modelId: "backup", reasoningLevel: "low" }) });
   assert.equal(changed.at(-1).type, "run.end");
   await verifyReplay(cookie, [events, changed]);
   if (multi) assert.ok(changed.some(({ type, update }) => type === "model.stream" && update.kind === "reasoning"));
@@ -748,7 +748,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.equal(sideChat.at(-1).type, "run.end");
   assert.deepEqual(collectionOf(sideChat), starterCanvas);
   const submit = (canvasAction) => post(origin, "/api/probe", { conversationId: canvasId, canvasAction, streamDetails: true,
-    ...(multi && { modelId: "spark" }) }, otherCookie);
+    ...(multi && { modelId: "backup" }) }, otherCookie);
   const earlyAction = { type: "answer", id: early.id, version: early.version, answer: "只在需要时去" };
   const readCanvas = (response) => followProbe(origin, otherCookie, response, undefined, true);
   const continued = await readCanvas(await submit(earlyAction));
@@ -865,7 +865,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
     (update.progress.operation === "thoughts" || update.progress.thoughts > 0)));
 
   const respond = (canvasAction) => post(origin, "/api/probe", { conversationId: thoughtConversationId, canvasAction,
-    ...(multi && { modelId: "spark" }) }, thoughtCookie);
+    ...(multi && { modelId: "backup" }) }, thoughtCookie);
   const response = { type: "respond_thought", id: thought.id, version: thought.version,
     choices: ["passion", "persist", "time", "daily", "outside"], note: "我想让二者并存。" };
   assert.equal((await respond({ ...response, version: 0 })).status, 409);
@@ -902,7 +902,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.deepEqual((await getPublicShare(continuationShare)).snapshot.experiences.continuations,
     [{ id: offer.id, version: offer.version, invitation: offer.invitation }]);
   const proceed = (canvasAction) => post(origin, "/api/probe", { conversationId: continuationId, canvasAction,
-    ...(multi && { modelId: "spark" }) }, continuationCookie);
+    ...(multi && { modelId: "backup" }) }, continuationCookie);
   const accept = { type: "continue_exploration", id: offer.id, version: offer.version };
   assert.equal((await proceed({ ...accept, version: 0 })).status, 409);
   const readContinuation = (response) => followProbe(origin, continuationCookie, response);

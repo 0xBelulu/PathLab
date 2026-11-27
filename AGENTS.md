@@ -22,7 +22,7 @@ npm.cmd run smoke:probe -- --multi
 
 - There is no lint script, ESLint config, or pre-commit hook; `typecheck` is the static gate, so run checks locally. CI (`.github/workflows/test.yml`) runs `check` plus a real `npm run build` on main pushes and PRs, and the `--multi` smoke run on Ubuntu and Windows.
 - `smoke:probe` is self-contained. It starts mock LLM and Zhihu APIs, Wrangler Pages and an isolated local D1 under `.next/pathlab-smoke-*`. It uses generated account passwords and loopback only. Fixture SQL goes through `node:sqlite` when available (Wrangler CLI fallback), and the migrated empty D1 is cached under `node_modules/.cache/pathlab-smoke-d1` keyed by migration files plus Wrangler/miniflare versions; delete that directory to force a fresh migration. `SMOKE_TIMING=1` prints phase timings.
-- Without flags it runs the single configured model; `--multi` covers DeepSeek and Spark plus the admin approval/usage checks. Run a build before using `--serve` to keep a mock workbench running with temporary account credentials.
+- Without flags it runs the single configured model; `--multi` covers DeepSeek, a backup DeepSeek alias, and a generic alias plus the admin approval/usage checks. Run a build before using `--serve` to keep a mock workbench running with temporary account credentials.
 - `smoke` targets an already running app and consumes real LLM and Zhihu quota. It reads `PATHLAB_USERNAME` and `PATHLAB_PASSWORD` from the shell or `.env.local`.
 - `npm run deploy:check` validates `wrangler.toml` (non-placeholder D1 IDs, `[env.preview]` bindings) and prints the required Pages secret list before deploying.
 
@@ -30,7 +30,7 @@ npm.cmd run smoke:probe -- --multi
 
 - Copy `.env.example` to `.dev.vars`. Restart Wrangler after configuration changes. Production and preview each have their own D1 and bindings (`wrangler.toml` top level is production; `[[env.preview.d1_databases]]` is preview — production holds the real D1 IDs; keep the preview binding pointed at its own database).
 - `SESSION_SECRET` must be at least 32 characters and differ between production and preview. Generate `ADMIN_ACCESS_KEY` with `npm.cmd run --silent admin:key` separately for each environment. Member applications require approval at `/admin`, or can be provisioned active through the CLI.
-- Models are configured as aliases: `LLM_MODELS=deepseek,spark`, then `LLM_DEEPSEEK_*` / `LLM_SPARK_*` (`API_KEY` and `MODEL` required). `PROFILE` is `generic`, `deepseek`, or `spark`; `NAME`, `BASE_URL`, `TOKEN_LIMIT_FIELD`, `REASONING_LEVELS` are optional. The legacy single-model `LLM_*` config still works when `LLM_MODELS` is empty.
+- Models are configured as aliases: `LLM_MODELS=deepseek,backup`, then `LLM_DEEPSEEK_*` / `LLM_BACKUP_*` (`API_KEY` and `MODEL` required). `PROFILE` is `generic` or `deepseek`; `NAME`, `BASE_URL`, `TOKEN_LIMIT_FIELD`, `REASONING_LEVELS` are optional. The legacy single-model `LLM_*` config still works when `LLM_MODELS` is empty.
 - Credentials stay in Pages Functions. The static frontend may import shared types from `lib/`. Keep `lib/server/**` imports inside the Functions entry points and server modules.
 
 ## Architecture
@@ -58,7 +58,7 @@ npm.cmd run smoke:probe -- --multi
 
 ## Provider quirks
 
-- `lib/server/llm-profiles.ts` owns the differences: DeepSeek uses `reasoning_effort`, must receive earlier `reasoning_content`, and can emit tool calls as DSML text — `deepseek-calls.ts` strips the markup for streaming display and the run rejects the turn with `llm_tool_format`, then retries once with a corrective user message. Spark uses `thinking`, rewrites null assistant content to `""`, and reports business errors in a `code` field. Experiences runs omit `max_tokens`/`max_completion_tokens` entirely (provider default budget per call).
+- `lib/server/llm-profiles.ts` owns the differences: DeepSeek uses `reasoning_effort`, must receive earlier `reasoning_content`, and can emit tool calls as DSML text — `deepseek-calls.ts` strips the markup for streaming display and the run rejects the turn with `llm_tool_format`, then retries once with a corrective user message. Experiences runs omit `max_tokens`/`max_completion_tokens` entirely (provider default budget per call).
 - When a run switches models, earlier turns from other models are reduced to user messages and final assistant text; tool calls/reasoning stay only for the originating model. Do not flatten this history.
 - `zhihu.ts` caches searches for 5 minutes and coalesces identical in-flight requests; `Cache-Control: no-cache` forces fresh results and does not join an older in-flight query.
 

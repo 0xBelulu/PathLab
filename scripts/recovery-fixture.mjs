@@ -76,7 +76,7 @@ export function recoveryResponse(input, index, toolCall, repeated) {
   } else return;
   const message = { role: "assistant", content, ...(calls.length && { tool_calls: calls }),
     ...(breakStream ? { reasoning_content: unfinishedThinking }
-      : (input.reasoning_effort || input.thinking) && { reasoning_content: "recovery fixture reasoning" }),
+      : input.reasoning_effort && { reasoning_content: "recovery fixture reasoning" }),
   };
   return { holdStream, breakStream, output: { id: "recovery-" + index, model: input.model,
     choices: [{ index: 0, message, finish_reason: calls.length ? "tool_calls" : finishReason }],
@@ -118,7 +118,7 @@ export async function verifyRecovery({ origin, cookie, calls, post, request, rea
   assert.equal(saved.status, "ready", "An interrupted run must not keep the conversation locked");
   assert.equal(saved.experiences.questions.length, 1, "Cards written before the truncation stay saved");
   assert.equal(saved.turns[0].events.filter(({ type }) => type === "assistant.delta").map(({ text }) => text).join(""), partial);
-  const continuation = await readProbeStream(origin, cookie, { conversationId: id, message: "继续中断的探索", ...(multi && { modelId: "spark" }) });
+  const continuation = await readProbeStream(origin, cookie, { conversationId: id, message: "继续中断的探索", ...(multi && { modelId: "backup" }) });
   assert.equal(continuation.at(-1).type, "run.end");
   assert.equal((await detail(id)).experiences.questions.length, 1, "A committed question must not be recreated");
   console.log("PASS  截断后保留用户原话、已写入卡片、工具错误和半截回复，换模型续聊且复用已写入画布");
@@ -210,7 +210,7 @@ export async function verifyResume({ origin, cookie, otherCookie, calls, resumeS
 
   const offset = calls.length;
   const started = await disconnectAt(await post(origin, "/api/probe", {
-    message: retryToolBatch, ...(multi && { modelId: "spark", reasoningLevel: "auto" }),
+    message: retryToolBatch, ...(multi && { modelId: "backup", reasoningLevel: "low" }),
   }, cookie), ({ type, output }) => type === "tool.finish" && output?.items?.[0]?.title === resumeQueries.saved,
   (start) => post(origin, "/api/probe", payload(start), cookie));
   const savedRef = started.event.output.items[0].ref;

@@ -9,11 +9,9 @@ type Profile = {
   defaultReasoningLevel?: string;
   requestOptions: (level: string | undefined) => Record<string, unknown>;
   previousMessages: (messages: ModelMessage[]) => ModelMessage[];
-  requestMessages?: (messages: ModelMessage[]) => ModelMessage[];
   modelTimeoutMs: number;
   streamProbe?: boolean;
   recoverCanvasCalls?: boolean;
-  responseError?: (payload: Record<string, unknown>) => ApiError | undefined;
 };
 
 const profiles = {
@@ -46,29 +44,11 @@ const profiles = {
     previousMessages: (messages) => messages,
     modelTimeoutMs: 60_000,
   },
-  spark: {
-    baseUrl: "https://maas-api.cn-huabei-1.xf-yun.com/v2",
-    streamProbe: true,
-    tokenField: "max_completion_tokens",
-    reasoningLevels: [{ id: "off", label: "关闭" }, { id: "auto", label: "自动" }, { id: "on", label: "开启" }],
-    defaultReasoningLevel: "on",
-    requestOptions: (level) => level === undefined ? {} : {
-      thinking: { type: level === "off" ? "disabled" : level === "on" ? "enabled" : "auto" },
-    },
-    previousMessages: (messages) => messages,
-    requestMessages: (messages) => messages.map((message) => message.role === "assistant" && message.content === null
-      ? { ...message, content: "" }
-      : message),
-    modelTimeoutMs: 60_000,
-    responseError: ({ code }) => typeof code === "number" && code !== 0
-      ? new ApiError(502, "spark_upstream", `讯飞返回业务错误（${code}），请在 MaaS 控制台检查凭证、模型权限和额度。`)
-      : undefined,
-  },
 } satisfies Record<string, Profile>;
 
 export function configuredProfile(name = "generic", configured?: string): Profile {
-  if (name !== "generic" && name !== "deepseek" && name !== "spark") {
-    throw new ApiError(503, "llm_config", "模型 PROFILE 应为 generic、deepseek 或 spark。");
+  if (name !== "generic" && name !== "deepseek") {
+    throw new ApiError(503, "llm_config", "模型 PROFILE 应为 generic 或 deepseek。");
   }
   const profile: Profile = profiles[name];
   if (!configured) return profile;

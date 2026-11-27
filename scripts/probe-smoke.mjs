@@ -422,7 +422,7 @@ async function checkAtlasGrowth(origin, cookie) {
 
 async function checkStreaming(origin, cookie, calls) {
   const prompt = prompts.liveChunks;
-  for (const modelId of ["deepseek", "spark"]) {
+  for (const modelId of ["deepseek", "backup"]) {
     const releaseOnFirstDelta = ({ type, text }) => {
       if (type === "assistant.delta" && calls[0].releaseStream) {
         assert.equal(text, answers[prompt][0]);
@@ -443,17 +443,17 @@ async function checkStreaming(origin, cookie, calls) {
     calls.length = 0;
   }
 
-  const json = await post(origin, "/api/llm", { prompt: prompts.followUp, modelId: "spark" }, cookie);
+  const json = await post(origin, "/api/llm", { prompt: prompts.followUp, modelId: "generic" }, cookie);
   assert.equal(json.status, 200);
-  assert.deepEqual(await json.json(), { model: "spark-x2.6", text: answers[prompts.followUp] });
+  assert.deepEqual(await json.json(), { model: "generic-chat", text: answers[prompts.followUp] });
   calls.length = 0;
 
-  const broken = await readProbeStream(origin, cookie, { message: prompts.brokenStream, modelId: "spark" });
+  const broken = await readProbeStream(origin, cookie, { message: prompts.brokenStream, modelId: "backup" });
   assert.equal(broken.at(-1).type, "run.error");
   assert.equal(broken.at(-1).error.code, "upstream_response");
   assert.ok(!broken.some(({ type }) => type === "tool.start"));
   calls.length = 0;
-  console.log("PASS  两家模型均在流结束前推送正文，且中断的工具调用不会执行");
+  console.log("PASS  多模型别名均在流结束前推送正文，且中断的工具调用不会执行");
 }
 
 async function main() {
@@ -683,32 +683,25 @@ async function main() {
       assert.equal(config.status, 200);
       const { modelCatalog } = await config.json();
       assert.equal(modelCatalog.defaultId, "deepseek");
-      assert.equal(modelCatalog.models.find(({ id }) => id === "spark").name, "讯飞星火 X2.6");
-      assert.doesNotMatch(JSON.stringify(modelCatalog), /pathlab-test-(?:spark|llm)/);
+      assert.equal(modelCatalog.models.find(({ id }) => id === "backup").name, "备用深度模型");
+      assert.equal(modelCatalog.models.find(({ id }) => id === "generic").name, "通用兼容模型");
+      assert.doesNotMatch(JSON.stringify(modelCatalog), /pathlab-test-(?:backup|llm)/);
       const invalidModel = await post(origin, "/api/probe", { message: prompts.success, modelId: "unknown" }, extraCookie);
       assert.equal(invalidModel.status, 400);
       assert.equal((await invalidModel.json()).error.code, "invalid_model");
-      const spark = await readProbe(origin, cookie, {
-        message: prompts.success, modelId: "spark", reasoningLevel: "auto", conversationId: normal[0].conversationId,
+      const genericReply = await readProbe(origin, cookie, {
+        message: prompts.success, modelId: "generic", conversationId: normal[0].conversationId,
       });
       assert.equal(calls.length, 2);
-      assert.ok(calls.every(({ input }) => input.model === "spark-x2.6" && input.thinking.type === "auto"
+      assert.ok(calls.every(({ input }) => input.model === "generic-chat"
         && !("max_completion_tokens" in input) && !("reasoning_effort" in input)));
       const prior = calls[0].input.messages.slice(1, -1);
       assert.deepEqual(prior.map(({ role }) => role), ["user", "assistant", "user", "assistant"]);
       assert.ok(prior.every((message) => !("reasoning_content" in message) && !("tool_calls" in message)));
-      assert.equal(calls[1].input.messages.at(-2).content, "");
-      assert.ok(calls[1].input.messages.at(-2).reasoning_content);
-      checkTrace(spark, calls.splice(0));
-
-      for (const format of ["JSON", "SSE"]) {
-        const events = await readProbeStream(origin, extraCookie, { message: `测试星火业务错误 ${format}`, modelId: "spark" });
-        const finish = events.find(({ type }) => type === "model.finish");
-        assert.equal(finish.httpStatus, 200);
-        assert.equal(finish.output.code, 101);
-        assert.equal(events.at(-1).error.code, "spark_upstream");
-      }
-      console.log("PASS  多模型路由、各自 API Key、星火思考和工具、跨模型追问、业务错误轨迹");
+      assert.equal(calls[1].input.messages.at(-2).content, null);
+      assert.ok(!("reasoning_content" in calls[1].input.messages.at(-2)));
+      checkTrace(genericReply, calls.splice(0));
+      console.log("PASS  多模型路由、各自 API Key、generic/deepseek 档位、跨模型追问、轨迹一致");
       await checkStreaming(origin, extraCookie, calls);
     }
 

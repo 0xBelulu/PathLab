@@ -101,7 +101,7 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
   const hideToolMarkup = profile.recoverCanvasCalls;
   const fresh = retry ? undefined : {
     model,
-    messages: profile.requestMessages?.(messages) ?? messages,
+    messages,
     stream: profile.streamProbe ?? false,
     ...profile.requestOptions(reasoning?.id),
     tools: experienceTools,
@@ -137,7 +137,7 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
     signal.throwIfAborted();
     await requestModel(settings, input, signal, exchange, {
       billing: owner ? { owner, id } : undefined,
-      checkPayload: (payload) => checkCompletionError(profile, payload),
+      checkPayload: (payload) => checkCompletionError(payload),
       onText: async (_, text) => {
         await publishText(text, hideToolMarkup ? deepSeekVisibleLength(text) : text.length);
       },

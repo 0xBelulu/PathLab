@@ -90,9 +90,7 @@ export function llmSettings(id?: unknown) {
   return model;
 }
 
-export function checkCompletionError(profile: ReturnType<typeof configuredProfile>, payload: Record<string, unknown>) {
-  const profileError = profile.responseError?.(payload);
-  if (profileError) throw profileError;
+export function checkCompletionError(payload: Record<string, unknown>) {
   const providerError = asRecord(payload.error);
   if (!providerError) return;
   const code = providerError.code;
@@ -114,7 +112,7 @@ export async function complete(messages: Message[], settings: ReturnType<typeof 
       streamTimeout: "LLM响应超时，请稍后重试。",
       unreachable: "服务端无法连接LLM，请检查接入地址和网络。",
     },
-    checkPayload: (payload) => checkCompletionError(profile, payload),
+    checkPayload: (payload) => checkCompletionError(payload),
     onText: (delta) => {
       streaming!.signal.throwIfAborted();
       receivedText = true;
