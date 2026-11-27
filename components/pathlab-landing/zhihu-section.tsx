@@ -20,8 +20,8 @@ const experiences = [
   },
   {
     index: '03',
-    title: '下夜班那条路',
-    story: '我把回家的小巷画了下来。有次白天走过去，才发现那扇窗原来是蓝的。',
+    title: '第一次用英语做课堂展示',
+    story: '上台前，我把讲稿换成三张写着关键词的纸条。讲到一半忘词，低头看了一眼，居然接着讲完了。',
   },
 ] as const;
 
@@ -71,7 +71,7 @@ export default function ZhihuSection() {
               ))}
             </div>
           </div>
-          <figcaption className={styles.artNote}>人群中的经历片段</figcaption>
+          <figcaption className={styles.artNote}>个人经历片段示意</figcaption>
         </figure>
       </div>
     </section>
