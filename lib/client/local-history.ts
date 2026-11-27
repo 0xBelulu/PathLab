@@ -1,4 +1,5 @@
 import type { SessionView } from "@/lib/account";
+import type { AtlasChange, AtlasSnapshot } from "@/lib/atlas";
 import type { ConversationDetail, ConversationSummary } from "@/lib/probe-events";
 import type { ProbeReplay } from "@/lib/probe-replay";
 import {
@@ -8,6 +9,9 @@ import {
 
 export type LocalNotebook = NotebookSnapshot & { pending: NotebookChange[] };
 export const emptyNotebook: LocalNotebook = { version: -1, books: [defaultNotebook], entries: [], pending: [] };
+
+export type LocalAtlasLayout = AtlasSnapshot & { pending: AtlasChange[] };
+export const emptyAtlasLayout: LocalAtlasLayout = { version: -1, folders: [], placements: [], pending: [] };
 
 export type HistoryManifest = { version: number; conversations: ConversationSummary[] };
 type CachedManifest = HistoryManifest & { removed?: string[]; pendingDeletes?: string[] };
@@ -152,6 +156,19 @@ export async function changeLocalNotebook(account: string, change: (current: Loc
   if (!current.books || entries !== current.entries) current = { ...current, books: current.books ?? emptyNotebook.books, entries };
   const next = change(current);
   if (next !== (saved ?? emptyNotebook)) store.put(next, key);
+  await done;
+  return next;
+}
+
+export async function changeLocalAtlasLayout(account: string, change: (current: LocalAtlasLayout) => LocalAtlasLayout) {
+  const transaction = (await database()).transaction("details", "readwrite");
+  const done = completion(transaction);
+  const store = transaction.objectStore("details");
+  const key = [account, "atlas", "layout"];
+  const saved = await value(store.get(key)) as LocalAtlasLayout | undefined;
+  const current = saved ?? emptyAtlasLayout;
+  const next = change(current);
+  if (next !== current) store.put(next, key);
   await done;
   return next;
 }

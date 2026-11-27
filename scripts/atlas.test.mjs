@@ -1,0 +1,151 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createAgentTestEnv } from "./helpers/agent-test-env.mjs";
+
+const { require, React, renderToStaticMarkup } = createAgentTestEnv(import.meta.url);
+const {
+  applyAtlasChange, applyAtlasChanges, defaultAtlasFolderTitle, resolveAtlasLayout,
+} = require("../lib/atlas.ts");
+const { AtlasFolderDetail } = require("../components/atlas/atlas-folder-detail.tsx");
+const { ExplorationAtlas } = require("../components/atlas/exploration-atlas.tsx");
+
+const places = [
+  { id: "c1", title: "大目标", updatedAt: 100, revision: 1, status: "ready", atlas: { slot: 0, question: "要不要给普通生活找个大目标" } },
+  { id: "c2", title: "热爱的事", updatedAt: 200, revision: 1, status: "ready", atlas: { slot: 1, question: "人一定要找到热爱的事吗" } },
+  { id: "c3", title: "线性代数", updatedAt: 300, revision: 1, status: "ready", atlas: { slot: 2, question: "线性代数怎么学才不懵" } },
+];
+
+test("atlas layout merges cards into 新文件夹, tracks moves, and auto-dissolves down to one card", () => {
+  const empty = { version: 0, folders: [], placements: [] };
+  const folderId = "11111111-1111-4111-8111-111111111111";
+
+  const created = applyAtlasChange(empty, {
+    id: "op-1",
+    action: "createFolder",
+    folder: {
+      id: folderId,
+      title: defaultAtlasFolderTitle,
+      anchorSlot: 1,
+      offset: { x: 12, y: -24 },
+      items: ["c2", "c1"],
+      updatedAt: 10,
+    },
+  });
+  assert.equal(created.folders.length, 1);
+  assert.equal(created.folders[0].title, "新文件夹");
+
+  const renamedAndAdded = applyAtlasChanges(created, [
+    { id: "op-2", action: "renameFolder", folderId, title: "人生方向", updatedAt: 20 },
+    { id: "op-3", action: "addToFolder", folderId, conversationId: "c3", updatedAt: 30 },
+    // 过期位移不能覆盖更新的文件夹操作
+    { id: "op-stale", action: "moveFolder", folderId, anchorSlot: 0, offset: { x: 99, y: 99 }, updatedAt: 5 },
+    { id: "op-move", action: "moveFolder", folderId, anchorSlot: 1, offset: { x: 18, y: 14 }, updatedAt: 40 },
+  ]);
+  assert.equal(renamedAndAdded.folders[0].title, "人生方向");
+  assert.deepEqual(renamedAndAdded.folders[0].items, ["c2", "c1", "c3"]);
+  assert.deepEqual(renamedAndAdded.folders[0].offset, { x: 18, y: 14 });
+
+  // 移出一条仍剩两条，文件夹继续保留
+  const afterOneOut = applyAtlasChange(renamedAndAdded, {
+    id: "op-4",
+    action: "removeFromFolder",
+    folderId,
+    conversationId: "c3",
+    placement: { anchorSlot: 1, offset: { x: 35, y: 60 } },
+    updatedAt: 50,
+  });
+  assert.equal(afterOneOut.folders.length, 1);
+  assert.deepEqual(afterOneOut.folders[0].items, ["c2", "c1"]);
+  assert.deepEqual(afterOneOut.placements.find(({ conversationId }) => conversationId === "c3")?.offset, { x: 35, y: 60 });
+
+  // 移出第二条后只剩最后一张 c2，文件夹自动解散并把 c2 留在文件夹原位
+  const afterSecondOut = applyAtlasChange(afterOneOut, {
+    id: "op-5",
+    action: "removeFromFolder",
+    folderId,
+    conversationId: "c1",
+    placement: { anchorSlot: 1, offset: { x: -12, y: 80 } },
+    updatedAt: 60,
+  });
+  assert.equal(afterSecondOut.folders.length, 0);
+  assert.deepEqual(afterSecondOut.placements.find(({ conversationId }) => conversationId === "c2"), {
+    conversationId: "c2",
+    anchorSlot: 1,
+    offset: { x: 18, y: 14 },
+    updatedAt: 60,
+  });
+});
+
+test("resolveAtlasLayout unwraps a folder when a member disappears offline", () => {
+  const snapshot = {
+    version: 2,
+    folders: [{ id: "11111111-1111-4111-8111-111111111111", title: "新文件夹", anchorSlot: 0, offset: { x: 5, y: 10 }, items: ["c1", "c2"], updatedAt: 100 }],
+    placements: [],
+  };
+  const resolved = resolveAtlasLayout(snapshot, [], [places[0], places[2]]);
+  assert.equal(resolved.folders.length, 0);
+  assert.equal(resolved.standalone.length, 2);
+  assert.deepEqual(resolved.standalone[0].offset, { x: 5, y: 10 });
+  assert.equal(resolved.standalone[1].anchorSlot, 2);
+});
+
+test("AtlasFolderDetail renders both folder child list and nested exploration detail", () => {
+  const folder = { id: "11111111-1111-4111-8111-111111111111", title: "新文件夹", anchorSlot: 0, offset: { x: 0, y: 0 }, items: ["c1", "c2"], updatedAt: 10 };
+  const baseProps = {
+    panelId: "panel-1",
+    folder,
+    items: [places[0], places[1]],
+    accountId: "acct",
+    offline: true,
+    opening: false,
+    renamingFolder: false,
+    renameFolderReady: true,
+    renameBusy: false,
+    renameReady: true,
+    onSelectItem() {},
+    onBackToFolder() {},
+    onEjectItem() {},
+    onStartRenameFolder() {},
+    onFinishRenameFolder() {},
+    onDissolveFolder() {},
+    onLoadDetail: async () => ({ revision: 1, turnCount: 1 }),
+    onOpen() {},
+    onShare() {},
+    onStartRenameChild() {},
+    onFinishRenameChild() {},
+    onDeleteChild: async () => {},
+  };
+
+  const listMarkup = renderToStaticMarkup(React.createElement(AtlasFolderDetail, baseProps));
+  assert.ok(listMarkup.includes("文件夹 · 2 条探索"));
+  assert.ok(listMarkup.includes("新文件夹"));
+  assert.ok(listMarkup.includes("大目标"));
+  assert.ok(listMarkup.includes("热爱的事"));
+  assert.ok(listMarkup.includes("拆散文件夹"));
+
+  const detailMarkup = renderToStaticMarkup(React.createElement(AtlasFolderDetail, { ...baseProps, activeItemId: "c1" }));
+  assert.ok(detailMarkup.includes("返回「新文件夹」"));
+  assert.ok(detailMarkup.includes("要不要给普通生活找个大目标"));
+  assert.ok(detailMarkup.includes("打开画布"));
+
+  const atlasMarkup = renderToStaticMarkup(React.createElement(ExplorationAtlas, {
+    items: places,
+    accountId: "acct",
+    headingRef: { current: null },
+    manageRef: { current: null },
+    managing: false,
+    loading: false,
+    opening: false,
+    error: "",
+    offline: true,
+    onManage() {},
+    onLoadDetail: async () => ({ revision: 1, turnCount: 1 }),
+    onOpen() {},
+    onShare() {},
+    onRename: async () => {},
+    onDelete: async () => {},
+    onTopic() {},
+  }));
+  assert.ok(atlasMarkup.includes("我的探索地图"));
+  assert.ok(atlasMarkup.includes("atlas-drag-ghost"));
+});

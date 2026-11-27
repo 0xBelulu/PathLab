@@ -8,13 +8,14 @@ import * as search from "@/lib/server/routes/search";
 import * as session from "@/lib/server/routes/session";
 import * as applications from "@/lib/server/routes/applications";
 import * as admin from "@/lib/server/routes/admin";
+import * as atlas from "@/lib/server/routes/atlas";
 import * as canvasShares from "@/lib/server/routes/canvas-shares";
 import * as diagnostics from "@/lib/server/routes/diagnostics";
 import * as notebook from "@/lib/server/routes/notebook";
 
 type Handler = (request: Request, waitUntil?: (task: Promise<void>) => void) => Promise<Response>;
 const routes = new Map<string, Record<string, Handler>>([
-  ["/api/session", session], ["/api/conversations", conversations],
+  ["/api/session", session], ["/api/conversations", conversations], ["/api/atlas", atlas],
   ["/api/notebook", { GET: notebook.GET, POST: notebook.POST, PATCH: notebook.PATCH, DELETE: notebook.DELETE }],
   ["/api/notebook/books", { POST: notebook.createBook, PATCH: notebook.renameBook, DELETE: notebook.deleteBook }],
   ["/api/shares", { GET: canvasShares.GET, POST: canvasShares.POST, DELETE: canvasShares.DELETE }],

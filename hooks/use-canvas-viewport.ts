@@ -64,7 +64,7 @@ export function useCanvasViewport({
   storageKey, resolvePointer, remember = true, zoomEnabled = true, baseScale = 1,
 }: {
   storageKey: string;
-  resolvePointer: (target: Element, pointerType: string) => PointerAction | undefined;
+  resolvePointer: (target: Element, pointerType: string, clientPoint: CanvasPoint) => PointerAction | undefined;
   remember?: boolean;
   zoomEnabled?: boolean;
   baseScale?: number;
@@ -215,7 +215,7 @@ export function useCanvasViewport({
   function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     const node = event.currentTarget;
     if (event.button !== 0 || !(event.target instanceof Element) || !node.contains(event.target)) return;
-    const action = resolvePointer(event.target, event.pointerType);
+    const action = resolvePointer(event.target, event.pointerType, { x: event.clientX, y: event.clientY });
     const active = gesture.current;
     if (active) {
       if (!action || !zoomEnabled || event.pointerType !== "touch" || event.isPrimary || active.mode === "release" ||

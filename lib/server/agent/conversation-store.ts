@@ -3,6 +3,7 @@ import type { ConversationPreview, ConversationStatus, ConversationSummary, Prob
 import type { ProbeReplay } from "@/lib/probe-replay";
 import type { ResearchSource } from "@/lib/search-types";
 import type { Database, Statement } from "../environment";
+import { dissolveUndersizedAtlasFolders } from "../atlas-store";
 import { ApiError } from "../http";
 import { bodyChunks, deserializeConversation, readConversationState, serializeState, type Part, type Row } from "./conversation-codec";
 import { replayFromParts } from "./conversation-replay";
@@ -301,12 +302,20 @@ export class ConversationStore {
       this.db.prepare(`INSERT OR IGNORE INTO operations (owner, id, conversation_id)
         SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM conversations WHERE id = ? AND owner != ?)`)
         .bind(this.owner, id, id, id, this.owner),
+      this.db.prepare("DELETE FROM atlas_folder_items WHERE owner = ? AND conversation_id = ?").bind(this.owner, id),
+      this.db.prepare("DELETE FROM atlas_placements WHERE owner = ? AND conversation_id = ?").bind(this.owner, id),
       this.db.prepare("DELETE FROM conversations WHERE id = ? AND owner = ?").bind(id, this.owner),
       this.db.prepare(`UPDATE accounts SET history_version = history_version + 1 WHERE id = ? AND
         (changes() > 0 OR EXISTS (SELECT 1 FROM operations WHERE owner = ? AND id = ? AND conversation_id = ?))`)
         .bind(this.owner, this.owner, id, id),
     ]);
     if (!results.at(-1)?.meta.changes) throw new ApiError(404, "conversation_missing", "找不到这条探索记录。");
+    if (results[1]?.meta.changes || results[2]?.meta.changes) {
+      await this.db.batch([
+        ...dissolveUndersizedAtlasFolders(this.db, this.owner, Date.now()),
+        this.db.prepare("UPDATE accounts SET atlas_version = atlas_version + 1 WHERE id = ?").bind(this.owner),
+      ]);
+    }
   }
 
   private async mutate(conversation: Conversation, statement: Statement) {

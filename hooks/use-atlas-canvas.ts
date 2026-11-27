@@ -1,26 +1,18 @@
-import { useCallback, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useCallback, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import type { AtlasFolder, AtlasOffset } from "@/lib/atlas";
 import { useCanvasViewport } from "@/hooks/use-canvas-viewport";
 import { canvasArrows, initialCanvasView, type CanvasPoint, type CanvasRect } from "@/lib/client/canvas-viewport";
 
-type Offset = CanvasPoint; // x 占画布宽度的百分比，y 为纸面像素。
+type Offset = AtlasOffset; // x 占画布宽度的百分比，y 为纸面像素。
+export type AtlasMergeTarget = { kind: "place" | "folder"; id: string };
 const origin: Offset = { x: 0, y: 0 };
-
-function readOffsets(key: string) {
-  try {
-    const saved: Record<string, Offset | undefined> = JSON.parse(localStorage.getItem(key) ?? "{}");
-    return new Map(Object.entries(saved).filter((entry): entry is [string, Offset] =>
-      Number.isFinite(entry[1]?.x) && Number.isFinite(entry[1]?.y)));
-  } catch {
-    return new Map<string, Offset>();
-  }
-}
 
 function writeOffset(card: HTMLElement, offset: Offset) {
   card.style.setProperty("--atlas-offset-x", `${offset.x}%`);
   card.style.setProperty("--atlas-offset-y", `${offset.y}px`);
 }
 
-function addOffset(offset: Offset, delta: CanvasPoint, width: number) {
+function addOffset(offset: Offset, delta: CanvasPoint, width: number): Offset {
   return { x: offset.x + delta.x * 100 / Math.max(1, width), y: offset.y + delta.y };
 }
 
@@ -44,48 +36,242 @@ function renderedView(node: HTMLElement) {
   };
 }
 
-export function useAtlasCanvas(accountId: string) {
-  const storageKey = `pathlab:atlas-positions:${accountId}`;
-  const [offsets, setOffsets] = useState(() => readOffsets(storageKey));
+function pointInRect(point: CanvasPoint, rect: DOMRect, pad = 0) {
+  return point.x >= rect.left - pad && point.x <= rect.right + pad &&
+    point.y >= rect.top - pad && point.y <= rect.bottom + pad;
+}
 
-  function savePlace(id: string, offset?: Offset) {
-    setOffsets((current) => {
-      const next = new Map(current);
-      if (offset) next.set(id, offset);
-      else next.delete(id);
-      return next;
-    });
-    if (!id.startsWith("place:")) return;
-    try {
-      const saved = readOffsets(storageKey);
-      if (offset) saved.set(id, offset);
-      else saved.delete(id);
-      localStorage.setItem(storageKey, JSON.stringify(Object.fromEntries(saved)));
-    } catch { /* 本次打开的画布仍可自由拖动。 */ }
+function rectCenter(rect: DOMRect): CanvasPoint {
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+}
+
+function findMergeTarget(
+  area: HTMLElement,
+  pointer: CanvasPoint,
+  cardCenter: CanvasPoint | undefined,
+  excludeCanvasIds: readonly string[],
+): { target: AtlasMergeTarget; node: HTMLElement } | undefined {
+  let best: { target: AtlasMergeTarget; node: HTMLElement; distance: number } | undefined;
+  const excluded = new Set(excludeCanvasIds);
+  for (const card of area.querySelectorAll<HTMLElement>('[data-canvas-item^="place:"], [data-canvas-item^="folder:"]')) {
+    const canvasId = card.dataset.canvasItem;
+    if (!canvasId || excluded.has(canvasId) || card.hasAttribute("data-renaming")) continue;
+    const label = card.querySelector<HTMLElement>(".atlas-place-label");
+    if (!label) continue;
+    const rect = label.getBoundingClientRect();
+    if (!pointInRect(pointer, rect, 6) && (!cardCenter || !pointInRect(cardCenter, rect, 0))) continue;
+    const center = rectCenter(rect);
+    const distance = Math.hypot(pointer.x - center.x, pointer.y - center.y);
+    if (!best || distance < best.distance) {
+      const kind = canvasId.startsWith("folder:") ? "folder" : "place";
+      const id = canvasId.slice(kind.length + 1);
+      best = { target: { kind, id }, node: card, distance };
+    }
   }
+  return best ? { target: best.target, node: best.node } : undefined;
+}
+
+export function useAtlasCanvas({
+  accountId,
+  places,
+  folders,
+  onMovePlace,
+  onMoveFolder,
+  onMerge,
+  onExtractToMap,
+  onExtractToMerge,
+}: {
+  accountId: string;
+  places: Map<string, { anchorSlot: number; offset: Offset }>;
+  folders: Map<string, AtlasFolder>;
+  onMovePlace: (conversationId: string, anchorSlot: number, offset: Offset) => void;
+  onMoveFolder: (folderId: string, anchorSlot: number, offset: Offset) => void;
+  onMerge: (draggedConversationId: string, target: AtlasMergeTarget) => void;
+  onExtractToMap: (folderId: string, conversationId: string, anchorSlot: number, offset: Offset) => void;
+  onExtractToMerge: (folderId: string, conversationId: string, target: AtlasMergeTarget) => void;
+}) {
+  const [previewOffsets, setPreviewOffsets] = useState(() => new Map<string, Offset>());
+  const dragGhostRef = useRef<HTMLDivElement>(null);
+  const placesRef = useRef(places);
+  placesRef.current = places;
+  const foldersRef = useRef(folders);
+  foldersRef.current = folders;
+  const actionsRef = useRef({ onMovePlace, onMoveFolder, onMerge, onExtractToMap, onExtractToMerge });
+  actionsRef.current = { onMovePlace, onMoveFolder, onMerge, onExtractToMap, onExtractToMerge };
 
   const canvas = useCanvasViewport({
     storageKey: `pathlab:atlas-view:${accountId}`,
-    resolvePointer(target, pointerType) {
+    resolvePointer(target, pointerType, clientPoint) {
       if (target.closest(".atlas-pan-surface")) return { kind: "pan" };
+
+      const folderRow = target.closest<HTMLElement>(".atlas-folder-item");
+      if (folderRow && !target.closest("button[data-folder-eject]")) {
+        if (pointerType === "touch" && !target.closest(".atlas-folder-item-grip")) return;
+        const folderId = folderRow.dataset.folderId;
+        const conversationId = folderRow.dataset.placeId;
+        const labelText = folderRow.dataset.placeTitle ?? "";
+        const tone = folderRow.dataset.tone ?? "0";
+        const area = viewport.current;
+        if (!folderId || !conversationId || !area) return;
+        let activeTarget: { target: AtlasMergeTarget; node: HTMLElement } | undefined;
+        let lastClient = clientPoint;
+
+        function clearHighlight() {
+          if (activeTarget) {
+            delete activeTarget.node.dataset.mergeTarget;
+            activeTarget = undefined;
+          }
+          if (dragGhostRef.current) delete dragGhostRef.current.dataset.mergeSource;
+        }
+
+        return {
+          kind: "item",
+          move(delta) {
+            const areaNode = viewport.current;
+            const ghost = dragGhostRef.current;
+            if (!areaNode || !ghost) return;
+            const scale = canvas.camera.current.scale || 1;
+            const cx = clientPoint.x + delta.x * scale;
+            const cy = clientPoint.y + delta.y * scale;
+            lastClient = { x: cx, y: cy };
+            const areaRect = areaNode.getBoundingClientRect();
+            const vx = cx - areaRect.left - areaNode.clientLeft;
+            const vy = cy - areaRect.top - areaNode.clientTop;
+            const worldX = (vx - canvas.camera.current.x) / scale;
+            const worldY = (vy - canvas.camera.current.y) / scale;
+
+            if (ghost.hidden) {
+              ghost.hidden = false;
+              ghost.dataset.tone = tone;
+              const textNode = ghost.querySelector<HTMLElement>(".atlas-place-text");
+              if (textNode) textNode.textContent = labelText;
+            }
+            ghost.style.setProperty("--atlas-ghost-x", `${worldX}px`);
+            ghost.style.setProperty("--atlas-ghost-y", `${worldY}px`);
+
+            const popover = areaNode.querySelector<HTMLElement>(".atlas-folder-detail");
+            const insidePopover = Boolean(popover && pointInRect(lastClient, popover.getBoundingClientRect(), 0));
+            if (popover) {
+              if (insidePopover) delete popover.dataset.dragLeaving;
+              else popover.dataset.dragLeaving = "";
+            }
+
+            const nextTarget = !insidePopover && pointInRect(lastClient, areaRect, 0)
+              ? findMergeTarget(areaNode, lastClient, lastClient, [`folder:${folderId}`])
+              : undefined;
+            if (nextTarget?.node !== activeTarget?.node) {
+              clearHighlight();
+              if (nextTarget) {
+                nextTarget.node.dataset.mergeTarget = nextTarget.target.kind;
+                ghost.dataset.mergeSource = "";
+                activeTarget = nextTarget;
+              }
+            }
+          },
+          finish(cancelled) {
+            const areaNode = viewport.current;
+            const ghost = dragGhostRef.current;
+            const popover = areaNode?.querySelector<HTMLElement>(".atlas-folder-detail");
+            const popoverRect = popover?.getBoundingClientRect();
+            if (popover) delete popover.dataset.dragLeaving;
+            const merged = activeTarget?.target;
+            clearHighlight();
+            if (ghost) ghost.hidden = true;
+            if (cancelled || !areaNode) return;
+
+            const areaRect = areaNode.getBoundingClientRect();
+            if (!pointInRect(lastClient, areaRect, 0)) return;
+            if (popoverRect && pointInRect(lastClient, popoverRect, 0)) return;
+            const sourceFolderNode = areaNode.querySelector<HTMLElement>(`[data-canvas-item="folder:${folderId}"]`);
+            const sourceLabelRect = sourceFolderNode?.querySelector<HTMLElement>(".atlas-place-label")?.getBoundingClientRect();
+            if (sourceLabelRect && pointInRect(lastClient, sourceLabelRect, 0)) return;
+
+            if (merged) {
+              actionsRef.current.onExtractToMerge(folderId, conversationId, merged);
+              return;
+            }
+            const folder = foldersRef.current.get(folderId);
+            if (!folder || !sourceFolderNode) return;
+            const scale = canvas.camera.current.scale || 1;
+            const worldWidth = sourceFolderNode.closest(".atlas-world")?.clientWidth ?? 1;
+            const folderCenter = rectCenter(sourceFolderNode.getBoundingClientRect());
+            const nextOffset = addOffset(folder.offset, {
+              x: (lastClient.x - folderCenter.x) / scale,
+              y: (lastClient.y - folderCenter.y) / scale,
+            }, worldWidth);
+            actionsRef.current.onExtractToMap(folderId, conversationId, folder.anchorSlot, nextOffset);
+          },
+          tap: pointerType === "touch"
+            ? () => folderRow.querySelector<HTMLButtonElement>(".atlas-folder-item-open")?.click()
+            : undefined,
+        };
+      }
+
       const label = target.closest<HTMLButtonElement>(".atlas-place-label");
       const card = label?.closest<HTMLElement>("[data-canvas-item]");
       const id = card?.dataset.canvasItem;
-      if (!label || label.disabled || !card || !id) return;
-      const before = offsets.get(id) ?? origin;
+      if (!label || label.disabled || !card || !id || card.hasAttribute("data-renaming")) return;
+      const isPlace = id.startsWith("place:");
+      const isFolder = id.startsWith("folder:");
+      const entityId = isPlace ? id.slice(6) : isFolder ? id.slice(7) : id;
+      const placeInfo = isPlace ? placesRef.current.get(entityId) : undefined;
+      const folderInfo = isFolder ? foldersRef.current.get(entityId) : undefined;
+      const before = isPlace ? (placeInfo?.offset ?? origin)
+        : isFolder ? (folderInfo?.offset ?? origin)
+          : (previewOffsets.get(id) ?? origin);
       const width = card.closest(".atlas-world")?.clientWidth ?? 1;
       let next = before;
+      let activeTarget: { target: AtlasMergeTarget; node: HTMLElement } | undefined;
+
+      function clearMergeHighlight() {
+        if (activeTarget) {
+          delete activeTarget.node.dataset.mergeTarget;
+          activeTarget = undefined;
+        }
+        if (card) delete card.dataset.mergeSource;
+      }
+
       return {
         kind: "item",
         move(delta) {
           next = addOffset(before, delta, width);
           card.dataset.dragging = "";
           writeOffset(card, next);
+          if (!isPlace) return;
+          const areaNode = viewport.current;
+          if (!areaNode) return;
+          const scale = canvas.camera.current.scale || 1;
+          const pointer = { x: clientPoint.x + delta.x * scale, y: clientPoint.y + delta.y * scale };
+          const draggedCenter = rectCenter(label.getBoundingClientRect());
+          const nextTarget = findMergeTarget(areaNode, pointer, draggedCenter, [id]);
+          if (nextTarget?.node !== activeTarget?.node) {
+            clearMergeHighlight();
+            if (nextTarget) {
+              nextTarget.node.dataset.mergeTarget = nextTarget.target.kind;
+              card.dataset.mergeSource = "";
+              activeTarget = nextTarget;
+            }
+          }
         },
         finish(cancelled) {
           delete card.dataset.dragging;
-          if (cancelled) writeOffset(card, before);
-          else savePlace(id, next);
+          const merged = activeTarget?.target;
+          clearMergeHighlight();
+          if (cancelled) {
+            writeOffset(card, before);
+            return;
+          }
+          if (isPlace && merged) {
+            actionsRef.current.onMerge(entityId, merged);
+            return;
+          }
+          if (isPlace && placeInfo) {
+            actionsRef.current.onMovePlace(entityId, placeInfo.anchorSlot, next);
+          } else if (isFolder && folderInfo) {
+            actionsRef.current.onMoveFolder(entityId, folderInfo.anchorSlot, next);
+          } else {
+            setPreviewOffsets((current) => new Map(current).set(id, next));
+          }
         },
         // 地点的触屏轻触沿用 click，避免接在拖动后时被浏览器吞掉。
         tap: pointerType === "touch" ? () => label.click() : undefined,
@@ -128,7 +314,7 @@ export function useAtlasCanvas(accountId: string) {
     const originY = bounds.top + area.clientTop + canvas.view.y;
     const { scale } = canvas.view;
     const pieces: CanvasRect[] = [];
-    for (const label of area.querySelectorAll<HTMLElement>('[data-canvas-item^="place:"] > :is(.atlas-place-label, .atlas-place-rename)')) {
+    for (const label of area.querySelectorAll<HTMLElement>('[data-canvas-item^="place:"] > :is(.atlas-place-label, .atlas-place-rename), [data-canvas-item^="folder:"] > :is(.atlas-place-label, .atlas-place-rename)')) {
       const { left, top, right, bottom } = rectWithMarker(label);
       pieces.push({ left: (left - originX) / scale, top: (top - originY) / scale,
         right: (right - originX) / scale, bottom: (bottom - originY) / scale });
@@ -150,19 +336,49 @@ export function useAtlasCanvas(accountId: string) {
       const id = card?.dataset.canvasItem;
       if (!card || !id) return;
       event.preventDefault();
-      const next = addOffset(offsets.get(id) ?? origin, { x: direction.x * 16, y: direction.y * 16 }, event.currentTarget.clientWidth);
-      writeOffset(card, next);
-      savePlace(id, next);
+      const worldWidth = card.closest(".atlas-world")?.clientWidth ?? event.currentTarget.clientWidth;
+      if (id.startsWith("place:")) {
+        const conversationId = id.slice(6);
+        const info = placesRef.current.get(conversationId);
+        if (!info) return;
+        const next = addOffset(info.offset, { x: direction.x * 16, y: direction.y * 16 }, worldWidth);
+        writeOffset(card, next);
+        actionsRef.current.onMovePlace(conversationId, info.anchorSlot, next);
+      } else if (id.startsWith("folder:")) {
+        const folderId = id.slice(7);
+        const info = foldersRef.current.get(folderId);
+        if (!info) return;
+        const next = addOffset(info.offset, { x: direction.x * 16, y: direction.y * 16 }, worldWidth);
+        writeOffset(card, next);
+        actionsRef.current.onMoveFolder(folderId, info.anchorSlot, next);
+      } else {
+        const before = previewOffsets.get(id) ?? origin;
+        const next = addOffset(before, { x: direction.x * 16, y: direction.y * 16 }, worldWidth);
+        writeOffset(card, next);
+        setPreviewOffsets((current) => new Map(current).set(id, next));
+      }
       reveal(label, card.querySelector<HTMLElement>(".atlas-place-detail") ?? undefined);
     }
   }
 
   return {
-    offsetStyle(id: string): CSSProperties | undefined {
-      const offset = offsets.get(id);
-      if (offset) return { "--atlas-offset-x": `${offset.x}%`, "--atlas-offset-y": `${offset.y}px` } as CSSProperties;
+    offsetStyle(offset?: Offset, previewId?: string): CSSProperties | undefined {
+      const resolved = offset ?? (previewId ? previewOffsets.get(previewId) : undefined);
+      if (resolved && (resolved.x !== 0 || resolved.y !== 0)) {
+        return { "--atlas-offset-x": `${resolved.x}%`, "--atlas-offset-y": `${resolved.y}px` } as CSSProperties;
+      }
     },
-    reveal, forgetPlace: (id: string) => savePlace(id), fitPlaces, zoom: canvas.zoom, scale: canvas.zoomLevel,
+    dragGhostRef,
+    reveal,
+    forgetPreview: (id: string) => setPreviewOffsets((current) => {
+      if (!current.has(id)) return current;
+      const next = new Map(current);
+      next.delete(id);
+      return next;
+    }),
+    fitPlaces,
+    zoom: canvas.zoom,
+    scale: canvas.zoomLevel,
     resetView: () => { if (!isBusy()) setCamera(initialCanvasView, { save: true, smooth: true }); },
     viewportProps: { ...canvas.viewportProps, onKeyDown, "data-dragging": canvas.interaction === "pan" || canvas.interaction === "item" || undefined },
   };

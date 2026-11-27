@@ -27,7 +27,18 @@ function previewCards(collection: ExperienceCollection) {
   return preview;
 }
 
-export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, opening, renaming, renameBusy, renameReady, onLoad, onOpen, onShare, onStartRename, onFinishRename, onDelete }: {
+export type InlineDetailRename = {
+  draft: string;
+  error: string;
+  onChange: (draft: string) => void;
+  onCancel: () => void;
+};
+
+export function AtlasPlaceDetail({
+  panelId, item, question, accountId, offline, opening, renaming, renameBusy, renameReady,
+  folderContext, inlineRename,
+  onLoad, onOpen, onShare, onStartRename, onFinishRename, onDelete,
+}: {
   panelId: string;
   item: ConversationSummary;
   question: string;
@@ -37,6 +48,8 @@ export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, 
   renaming: boolean;
   renameBusy: boolean;
   renameReady: boolean;
+  folderContext?: { title: string; onBack: () => void };
+  inlineRename?: InlineDetailRename;
   onLoad: (id: string) => Promise<ConversationPreview>;
   onOpen: (id: string) => void;
   onShare: (id: string) => void;
@@ -119,7 +132,29 @@ export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, 
   }
 
   return <section id={panelId} className="atlas-place-detail" aria-labelledby={panelId + "-title"} data-canvas-ui>
+    {folderContext && <div className="atlas-folder-crumb">
+      <button type="button" className="atlas-folder-back" disabled={opening || working} onClick={folderContext.onBack}>
+        <Icon name="chevron" size={14} className="atlas-folder-back-icon" />
+        <span>返回「{folderContext.title}」</span>
+      </button>
+    </div>}
     <div className="atlas-detail-copy">
+      {renaming && inlineRename && <form className="atlas-detail-inline-rename" onSubmit={(event) => {
+        event.preventDefault();
+        onFinishRename();
+      }}>
+        <label className="atlas-detail-label" htmlFor={`${panelId}-rename`}>探索名称</label>
+        <input id={`${panelId}-rename`} type="text" value={inlineRename.draft} maxLength={100}
+          disabled={renameBusy} autoFocus
+          onChange={(event) => inlineRename.onChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              inlineRename.onCancel();
+            }
+          }} />
+        {inlineRename.error && <p className="atlas-detail-rename-error" role="alert">{inlineRename.error}</p>}
+      </form>}
       <p className="atlas-detail-label">原始问题</p>
       <h2 id={panelId + "-title"}>{question}</h2>
       <p className="atlas-detail-time"><Icon name="clock" size={14} />

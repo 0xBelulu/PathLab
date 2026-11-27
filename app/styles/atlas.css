@@ -291,8 +291,11 @@
 .atlas-place[data-tone="3"] { --place-rim: #baaa88; --place-ink: #826841; --place-paper: #fbf6e8; }
 .atlas-place[data-tone="4"] { --place-rim: #b7a4b3; --place-ink: #815f77; --place-paper: #f9f1f6; }
 .atlas-place[data-preview] { --place-rim: #b4a483; --place-ink: #7b6746; --place-paper: #faf6ea; }
+.atlas-place[data-folder] { --place-rim: #b4a483; --place-ink: #6a583d; --place-paper: #fcf8ec; }
 .atlas-place[data-expanded] { z-index: 2; }
+.atlas-place[data-renaming] { z-index: 3; }
 .atlas-place[data-dragging] { z-index: 4; }
+.atlas-place[data-merge-target] { z-index: 5; }
 .atlas-place-label, .atlas-place-detail, .atlas-place-rename { pointer-events: auto; }
 .atlas-place-label {
   display: flex;
@@ -342,6 +345,107 @@
   -webkit-line-clamp: 3;
 }
 .atlas-place-status { color: var(--place-ink); font: 500 .7rem/1.2 var(--font-sans); }
+
+/* 文件夹叠放卡片：保留真实便签比例与文字可读性，背面露出子卡片纸边 */
+.atlas-folder-stack {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.atlas-folder-sheet {
+  --place-rim: #a2ae94;
+  --place-ink: #5e7154;
+  --place-paper: #f7faef;
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--place-rim);
+  border-radius: var(--radius-xs);
+  background: var(--place-paper);
+  box-shadow: 0 3px 8px -6px rgb(52 44 29 / .38);
+  transition: transform var(--dur-2) var(--ease-out);
+}
+.atlas-folder-sheet[data-tone="1"] { --place-rim: #9eafb4; --place-ink: #5a737d; --place-paper: #f1f7f7; }
+.atlas-folder-sheet[data-tone="2"] { --place-rim: #c2a394; --place-ink: #936150; --place-paper: #fbf1eb; }
+.atlas-folder-sheet[data-tone="3"] { --place-rim: #baaa88; --place-ink: #826841; --place-paper: #fbf6e8; }
+.atlas-folder-sheet[data-tone="4"] { --place-rim: #b7a4b3; --place-ink: #815f77; --place-paper: #f9f1f6; }
+.atlas-folder-sheet[data-layer="1"] { transform: translate(4px, 4px) rotate(1.7deg); }
+.atlas-folder-sheet[data-layer="2"] { z-index: -1; transform: translate(-3px, 6px) rotate(-1.9deg); }
+.atlas-place[data-folder]:hover .atlas-folder-sheet[data-layer="1"] { transform: translate(5px, 5px) rotate(2.3deg); }
+.atlas-place[data-folder]:hover .atlas-folder-sheet[data-layer="2"] { transform: translate(-4px, 8px) rotate(-2.5deg); }
+.atlas-place[data-folder][data-merge-target] .atlas-folder-sheet[data-layer="1"] { transform: translate(7px, 7px) rotate(3deg); }
+.atlas-place[data-folder][data-merge-target] .atlas-folder-sheet[data-layer="2"] { transform: translate(-6px, 9px) rotate(-3deg); }
+
+.atlas-folder-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--place-ink);
+  font: 500 .71rem/1.2 var(--font-sans);
+}
+.atlas-folder-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-inline-start: auto;
+}
+.atlas-folder-dots i {
+  --dot-ink: #5e7154;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--dot-ink);
+}
+.atlas-folder-dots i[data-tone="1"] { --dot-ink: #5a737d; }
+.atlas-folder-dots i[data-tone="2"] { --dot-ink: #936150; }
+.atlas-folder-dots i[data-tone="3"] { --dot-ink: #826841; }
+.atlas-folder-dots i[data-tone="4"] { --dot-ink: #815f77; }
+
+.atlas-place[data-merge-source] > .atlas-place-label {
+  scale: .94;
+  opacity: .88;
+}
+.atlas-place[data-merge-target] > .atlas-place-label {
+  border-color: var(--sage);
+  border-style: dashed;
+  box-shadow: 0 0 0 4px rgb(92 106 89 / .2), var(--shadow-md);
+  scale: 1.045;
+}
+.atlas-merge-hint {
+  position: absolute;
+  top: calc(100% + 7px);
+  left: 50%;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: #334333;
+  color: #f7faef;
+  box-shadow: var(--shadow-sm);
+  font-size: .72rem;
+  font-weight: 500;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  translate: -50% -3px;
+  transition: opacity var(--dur-1) var(--ease-out), translate var(--dur-1) var(--ease-out);
+}
+.atlas-place[data-merge-target] > .atlas-merge-hint {
+  opacity: 1;
+  translate: -50% 0;
+}
+
+.atlas-place.atlas-drag-ghost {
+  left: var(--atlas-ghost-x, 0px);
+  top: var(--atlas-ghost-y, 0px);
+  z-index: 6;
+  pointer-events: none;
+}
+.atlas-place.atlas-drag-ghost[data-tone="1"] { --place-rim: #9eafb4; --place-ink: #5a737d; --place-paper: #f1f7f7; }
+.atlas-place.atlas-drag-ghost[data-tone="2"] { --place-rim: #c2a394; --place-ink: #936150; --place-paper: #fbf1eb; }
+.atlas-place.atlas-drag-ghost[data-tone="3"] { --place-rim: #baaa88; --place-ink: #826841; --place-paper: #fbf6e8; }
+.atlas-place.atlas-drag-ghost[data-tone="4"] { --place-rim: #b7a4b3; --place-ink: #815f77; --place-paper: #f9f1f6; }
+.atlas-place.atlas-drag-ghost > .atlas-place-label {
+  box-shadow: var(--shadow-lg);
+}
 
 /* 重命名就地发生在地点卡片上：详情保持展开，输入框占满卡片，点其他地方取消。 */
 .atlas-place[data-renaming] { z-index: 3; }
@@ -468,6 +572,130 @@
 .atlas-detail-controls > .atlas-detail-delete { color: var(--error); }
 .atlas-detail-edit .history-actions { flex-wrap: wrap; justify-content: flex-start; margin-inline-start: 0; }
 
+.atlas-folder-detail { max-height: min(62dvh, 360px); transition: opacity var(--dur-1) var(--ease-out); }
+.atlas-folder-detail[data-drag-leaving] { opacity: .42; }
+.atlas-folder-list {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.atlas-folder-item {
+  --place-rim: #a2ae94;
+  --place-ink: #5e7154;
+  --place-paper: #f7faef;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--place-rim);
+  border-radius: var(--radius-xs);
+  background: var(--place-paper);
+  transition: border-color var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out);
+}
+.atlas-folder-item[data-tone="1"] { --place-rim: #9eafb4; --place-ink: #5a737d; --place-paper: #f1f7f7; }
+.atlas-folder-item[data-tone="2"] { --place-rim: #c2a394; --place-ink: #936150; --place-paper: #fbf1eb; }
+.atlas-folder-item[data-tone="3"] { --place-rim: #baaa88; --place-ink: #826841; --place-paper: #fbf6e8; }
+.atlas-folder-item[data-tone="4"] { --place-rim: #b7a4b3; --place-ink: #815f77; --place-paper: #f9f1f6; }
+.atlas-folder-item:hover { border-color: var(--place-ink); box-shadow: var(--shadow-xs); }
+.atlas-folder-item-grip {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 36px;
+  color: var(--ink-ghost);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.atlas-folder-item-open {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  text-align: left;
+  cursor: grab;
+  user-select: none;
+}
+.atlas-folder-item-open:active:not(:disabled) { transform: none; }
+.atlas-folder-item-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--place-ink);
+}
+.atlas-folder-item-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font-family: var(--font-serif-cn);
+  font-size: .88rem;
+  font-weight: 600;
+}
+.atlas-folder-item-chevron { flex: none; color: var(--ink-ghost); }
+.atlas-folder-item-eject {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-inline-end: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: var(--ink-faint);
+}
+.atlas-folder-item-eject:hover:not(:disabled) { background: rgb(92 106 89 / .12); color: var(--place-ink); }
+
+.atlas-folder-crumb {
+  grid-column: 1 / -1;
+  margin-bottom: -4px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.atlas-folder-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 8px 2px 3px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: var(--sage);
+  font-size: .8rem;
+  font-weight: 500;
+}
+.atlas-folder-back:hover:not(:disabled) { background: var(--sage-wash); }
+.atlas-folder-back-icon { transform: rotate(180deg); }
+
+.atlas-detail-inline-rename {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.atlas-detail-inline-rename input {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 9px;
+  border: 1px solid var(--place-rim);
+  border-radius: var(--radius-xs);
+  background: #fffdf6;
+  color: var(--ink);
+  font: 600 .95rem/1.4 var(--font-serif-cn);
+}
+.atlas-detail-inline-rename input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgb(179 34 42 / .1); }
+.atlas-detail-rename-error { color: var(--error); font-size: .76rem; }
+
 .atlas-place-confirm {
   grid-template-columns: minmax(0, 1fr);
   justify-items: center;
@@ -560,10 +788,13 @@
 @container atlas-map (max-width: 640px) {
   .atlas-viewport { height: clamp(320px, 63dvh, 500px); }
   .atlas-region { height: max(clamp(318px, 63dvh - 2px, 498px), var(--atlas-narrow-height)); }
-  .atlas-place {
+  .atlas-place:not(.atlas-drag-ghost) {
     width: 41%;
     left: calc(var(--atlas-narrow-x) * 1% + var(--atlas-offset-x, 0%));
     top: calc(var(--atlas-narrow-y) + var(--atlas-offset-y, 0px));
+  }
+  .atlas-place.atlas-drag-ghost {
+    width: 41%;
   }
   .atlas-place[data-side] > .atlas-place-detail {
     inset: calc(100% + 10px) auto auto calc(50% + (50 - var(--atlas-narrow-x)) * 1cqw);

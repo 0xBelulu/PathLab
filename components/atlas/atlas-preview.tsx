@@ -1,30 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { atlasPlacePosition, atlasPositions } from "@/lib/atlas";
 import { Icon } from "@/components/ui/icons";
 
-/** 地点在地图上的排布：宽屏用百分比坐标，窄屏改成纵向像素坐标。 */
-export const positions = [
-  { x: 38, y: 37, narrowX: 29, narrowY: 76 },
-  { x: 85, y: 20, narrowX: 73, narrowY: 148 },
-  { x: 14, y: 74, narrowX: 24, narrowY: 220 },
-  { x: 63, y: 67, narrowX: 70, narrowY: 292 },
-  { x: 14, y: 22, narrowX: 29, narrowY: 364 },
-  { x: 63, y: 24, narrowX: 74, narrowY: 436 },
-  { x: 38, y: 84, narrowX: 23, narrowY: 508 },
-  { x: 85, y: 59, narrowX: 68, narrowY: 580 },
-];
-
-export function placePosition(slot: number) {
-  const { x, y, narrowX, narrowY } = positions[slot % positions.length];
-  return {
-    style: {
-      "--atlas-x": `${x}%`, "--atlas-y": `${y}%`,
-      "--atlas-narrow-x": narrowX, "--atlas-narrow-y": `${narrowY}px`,
-    } as CSSProperties,
-    "data-side": x >= 50 ? "left" : "right",
-    "data-vertical": y >= 50 ? "above" : "below",
-    "data-narrow-vertical": narrowY >= 364 ? "above" : "below",
-  };
-}
+export const positions = atlasPositions;
+export const placePosition = atlasPlacePosition;
 
 export type AtlasPreviewPhase = "enter" | "exit";
 

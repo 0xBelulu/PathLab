@@ -340,3 +340,64 @@ test("diagnostics route records client disconnect metadata and ignores empty err
     rayId: "ray-1",
   }]);
 });
+
+// --- atlas route -----------------------------------------------------------
+
+function atlasRoute({ requireSession = async () => "acct" } = {}) {
+  const calls = [];
+  class Store {
+    constructor(db, session) { calls.push(["construct", session]); }
+    async snapshot() { return { version: 2, folders: [], placements: [] }; }
+    async apply(change) { calls.push(["apply", change]); return { ok: true, version: 3 }; }
+  }
+  const route = loadRoute("../lib/server/routes/atlas.ts", {
+    "@/lib/atlas": require("../lib/atlas.ts"),
+    "../atlas-store": { AtlasStore: Store },
+    "../environment": { serverEnvironment: () => ({ DB: {} }) },
+    "../http": http,
+    "../session": { requireSession },
+  });
+  return { route, calls };
+}
+
+test("atlas route enforces auth, validates folder/placement mutations and delegates to AtlasStore", async () => {
+  const denied = atlasRoute({ requireSession: async () => { throw new ApiError(401, "session_required", "请登录"); } });
+  assert.equal((await denied.route.GET(new Request("http://localhost/api/atlas"))).status, 401);
+
+  const { route, calls } = atlasRoute();
+  const getRes = await route.GET(new Request("http://localhost/api/atlas"));
+  assert.deepEqual(await getRes.json(), { version: 2, folders: [], placements: [] });
+
+  assert.equal((await route.POST(jsonRequest({ action: "unknown" }))).status, 400);
+  assert.equal((await route.POST(jsonRequest({
+    action: "createFolder",
+    folder: { id: "bad-uuid", title: "新文件夹", anchorSlot: 0, offset: { x: 0, y: 0 }, items: ["c1", "c2"], updatedAt: 10 },
+  }))).status, 400);
+  assert.equal((await route.POST(jsonRequest({
+    action: "createFolder",
+    folder: { id: "11111111-1111-4111-8111-111111111111", title: "新文件夹", anchorSlot: 0, offset: { x: 0, y: 0 }, items: ["c1", "c1"], updatedAt: 10 },
+  }))).status, 400);
+  assert.equal((await route.POST(jsonRequest({
+    action: "movePlace",
+    conversationId: "c1",
+    anchorSlot: -1,
+    offset: { x: 0, y: 0 },
+    updatedAt: 10,
+  }))).status, 400);
+
+  const okCreate = await route.POST(jsonRequest({
+    id: "op-1",
+    action: "createFolder",
+    folder: {
+      id: "11111111-1111-4111-8111-111111111111",
+      title: "  新文件夹  ",
+      anchorSlot: 1,
+      offset: { x: 5.5, y: -12 },
+      items: ["c1", "c2"],
+      updatedAt: 1234,
+    },
+  }));
+  assert.equal(okCreate.status, 200);
+  assert.deepEqual(await okCreate.json(), { ok: true, version: 3 });
+  assert.equal(calls.at(-1)[1].folder.title, "新文件夹");
+});

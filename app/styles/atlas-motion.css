@@ -112,13 +112,13 @@
 /* 已记录的地点：切到地图时按探索顺序一个个钉到纸上，
    和刘看山招手一样等地图真正显形后才开始。 */
 @media (prefers-reduced-motion: no-preference) {
-  .exploration-atlas[data-reveal="playing"] .atlas-place:not([data-preview]) .atlas-marker {
+  .exploration-atlas[data-reveal="playing"] .atlas-place:not([data-preview], .atlas-drag-ghost) .atlas-marker {
     animation: atlas-place-marker-in 420ms var(--ease-spring) var(--atlas-place-delay, 0ms) both;
   }
-  .exploration-atlas[data-reveal="playing"] .atlas-place:not([data-preview]) .atlas-marker-ping {
+  .exploration-atlas[data-reveal="playing"] .atlas-place:not([data-preview], .atlas-drag-ghost) .atlas-marker-ping {
     animation: atlas-place-ping 820ms var(--ease-out) calc(var(--atlas-place-delay, 0ms) + 160ms) both;
   }
-  .exploration-atlas[data-reveal="playing"] .atlas-place:not([data-preview]) > .atlas-place-label {
+  .exploration-atlas[data-reveal="playing"] .atlas-place:not([data-preview], .atlas-drag-ghost) > .atlas-place-label {
     animation: atlas-place-label-in 440ms var(--ease-spring) calc(var(--atlas-place-delay, 0ms) + 70ms) backwards;
   }
 }

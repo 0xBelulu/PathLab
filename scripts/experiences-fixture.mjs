@@ -993,6 +993,43 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.equal(mixedReplay.frames[0].body.operationId, mixedTurn[0].operationId);
   assert.deepEqual(delayedReplay.frames[0].body.canvasAction, delayedAction);
   console.log("PASS  问答、Thought、实验和继续邀请在同一轮发送，失效批次保留原画布，批次可恢复和回放");
+  const atlasPath = "/api/atlas";
+  const atlasGet = async (owner = cookie) => {
+    const res = await request(origin, atlasPath, owner);
+    assert.equal(res.status, 200, await res.clone().text());
+    return res.json();
+  };
+  assert.equal((await request(origin, atlasPath)).status, 401);
+  assert.deepEqual(await atlasGet(), { version: 0, folders: [], placements: [] });
+  const truncatedId = truncated[0].conversationId;
+  const folderId = randomUUID();
+  const initialPlaceMove = {
+    id: randomUUID(), action: "movePlace", conversationId: id, anchorSlot: 0,
+    offset: { x: 8.5, y: -16 }, updatedAt: Date.now(),
+  };
+  assert.equal((await post(origin, atlasPath, initialPlaceMove, otherCookie)).status, 404);
+  assert.equal((await post(origin, atlasPath, initialPlaceMove, cookie)).status, 200);
+  const createdFolder = {
+    id: folderId, title: "新文件夹", anchorSlot: 2,
+    offset: { x: -4, y: 12 }, items: [truncatedId, id], updatedAt: Date.now() + 1,
+  };
+  assert.equal((await post(origin, atlasPath, { id: randomUUID(), action: "createFolder", folder: createdFolder }, cookie)).status, 200);
+  assert.equal((await post(origin, atlasPath, { id: randomUUID(), action: "addToFolder", folderId, conversationId: budgetId, updatedAt: Date.now() + 2 }, cookie)).status, 200);
+  assert.equal((await post(origin, atlasPath, { id: randomUUID(), action: "renameFolder", folderId, title: "两城探索合集", updatedAt: Date.now() + 3 }, cookie)).status, 200);
+  assert.equal((await post(origin, atlasPath, { id: randomUUID(), action: "moveFolder", folderId, anchorSlot: 2, offset: { x: 11, y: 26 }, updatedAt: Date.now() + 4 }, cookie)).status, 200);
+  assert.equal((await post(origin, atlasPath, { id: randomUUID(), action: "renameFolder", folderId, title: "越权改名", updatedAt: Date.now() + 5 }, otherCookie)).status, 404);
+  assert.equal((await post(origin, atlasPath, {
+    id: randomUUID(), action: "removeFromFolder", folderId, conversationId: id,
+    placement: { anchorSlot: 0, offset: { x: 15, y: -8 } }, updatedAt: Date.now() + 5,
+  }, cookie)).status, 200);
+  const atlasBeforeRestart = await atlasGet();
+  assert.equal(atlasBeforeRestart.folders.length, 1);
+  assert.equal(atlasBeforeRestart.folders[0].title, "两城探索合集");
+  assert.deepEqual(atlasBeforeRestart.folders[0].items, [truncatedId, budgetId]);
+  assert.deepEqual(atlasBeforeRestart.folders[0].offset, { x: 11, y: 26 });
+  assert.deepEqual(atlasBeforeRestart.placements.map(({ conversationId, offset }) => [conversationId, offset]), [[id, { x: 15, y: -8 }]]);
+  assert.deepEqual((await atlasGet(otherCookie)).folders, []);
+
   const usageBeforeRestart = await dashboard();
   // 复用主流程紧接着的后台密钥重启，一次验证所有画布形态的持久化，省去每个形态单独启动。
   // 重启会轮换后台密钥，调用方需要传入新密钥签发的后台 Cookie 来核对用量。
@@ -1002,6 +1039,14 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
     assert.deepEqual(await usage.json(), usageBeforeRestart, "worker restarts leave the usage ledger unchanged");
     const cards = (await (await request(origin, `/api/conversations?id=${id}`, cookie)).json()).conversation;
     assert.deepEqual(cards.experiences, next, "cards and long source material survive a worker restart");
+    assert.deepEqual(await atlasGet(), atlasBeforeRestart, "atlas folders and card positions survive a worker restart");
+    assert.equal((await request(origin, "/api/conversations", cookie, "DELETE", { id: truncatedId })).status, 200);
+    const atlasAfterDelete = await atlasGet();
+    assert.ok(atlasAfterDelete.version > atlasBeforeRestart.version);
+    assert.deepEqual(atlasAfterDelete.folders, [], "deleting down to one member dissolves the folder");
+    assert.deepEqual(atlasAfterDelete.placements.find(({ conversationId }) => conversationId === budgetId)?.offset,
+      { x: 11, y: 26 }, "the surviving member inherits the dissolved folder position");
+    console.log("PASS  探索地图文件夹与位置持久化、跨账号隔离及删卡自动拆散");
     assert.deepEqual(await notebookList(cookie), notebookAfterUndo, "the notebook survives a worker restart");
     assert.equal((await request(origin, newBookPath, otherCookie, "DELETE", { id: newBook.id })).status, 200);
     assert.deepEqual(await notebookList(cookie), notebookAfterUndo, "another account's delete cannot touch the book");
