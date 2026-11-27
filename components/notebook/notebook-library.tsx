@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type CSSProperties, type Ref } from "react";
 import { Icon } from "@/components/ui/icons";
 import { notebookTitleLimit, type NotebookBook, type NotebookEntry } from "@/lib/notebook";
 
@@ -26,6 +26,19 @@ export function NotebookNameForm({ initial, onCancel, onSave }: {
       <Icon name="close" size={16} />
     </button>
   </form>;
+}
+
+export function NotebookTabs({ books, activeId, loading, listRef, onSelect }: {
+  books: NotebookBook[]; activeId?: string; loading: boolean;
+  listRef?: Ref<HTMLDivElement>; onSelect: (id: string) => void;
+}) {
+  return <div className="notebook-tab-scroll" role="group" aria-label="切换手记" ref={listRef}>
+    {books.map((book, index) => <button key={book.id} type="button" className="notebook-book-tab"
+      aria-pressed={book.id === activeId} title={book.title} disabled={loading}
+      style={{ "--tab-index": index } as CSSProperties} onClick={() => onSelect(book.id)}>
+      <span>{book.title}</span>
+    </button>)}
+  </div>;
 }
 
 type BookEdit = { action: "create" } | { action: "rename" | "delete"; id: string };

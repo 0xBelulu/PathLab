@@ -39,8 +39,8 @@ function readFrame(key: string): Frame | undefined {
   } catch { /* 本机存储不可用时按默认位置打开。 */ }
 }
 
-export function NotebookWindow({ accountId, canvasRef, ...panel }: Omit<ComponentProps<typeof NotebookPanel>, "compact" | "moveHandle"> & {
-  canvasRef: RefObject<HTMLDivElement | null>;
+export function NotebookWindow({ accountId, canvasRef, closing, onClosed, ...panel }: Omit<ComponentProps<typeof NotebookPanel>, "compact" | "moveHandle"> & {
+  canvasRef: RefObject<HTMLDivElement | null>; closing?: boolean; onClosed?: () => void;
 }) {
   const instance = useRef<HTMLDivElement>(null);
   const preferred = useRef<Frame | undefined>(undefined);
@@ -90,7 +90,7 @@ export function NotebookWindow({ accountId, canvasRef, ...panel }: Omit<Componen
   }
 
   function begin(event: ReactPointerEvent<HTMLDivElement>) {
-    if (!frame || gesture.current || event.button !== 0 || !event.isPrimary || !(event.target instanceof Element) ||
+    if (!frame || gesture.current || closing || event.button !== 0 || !event.isPrimary || !(event.target instanceof Element) ||
         (panel.picking && window.matchMedia(narrowScreen).matches)) return;
     const element = event.currentTarget;
     const area = element.parentElement;
@@ -158,8 +158,9 @@ export function NotebookWindow({ accountId, canvasRef, ...panel }: Omit<Componen
     "--notebook-width": `${frame.width}px`, "--notebook-height": `${frame.height}px`,
   } as CSSProperties : undefined;
 
-  return <div className="notebook-window" data-window-action={action} style={style} ref={instance}
-    onPointerDown={begin}>
+  return <div className="notebook-window" data-window-action={closing ? undefined : action} data-closing={closing || undefined}
+    style={style} ref={instance} onPointerDown={begin}
+    onAnimationEnd={(event) => { if (closing && event.target === event.currentTarget) onClosed?.(); }}>
     <NotebookPanel {...panel} accountId={accountId} compact moveHandle={<button type="button" className="icon-button notebook-window-grip"
       title="拖动手记窗口，也可用方向键移动" aria-label="移动手记窗口" onKeyDown={(event) => keyboard(event, "move")}>
       <Icon name="grip" size={16} />

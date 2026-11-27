@@ -70,6 +70,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const [section, setSection] = useState<"start" | "map" | "canvas">("start");
   const [canvasView, setCanvasView] = useState<"overview" | "group" | "detail">("overview");
   const [notebookView, setNotebookView] = useState<"floating" | "full">();
+  const [notebookClosing, setNotebookClosing] = useState(false);
   const [pickingBookId, setPickingBookId] = useState<string>();
   const [notebookJump, setNotebookJump] = useState<NotebookEntry>();
   const [notebookNotice, setNotebookNotice] = useState<{ text: string; undo?: string }>();
@@ -83,6 +84,12 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const pickingCards = Boolean(pickingBookId && pickingBookId === notebook.activeBook?.id);
   const fullNotebook = notebookView === "full";
   const floatingNotebook = notebookView === "floating" && section === "canvas";
+  useEffect(() => {
+    if (floatingNotebook) return;
+    setNotebookClosing(false);
+    setPickingBookId(undefined);
+    setNotebookArrival(undefined);
+  }, [floatingNotebook]);
   const notebookSourceMissing = useCallback(() => {
     setNotebookNotice({ text: "原内容已变动，保存时的内容仍可在手记中查看。" });
   }, []);
@@ -620,6 +627,16 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   }
 
   function closeNotebook() {
+    if (notebookClosing) return;
+    if (floatingNotebook) {
+      setNotebookClosing(true);
+      return;
+    }
+    finishNotebookClose();
+  }
+
+  function finishNotebookClose() {
+    setNotebookClosing(false);
     setPickingBookId(undefined);
     setNotebookArrival(undefined);
     setNotebookView(undefined);
@@ -627,6 +644,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   }
 
   function openNotebook(view: "floating" | "full") {
+    setNotebookClosing(false);
     setPickingBookId(undefined);
     setNotebookArrival(undefined);
     setNotebookView(view);
@@ -892,6 +910,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
             onBegin={beginTutorial} onDismiss={() => saveTutorialPreference("dismissed")} onClose={closeTutorial} />}
         </main>
         {floatingNotebook && <NotebookWindow {...notebookPanel} canvasRef={experiencePane}
+          closing={notebookClosing} onClosed={finishNotebookClose}
           picking={pickingCards && canPickNotebook} canPick={canPickNotebook} arrival={notebookArrival} onArrived={notebookArrived}
           onExpand={() => openNotebook("full")} onPick={() => {
             if (!pickingCards) window.getSelection()?.removeAllRanges();
