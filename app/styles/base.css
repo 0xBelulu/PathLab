@@ -213,3 +213,15 @@
   --skeleton-height: 61px;
   --skeleton-border: 0;
 }
+
+.people-workspace,
+.conversation-question {
+  --paper-ink: #3f352a;
+  --paper-pencil: #4e604a;
+}
+.people-workspace {
+  --paper-rule: #9a866146;
+  /* 纸片阴影：同一色系两档高度，rest 为平放，lift 为悬起（hover / 悬浮纸条 / 信纸） */
+  --paper-shadow-rest: 1px 3px 0 -1px #c8bead80, 0 9px 18px -14px #4e433b80;
+  --paper-shadow-lift: 1px 3px 0 -1px #c8bead80, 0 13px 23px -12px #4e433b75;
+}
