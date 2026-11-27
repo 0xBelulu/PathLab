@@ -2,17 +2,14 @@
 
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
-import type { ConversationDetail, ConversationPreview, ConversationStatus } from "@/lib/probe-events";
+import type { ConversationDetail } from "@/lib/probe-events";
 import { newExplorationTitle } from "@/lib/experiences";
 import { concreteSelection, configuredSelection, type ModelCatalog, type ModelSelection } from "@/lib/model-options";
 import { HistoryPanel } from "@/components/workbench/history-panel";
 import { clearPendingModel, pendingModel, preferredModel, rememberModel } from "@/lib/client/model-preferences";
-import { api, ApiRequestError, conversationPath, ProbeRequestError, probeRecovery, readProbeTurn } from "@/lib/client/client-api";
-import { localConversation, saveLocalConversation } from "@/lib/client/local-history";
 import { ReplayControls } from "@/components/replay/replay-controls";
-import { modelThought, type ModelCall } from "@/lib/client/call-utils";
+import type { ModelCall } from "@/lib/client/call-utils";
 import { Icon } from "@/components/ui/icons";
-import { TutorialNote } from "@/components/ui/tutorial-note";
 import { AgentStatus } from "@/components/agent/trace-inspector";
 import { ExperienceGallery } from "@/components/experiences/experience-gallery";
 import { ExplorationAtlas } from "@/components/atlas/exploration-atlas";
@@ -20,49 +17,27 @@ import { WorkspaceTabs } from "@/components/workbench/workspace-tabs";
 import { CanvasShareDialog, CanvasShareManager } from "@/components/shares/share-dialog";
 import { useReplay, type SidebarView } from "@/hooks/use-replay";
 import { useHistorySync } from "@/hooks/use-history-sync";
-import {
-  applyReplayStep, experienceActivity, reduceChat, turnCanvasQuestions, visibleDraftPaths,
-  type Chat, type ReplayView, type Turn,
-} from "@/lib/client/chat-state";
+import { applyReplayStep, experienceActivity, reduceChat, visibleDraftPaths } from "@/lib/client/chat-state";
 export { applyReplayStep };
-import { ModelDraftRows, modelDraftActivity } from "@/components/agent/model-call";
+import { modelDraftActivity } from "@/components/agent/model-call";
 import { WorkspaceSidebar } from "@/components/workbench/workspace-sidebar";
-import type { ExperienceCollection } from "@/lib/experiences";
-import {
-  confirmsContinuation, emptyQuestionDraft, questionDraftKey, type CanvasAction, type CanvasActionBatch,
-  type CanvasQuestion, type QuestionDraft,
-} from "@/lib/canvas-interactions";
-import { previewCanvasAction, type StagedCanvasItem } from "@/lib/client/canvas-submissions";
-import { ConversationQuestion } from "@/components/canvas/conversation-question";
-import { CanvasSubmissionCard } from "@/components/canvas/canvas-submission";
+import { confirmsContinuation, type CanvasAction } from "@/lib/canvas-interactions";
 import { completedModelCalls, contextTokens, summarizeModelUsage } from "@/lib/client/usage-stats";
-import { createDebugSession, debugEnabled, isDebugConversation, playDebugProbe, type DebugSession } from "@/lib/client/debug-probe";
+import { createDebugSession, debugEnabled, isDebugConversation, type DebugSession } from "@/lib/client/debug-probe";
 import { runFirstSendTransition } from "@/lib/client/motion";
 import { DebugPanel } from "@/components/agent/debug-panel";
-import { InlineCall } from "@/components/workbench/inline-call";
-import { AssistantMessage, ConversationProcess } from "@/components/workbench/conversation-body";
 import { ComposerPanel } from "@/components/workbench/composer-panel";
 import { QuotaIndicator } from "@/components/workbench/daily-quota";
 import { useDailyQuota } from "@/hooks/use-daily-quota";
 import { quotaBusy, quotaExhausted } from "@/lib/daily-quota";
 import { examples } from "@/lib/client/examples";
-
-type ConversationEntry = "link" | "atlas";
-type LocalRun = { controller: AbortController; conversationId: string; runId?: string; stopRequested?: boolean; stopTask?: Promise<void> };
-type PendingCanvasSend = { conversationId: string; operationId: string; draft: string; items: StagedCanvasItem[] };
-type Tutorial =
-  | { step: "send"; reasoningTouched?: boolean }
-  | { step: "canvas"; turnId?: number; id?: string; page?: "read" | "map" }
-  | { step: "map" | "done"; id: string };
-const progressRetryDelaysMs = [1_500, 3_000, 6_000, 10_000, 15_000];
-const runningPollDelaysMs = [2_500, 3_500, 5_000, 7_000];
-
-function replaceActiveConversation(id?: string) {
-  const url = new URL(window.location.href);
-  if (id) url.searchParams.set("conversation", id);
-  else url.searchParams.delete("conversation");
-  window.history.replaceState(null, "", url);
-}
+import { replaceActiveConversation } from "@/lib/client/conversation-url";
+import type { Tutorial } from "@/lib/client/tutorial";
+import { useCanvasStaging } from "@/hooks/use-canvas-staging";
+import { useConversationSync } from "@/hooks/use-conversation-sync";
+import { useProbeRunner, type LocalRun } from "@/hooks/use-probe-runner";
+import { ConversationTurns } from "@/components/workbench/conversation-turns";
+import { CanvasTutorialNote, StartTutorialNote } from "@/components/workbench/tutorial-notes";
 
 export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, connected, checkingConnection, connectionError, sessionExpired, onReconnect, cacheError, onLogout }: {
   modelCatalog: ModelCatalog; zhihuReady: boolean; accountId: string; accountName?: string; connected: boolean;
@@ -101,9 +76,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const [debugMode, setDebugMode] = useState(false);
   const [motionSlow, setMotionSlow] = useState(false);
   const [answerSubmitting, setAnswerSubmitting] = useState(false);
-  const [questionDrafts, setQuestionDrafts] = useState<Record<string, QuestionDraft>>({});
-  const [stagedItems, setStagedItems] = useState<StagedCanvasItem[]>([]);
-  const pendingCanvasSend = useRef<PendingCanvasSend | undefined>(undefined);
   const [stopping, setStopping] = useState(false);
   const [remoteRunning, setRemoteRunning] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -129,7 +101,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const localRun = useRef<LocalRun | null>(null);
   const pendingAutoResume = useRef(false);
   const autoResumedRunId = useRef<string | undefined>(undefined);
-  const lastFocusSyncAt = useRef(0);
   const debugRun = useRef<DebugSession | null>(null);
   const lastDebugMessage = useRef("");
   const follow = useRef(true);
@@ -137,6 +108,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   replayUi.current = { open: sidebarOpen, view: sidebarView };
   const busyRef = useRef(false);
   const chatIdRef = useRef<string | undefined>(undefined);
+  const resumeStreamRef = useRef<(turnCount: number, conversationId: string, runId: string) => void>(() => {});
+  const cancelRequestsRef = useRef<() => void>(() => {});
+
   const history = useHistorySync({
     accountId, connected,
     isCurrentConversation: (id) => chatIdRef.current === id || viewId.current === id || localRun.current?.conversationId === id,
@@ -201,8 +175,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const busy = pending || opening;
   const canStage = inResearch && !readOnly && !debugMode && !busy && Boolean(chat.conversationId);
   const liveExperiences = liveChat.experiences;
-  const unavailableItems = useMemo(() => new Set(stagedItems.flatMap(({ action }) =>
-    previewCanvasAction(liveExperiences, action) ? [] : [action.id])), [liveExperiences, stagedItems]);
   busyRef.current = busy;
   const sendBlockedReason = readOnly ? "" : debugMode && !debugFirstSend
     ? "调试模式只模拟首轮发送，点左下角「重播」再看一次。"
@@ -241,6 +213,48 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     historyView = [{ id: historyConversationId, title: explorationTitle, updatedAt: liveHistoryStamp,
       revision: titleInfo?.revision ?? 0, status: streaming || remoteRunning ? "running" : "ready" }, ...historyItems];
   }
+
+  const staging = useCanvasStaging({
+    liveExperiences, readOnly, canStage, busy, sending,
+    hasReplaySession: () => Boolean(playback.session.current),
+    setAnswerError, setSidebarView, setSidebarOpen, setCanvasDraft,
+  });
+  const sync = useConversationSync({
+    accountId, connected, quotaNotice,
+    localRun, sending, viewId, viewRevision, detailRequest, nextTurn, pendingAtlasDetail,
+    pendingAutoResume, autoResumedRunId, deletedConversations,
+    pendingCanvasSend: staging.pendingCanvasSend,
+    liveConversationId: liveChat.conversationId, remoteRunning,
+    dispatch, setLocalError, setLoadError, setRemoteRunning, setStopping, setOpening, setAtlasError, setSection,
+    refreshHistory, clearHistoryError, invalidateHistory,
+    restore, startOver, showCurrentCanvas, showAtlas, closeAtlas,
+    exitReplay: () => playback.exit(false),
+    focusMain: () => window.requestAnimationFrame(() => workspaceMain.current?.focus()),
+    confirmCanvasSend: staging.confirmCanvasSend,
+    resumeStream: (turnCount, conversationId, runId) => resumeStreamRef.current(turnCount, conversationId, runId),
+    cancelCurrentRequests: () => cancelRequestsRef.current(),
+  });
+  const runner = useProbeRunner({
+    accountId, connected, quotaNotice, selection,
+    localRun, sending, sendVersion, detailRequest, nextTurn, viewId, deletedConversations,
+    pendingAutoResume, autoResumedRunId, debugRun,
+    dispatch, setStreaming, setAnswerSubmitting, setStopping, setRemoteRunning,
+    setLoadError, setAnswerError, setSidebarOpen, setTutorial, setCanvasDraft,
+    refreshHistory, refreshQuota,
+    pendingCanvasSend: staging.pendingCanvasSend,
+    confirmCanvasSend: staging.confirmCanvasSend,
+    cancelPendingSend: staging.cancelPendingSend,
+    draft: canvasDraft, stagedItems: staging.stagedItems,
+    downloadConversation: sync.downloadConversation,
+    reconcile: sync.reconcile,
+    restore,
+    chat, stopState: { stopping },
+    hasReplaySession: () => Boolean(playback.session.current),
+  });
+  resumeStreamRef.current = (turnCount, conversationId, runId) => {
+    void runner.streamTurn(turnCount, { conversationId, resume: { runId } }, false, true);
+  };
+  cancelRequestsRef.current = runner.cancelCurrentRequests;
 
   // 信纸动画不只在首次挂载时播放：每次回到「开始」页都重新触发，
   // 而不是依赖 workbench 重新挂载。
@@ -293,20 +307,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     if (follow.current) container.scrollTop = container.scrollHeight;
   }, [chat.turns, sidebarOpen, agentStatusOpen]);
 
-  useEffect(() => {
-    const id = new URL(window.location.href).searchParams.get("conversation");
-    if (id && !sending.current && (viewId.current !== id || (connected && liveChat.conversationId !== id))) {
-      void openConversation(id, "link");
-    } else {
-      setOpening(false);
-      if (id && connected && !sending.current) void reconcile(id);
-    }
-    void refreshHistory();
-    return () => { ++detailRequest.current; invalidateHistory(); };
-  }, [connected]);
-
   useEffect(() => () => {
-
     const request = localRun.current;
     localRun.current = null;
     request?.controller.abort();
@@ -315,204 +316,14 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     debug?.controller.abort();
   }, []);
 
-  useEffect(() => {
-    if (connected) return;
-    const id = localRun.current?.conversationId;
-    cancelCurrentRequests();
-    setRemoteRunning(false);
-    if (id) {
-      viewId.current = id;
-      dispatch({ type: "recover", conversationId: id });
-      replaceActiveConversation(id);
-      setLoadError("当前离线，联网后可同步已保存的进度。仍可新建或删除对话。");
-    }
-  }, [connected]);
-
-  useEffect(() => {
-    if (!connected || !remoteRunning || !liveChat.conversationId) return;
-    const id = liveChat.conversationId;
-    let ignore = false;
-    let timer: ReturnType<typeof setTimeout>;
-    let failures = 0;
-    let polls = 0;
-
-    async function update() {
-      try {
-        const { conversation: status } = await accountApi<{ conversation: ConversationStatus }>(conversationPath(id) + "&status=1");
-        if (ignore || viewId.current !== id) return;
-        failures = 0;
-        if (status.status === "running") {
-          if (status.revision > viewRevision.current) {
-            const synced = await reconcile(id, true);
-            if (ignore || viewId.current !== id || synced.outcome === "stale") return;
-          }
-          const delayMs = runningPollDelaysMs[Math.min(polls++, runningPollDelaysMs.length - 1)];
-          timer = setTimeout(update, delayMs);
-          return;
-        }
-      } catch (error) {
-        if (ignore || viewId.current !== id) return;
-        if (error instanceof ApiRequestError && error.status === 404) {
-          setLoadError(error.message || "这条探索记录已删除。");
-          setRemoteRunning(false);
-          setStopping(false);
-          pendingAutoResume.current = false;
-          viewId.current = undefined;
-          dispatch({ type: "recover" });
-          replaceActiveConversation();
-          dispatch({ type: "event", id: nextTurn.current, event: { type: "run.error", error: {
-            code: "request_unconfirmed", message: "消息尚未确认送达，请重试。",
-          } } });
-          return;
-        }
-        if (error instanceof ApiRequestError && [401, 403].includes(error.status)) {
-          setLoadError(error.message || "登录状态已变化，请重新打开工作台。");
-          setRemoteRunning(false);
-          setStopping(false);
-          pendingAutoResume.current = false;
-          return;
-        }
-        const retryDelay = progressRetryDelaysMs[failures++];
-        if (retryDelay === undefined) {
-          setRemoteRunning(false);
-          setStopping(false);
-          pendingAutoResume.current = false;
-          setLoadError("同步进度失败，运行状态暂未确认。可以重新同步或删除对话。");
-        } else {
-          setLoadError("连接中断，正在找回已保存的进度…");
-          timer = setTimeout(update, retryDelay);
-        }
-        return;
-      }
-
-      const result = await reconcile(id, true);
-      if (ignore || viewId.current !== id || result.outcome === "stale") return;
-      if (result.outcome === "applied") {
-        failures = 0;
-        if (result.conversation.status === "running") {
-          const delayMs = runningPollDelaysMs[Math.min(polls++, runningPollDelaysMs.length - 1)];
-          timer = setTimeout(update, delayMs);
-        } else {
-          setRemoteRunning(false);
-          setStopping(false);
-          void refreshHistory();
-          const resumeId = result.conversation.resumableRunId;
-          if (pendingAutoResume.current && resumeId && autoResumedRunId.current !== resumeId && !quotaNotice && !sending.current) {
-            pendingAutoResume.current = false;
-            autoResumedRunId.current = resumeId;
-            setLoadError("正在自动恢复连接…");
-            void streamTurn(Math.max(1, result.conversation.turns.length), {
-              conversationId: id, resume: { runId: resumeId },
-            }, false, true);
-          } else {
-            pendingAutoResume.current = false;
-          }
-        }
-        return;
-      }
-      if (result.outcome === "missing") {
-        setLoadError(result.error instanceof Error ? result.error.message : "这条探索记录已删除。");
-        setRemoteRunning(false);
-        setStopping(false);
-        pendingAutoResume.current = false;
-        viewId.current = undefined;
-        dispatch({ type: "recover" });
-        replaceActiveConversation();
-        dispatch({ type: "event", id: nextTurn.current, event: { type: "run.error", error: {
-          code: "request_unconfirmed", message: "消息尚未确认送达，请重试。",
-        } } });
-        return;
-      }
-      if (result.status !== undefined && [401, 403].includes(result.status)) {
-        setLoadError(result.error instanceof Error ? result.error.message : "登录状态已变化，请重新打开工作台。");
-        setRemoteRunning(false);
-        setStopping(false);
-        pendingAutoResume.current = false;
-        return;
-      }
-      const retryDelay = progressRetryDelaysMs[failures++];
-      if (retryDelay === undefined) {
-        setRemoteRunning(false);
-        setStopping(false);
-        pendingAutoResume.current = false;
-        setLoadError("同步进度失败，运行状态暂未确认。可以重新同步或删除对话。");
-      } else {
-        setLoadError("连接中断，正在找回已保存的进度…");
-        timer = setTimeout(update, retryDelay);
-      }
-    }
-
-    timer = setTimeout(update, 1300);
-    return () => { ignore = true; clearTimeout(timer); };
-  }, [connected, remoteRunning, liveChat.conversationId]);
-
-  useEffect(() => {
-    function refreshOnFocus() {
-      const now = Date.now();
-      if (now - lastFocusSyncAt.current < 15_000) return;
-      lastFocusSyncAt.current = now;
-      void refreshHistory();
-      const id = viewId.current;
-      if (id && !sending.current && !remoteRunning) void reconcile(id);
-    }
-    if (connected) window.addEventListener("focus", refreshOnFocus);
-    return () => window.removeEventListener("focus", refreshOnFocus);
-  }, [connected, remoteRunning]);
-
-  function accountApi<T>(path: string, body?: object, method?: string, options?: { signal?: AbortSignal; timeoutMs?: number }) {
-    return api<T>(path, body, method, accountId, options);
-  }
-
-  async function downloadConversation(id: string) {
-    const { conversation } = await accountApi<{ conversation: ConversationDetail }>(conversationPath(id));
-    if (deletedConversations.current.has(id)) throw new ApiRequestError(404, "conversation_missing", "这条对话已删除。");
-    await saveLocalConversation(accountId, conversation)
-      .catch(() => setLocalError("无法保存到本机，联网后仍可查看。"));
-    return conversation;
-  }
-
-  async function downloadPreview(id: string) {
-    const { conversation } = await accountApi<{ conversation: ConversationPreview }>(conversationPath(id) + "&preview=1");
-    return conversation;
-  }
-
-  async function reconcile(id: string, silent = false) {
-    if (!connected || isDebugConversation(id)) return { outcome: "stale" as const };
-    const attempt = detailRequest.current;
-    try {
-      const conversation = await downloadConversation(id);
-      if (attempt !== detailRequest.current || viewId.current !== id || sending.current) return { outcome: "stale" as const };
-      setLoadError("");
-      applyDetail(conversation);
-      return { outcome: "applied" as const, conversation };
-    } catch (error) {
-      if (attempt !== detailRequest.current || viewId.current !== id || sending.current) return { outcome: "stale" as const };
-      if (error instanceof ApiRequestError && error.status === 404) return { outcome: "missing" as const, error, status: 404 };
-      if (!silent) {
-        setLoadError(error instanceof Error ? error.message : "同步失败，请重试。");
-      }
-      return { outcome: "error" as const, error, status: error instanceof ApiRequestError ? error.status : undefined };
-    }
-  }
-
-  function applyDetail(conversation: ConversationDetail) {
-    if (isDebugConversation(conversation.id) || deletedConversations.current.has(conversation.id) ||
-        viewId.current !== conversation.id || conversation.revision < viewRevision.current) return;
-    viewRevision.current = conversation.revision;
-    const canvasSend = pendingCanvasSend.current;
-    if (canvasSend?.conversationId === conversation.id && conversation.turns.some(({ events }) =>
-      events.some((event) => event.type === "run.start" && event.operationId === canvasSend.operationId))) {
-      confirmCanvasSend(canvasSend.operationId);
-    }
-    dispatch({ type: "restore", detail: conversation });
-    nextTurn.current = conversation.turns.length;
-    setRemoteRunning(connected && conversation.status === "running");
+  function reconcile(id: string, silent = false) {
+    return sync.reconcile(id, silent);
   }
 
   function restore(conversation: ConversationDetail) {
     viewId.current = conversation.id;
     viewRevision.current = -1;
-    applyDetail(conversation);
+    sync.applyDetail(conversation);
     const saved = pendingModel(conversation.id) ?? conversation.modelSelection ?? browserSelection.current;
     setSelection(saved && concreteSelection(saved, modelCatalog.models));
     setStopping(false);
@@ -571,276 +382,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     window.requestAnimationFrame(() => atlasHeading.current?.focus());
   }
 
-  async function openConversation(id: string, entry: ConversationEntry, onOpened?: () => void) {
-    if (isDebugConversation(id) || deletedConversations.current.has(id)) return;
-    const fromAtlas = entry === "atlas";
-    if (fromAtlas && liveChat.conversationId === id) {
-      playback.exit(false);
-      closeAtlas(false);
-      showCurrentCanvas();
-      onOpened?.();
-      return;
-    }
-    if (!fromAtlas) startOver(id);
-    let attempt = ++detailRequest.current;
-    if (fromAtlas) {
-      pendingAtlasDetail.current = attempt;
-      setAtlasError("");
-    }
-    setOpening(true);
-    clearHistoryError();
-    let hasLocal = false;
-
-    function present(conversation: ConversationDetail) {
-      if (fromAtlas) {
-        closeAtlas(false);
-        startOver();
-        attempt = detailRequest.current;
-        setOpening(true);
-        window.requestAnimationFrame(() => workspaceMain.current?.focus());
-      }
-      restore(conversation);
-      setSection((current) => current === "map" ? current : "canvas");
-      onOpened?.();
-    }
-
-    try {
-      const local = await localConversation(accountId, id).catch(() => undefined);
-      if (attempt !== detailRequest.current || deletedConversations.current.has(id)) return;
-      if (local) {
-        hasLocal = true;
-        setLoadError("");
-        present(local);
-      }
-      if (!connected) {
-        if (!local) throw new Error("这条探索记录尚未保存到本机，联网后可打开。");
-        return;
-      }
-      const conversation = await downloadConversation(id);
-      if (attempt !== detailRequest.current) return;
-      setLoadError("");
-      if (hasLocal) applyDetail(conversation);
-      else present(conversation);
-    } catch (error) {
-      if (attempt !== detailRequest.current) return;
-      const missing = error instanceof ApiRequestError && error.status === 404;
-      if (hasLocal && missing) startOver();
-      const message = hasLocal && !missing
-        ? "同步失败，正在显示本机已保存的历史。"
-        : error instanceof Error ? error.message : "无法打开这条探索记录。";
-      if (fromAtlas && missing && hasLocal) showAtlas(message);
-      else if (fromAtlas && !hasLocal) {
-        setAtlasError(message);
-        if (missing) void refreshHistory();
-      }
-      else setLoadError(message);
-    } finally {
-      if (pendingAtlasDetail.current === attempt) pendingAtlasDetail.current = undefined;
-      if (attempt === detailRequest.current) setOpening(false);
-    }
-  }
-
-  function cancelCurrentRequests() {
-    ++sendVersion.current;
-    pendingAutoResume.current = false;
-    const request = localRun.current;
-    localRun.current = null;
-    request?.controller.abort();
-    sending.current = false;
-    setStreaming(false);
-    setAnswerSubmitting(false);
-    setStopping(false);
-  }
-
-  async function streamTurn(id: number, payload: { conversationId?: string; resume?: { runId: string }; message?: string;
-    canvasAction?: CanvasAction | CanvasActionBatch } & Record<string, unknown>,
-    answering: boolean, autoRecovery = false) {
-    const viewAttempt = detailRequest.current;
-    const operationId = crypto.randomUUID();
-    const target = payload.conversationId ?? operationId;
-    const sendingCanvas = payload.canvasAction?.type === "submit_canvas";
-    if (sendingCanvas) pendingCanvasSend.current = { conversationId: target, operationId, draft: canvasDraft, items: stagedItems };
-    const request: LocalRun = { controller: new AbortController(), conversationId: target };
-    localRun.current = request;
-    sending.current = true;
-    setStreaming(true);
-    setAnswerSubmitting(answering);
-    let started = false;
-    let turnId = id;
-    let recovering = false;
-    let syncCanvasChanges = false;
-    try {
-      const end = await readProbeTurn({ ...payload, operationId, streamDetails: true }, request.controller.signal, (update) => {
-        if (localRun.current !== request || deletedConversations.current.has(target)) return;
-        if (update.type === "run.start") {
-          request.conversationId = update.conversationId;
-          request.runId = update.runId;
-          if (request.stopRequested && update.runId) stopLocalSlice(request, update.runId);
-          if (!started) {
-            started = true;
-            if (sendingCanvas) confirmCanvasSend(update.operationId);
-            if (update.message) {
-              turnId = ++nextTurn.current;
-              dispatch({ type: "submit", id: turnId, message: update.message });
-            }
-            setAnswerSubmitting(false);
-            if (!payload.conversationId) setTutorial((current) =>
-              current?.step === "canvas" && current.turnId === id
-                ? { ...current, id: update.conversationId } : current);
-            viewId.current = update.conversationId;
-            if (!payload.resume && (!answering || update.message) && selection) clearPendingModel(update.conversationId, selection);
-            replaceActiveConversation(update.conversationId);
-            void refreshHistory();
-          }
-        }
-        if (update.type === "run.error") setSidebarOpen(true);
-        dispatch({ type: "event", id: turnId, event: update });
-      }, {
-        accountId,
-        shouldStop: () => Boolean(request.stopRequested),
-        onInterrupt: (info) => {
-          if (request.stopRequested) return;
-          void fetch("/api/diagnostics", {
-            method: "POST",
-            keepalive: true,
-            credentials: "same-origin",
-            headers: {
-              "Content-Type": "application/json",
-              ...(accountId && { "X-PathLab-Account": accountId }),
-            },
-            body: JSON.stringify({ ...info, runId: info.runId ?? request.runId, conversationId: request.conversationId }),
-          }).catch(() => {});
-        },
-      });
-      if (end.type === "run.handoff" && localRun.current === request) {
-        await request.stopTask;
-        if (localRun.current === request) {
-          dispatch({ type: "event", id: turnId, event: { type: "run.stopped", elapsedMs: end.elapsedMs } });
-        }
-      }
-    } catch (error) {
-      if (localRun.current !== request) return;
-      if (request.stopRequested) {
-        await request.stopTask;
-        if (localRun.current !== request) return;
-      }
-      const message = error instanceof ProbeRequestError ? error.message : "读取调用结果失败，请检查连接。";
-      if (!started && payload.message && error instanceof ProbeRequestError && error.code.startsWith("daily_quota_")) {
-        const rejectedDraft = payload.message;
-        setCanvasDraft((current) => current || rejectedDraft);
-      }
-      const recovery = probeRecovery(error, started, Boolean(payload.resume) || started);
-      recovering = !request.stopRequested && Boolean(recovery);
-      if (sendingCanvas && !recovering && error instanceof ProbeRequestError) {
-        if (pendingCanvasSend.current?.operationId === operationId) pendingCanvasSend.current = undefined;
-        syncCanvasChanges = error.code.endsWith("_stale") || error.code === "conversation_busy";
-      }
-      if (request.stopRequested && (started || !answering)) dispatch({ type: "event", id: turnId, event: { type: "run.stopped" } });
-      if (recovering) {
-        pendingAutoResume.current = !autoRecovery && started && !quotaNotice && connected;
-        viewId.current = target;
-        replaceActiveConversation(target);
-        dispatch({ type: "recover", conversationId: target });
-        setRemoteRunning(true);
-        setLoadError(recovery === "sync" ? "正在同步本轮进度…" : "连接中断，正在找回已保存的进度…");
-      } else if (!request.stopRequested && payload.resume) setLoadError(message);
-      else if (!request.stopRequested && answering) setAnswerError(message);
-      else if (!request.stopRequested) {
-        setSidebarOpen(true);
-        dispatch({ type: "event", id, event: { type: "run.error", error: {
-          code: "request_unconfirmed", message,
-        } } });
-      }
-    } finally {
-      if (localRun.current !== request) return;
-      refreshQuota();
-      localRun.current = null;
-      sending.current = false;
-      setStreaming(false);
-      setAnswerSubmitting(false);
-      setStopping(false);
-      if (!recovering && (started || !payload.conversationId || request.stopRequested || syncCanvasChanges)) {
-        if (!started && !payload.conversationId) {
-          void downloadConversation(target).then((detail) => {
-            if (viewAttempt === detailRequest.current && viewId.current === undefined && nextTurn.current === id && !sending.current) restore(detail);
-          }).catch(() => {});
-        } else {
-          void reconcile(target);
-        }
-      }
-      void refreshHistory();
-    }
-  }
-
-  async function streamDebugTurn(session: DebugSession) {
-    setStreaming(true);
-    try {
-      await playDebugProbe(session.frames, session.controller.signal, (event) => {
-        if (debugRun.current !== session) return;
-        dispatch({ type: "event", id: session.turnId, event });
-      });
-    } finally {
-      if (debugRun.current === session) {
-        debugRun.current = null;
-        sending.current = false;
-        setStreaming(false);
-        setStopping(false);
-      }
-    }
-  }
-
-  function stopLocalSlice(request: LocalRun, runId: string) {
-    request.stopTask = accountApi("/api/probe", { conversationId: request.conversationId, runId }, "DELETE")
-      .then(() => {})
-      .catch((error) => {
-        if (localRun.current !== request || request.runId !== runId) return;
-        setStopping(false);
-        setLoadError(error instanceof Error ? error.message : "停止失败，请重试。");
-      });
-  }
-
-  async function stopRun() {
-    if (stopping || playback.session.current) return;
-    const debug = debugRun.current;
-    if (debug) {
-      setStopping(true);
-      setLoadError("");
-      dispatch({ type: "event", id: debug.turnId, event: { type: "run.stopped" } });
-      debug.controller.abort();
-      return;
-    }
-    const attempt = detailRequest.current;
-    const request = localRun.current;
-    const conversationId = request?.conversationId ?? chat.conversationId;
-    if (!conversationId) return;
-    setStopping(true);
-    setLoadError("");
-    if (request) {
-      pendingAutoResume.current = false;
-      request.stopRequested = true;
-      // 新一片尚未确认时，收到 run.start 后会停止它自己的租约。
-      if (request.runId) stopLocalSlice(request, request.runId);
-      return;
-    }
-    try {
-      const runId = chat.activeRunId ?? (await downloadConversation(conversationId)).activeRunId;
-      if (!runId) {
-        setStopping(false);
-        return;
-      }
-      await accountApi("/api/probe", { conversationId, runId }, "DELETE");
-      if (attempt !== detailRequest.current) return;
-      if (viewId.current === conversationId) {
-        setStopping(false);
-        void reconcile(conversationId);
-      }
-    } catch (error) {
-      if (attempt !== detailRequest.current) return;
-      setStopping(false);
-      setLoadError(error instanceof Error ? error.message : "停止失败，请重试。");
-    }
-  }
-
   async function startTurn(message: string, clearDraft?: () => void, newConversation = false) {
     if (!message || !model || !canSend || playback.session.current || sending.current || remoteRunning || opening) return;
     const version = ++sendVersion.current;
@@ -883,10 +424,10 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     }
     if (version !== sendVersion.current) return;
     if (session) {
-      await streamDebugTurn(session);
+      await runner.streamDebugTurn(session);
       return;
     }
-    await streamTurn(id, {
+    await runner.streamTurn(id, {
       message, conversationId, modelId: model.id, reasoningLevel: reasoningLevel ?? undefined,
       ...(!conversationId && { mode: "experiences" }),
     }, false);
@@ -896,15 +437,15 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     event.preventDefault();
     const message = draft.trim();
     if (!canSend || busy || sending.current || playback.session.current) return;
-    if (inResearch && stagedItems.length) {
-      if (!latest || !chat.conversationId || unavailableItems.size) return;
+    if (inResearch && staging.stagedItems.length) {
+      if (!latest || !chat.conversationId || staging.unavailableItems.size) return;
       setActiveInteraction(undefined);
       setAnswerError("");
       setLoadError("");
       setTutorial((current) => current?.step === "canvas" ? { ...current, page: "read" } : current);
       follow.current = true;
-      const actions = stagedItems.map(({ action }) => action);
-      void streamTurn(latest.id, { conversationId: chat.conversationId,
+      const actions = staging.stagedItems.map(({ action }) => action);
+      void runner.streamTurn(latest.id, { conversationId: chat.conversationId,
         canvasAction: { type: "submit_canvas", actions, ...(message && { message }) },
         modelId: model?.id, reasoningLevel: reasoningLevel ?? undefined }, true);
       return;
@@ -955,7 +496,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     follow.current = true;
     setSidebarView("conversation");
     setSidebarOpen(true);
-    void streamTurn(latest.id, { conversationId: chat.conversationId, canvasAction: action,
+    void runner.streamTurn(latest.id, { conversationId: chat.conversationId, canvasAction: action,
       modelId: model?.id, reasoningLevel: reasoningLevel ?? undefined }, true);
   }
 
@@ -965,57 +506,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     ++detailRequest.current;
     setLoadError("");
     follow.current = true;
-    void streamTurn(latest.id, { conversationId: chat.conversationId, resume: { runId: chat.resumableRunId } }, false);
-  }
-
-  function questionDraftFor(question: CanvasQuestion) {
-    return questionDrafts[questionDraftKey(question)] ?? emptyQuestionDraft;
-  }
-
-  function stagedActionFor(card: Pick<CanvasQuestion, "id" | "version">) {
-    if (!readOnly) return stagedItems.find(({ action }) => action.id === card.id && action.version === card.version)?.action;
-  }
-
-  function stagedQuestionAnswerFor(question: CanvasQuestion) {
-    const staged = stagedActionFor(question);
-    return staged?.type === "answer" ? staged.answer ?? undefined : undefined;
-  }
-
-  function stageCanvasAction(action: CanvasAction) {
-    if (!canStage || sending.current || playback.session.current) return;
-    const preview = previewCanvasAction(liveExperiences, action);
-    if (!preview) return;
-    const staged = { action, preview };
-    setStagedItems((previous) => previous.some((item) => item.action.id === action.id)
-      ? previous.map((item) => item.action.id === action.id ? staged : item) : [...previous, staged]);
-    setAnswerError("");
-    setSidebarView("conversation");
-    if (!window.matchMedia("(max-width: 850px)").matches) setSidebarOpen(true);
-  }
-
-  function removeStagedItem(id: string) {
-    if (busy || sending.current || playback.session.current) return;
-    setStagedItems((previous) => previous.filter(({ action }) => action.id !== id));
-    setAnswerError("");
-  }
-
-  function confirmCanvasSend(operationId?: string) {
-    const sent = pendingCanvasSend.current;
-    if (!sent || sent.operationId !== operationId) return;
-    pendingCanvasSend.current = undefined;
-    setStagedItems((previous) => previous.filter((item) => !sent.items.includes(item)));
-    setCanvasDraft((current) => current === sent.draft ? "" : current);
-    setAnswerError("");
-  }
-
-  function updateQuestionDraft(question: CanvasQuestion, next: QuestionDraft) {
-    setQuestionDrafts((previous) => {
-      const key = questionDraftKey(question);
-      const entries = Object.entries(previous).filter(([existing]) => existing !== key);
-      entries.push([key, next]);
-      // 草稿只增不减会随长会话累积，仅保留最近的草稿。
-      return Object.fromEntries(entries.slice(-50));
-    });
+    void runner.streamTurn(latest.id, { conversationId: chat.conversationId, resume: { runId: chat.resumableRunId } }, false);
   }
 
   function startOver(conversationId?: string) {
@@ -1023,7 +514,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     debugRun.current = null;
     debug?.controller.abort();
     playback.exit(false);
-    cancelCurrentRequests();
+    runner.cancelCurrentRequests();
     ++detailRequest.current;
     viewId.current = conversationId;
     viewRevision.current = -1;
@@ -1036,9 +527,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     setSidebarOpen(false);
     setLoadError("");
     setAnswerError("");
-    setQuestionDrafts({});
-    setStagedItems([]);
-    pendingCanvasSend.current = undefined;
+    staging.clearStaging();
     setActiveInteraction(undefined);
     setSidebarView("conversation");
     setCanvasDraft("");
@@ -1083,7 +572,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
 
   function openAtlasPlace(id: string) {
     const current = tutorial;
-    void openConversation(id, "atlas", () => {
+    void sync.openConversation(id, "atlas", () => {
       if (!current) return;
       if (current.step === "map" && current.id === id) saveTutorialPreference("completed");
       if (current.step === "map" || current.step === "done") {
@@ -1092,71 +581,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     });
   }
 
-  const startTutorialNote = inviteToTutorial
-    ? <TutorialNote placement="start" badge="导览" title="花 1 分钟，带你走一遍？" collapsible={false}
-      onClose={() => saveTutorialPreference("dismissed")}
-      actions={<>
-        <button type="button" className="tutorial-action" onClick={() => beginTutorial()}>
-          带我走一遍<Icon name="arrow" size={15} className="arrow-nudge" />
-        </button>
-        <button type="button" className="tutorial-action quiet" onClick={() => saveTutorialPreference("dismissed")}>不用了</button>
-      </>}>
-      <p>写下一个问题，看看别人的真实经历，再把这次探索留在地图上。</p>
-    </TutorialNote>
-    : tutorialSend && !opening && <TutorialNote placement="start" step={1} title="发出第一个问题" onClose={closeTutorial}>
-      <p>{!draft.trim()
-        ? "在信纸上写下你想弄明白的事，点击右下角红色按钮发出。"
-        : reasoningOptions && reasoningOptions.reasoningLevels.length > 1
-          ? recommendedReasoning
-            ? "我先替你填了一个例题，可以直接修改。右侧「思考强度」可按需调高（推荐「高」），准备好就点发送。"
-            : "我先替你填了一个例题，可以直接修改。也可以按需调整「思考强度」，准备好就点发送。"
-          : "我先替你填了一个例题，可以直接修改。准备好后，点击右下角发送按钮。"}</p>
-    </TutorialNote>;
-
   const canvasStepFailed = Boolean(!pending && !tutorialHasCards && (latest?.status === "error" || latest?.status === "stopped"));
   const canvasStepPage = activeTutorialCanvas?.page === "map" && tutorialMapId ? "map" : "read";
-  const canvasTutorialNote = activeTutorialCanvas && (pending
-    ? <TutorialNote placement="canvas" step={2}
-      title={tutorialHasCards ? "画布正在陆续铺开" : canvasActivity || "Agent 正在探索"}
-      onClose={closeTutorial}>
-      <p>{tutorialHasCards
-        ? "部分内容已经放上来了，可以先浏览一下；在「探索对话」里也能看到 Agent 的实时思路。"
-        : "稍等片刻，结果会陆续铺在画布上；打开「探索对话」可以看到 Agent 是怎么搜索和思考的。"}</p>
-    </TutorialNote>
-    : canvasStepFailed
-      ? <TutorialNote placement="canvas" step={2} title="这次没能顺利铺开结果" onClose={closeTutorial}
-        actions={<button type="button" className="tutorial-action" onClick={() => beginTutorial(liveChat.turns[0]?.message)}>回到开始再试</button>}>
-        <p>可以在「探索对话」里看看原因或继续追问，也可以回到开始换个问法再试。</p>
-      </TutorialNote>
-      : canvasStepPage === "map"
-        ? <TutorialNote placement="canvas" step={2} page={{ current: 2, total: 2 }} pageKey="map"
-          title="接下来，去地图看看" onClose={closeTutorial}
-          actions={<>
-            <button type="button" className="tutorial-action" onClick={showTutorialMap}>
-              去地图看看<Icon name="arrow" size={15} className="arrow-nudge" />
-            </button>
-            <button type="button" className="tutorial-action quiet" onClick={() => setTutorial((current) =>
-              current === activeTutorialCanvas ? { ...current, page: "read" } : current)}>返回</button>
-          </>}>
-          <p>每次探索都会自动留在「地图」上，方便以后随时找回。点击「去地图看看」或顶部「地图」，看看刚才的问题落在了哪里。</p>
-        </TutorialNote>
-        : <TutorialNote placement="canvas" step={2} page={tutorialMapId ? { current: 1, total: 2 } : undefined} pageKey="read"
-          title={!tutorialHasCards ? "这一轮已经回复完毕" : canvasView === "detail" ? "慢慢读一读这段经历" : canvasView === "group" ? "挑一位当事人进去看看" : "画布已经铺好了"}
-          onClose={closeTutorial}
-          actions={tutorialMapId
-            ? <button type="button" className="tutorial-action" onClick={() => setTutorial((current) =>
-              current === activeTutorialCanvas ? { ...current, page: "map" } : current)}>好的</button>
-            : <button type="button" className="tutorial-action" onClick={() => beginTutorial()}>回到开始</button>}>
-          <p>{!tutorialHasCards
-            ? "可以在「探索对话」里读一读回复，或者继续补充条件追问。"
-            : canvasView === "detail"
-              ? "每篇背后都是真实的知乎分享，底部还能点开原链接。读完后随时可以返回画布。"
-              : canvasView === "group"
-                ? "悬停或长按明信片能先看摘要，点进去是完整故事。"
-                : tutorialHasGroups
-                  ? "先随便读一读：经历卡可以点进去看别人的故事，念头、问题和小实验能在卡片上直接互动，也能在「探索对话」继续追问。"
-                  : "先读一读画布上的卡片——可以直接在卡片上选方向或做实验，也能在「探索对话」里继续追问。"}</p>
-        </TutorialNote>);
 
   function restartDebug() {
     const message = lastDebugMessage.current || examples[0].draft;
@@ -1214,7 +640,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
         {historyOpen && <button type="button" className={historyClosing ? "drawer-scrim is-closing" : "drawer-scrim"} tabIndex={-1} aria-label="关闭记录管理" onClick={closeHistory} />}
         {atlasOpen && <ExplorationAtlas items={historyItems} accountId={accountId} headingRef={atlasHeading} loading={historyLoading}
           opening={opening} error={atlasError || historyError} offline={!connected}
-          onLoadDetail={downloadPreview} onRename={renameConversation} onDelete={deleteConversation}
+          onLoadDetail={sync.downloadPreview} onRename={renameConversation} onDelete={deleteConversation}
           onShare={(id) => setSharePanel({ type: "publish", id })}
           manageRef={manageRecords} managing={historyOpen} onManage={() => {
             setAtlasError("");
@@ -1255,8 +681,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               canStage={canStage}
               activeInteraction={playback.view ? playback.view.answer?.interactionId : activeInteraction}
               interactionError={playback.view ? "" : answerError} submitting={playback.view ? Boolean(playback.view.answer) : answerSubmitting}
-              questionDraft={questionDraftFor} onQuestionDraft={updateQuestionDraft}
-              stagedActionFor={stagedActionFor} onStage={stageCanvasAction} onUnstage={removeStagedItem}
+              questionDraft={staging.questionDraftFor} onQuestionDraft={staging.updateQuestionDraft}
+              stagedActionFor={staging.stagedActionFor} onStage={staging.stageCanvasAction} onUnstage={staging.removeStagedItem}
               onViewChange={setCanvasView}
               overviewAction={shareableCanvasId && <button type="button" className="paper-action canvas-share-button"
                 aria-haspopup="dialog" disabled={!connected || opening} title={!connected ? "联网后可分享探索" : undefined}
@@ -1267,19 +693,23 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               session={playback.view && replay ? { player: replay, status: playback.view.status } : undefined}
               entryRef={replayToggle} playButtonRef={replayControl} loading={playback.loading} disabled={busy}
               error={playback.error} onOpen={() => { void playback.open(); }} onExit={() => playback.exit()} />}
-            {canvasTutorialNote}
+            <CanvasTutorialNote tutorial={activeTutorialCanvas} pending={pending} hasCards={tutorialHasCards}
+              activity={canvasActivity} failed={canvasStepFailed} page={canvasStepPage} mapId={tutorialMapId}
+              canvasView={canvasView} hasGroups={tutorialHasGroups} retryDraft={liveChat.turns[0]?.message}
+              onClose={closeTutorial} onBegin={beginTutorial} onShowMap={showTutorialMap}
+              onPage={(target, page) => setTutorial((current) => current === target ? { ...current, page } : current)} />
           </div>}
           {inResearch && <aside className="conversation-rail" aria-label="已收起的侧栏"
             data-collapsed={sidebarOpen ? "true" : undefined}
             inert={sidebarOpen} aria-hidden={sidebarOpen || undefined}>
             <button type="button" ref={conversationToggle} aria-controls="research-conversation" aria-expanded={false}
-              aria-label={!readOnly && stagedItems.length ? `展开侧栏，${stagedItems.length} 项暂存内容` : "展开侧栏"} onClick={() => {
+              aria-label={!readOnly && staging.stagedItems.length ? `展开侧栏，${staging.stagedItems.length} 项暂存内容` : "展开侧栏"} onClick={() => {
                 setSidebarOpen(true);
                 window.requestAnimationFrame(() => conversationCollapse.current?.focus());
               }}>
               <span className="conversation-rail-chevron"><Icon name="chevron" size={15} /></span>
               <span>{agentStatusOpen ? "Agent 状态" : "探索对话"}</span>
-              {!readOnly && stagedItems.length > 0 && <small className="rail-answer-count" aria-hidden="true">{stagedItems.length}</small>}
+              {!readOnly && staging.stagedItems.length > 0 && <small className="rail-answer-count" aria-hidden="true">{staging.stagedItems.length}</small>}
             </button>
           </aside>}
           <WorkspaceSidebar isSidebar={inResearch || agentStatusOpen} hidden={inResearch && !sidebarOpen}>
@@ -1325,56 +755,17 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
             follow.current = scrollHeight - scrollTop - clientHeight < 72;
           }}>
             <div className="conversation-content">
-              {(inResearch ? chat.turns : []).map((turn, turnIndex) => {
-                const turnNumber = playback.view ? turn.id : turnIndex + 1;
-                const visibleEntries = turn.entries.filter((entry) => entry.kind === "assistant" || !entry.interrupted);
-                const last = visibleEntries.at(-1);
-                const reply = turn.status === "done" && last?.kind === "assistant" ? last : undefined;
-                const process = reply ? visibleEntries.slice(0, -1) : visibleEntries;
-                const canvasQuestions = turnCanvasQuestions(process);
-                const ended = turn.status !== "running";
-                const showSummary = ended && process.some((entry) => entry.kind !== "model" || entry.error || modelThought(entry));
-                const entries = process.map((entry, index) => {
-                  if (entry.kind === "assistant") return <AssistantMessage key={`${entry.id}-${index}`} text={entry.text}
-                    streaming={turn === latest && entry.id === activeModel?.id && (!activeModel.streamPhase || activeModel.streamPhase === "answer")} />;
-                  return (
-                    <InlineCall key={entry.id} call={entry} ended={ended}
-                      live={visibleStreaming && turn === latest && turn.status === "running"} />
-                  );
-                });
-                return (
-                  <section className="turn" key={turn.id} aria-label={`第 ${turnNumber} 轮对话`} aria-busy={turn.status === "running"}>
-                    <span className="turn-index" aria-hidden="true">{String(turnNumber).padStart(2, "0")}</span>
-                    {turn.canvasSubmission ? <CanvasSubmissionCard submission={turn.canvasSubmission} />
-                      : <p className="user-message">{turn.message}</p>}
-                    <div className="response-flow">
-                      {entries.length > 0 && <ConversationProcess showSummary={showSummary} hasReply={reply !== undefined} elapsedMs={turn.elapsedMs}>
-                        {entries}
-                      </ConversationProcess>}
-                      {reply && <AssistantMessage text={reply.text} />}
-                      {<ModelDraftRows drafts={turn === latest ? liveDrafts : undefined} />}
-                      {canvasQuestions.map(({ key, canvasId, question }) => {
-                        const prompt = canvasId ? experiences?.questions?.find((item) => item.id === canvasId) : undefined;
-                        if (!prompt) return <p key={key} className="assistant-message canvas-question-message">{question}</p>;
-                        return <ConversationQuestion key={key} question={prompt}
-                          answeredInConversation={answeredInConversation.has(prompt.id)}
-                          draft={questionDraftFor(prompt)} onDraftChange={(next) => updateQuestionDraft(prompt, next)}
-                          stagedAnswer={stagedQuestionAnswerFor(prompt)} disabled={!canStage} onStage={stageCanvasAction} onUnstage={removeStagedItem} />;
-                      })}
-                      {turn.status === "running" && !(turn === latest && (liveDrafts || isThinking)) && (
-                        pending ? <p className="working" role="status"><span />
-                          {turn === latest && preparingTool ? "正在准备工具调用" : "正在处理"}</p>
-                          : <p className="muted" role="status">进度暂未确认，已保存的内容仍可查看。</p>
-                      )}
-                      {turn.status === "stopped" && <p className="muted" role="status">本轮已停止，已保存的进度仍可查看。</p>}
-                      {turn.error && <p className="call-error" role="alert">{turn.error.message}</p>}
-                      {turn === latest && chat.resumableRunId && !debugMode && !readOnly && ended && <div>
-                        <button className="secondary" type="button" onClick={resumeTurn} disabled={!connected || Boolean(quotaNotice) || busy || stopping}>继续</button>
-                      </div>}
-                    </div>
-                  </section>
-                );
-              })}
+              <ConversationTurns turns={inResearch ? chat.turns : []} latest={latest}
+                playbackView={Boolean(playback.view)} visibleStreaming={visibleStreaming}
+                activeModel={activeModel} liveDrafts={liveDrafts} isThinking={isThinking}
+                pending={pending} preparingTool={preparingTool} experiences={experiences}
+                answeredInConversation={answeredInConversation} canStage={canStage}
+                debugMode={debugMode} readOnly={readOnly} connected={connected} quotaNotice={quotaNotice}
+                busy={busy} stopping={stopping} resumableRunId={chat.resumableRunId}
+                questionDraftFor={staging.questionDraftFor} updateQuestionDraft={staging.updateQuestionDraft}
+                stagedQuestionAnswerFor={staging.stagedQuestionAnswerFor}
+                stageCanvasAction={staging.stageCanvasAction} removeStagedItem={staging.removeStagedItem}
+                onResume={resumeTurn} />
             </div>
           </div>
           <ComposerPanel
@@ -1387,10 +778,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
             letterEntering={letterEntering} modelCatalog={modelCatalog} model={model} reasoningOptions={reasoningOptions}
             reasoningLevel={reasoningLevel} invalidReasoning={invalidReasoning} selection={selection}
             selectionLocked={selectionLocked} draft={draft} modelUsage={modelUsage} lastContext={lastContext}
-            stagedItems={stagedItems} unavailableItems={unavailableItems} canvasSendError={activeInteraction === undefined ? answerError : ""}
-            onRemoveItem={removeStagedItem}
+            stagedItems={staging.stagedItems} unavailableItems={staging.unavailableItems}
+            canvasSendError={activeInteraction === undefined ? answerError : ""}
+            onRemoveItem={staging.removeStagedItem}
             inputRef={inputRef}
-            onDraftChange={setDraft} onSubmit={submit} onStop={() => { void stopRun(); }}
+            onDraftChange={setDraft} onSubmit={submit} onStop={() => { void runner.stopRun(); }}
             onLetterSettled={() => setLetterEntering(false)}
             onReconcile={() => { void reconcile(chat.conversationId!); }}
             onChangeSelection={changeSelection}
@@ -1413,11 +805,13 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               modelUsage={modelUsage} />
           </section>
           </WorkspaceSidebar>
-          {!inResearch && !atlasOpen && startTutorialNote}
+          {!inResearch && !atlasOpen && <StartTutorialNote invite={inviteToTutorial} tutorialSend={tutorialSend}
+            opening={opening} draft={draft} reasoningOptions={reasoningOptions} recommendedReasoning={recommendedReasoning}
+            onBegin={beginTutorial} onDismiss={() => saveTutorialPreference("dismissed")} onClose={closeTutorial} />}
         </main>
         {historyOpen && <HistoryPanel items={historyView} activeId={historyConversationId} loading={historyLoading} error={atlasError || historyError}
           disabled={opening} readOnly={!connected} notice={[deletionNotice || (!connected ? "当前显示本机历史。可删除本机记录，联网后同步删除。" : ""), localError || cacheError].filter(Boolean).join(" ")}
-          closing={historyClosing} onClose={closeHistory} onClosed={finishHistoryClose} onOpen={(id) => { void openConversation(id, "atlas"); }}
+          closing={historyClosing} onClose={closeHistory} onClosed={finishHistoryClose} onOpen={(id) => { void sync.openConversation(id, "atlas"); }}
           onRename={renameConversation} onDelete={deleteConversation} />}
       </div>
       {sharePanel?.type === "publish" && <CanvasShareDialog key={sharePanel.id}

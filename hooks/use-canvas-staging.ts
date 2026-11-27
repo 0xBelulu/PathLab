@@ -1,0 +1,110 @@
+"use client";
+
+import { useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import {
+  emptyQuestionDraft, questionDraftKey,
+  type CanvasAction, type CanvasQuestion, type QuestionDraft,
+} from "@/lib/canvas-interactions";
+import { previewCanvasAction, type StagedCanvasItem } from "@/lib/client/canvas-submissions";
+import type { ExperienceCollection } from "@/lib/experiences";
+import type { SidebarView } from "@/hooks/use-replay";
+
+export type PendingCanvasSend = {
+  conversationId: string;
+  operationId: string;
+  draft: string;
+  items: StagedCanvasItem[];
+};
+
+/**
+ * 画布问答草稿与暂存区：维护每张问题卡的草稿、待发送项目、
+ * 以及提交后等待服务端回执的确认状态。
+ */
+export function useCanvasStaging({
+  liveExperiences, readOnly, canStage, busy, sending, hasReplaySession,
+  setAnswerError, setSidebarView, setSidebarOpen, setCanvasDraft,
+}: {
+  liveExperiences?: ExperienceCollection;
+  readOnly: boolean;
+  canStage: boolean;
+  busy: boolean;
+  sending: MutableRefObject<boolean>;
+  hasReplaySession: () => boolean;
+  setAnswerError: (message: string) => void;
+  setSidebarView: (view: SidebarView) => void;
+  setSidebarOpen: (open: boolean) => void;
+  setCanvasDraft: Dispatch<SetStateAction<string>>;
+}) {
+  const [questionDrafts, setQuestionDrafts] = useState<Record<string, QuestionDraft>>({});
+  const [stagedItems, setStagedItems] = useState<StagedCanvasItem[]>([]);
+  const pendingCanvasSend = useRef<PendingCanvasSend | undefined>(undefined);
+  const unavailableItems = useMemo(() => new Set(stagedItems.flatMap(({ action }) =>
+    previewCanvasAction(liveExperiences, action) ? [] : [action.id])), [liveExperiences, stagedItems]);
+
+  function questionDraftFor(question: CanvasQuestion) {
+    return questionDrafts[questionDraftKey(question)] ?? emptyQuestionDraft;
+  }
+
+  function stagedActionFor(card: Pick<CanvasQuestion, "id" | "version">) {
+    if (!readOnly) return stagedItems.find(({ action }) => action.id === card.id && action.version === card.version)?.action;
+  }
+
+  function stagedQuestionAnswerFor(question: CanvasQuestion) {
+    const staged = stagedActionFor(question);
+    return staged?.type === "answer" ? staged.answer ?? undefined : undefined;
+  }
+
+  function stageCanvasAction(action: CanvasAction) {
+    if (!canStage || sending.current || hasReplaySession()) return;
+    const preview = previewCanvasAction(liveExperiences, action);
+    if (!preview) return;
+    const staged = { action, preview };
+    setStagedItems((previous) => previous.some((item) => item.action.id === action.id)
+      ? previous.map((item) => item.action.id === action.id ? staged : item) : [...previous, staged]);
+    setAnswerError("");
+    setSidebarView("conversation");
+    if (!window.matchMedia("(max-width: 850px)").matches) setSidebarOpen(true);
+  }
+
+  function removeStagedItem(id: string) {
+    if (busy || sending.current || hasReplaySession()) return;
+    setStagedItems((previous) => previous.filter(({ action }) => action.id !== id));
+    setAnswerError("");
+  }
+
+  function confirmCanvasSend(operationId?: string) {
+    const sent = pendingCanvasSend.current;
+    if (!sent || sent.operationId !== operationId) return;
+    pendingCanvasSend.current = undefined;
+    setStagedItems((previous) => previous.filter((item) => !sent.items.includes(item)));
+    setCanvasDraft((current) => current === sent.draft ? "" : current);
+    setAnswerError("");
+  }
+
+  function cancelPendingSend(operationId: string) {
+    if (pendingCanvasSend.current?.operationId === operationId) pendingCanvasSend.current = undefined;
+  }
+
+  function updateQuestionDraft(question: CanvasQuestion, next: QuestionDraft) {
+    setQuestionDrafts((previous) => {
+      const key = questionDraftKey(question);
+      const entries = Object.entries(previous).filter(([existing]) => existing !== key);
+      entries.push([key, next]);
+      // 草稿只增不减会随长会话累积，仅保留最近的草稿。
+      return Object.fromEntries(entries.slice(-50));
+    });
+  }
+
+  function clearStaging() {
+    setQuestionDrafts({});
+    setStagedItems([]);
+    pendingCanvasSend.current = undefined;
+  }
+
+  return {
+    stagedItems, unavailableItems, pendingCanvasSend,
+    questionDraftFor, stagedActionFor, stagedQuestionAnswerFor,
+    stageCanvasAction, removeStagedItem, confirmCanvasSend, cancelPendingSend,
+    updateQuestionDraft, clearStaging,
+  };
+}
