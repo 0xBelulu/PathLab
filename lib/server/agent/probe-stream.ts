@@ -16,6 +16,11 @@ function leaseLost(error: unknown) {
   return error instanceof ApiError && error.code === "operation_interrupted";
 }
 
+function describeSaveError(error: unknown) {
+  const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  return `保存进度失败（${detail}）`;
+}
+
 export function createProbeStream({
   store, conversation, run, settings, started, archive, recording, runId, order,
   stop, signal, requestSignal, streamDetails, live, waitUntil, baseD1Queries = 0, rayId,
@@ -67,7 +72,8 @@ export function createProbeStream({
       const work = async () => {
         const startedAt = performance.now();
         const previousElapsedMs = run.elapsedMs ?? 0;
-        const elapsed = () => previousElapsedMs + Math.round(performance.now() - startedAt);
+        const sliceElapsedMs = () => Math.round(performance.now() - startedAt);
+        const elapsed = () => previousElapsedMs + sliceElapsedMs();
         const totalD1Queries = () => baseD1Queries + store.queries + modelD1Queries;
         const write = (chunk: Uint8Array) => {
           if (closed || requestSignal.aborted) return;
@@ -84,6 +90,8 @@ export function createProbeStream({
         };
         const send = (event: ProbeEvent) => write(capture(event));
         let saves = Promise.resolve();
+        let saveErrored = false;
+        let saveErrorDetail: string | undefined;
         const pending: ProbeEvent[] = [];
         const flush = () => {
           const saved = saves.then(async () => {
@@ -93,6 +101,8 @@ export function createProbeStream({
               await store.save(conversation, false);
             } catch (error) {
               if (leaseLost(error)) throw error;
+              saveErrored = true;
+              saveErrorDetail ??= describeSaveError(error);
               console.error("probe state save failed", { runId }, error);
               throw new ApiError(503, "save_failed", "保存进度时遇到问题，请同步后继续本轮。");
             }
@@ -174,18 +184,27 @@ export function createProbeStream({
           try {
             await store.save(conversation, true);
           } catch (error) {
-            if (leaseLost(error)) throw error;
+            if (leaseLost(error) || saveErrored) throw error;
             await store.save(conversation, true);
           }
           for (const event of pending) send(event);
         } catch (error) {
-          if (!leaseLost(error)) console.error("probe terminal save failed", { runId }, error);
-          terminal = leaseLost(error)
-            ? { type: "run.stopped", elapsedMs: elapsed() }
-            : { type: "run.error", error: { code: "save_failed", message: "保存进度时遇到问题，请同步后继续本轮。" } };
+          if (leaseLost(error)) {
+            terminal = { type: "run.stopped", elapsedMs: elapsed() };
+          } else {
+            saveErrorDetail ??= describeSaveError(error);
+            console.error("probe terminal save failed", { runId }, error);
+            await store.interrupt?.(conversation.id, runId).catch(() => {});
+            terminal = { type: "run.error", error: { code: "save_failed", message: "保存进度时遇到问题，请同步后继续本轮。" }, elapsedMs: elapsed() };
+          }
+          archive.events[archive.events.length - 1] = terminal;
         }
         try {
-          if (terminal.type === "run.error") console.warn("probe run failed", { runId, code: terminal.error.code, elapsedMs: elapsed() });
+          const failureElapsedMs = sliceElapsedMs();
+          const sinceLastMs = lastSentAt === undefined ? undefined : performance.now() - lastSentAt;
+          if (terminal.type === "run.error") {
+            console.warn("probe run failed", { runId, code: terminal.error.code, elapsedMs: failureElapsedMs, turnElapsedMs: elapsed() });
+          }
           const chunk = capture(terminal);
           const tape = recording.finish();
           if (tape) await store.saveReplay(conversation.id, runId, order, tape).catch(() => {});
@@ -195,12 +214,12 @@ export function createProbeStream({
             await recordDiagnostic({
               source: "server",
               code: terminal.error.code,
-              message: terminal.error.message,
+              message: terminal.error.code === "save_failed" ? (saveErrorDetail ?? terminal.error.message) : terminal.error.message,
               owner: conversation.session,
               conversationId: conversation.id,
               runId,
-              elapsedMs: elapsed(),
-              sinceLastMs: lastSentAt === undefined ? undefined : performance.now() - lastSentAt,
+              elapsedMs: failureElapsedMs,
+              sinceLastMs,
               d1Queries: totalD1Queries(),
               rayId,
             });

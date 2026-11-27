@@ -103,7 +103,7 @@ export function POST(request: Request, waitUntil?: (task: Promise<void>) => void
       await store.save(conversation, false);
     } catch (error) {
       live.delete(runId);
-      await store.stop(conversation.id, runId).catch(() => {});
+      await store.interrupt(conversation.id, runId).catch(() => {});
       throw error;
     }
     const order = conversation.revision;

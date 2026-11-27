@@ -102,6 +102,43 @@ test("probe validates resumes before charging their separate rate bucket and cla
   assert.deepEqual(claims, [["op-1", "op-1", true], ["saved", "op-2", false]]);
 });
 
+test("probe releases the claimed lease via interrupt when its initial save fails", async ({ mock }) => {
+  mock.method(console, "error", () => {});
+  const saved = conversations.createConversation("acct", "saved", "原始提问");
+  saved.history.push({ message: "原始提问", events: [{ type: "run.handoff", runId: "previous", elapsedMs: 20 }] });
+  saved.run = { modelId: "fixture", resumeModel: { model: "fixture", endpoint: "https://model.example/", profileId: "generic" } };
+  const interrupted = [];
+  const stopped = [];
+  class Store {
+    async load() { return structuredClone(saved); }
+    async claim() { return "next-run"; }
+    async save() { throw new Error("D1 write failed"); }
+    async interrupt(id, runId) { interrupted.push([id, runId]); return true; }
+    async stop(id, runId) { stopped.push([id, runId]); return true; }
+  }
+  const probe = loadRoute("../lib/server/routes/probe.ts", {
+    "@/lib/server/agent/conversations": conversations,
+    "@/lib/server/agent/experiences": { canvasCheckpoint: () => "画布" },
+    "@/lib/server/agent/conversation-history": { conversationHistory: () => [] },
+    "../agent/conversation-store": { ConversationStore: Store },
+    "../agent/probe-stream": { createProbeStream: () => new ReadableStream() },
+    "../agent/probe-recording": { recordProbe: () => ({}) },
+    "../environment": { serverEnvironment: () => ({ DB: {} }) },
+    "../daily-budget": {},
+    "@/lib/server/agent/canvas-interactions": {},
+    "@/lib/server/http": http,
+    "@/lib/server/rate-limit": { limit: () => {} },
+    "@/lib/server/session": { requireSession: async () => "acct" },
+    "@/lib/server/llm": { llmSettings: () => ({ id: "fixture", ...saved.run.resumeModel, endpoint: new URL(saved.run.resumeModel.endpoint) }) },
+    "@/lib/server/llm-profiles": { selectedReasoning: () => undefined },
+    "@/lib/model-usage": { isDeepSeekFlash: () => false },
+  });
+  const response = await probe.POST(jsonRequest({ conversationId: saved.id, resume: { runId: "previous" }, operationId: "op-fail" }));
+  assert.equal(response.status, 500);
+  assert.deepEqual(interrupted, [[saved.id, "next-run"]]);
+  assert.deepEqual(stopped, []);
+});
+
 // --- session route ---------------------------------------------------------
 
 function sessionRoute({ currentSession = async () => undefined, createSession, header = () => "cleared" } = {}) {

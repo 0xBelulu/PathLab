@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { createAgentTestEnv } from "./helpers/agent-test-env.mjs";
 
@@ -344,4 +345,162 @@ test("debug first-send script stays source-bound and ends cleanly", () => {
   assert.ok(paths.length > 0);
   assert.ok(paths.every((path) => path.people.every(({ sourceRef }) => sourceRefs.has(sourceRef))),
     "every draft person must come from an earlier search result");
+});
+
+test("save failures release the lease via interrupt and record accurate slice diagnostics", async ({ mock }) => {
+  mock.method(console, "error", () => {});
+  mock.method(console, "warn", () => {});
+  const runId = "slice-save-fail";
+  const conversation = createConversation("owner", "chat", "测试保存失败");
+  const started = { type: "run.start", conversationId: conversation.id, runId };
+  const archive = { message: "测试保存失败", events: [started] };
+  conversation.history.push(archive);
+  conversation.busy = true;
+  const run = {
+    modelId: "working",
+    modelCalls: 1,
+    elapsedMs: 25_000,
+    canvasRevision: conversation.experiences.revision,
+    canvasTitle: conversation.title,
+    resumeModel: {},
+    messages: [
+      { role: "user", content: archive.message },
+      { role: "assistant", content: null, tool_calls: [
+        { id: "c1", type: "function", function: { name: "read_experiences", arguments: "{}" } },
+      ] },
+    ],
+    toolBatch: { modelId: "m1", results: [] },
+  };
+  conversation.run = run;
+
+  const diagnosticRows = [];
+  const mockDb = {
+    prepare(sql) {
+      return {
+        bind(...params) {
+          return {
+            async run() {
+              if (sql.includes("INSERT INTO probe_diagnostics")) diagnosticRows.push(params);
+              return { results: [], meta: { changes: 1 } };
+            },
+          };
+        },
+      };
+    },
+  };
+
+  let saveCalls = 0;
+  const interrupted = [];
+  const store = {
+    queries: 0,
+    lastVerifiedAt: Date.now(),
+    serializeEvent: JSON.stringify,
+    async save() {
+      this.queries += 1;
+      saveCalls += 1;
+      if (saveCalls === 1) return;
+      // 模拟 tool.start 下发后短暂静默，再在 tool.finish 落库时失败。
+      if (saveCalls === 2) await new Promise((resolve) => setTimeout(resolve, 25));
+      throw new Error("D1_ERROR: no such column: atlas_turn: SQLITE_ERROR");
+    },
+    async interrupt(id, activeRunId) {
+      this.queries += 1;
+      interrupted.push([id, activeRunId]);
+      return true;
+    },
+    async saveReplay() {
+      this.queries += 1;
+    },
+  };
+
+  const recording = recordProbe({ runId, startedAt: Date.now(), turnIndex: 0, message: archive.message }, {}, "op");
+  const stop = new AbortController();
+  const events = await environment.run({ ...settings, DB: mockDb }, async () => {
+    const stream = createProbeStream({
+      store, conversation, run, settings: llmSettings("working"), started, archive,
+      recording, runId, order: 1, stop, signal: stop.signal, requestSignal: new AbortController().signal,
+      live: new Map(), baseD1Queries: 2, rayId: "ray-save-fail",
+    });
+    return (await new Response(stream).text()).trim().split("\n").map(JSON.parse);
+  });
+
+  // tool.start (1) -> tool.finish 失败 (2) -> 终态保存不再第 3 次重放同一保存失败 (3)
+  assert.equal(saveCalls, 3);
+  assert.deepEqual(interrupted, [[conversation.id, runId]]);
+  const terminal = events.at(-1);
+  assert.equal(terminal.type, "run.error");
+  assert.equal(terminal.error.code, "save_failed");
+  assert.equal(terminal.error.message, "保存进度时遇到问题，请同步后继续本轮。");
+  assert.ok(terminal.elapsedMs >= 25_000, "wire terminal event keeps cumulative turn elapsedMs");
+  assert.deepEqual(archive.events.at(-1), terminal);
+
+  assert.equal(diagnosticRows.length, 1);
+  const [, , source, code, message, owner, convId, diagRunId, , elapsedMs, sinceLastMs, d1Queries, rayId] = diagnosticRows[0];
+  assert.equal(source, "server");
+  assert.equal(code, "save_failed");
+  assert.match(message, /no such column: atlas_turn/);
+  assert.equal(owner, "owner");
+  assert.equal(convId, conversation.id);
+  assert.equal(diagRunId, runId);
+  assert.ok(elapsedMs < 5_000, "diagnostic elapsedMs reports current slice duration rather than previous handoffs");
+  assert.ok(sinceLastMs >= 15, "sinceLastMs captures silence before writing the terminal error chunk");
+  assert.equal(d1Queries, 2 + store.queries);
+  assert.equal(rayId, "ray-save-fail");
+});
+
+test("ConversationStore.interrupt releases the lease as run_interrupted instead of user stop", async () => {
+  const loader = transpiledRequire(import.meta.url);
+  let ConversationStore;
+  try {
+    ({ ConversationStore } = loader.require("../lib/server/agent/conversation-store.ts"));
+  } finally {
+    loader.restore();
+  }
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec(`
+    CREATE TABLE accounts (id TEXT PRIMARY KEY, history_version INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE conversations (
+      id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, updated_at INTEGER NOT NULL,
+      revision INTEGER NOT NULL DEFAULT 0, waiting INTEGER NOT NULL DEFAULT 0, active_run TEXT,
+      lease_until INTEGER, commit_id TEXT, atlas_slot INTEGER, atlas_turn INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE conversation_parts (
+      conversation_id TEXT NOT NULL, section TEXT NOT NULL, ordinal INTEGER NOT NULL, chunk INTEGER NOT NULL, body TEXT NOT NULL,
+      PRIMARY KEY (conversation_id, section, ordinal, chunk)
+    );
+    CREATE TABLE operations (owner TEXT NOT NULL, id TEXT NOT NULL, conversation_id TEXT NOT NULL, submitted_at INTEGER, PRIMARY KEY (owner, id));
+    INSERT INTO accounts (id) VALUES ('acct');
+  `);
+  const db = {
+    prepare(sql) {
+      const stmt = sqlite.prepare(sql);
+      const wrap = (params) => ({
+        execSync() {
+          if (stmt.columns().length) return { results: stmt.all(...params), meta: { changes: 0 } };
+          return { results: [], meta: { changes: Number(stmt.run(...params).changes) } };
+        },
+        async run() { return this.execSync(); },
+        async first() { return stmt.get(...params) ?? null; },
+        async all() { return { results: stmt.all(...params), meta: { changes: 0 } }; },
+      });
+      return { bind: (...params) => wrap(params), ...wrap([]) };
+    },
+    async batch(statements) {
+      return statements.map((statement) => statement.execSync());
+    },
+  };
+
+  const store = new ConversationStore(db, "acct");
+  const conversation = createConversation("acct", "conv-1", "提问");
+  const runId = await store.claim(conversation, "op-1", true);
+  conversation.run = { modelId: "working", modelCalls: 0, resumeModel: { model: "fixture", endpoint: "https://model.example/", profileId: "generic" }, messages: [{ role: "user", content: "提问" }] };
+  conversation.history.push({ message: "提问", events: [{ type: "run.start", conversationId: conversation.id, runId }] });
+  await store.save(conversation, false);
+
+  assert.equal(await store.interrupt(conversation.id, runId), true);
+  assert.equal((await store.status(conversation.id)).status, "ready");
+  const detail = await store.detail(conversation.id);
+  assert.equal(detail.status, "ready");
+  assert.equal(detail.resumableRunId, runId);
+  assert.equal(detail.turns[0].events.at(-1).error.code, "run_interrupted");
 });

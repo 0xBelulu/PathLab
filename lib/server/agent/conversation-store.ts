@@ -326,18 +326,27 @@ export class ConversationStore {
     if (!result.meta.changes) throw new ApiError(409, "conversation_busy", "这条探索刚有更新，请刷新后重试。");
   }
 
-  async stop(id: unknown, runId: string, recordStop = false) {
-    if (typeof id !== "string") throw new ApiError(404, "conversation_missing", "找不到这条探索记录。");
+  private async releaseLease(id: string, runId: string, leaseUntil: 0 | 1, recordStop = false) {
     const now = Date.now();
     const [result] = await this.db.batch([
-      this.db.prepare(`UPDATE conversations SET lease_until = 0, revision = revision + 1, updated_at = ?
+      this.db.prepare(`UPDATE conversations SET lease_until = ?, revision = revision + 1, updated_at = ?
         WHERE owner = ? AND id = ? AND active_run = ? AND lease_until > ?`)
-        .bind(now, this.owner, id, runId, now),
+        .bind(leaseUntil, now, this.owner, id, runId, now),
       this.db.prepare("UPDATE accounts SET history_version = history_version + 1 WHERE id = ? AND changes() > 0").bind(this.owner),
       ...(recordStop ? [this.db.prepare(`INSERT INTO conversation_parts (conversation_id, section, ordinal, chunk, body)
         SELECT ?, ?, 0, 0, ? WHERE changes() > 0`).bind(id, "replay-stop-" + runId, String(now))] : []),
     ]);
     return Boolean(result.meta.changes);
+  }
+
+  async stop(id: unknown, runId: string, recordStop = false) {
+    if (typeof id !== "string") throw new ApiError(404, "conversation_missing", "找不到这条探索记录。");
+    return this.releaseLease(id, runId, 0, recordStop);
+  }
+
+  async interrupt(id: string, runId: string) {
+    this.queries += 1;
+    return this.releaseLease(id, runId, 1);
   }
 
   async stopHandoff(conversation: Conversation, runId: string) {

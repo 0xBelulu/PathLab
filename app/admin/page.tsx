@@ -322,7 +322,7 @@ function DiagnosticsPanel({ onSessionError }: PanelProps) {
               <td><strong>{item.code}</strong>{item.message && <small>{item.message}</small>}</td>
               <td>{item.elapsedMs !== null ? `${(item.elapsedMs / 1000).toFixed(1)}s` : "—"}{item.sinceLastMs !== null && <small>静默 {(item.sinceLastMs / 1000).toFixed(1)}s</small>}</td>
               <td>{item.d1Queries !== null ? `${item.d1Queries} D1` : "—"}{item.httpStatus !== null && <small>HTTP {item.httpStatus}</small>}</td>
-              <td>{item.runId ? <small>run {item.runId.slice(0, 8)}</small> : "—"}{item.rayId && <small>ray {item.rayId}</small>}</td>
+              <td>{item.conversationId && <small>chat {item.conversationId.slice(0, 8)}</small>}{item.runId && <small>run {item.runId.slice(0, 8)}</small>}{item.rayId && <small>ray {item.rayId}</small>}{!item.conversationId && !item.runId && !item.rayId && "—"}</td>
             </tr>)}
           </tbody>
         </table>
