@@ -1,10 +1,10 @@
 import type { SessionView } from "@/lib/account";
 import type { ConversationDetail, ConversationSummary } from "@/lib/probe-events";
 import type { ProbeReplay } from "@/lib/probe-replay";
-import { notebookSourceKey, type NotebookChange, type NotebookSnapshot } from "@/lib/notebook";
+import { defaultNotebook, notebookSourceKey, type NotebookChange, type NotebookEntry, type NotebookSnapshot } from "@/lib/notebook";
 
 export type LocalNotebook = NotebookSnapshot & { pending: NotebookChange[] };
-export const emptyNotebook: LocalNotebook = { version: -1, entries: [], pending: [] };
+export const emptyNotebook: LocalNotebook = { version: -1, books: [defaultNotebook], entries: [], pending: [] };
 
 export type HistoryManifest = { version: number; conversations: ConversationSummary[] };
 type CachedManifest = HistoryManifest & { removed?: string[]; pendingDeletes?: string[] };
@@ -94,20 +94,39 @@ export function localConversation(account: string, id: string) {
   return read<ConversationDetail>("details", [account, id]);
 }
 
-export function notebookEntries({ entries, pending }: LocalNotebook) {
-  const byId = new Map(entries.map((entry) => [entry.id, entry]));
-  for (const { id, entry } of pending) {
-    if (entry) byId.set(id, entry);
-    else byId.delete(id);
+export function notebookLibrary({ books, entries, pending }: LocalNotebook) {
+  const booksById = new Map(books.map((book) => [book.id, book]));
+  const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
+  for (const change of pending) {
+    if (change.action === "renameBook") {
+      const book = booksById.get(change.notebookId);
+      if (book) booksById.set(book.id, { ...book, title: change.title });
+    } else if (change.action === "deleteBook") {
+      booksById.delete(change.notebookId);
+    } else if (change.book) {
+      booksById.set(change.id, change.book);
+    } else if (change.entry) {
+      entriesById.set(change.id, change.entry);
+    } else {
+      entriesById.delete(change.id);
+    }
   }
+  const entriesByBook = new Map<string, NotebookEntry[]>();
   const keys = new Set<string>();
-  return [...byId.values()].sort((left, right) => right.createdAt - left.createdAt || right.id.localeCompare(left.id))
-    .filter((entry) => {
-      const key = notebookSourceKey(entry);
-      if (keys.has(key)) return false;
-      keys.add(key);
-      return true;
-    });
+  const newestFirst = [...entriesById.values()].sort((left, right) => right.createdAt - left.createdAt || right.id.localeCompare(left.id));
+  for (const entry of newestFirst) {
+    const notebookId = entry.notebookId ?? defaultNotebook.id;
+    const key = `${notebookId}:${notebookSourceKey(entry)}`;
+    if (!booksById.has(notebookId) || keys.has(key)) continue;
+    keys.add(key);
+    const bookEntries = entriesByBook.get(notebookId);
+    if (bookEntries) bookEntries.push(entry);
+    else entriesByBook.set(notebookId, [entry]);
+  }
+  return {
+    books: [...booksById.values()].sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id)),
+    entriesByBook,
+  };
 }
 
 export async function changeLocalNotebook(account: string, change: (current: LocalNotebook) => LocalNotebook) {
@@ -115,7 +134,8 @@ export async function changeLocalNotebook(account: string, change: (current: Loc
   const done = completion(transaction);
   const store = transaction.objectStore("details");
   const key = [account, "notebook", "entries"];
-  const current = (await value(store.get(key)) as LocalNotebook | undefined) ?? emptyNotebook;
+  const saved = await value(store.get(key)) as LocalNotebook | undefined;
+  const current = saved ? saved.books ? saved : { ...saved, books: emptyNotebook.books } : emptyNotebook;
   const next = change(current);
   if (next !== current) store.put(next, key);
   await done;

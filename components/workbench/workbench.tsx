@@ -69,13 +69,14 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const [section, setSection] = useState<"start" | "map" | "canvas">("start");
   const [canvasView, setCanvasView] = useState<"overview" | "group" | "detail">("overview");
   const [notebookView, setNotebookView] = useState<"floating" | "full">();
-  const [pickingCards, setPickingCards] = useState(false);
+  const [pickingBookId, setPickingBookId] = useState<string>();
   const [notebookJump, setNotebookJump] = useState<NotebookEntry>();
   const [notebookNotice, setNotebookNotice] = useState<{ text: string; undo?: string }>();
   const notebookNav = useRef<HTMLButtonElement>(null);
   const notebookClose = useRef<HTMLButtonElement>(null);
   const notebookLanding = useRef<HTMLSpanElement>(null);
   const notebook = useNotebook(accountId, connected, Boolean(notebookView));
+  const pickingCards = Boolean(pickingBookId && pickingBookId === notebook.activeBook?.id);
   const fullNotebook = notebookView === "full";
   const floatingNotebook = notebookView === "floating" && section === "canvas";
   const notebookSourceMissing = useCallback(() => {
@@ -195,7 +196,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const busy = pending || opening;
   const canStage = inResearch && !readOnly && !debugMode && !busy && Boolean(chat.conversationId);
   const notebookEnabled = section === "canvas" && !readOnly && !debugMode && Boolean(liveChat.conversationId) && !isDebugConversation(liveChat.conversationId);
-  const canPickNotebook = notebookEnabled && !opening && Boolean(liveChat.experiences && (
+  const canPickNotebook = notebookEnabled && !notebook.loading && Boolean(notebook.activeBook) && !opening && Boolean(liveChat.experiences && (
     liveChat.experiences.groups.length || liveChat.experiences.thoughts?.length || liveChat.experiences.questions?.length ||
     liveChat.experiences.experiments?.length || liveChat.experiences.continuations?.length));
   const savedNotebookCards = useMemo(() => new Set(notebook.entries.filter(({ conversationId, kind }) =>
@@ -565,7 +566,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     setCanvasDraft("");
     setCanvasView("overview");
     setNotebookView(undefined);
-    setPickingCards(false);
+    setPickingBookId(undefined);
     setNotebookJump(undefined);
     setSection((current) => current === "map" ? current : "start");
     setLetterEntering(false);
@@ -633,34 +634,39 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   }
 
   function closeNotebook() {
-    setPickingCards(false);
+    setPickingBookId(undefined);
     setNotebookView(undefined);
     window.requestAnimationFrame(() => notebookNav.current?.focus());
   }
 
   function openNotebook(view: "floating" | "full") {
-    setPickingCards(false);
+    setPickingBookId(undefined);
     setNotebookView(view);
     window.requestAnimationFrame(() => notebookClose.current?.focus());
   }
 
   async function captureNotebook(target: NotebookTarget, kind: "card" | "quote", quote = "", origin?: DOMRect) {
     const conversationId = liveChat.conversationId;
-    if (!notebookEnabled || !conversationId || (kind === "card" && (!floatingNotebook || !pickingCards))) return;
+    if (!notebookEnabled || notebook.loading || !conversationId || (kind === "card" && (!floatingNotebook || !pickingCards))) return;
     if (quote.length > notebookQuoteLimit) {
       setNotebookNotice({ text: `一次可摘录 ${notebookQuoteLimit} 字，请缩短选区。` });
       return;
     }
     const content = target.startsWith("reply:") ? { title: "Agent 回复", text: "" } : notebookCardContent(liveExperiences, target);
     if (!content) return;
+    const destination = notebook.activeBook?.title;
+    if (!destination) {
+      openNotebook("floating");
+      return;
+    }
     const entry = await notebook.add({ conversationId, target, kind, exploration: explorationTitle.slice(0, 100),
       title: content.title.slice(0, 240), text: kind === "quote" ? quote : content.text.slice(0, notebookQuoteLimit) });
     if (!entry) {
-      setNotebookNotice({ text: "这条内容已在手记里。" });
+      setNotebookNotice({ text: `这条内容已在「${destination}」里。` });
       return;
     }
     if (origin) animateNotebookCard(origin, notebookLanding.current, entry.title);
-    setNotebookNotice({ text: kind === "quote" ? "已摘录到手记" : "卡片已存到手记", undo: entry.id });
+    setNotebookNotice({ text: `${kind === "quote" ? "已摘录到" : "卡片已收进"}「${destination}」`, undo: entry.id });
   }
 
   async function openNotebookSource(entry: NotebookEntry) {
@@ -669,7 +675,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     await sync.openConversation(entry.conversationId, "atlas", () => {
       opened = true;
       setNotebookView(undefined);
-      setPickingCards(false);
+      setPickingBookId(undefined);
       if (entry.target.startsWith("reply:")) {
         follow.current = false;
         setSidebarView("conversation");
@@ -681,7 +687,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   }
 
   const notebookPanel = {
-    entries: notebook.entries, loading: notebook.loading, pending: notebook.pendingCount, error: notebook.error,
+    books: notebook.books, activeBook: notebook.activeBook, entries: notebook.entries, entriesByBook: notebook.entriesByBook,
+    loading: notebook.loading, pending: notebook.pendingCount, error: notebook.error,
+    onSelectBook: notebook.selectBook, onCreateBook: notebook.createBook, onRenameBook: notebook.renameBook, onDeleteBook: notebook.deleteBook,
     closeRef: notebookClose, onClose: closeNotebook, onOpen: (entry: NotebookEntry) => { void openNotebookSource(entry); },
     onRemove: (id: string) => { void notebook.remove(id); }, onSync: connected ? () => { void notebook.refresh(); } : undefined,
   };
@@ -693,7 +701,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     <div className={inResearch ? "workbench canvas-workbench experience-workbench" : "workbench"} onKeyDown={(event) => {
       if (event.key !== "Escape") return;
       if (historyOpen) closeHistory();
-      else if (floatingNotebook && pickingCards) setPickingCards(false);
+      else if (floatingNotebook && pickingCards) setPickingBookId(undefined);
       else if (notebookView) closeNotebook();
       else if (atlasOpen) showStart();
       else if (sidebarOpen) collapseSidebar();
@@ -712,7 +720,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
             guideMap={Boolean(tutorialMapId && !pending && canvasStepPage === "map")}
             onSelect={(next) => {
               setNotebookView(undefined);
-              setPickingCards(false);
+              setPickingBookId(undefined);
               setNotebookJump(undefined);
               if (next === "start") showStart(); else showTutorialMap();
             }}
@@ -918,14 +926,14 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
           picking={pickingCards && canPickNotebook} canPick={canPickNotebook} landingRef={notebookLanding}
           onExpand={() => openNotebook("full")} onPick={() => {
             if (!pickingCards) window.getSelection()?.removeAllRanges();
-            setPickingCards(!pickingCards);
+            setPickingBookId(pickingCards ? undefined : notebook.activeBook?.id);
           }} />}
         {historyOpen && <HistoryPanel items={historyView} activeId={historyConversationId} loading={historyLoading} error={atlasError || historyError}
           disabled={opening} readOnly={!connected} notice={[deletionNotice || (!connected ? "当前显示本机历史。可删除本机记录，联网后同步删除。" : ""), localError || cacheError].filter(Boolean).join(" ")}
           closing={historyClosing} onClose={closeHistory} onClosed={finishHistoryClose} onOpen={(id) => { void sync.openConversation(id, "atlas"); }}
           onRename={renameConversation} onDelete={deleteConversation} />}
       </div>
-      {notebookEnabled && !fullNotebook && !pickingCards && <NotebookSelection key={liveChat.conversationId}
+      {notebookEnabled && !notebook.loading && !fullNotebook && !pickingCards && <NotebookSelection key={liveChat.conversationId}
         onSave={(target, text) => { void captureNotebook(target, "quote", text); }} />}
       {notebookNotice && <div className="notebook-notice">
         <span role="status">{notebookNotice.text}</span>

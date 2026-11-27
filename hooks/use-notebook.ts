@@ -2,8 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiRequestError } from "@/lib/client/client-api";
-import { changeLocalNotebook, emptyNotebook, notebookEntries, type LocalNotebook } from "@/lib/client/local-history";
-import { notebookSourceKey, type NotebookCapture, type NotebookChange, type NotebookEntry, type NotebookSnapshot } from "@/lib/notebook";
+import { changeLocalNotebook, emptyNotebook, notebookLibrary, type LocalNotebook } from "@/lib/client/local-history";
+import {
+  defaultNotebook, notebookSourceKey, notebookTitleLimit, type NotebookBook, type NotebookCapture, type NotebookChange,
+  type NotebookEntry, type NotebookSnapshot,
+} from "@/lib/notebook";
+
+const noEntries: NotebookEntry[] = [];
 
 export function useNotebook(accountId: string, connected: boolean, open: boolean) {
   const [state, setState] = useState(emptyNotebook);
@@ -14,7 +19,14 @@ export function useNotebook(accountId: string, connected: boolean, open: boolean
   const inFlight = useRef<Promise<void> | undefined>(undefined);
   const retry = useRef(false);
   const memoryOnly = useRef(false);
-  const entries = useMemo(() => notebookEntries(state), [state]);
+  const selectionKey = `pathlab:notebook-active:${accountId}`;
+  const [preferredBookId, setPreferredBookId] = useState(() => {
+    try { return localStorage.getItem(selectionKey) ?? defaultNotebook.id; }
+    catch { return defaultNotebook.id; }
+  });
+  const { books, entriesByBook } = useMemo(() => notebookLibrary(state), [state]);
+  const activeBook = books.find(({ id }) => id === preferredBookId) ?? books[0];
+  const entries = (activeBook && entriesByBook.get(activeBook.id)) ?? noEntries;
 
   const commit = useCallback((change: (local: LocalNotebook) => LocalNotebook) => {
     const task = localWrites.current.then(async () => {
@@ -50,7 +62,7 @@ export function useNotebook(accountId: string, connected: boolean, open: boolean
         retry.current = false;
         try {
           const local = await commit((cached) => cached);
-          setLoading(false);
+          if (!connected || local.version >= 0 || local.pending.length) setLoading(false);
           if (!connected) {
             setError(memoryOnly.current ? "本机存储暂不可用，保持页面打开以便联网同步。" : "");
             return;
@@ -59,7 +71,12 @@ export function useNotebook(accountId: string, connected: boolean, open: boolean
           let rejected = "";
           for (const change of local.pending) {
             try {
-              await api("/api/notebook", change.entry ?? { id: change.id }, change.entry ? "POST" : "DELETE", accountId);
+              if (change.action === "renameBook") {
+                await api("/api/notebook/books", { id: change.notebookId, title: change.title }, "PATCH", accountId);
+              } else if (change.action === "deleteBook") {
+                await api("/api/notebook/books", { id: change.notebookId }, "DELETE", accountId);
+              } else if (change.book) await api("/api/notebook/books", change.book, "POST", accountId);
+              else await api("/api/notebook", change.entry ?? { id: change.id }, change.entry ? "POST" : "DELETE", accountId);
             } catch (problem) {
               if (!(problem instanceof ApiRequestError) || ![400, 404, 413].includes(problem.status)) throw problem;
               rejected = problem.message;
@@ -68,12 +85,15 @@ export function useNotebook(accountId: string, connected: boolean, open: boolean
           }
           const snapshot = await api<NotebookSnapshot>("/api/notebook", undefined, "GET", accountId);
           await commit((cached) => ({
-            ...(snapshot.version >= cached.version ? snapshot : { version: cached.version, entries: cached.entries }),
+            ...(snapshot.version >= cached.version ? snapshot : cached),
             pending: cached.pending.filter((change) => {
               const sent = acknowledged.get(change.id);
-              return !sent || Boolean(sent.entry) !== Boolean(change.entry);
+              if (!sent || sent.action !== change.action) return true;
+              if (sent.action || change.action) return false;
+              return Boolean(sent.entry) !== Boolean(change.entry) || Boolean(sent.book) !== Boolean(change.book);
             }),
           }));
+          setLoading(false);
           setError(rejected);
         } catch {
           setLoading(false);
@@ -109,11 +129,44 @@ export function useNotebook(accountId: string, connected: boolean, open: boolean
     };
   }, [open, refresh]);
 
+  function selectBook(id: string) {
+    setPreferredBookId(id);
+    try { localStorage.setItem(selectionKey, id); } catch { /* 当前页面仍可切换手记。 */ }
+  }
+
+  async function createBook(name: string) {
+    const title = name.trim().slice(0, notebookTitleLimit);
+    if (!title) return;
+    const book: NotebookBook = { id: crypto.randomUUID(), title, createdAt: Date.now() };
+    await commit((cached) => ({ ...cached, pending: [...cached.pending, { id: book.id, book }] }));
+    selectBook(book.id);
+    void latestRefresh.current();
+  }
+
+  async function renameBook(notebookId: string, name: string) {
+    const title = name.trim().slice(0, notebookTitleLimit);
+    if (!title) return;
+    const change: NotebookChange = { id: crypto.randomUUID(), action: "renameBook", notebookId, title };
+    await commit((cached) => ({ ...cached, pending: [...cached.pending, change] }));
+    void latestRefresh.current();
+  }
+
+  async function deleteBook(notebookId: string) {
+    const change: NotebookChange = { id: crypto.randomUUID(), action: "deleteBook", notebookId };
+    await commit((cached) => ({ ...cached, pending: [...cached.pending, change] }));
+    void latestRefresh.current();
+  }
+
   async function add(capture: NotebookCapture) {
-    const entry: NotebookEntry = { ...capture, id: crypto.randomUUID(), createdAt: Date.now() };
+    if (!activeBook) return;
+    const entry: NotebookEntry = { ...capture, notebookId: activeBook.id, id: crypto.randomUUID(), createdAt: Date.now() };
     const key = notebookSourceKey(entry);
-    const next = await commit((cached) => notebookEntries(cached).some((item) => notebookSourceKey(item) === key)
-      ? cached : { ...cached, pending: [...cached.pending, { id: entry.id, entry }] });
+    const next = await commit((cached) => {
+      const library = notebookLibrary(cached);
+      if (!library.books.some(({ id }) => id === activeBook.id) ||
+          library.entriesByBook.get(activeBook.id)?.some((item) => notebookSourceKey(item) === key)) return cached;
+      return { ...cached, pending: [...cached.pending, { id: entry.id, entry }] };
+    });
     void latestRefresh.current();
     return next.pending.some(({ id }) => id === entry.id) ? entry : undefined;
   }
@@ -123,5 +176,8 @@ export function useNotebook(accountId: string, connected: boolean, open: boolean
     void latestRefresh.current();
   }
 
-  return { entries, loading, error, add, remove, refresh, pendingCount: state.pending.length };
+  return {
+    books, activeBook, entries, entriesByBook, loading, error, createBook, renameBook, deleteBook, selectBook, add, remove, refresh,
+    pendingCount: state.pending.length,
+  };
 }

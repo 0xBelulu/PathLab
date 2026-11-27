@@ -468,24 +468,46 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
     return response.json();
   };
   const person = collection.items[0];
+  const defaultBook = { id: "default", title: "随手记", createdAt: 0 };
+  const newBook = { id: randomUUID(), title: "搬家决策", createdAt: Date.now() };
+  const newBookPath = "/api/notebook/books";
   const notebookCard = { id: randomUUID(), conversationId: id, exploration: explorationTitle,
     target: `person:${person.id}`, kind: "card", title: person.title, text: person.summary, createdAt: Date.now() };
   const notebookQuote = { ...notebookCard, id: randomUUID(), kind: "quote", text: person.summary.slice(0, 8) };
+  const namedBookCard = { ...notebookCard, id: randomUUID(), notebookId: newBook.id };
   assert.equal((await request(origin, notebookPath)).status, 401);
+  assert.equal((await post(origin, newBookPath, newBook)).status, 401);
   assert.equal((await post(origin, notebookPath, notebookCard, otherCookie)).status, 404);
-  for (const entry of [notebookCard, notebookCard, { ...notebookCard, id: randomUUID() }, notebookQuote]) {
+  assert.equal((await post(origin, notebookPath, namedBookCard, cookie)).status, 404);
+  assert.deepEqual((await notebookList(cookie)).books, [defaultBook]);
+  assert.equal((await post(origin, newBookPath, newBook, cookie)).status, 200);
+  assert.equal((await post(origin, newBookPath, newBook, cookie)).status, 200);
+  assert.deepEqual((await notebookList(cookie)).books, [defaultBook, newBook]);
+  assert.deepEqual((await notebookList(otherCookie)).books, [defaultBook]);
+  const foreignBook = { ...newBook, id: randomUUID() };
+  assert.equal((await post(origin, newBookPath, foreignBook, otherCookie)).status, 200);
+  const renamedBook = { ...newBook, title: "搬家前要查的事" };
+  assert.equal((await request(origin, newBookPath, otherCookie, "PATCH", renamedBook)).status, 404);
+  assert.equal((await request(origin, newBookPath, cookie, "PATCH", renamedBook)).status, 200);
+  assert.equal((await request(origin, newBookPath, cookie, "PATCH", renamedBook)).status, 200);
+  assert.deepEqual((await notebookList(cookie)).books, [defaultBook, renamedBook]);
+  assert.equal((await post(origin, notebookPath, { ...namedBookCard, notebookId: foreignBook.id }, cookie)).status, 404);
+  for (const entry of [notebookCard, notebookCard, { ...notebookCard, id: randomUUID() }, notebookQuote, namedBookCard,
+    { ...namedBookCard, id: randomUUID() }]) {
     const saved = await post(origin, notebookPath, entry, cookie);
     assert.equal(saved.status, 200, await saved.clone().text());
   }
   const notebookBeforeUndo = await notebookList(cookie);
-  assert.deepEqual(notebookBeforeUndo.entries.map(({ id }) => id).sort(), [notebookCard.id, notebookQuote.id].sort());
+  assert.deepEqual(notebookBeforeUndo.entries.map(({ id }) => id).sort(), [notebookCard.id, notebookQuote.id, namedBookCard.id].sort());
   assert.deepEqual((await notebookList(otherCookie)).entries, []);
   assert.equal((await request(origin, notebookPath, otherCookie, "DELETE", { id: notebookCard.id })).status, 200);
   assert.equal((await request(origin, notebookPath, cookie, "DELETE", { id: notebookQuote.id })).status, 200);
   assert.equal((await post(origin, notebookPath, notebookQuote, cookie)).status, 200);
   const notebookAfterUndo = await notebookList(cookie);
   assert.ok(notebookAfterUndo.version > notebookBeforeUndo.version);
-  assert.deepEqual(notebookAfterUndo.entries, [notebookCard], "a retried capture stays undone");
+  assert.deepEqual(notebookAfterUndo.entries.filter(({ notebookId }) => notebookId === defaultBook.id),
+    [{ ...notebookCard, notebookId: defaultBook.id }], "a retried capture stays undone");
+  assert.deepEqual(notebookAfterUndo.entries.filter(({ notebookId }) => notebookId === newBook.id), [namedBookCard]);
   const previewPath = `/api/conversations?id=${id}&preview=1`;
   assert.equal((await request(origin, previewPath, otherCookie)).status, 404);
   const preview = (await (await request(origin, previewPath, cookie)).json()).conversation;
@@ -951,8 +973,25 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
     const cards = (await (await request(origin, `/api/conversations?id=${id}`, cookie)).json()).conversation;
     assert.deepEqual(cards.experiences, next, "cards and long source material survive a worker restart");
     assert.deepEqual(await notebookList(cookie), notebookAfterUndo, "the notebook survives a worker restart");
+    assert.equal((await request(origin, newBookPath, otherCookie, "DELETE", { id: newBook.id })).status, 200);
+    assert.deepEqual(await notebookList(cookie), notebookAfterUndo, "another account's delete cannot touch the book");
+    assert.equal((await request(origin, newBookPath, cookie, "DELETE", { id: newBook.id })).status, 200);
+    assert.equal((await request(origin, newBookPath, cookie, "DELETE", { id: newBook.id })).status, 200);
+    assert.equal((await post(origin, newBookPath, newBook, cookie)).status, 200);
+    assert.equal((await request(origin, newBookPath, cookie, "PATCH", renamedBook)).status, 404);
+    assert.equal((await post(origin, notebookPath, namedBookCard, cookie)).status, 404);
+    const afterBookDeletion = await notebookList(cookie);
+    assert.ok(afterBookDeletion.version > notebookAfterUndo.version);
+    assert.deepEqual(afterBookDeletion.books, [defaultBook]);
+    assert.deepEqual(afterBookDeletion.entries, [{ ...notebookCard, notebookId: defaultBook.id }]);
+    assert.equal((await request(origin, newBookPath, otherCookie, "PATCH", { id: defaultBook.id, title: "我的笔记" })).status, 200);
+    assert.equal((await request(origin, newBookPath, otherCookie, "DELETE", { id: defaultBook.id })).status, 200);
+    assert.equal((await request(origin, newBookPath, otherCookie, "DELETE", { id: foreignBook.id })).status, 200);
+    const emptyNotebook = await notebookList(otherCookie);
+    assert.deepEqual(emptyNotebook.books, []);
+    assert.deepEqual(emptyNotebook.entries, []);
     assert.equal((await request(origin, notebookPath, cookie, "DELETE", { id: notebookCard.id })).status, 200);
-    console.log("PASS  手记按账号隔离、重复收录去重、撤销后可安全重试，重启后仍可读取");
+    console.log("PASS  多本手记同步与隔离，改名和删除持久化，迟到重试不会恢复删除内容");
     assert.deepEqual(await getPublicShare(firstShare), originalShare, "snapshots survive a worker restart");
     const canvas = (await (await request(origin, "/api/conversations?id=" + canvasId, otherCookie)).json()).conversation;
     assert.deepEqual(canvas.experiences, editedCanvas, "a submitted canvas survives a worker restart");
