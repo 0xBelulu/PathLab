@@ -68,6 +68,109 @@ const {
   withFetchImpl
 } = createAgentTestEnv(import.meta.url);
 
+const { canvasScale, canvasToScreen, canvasViewAt, fitCanvas, readCanvasView, zoomCanvas } = require("../lib/client/canvas-viewport.ts");
+
+test("canvas zoom keeps the world point fixed under the cursor or a moving pinch center", () => {
+  const view = { x: 48, y: -64, scale: .5 };
+  const world = { x: 320, y: 240 };
+  const cursor = canvasToScreen(world, view);
+  assert.deepEqual(canvasToScreen(world, zoomCanvas(view, cursor, cursor, 1.5)), cursor);
+  const midpoint = { x: cursor.x + 72, y: cursor.y + 12 };
+  const capped = zoomCanvas(view, cursor, midpoint, 100);
+  assert.equal(capped.scale, 2);
+  assert.deepEqual(canvasToScreen(world, capped), midpoint);
+});
+
+test("zoom easing and retargeting use elapsed time at 60, 120 and 240 Hz", () => {
+  const initial = { x: 30, y: -10, scale: 1 };
+  const world = { x: 240, y: 110 };
+  const anchor = canvasToScreen(world, initial);
+  const duration = 145;
+  const inputs = [{ time: 0, pixels: -40 }, { time: 37, pixels: -20 }, { time: 83, pixels: -60 }];
+  const expected = Math.exp(120 * canvasScale.wheelRate);
+  const checkpoints = [50, 100, 150, 250];
+
+  function simulate(hz) {
+    let shown = initial;
+    let motion;
+    let lastInput = 0;
+    const frameLength = 1000 / hz;
+    let nextFrame = frameLength;
+    return checkpoints.map((time) => {
+      while (Math.min(nextFrame, inputs[lastInput]?.time ?? Infinity) <= time) {
+        if ((inputs[lastInput]?.time ?? Infinity) <= nextFrame) {
+          const { time: at, pixels } = inputs[lastInput++];
+          const from = motion ? canvasViewAt(motion, at) : shown;
+          const to = zoomCanvas(motion?.to ?? shown, anchor, anchor, Math.exp(-pixels * canvasScale.wheelRate));
+          motion = { from, to, start: at, duration };
+        } else {
+          shown = motion ? canvasViewAt(motion, nextFrame) : shown;
+          if (shown === motion?.to) motion = undefined;
+          nextFrame += frameLength;
+        }
+      }
+      return motion ? canvasViewAt(motion, time) : shown;
+    });
+  }
+
+  const baseline = simulate(60);
+  assert.deepEqual(simulate(120), baseline);
+  assert.deepEqual(simulate(240), baseline);
+  assert.ok(baseline[1].scale > 1 && baseline[1].scale < expected, "the zoom has intermediate frames");
+  assert.ok(Math.abs(baseline.at(-1).scale - expected) < 1e-12, "split wheel input accumulates the full zoom");
+  for (const view of baseline) {
+    const actual = canvasToScreen(world, view);
+    assert.ok(Math.hypot(actual.x - anchor.x, actual.y - anchor.y) < 1e-9);
+  }
+});
+
+test("saved canvas views below the zoom floor restore around the same center", () => {
+  assert.deepEqual(readCanvasView('{"x":96,"y":-48}'), { x: 96, y: -48, scale: 1 });
+  assert.deepEqual(readCanvasView('{"x":0,"y":0,"scale":-1}'), { x: 0, y: 0, scale: 1 });
+  const oldView = { x: -36, y: 20, scale: .18 };
+  const worldCenter = { x: 730, y: 504 };
+  const center = canvasToScreen(worldCenter, oldView);
+  const view = readCanvasView(JSON.stringify(oldView), center);
+  assert.equal(view.scale, .5);
+  assert.deepEqual(readCanvasView(JSON.stringify(view)), view);
+  const restoredCenter = canvasToScreen(worldCenter, view);
+  assert.ok(Math.hypot(restoredCenter.x - center.x, restoredCenter.y - center.y) < 1e-9);
+  assert.equal(zoomCanvas(view, center, center, .01), view);
+  assert.equal(zoomCanvas(view, center, center, canvasScale.step).scale, .5 * canvasScale.step);
+});
+
+test("fit all crops at the zoom floor and reveals a card if the center is empty", () => {
+  const first = { left: 24, top: 70, right: 244, bottom: 180 };
+  const nearby = { left: 340, top: 120, right: 550, bottom: 400 };
+  const distant = { left: 12000, top: 420, right: 12200, bottom: 610 };
+  const area = { width: 500, height: 400 };
+  const fit = fitCanvas([first, nearby], area, 40);
+  assert.ok(fit.scale > .5 && fit.scale <= 1);
+  const topLeft = canvasToScreen({ x: first.left, y: first.top }, fit);
+  const bottomRight = canvasToScreen({ x: nearby.right, y: nearby.bottom }, fit);
+  assert.ok(topLeft.x >= 17 && topLeft.y >= 17 && bottomRight.x <= 483 && bottomRight.y <= 343);
+  const overview = fitCanvas([first, nearby, distant], area, 40);
+  assert.equal(overview.scale, .5);
+  assert.deepEqual(canvasToScreen({ x: 445, y: 260 }, overview), { x: 250, y: 180 });
+});
+
+test("the notebook view's baseline applies to defaults, bounds and fit without rescaling saved cameras", () => {
+  const center = { x: 350, y: 250 };
+  const baseScale = 1.45;
+  const initial = readCanvasView(null, center, baseScale);
+  assert.deepEqual(initial, { x: 0, y: 0, scale: baseScale });
+  const saved = { x: 42, y: -14, scale: 1.47 };
+  assert.deepEqual(readCanvasView(JSON.stringify(saved), center, baseScale), saved);
+  const largest = zoomCanvas(initial, center, center, 10, baseScale);
+  assert.equal(largest.scale, 2 * baseScale);
+  assert.deepEqual(readCanvasView(JSON.stringify(largest), center, baseScale), largest);
+  assert.equal(zoomCanvas(initial, center, center, .01, baseScale).scale, .5 * baseScale);
+  const card = { left: 24, top: 24, right: 254, bottom: 160 };
+  const area = { width: 700, height: 480 };
+  assert.equal(fitCanvas([card], area, 40, baseScale).scale, baseScale);
+  assert.equal(fitCanvas([card], area, 40).scale, 1);
+});
+
 test("offline questions do not say submitting, and busy or offline chats remain deletable", () => {
   const form = renderToStaticMarkup(React.createElement(QuestionsForm, { pending: { id: "q", questions: [
     { id: "one", type: "text", question: "已知条件" },

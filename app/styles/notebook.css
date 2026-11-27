@@ -191,7 +191,8 @@
   flex: 1;
   min-height: 0;
   overflow: clip;
-  background: var(--paper-fiber) 0 0 / 520px 520px, var(--paper-raised);
+  background: var(--paper-fiber) var(--canvas-x, 0px) var(--canvas-y, 0px)
+    / calc(520px * var(--canvas-scale, 1)) calc(520px * var(--canvas-scale, 1)), var(--paper-raised);
 }
 .notebook-paper:focus-visible { outline-offset: -2px; }
 .notebook-paper-blank {
@@ -205,7 +206,7 @@
   background-image: radial-gradient(circle, #86796042 .8px, transparent 1px);
 }
 .notebook-paper[data-panning] .notebook-paper-blank { cursor: grabbing; }
-.notebook-world { position: absolute; inset: 0; transform-origin: 0 0; pointer-events: none; }
+.notebook-world { position: absolute; inset: 0; pointer-events: none; }
 .notebook-piece {
   position: absolute;
   width: var(--notebook-piece-width);
@@ -215,7 +216,7 @@
   pointer-events: auto;
 }
 .notebook-piece svg { pointer-events: none; }
-.notebook-piece[data-kind="quote"] { width: max-content; }
+.notebook-piece[data-kind="quote"] { width: max-content; touch-action: none; }
 .notebook-piece:is([data-selected], :focus-visible) { outline: 1px solid var(--sage); outline-offset: 4px; }
 .notebook-piece[data-movable] { cursor: grab; touch-action: none; user-select: none; }
 .notebook-piece[data-moving] { cursor: grabbing; }
@@ -332,7 +333,7 @@
 .notebook-card[data-face="person"] .notebook-card-details { justify-content: center; }
 .notebook-card[data-face="person"] .notebook-card-details li { padding: 0 4px; border: 1px solid var(--notebook-card-edge); border-radius: 2px; }
 .notebook-card:is([data-face="question"], [data-face="thought"]) .notebook-card-details li::before { content: "○"; margin-inline-end: 4px; }
-.notebook-piece-actions, .notebook-zoom {
+.notebook-piece-actions {
   position: absolute;
   z-index: 2;
   display: flex;
@@ -344,12 +345,12 @@
   background: var(--paper-raised);
   box-shadow: var(--shadow-sm);
 }
-.notebook-piece-actions .text-button, .notebook-zoom .text-button { gap: 4px; padding-inline: 6px; color: var(--sage); white-space: nowrap; }
-.notebook-piece-actions .icon-button, .notebook-zoom .icon-button { width: 29px; height: 30px; }
+.notebook-piece-actions .text-button { gap: 4px; padding-inline: 6px; color: var(--sage); white-space: nowrap; }
+.notebook-piece-actions .icon-button { width: 29px; height: 30px; }
 .notebook-piece-actions .notebook-quote-grip { color: var(--sage); cursor: grab; touch-action: none; }
 .notebook-quote-grip:active:not(:disabled) { cursor: grabbing; transform: none; }
 .notebook-piece-actions .notebook-remove:hover { color: var(--error); }
-.notebook-zoom { right: 12px; bottom: 10px; z-index: 1; }
+.notebook-zoom { position: absolute; right: 12px; bottom: 10px; z-index: 1; }
 .notebook-window .notebook-zoom { right: 29px; }
 .notebook-quote-dialog {
   width: min(34rem, calc(100vw - 28px));
@@ -441,7 +442,7 @@
     outline-offset: -1px;
   }
   .notebook-book-actions .icon-button { width: 36px; height: 40px; }
-  .notebook-piece-actions :is(.text-button, .icon-button), .notebook-zoom :is(.text-button, .icon-button) { min-height: 40px; }
+  .notebook-piece-actions :is(.text-button, .icon-button) { min-height: 40px; }
   .notebook-piece-actions .notebook-quote-grip { width: 40px; }
 }
 @media (max-width: 650px) {

@@ -1,7 +1,10 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { CanvasZoom } from "@/components/ui/canvas-zoom";
 import { Icon } from "@/components/ui/icons";
+import { useCanvasViewport } from "@/hooks/use-canvas-viewport";
+import { canvasArrows, canvasScale, canvasToScreen, type CanvasSize } from "@/lib/client/canvas-viewport";
 import { animateNotebookCard, type NotebookArrival } from "@/lib/client/notebook-source";
 import {
   compareNotebookEdits, notebookGrid, notebookPieceHeight, notebookPieceSize, snapNotebookPoint,
@@ -9,31 +12,14 @@ import {
 } from "@/lib/notebook";
 import { NotebookCard } from "./notebook-card";
 
-type Camera = NotebookPoint & { scale: number };
-type Size = { width: number; height: number };
 type Draft = { id: string; point: NotebookPoint };
-type Gesture = { pointerId: number; start: NotebookPoint; origin: Camera; moved: boolean;
-  piece?: { id: string; start: NotebookPoint }; draft?: Draft; cleanup: () => void };
-
-const initialCamera: Camera = { x: 0, y: 0, scale: 1 };
-const emptySize: Size = { width: 0, height: 0 };
-const arrows: Record<string, NotebookPoint> = {
-  ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 },
-};
+const emptySize: CanvasSize = { width: 0, height: 0 };
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
 
-function readCamera(key: string) {
-  try {
-    const value = JSON.parse(localStorage.getItem(key) ?? "null") as Camera | null;
-    if (value && Number.isFinite(value.x) && Number.isFinite(value.y) && value.scale > 0 && value.scale <= 2) return value;
-  } catch { /* 储存不可用时使用默认视野。 */ }
-  return initialCamera;
-}
-
-function readSize(node: HTMLElement): Size {
+function readSize(node: HTMLElement): CanvasSize {
   return { width: node.offsetWidth, height: node.offsetHeight };
 }
 
@@ -62,9 +48,10 @@ function NotebookTextDialog({ entry, onClose }: { entry: PlacedNotebookEntry; on
   </dialog>;
 }
 
-export function NotebookCollage({ entries, cameraKey, arranging, picking, arrival, onArrived, onMove, onOpen, onRemove }: {
+export function NotebookCollage({ entries, cameraKey, baseScale, arranging, picking, arrival, onArrived, onMove, onOpen, onRemove }: {
   entries: PlacedNotebookEntry[];
   cameraKey: string;
+  baseScale: number;
   arranging: boolean;
   picking: boolean;
   arrival?: NotebookArrival;
@@ -73,22 +60,17 @@ export function NotebookCollage({ entries, cameraKey, arranging, picking, arriva
   onOpen: (entry: PlacedNotebookEntry) => void;
   onRemove: (id: string) => void;
 }) {
-  const viewport = useRef<HTMLDivElement>(null);
   const actions = useRef<HTMLDivElement>(null);
   const pieces = useRef(new Map<string, HTMLElement>());
-  const camera = useRef(initialCamera);
-  const [view, setView] = useState(initialCamera);
-  const [bounds, setBounds] = useState(emptySize);
   const [selected, setSelected] = useState<string>();
   const [expanded, setExpanded] = useState<string>();
   const [selectedSize, setSelectedSize] = useState(emptySize);
   const [actionsSize, setActionsSize] = useState(emptySize);
   const [canRead, setCanRead] = useState(false);
-  const gesture = useRef<Gesture | undefined>(undefined);
   const preview = useRef<Draft | undefined>(undefined);
+  const pending = useRef<Draft | undefined>(undefined);
   const lastNarrowCapture = useRef<string | undefined>(undefined);
   const [draft, setDraft] = useState<Draft>();
-  const [panning, setPanning] = useState(false);
 
   const layout = useMemo(() => {
     const byLayer = [...entries].sort((a, b) => compareNotebookEdits(a.placement, b.placement) || a.createdAt - b.createdAt || a.id.localeCompare(b.id));
@@ -100,28 +82,37 @@ export function NotebookCollage({ entries, cameraKey, arranging, picking, arriva
   const current = picking ? undefined : entries.find(({ id }) => id === selected);
   const reading = expanded && entries.find(({ id }) => id === expanded);
 
-  function setCamera(next: Camera, remember = false) {
-    camera.current = next;
-    setView(next);
-    if (remember) {
-      try { localStorage.setItem(cameraKey, JSON.stringify(next)); } catch { /* 当前页面仍可平移和缩放。 */ }
-    }
-  }
-
-  useLayoutEffect(() => {
-    const node = viewport.current;
-    setCamera(readCamera(cameraKey));
-    if (!node) return;
-    const measure = () => setBounds(readSize(node));
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => {
-      observer.disconnect();
-      gesture.current?.cleanup();
-      gesture.current = undefined;
-    };
-  }, [cameraKey]);
+  const canvas = useCanvasViewport({
+    storageKey: cameraKey, baseScale, remember: !picking, zoomEnabled: !picking,
+    resolvePointer(target, pointerType) {
+      const grip = current?.kind === "quote" && target.closest(".notebook-quote-grip");
+      if (!grip && target.closest("button, dialog, [data-canvas-ui]")) return;
+      const piece = target.closest<HTMLElement>("[data-notebook-piece]");
+      const entry = grip ? current : piece && entries.find(({ id }) => id === piece.dataset.notebookPiece);
+      if (!entry) return { kind: "pan", tap: () => setSelected(undefined) };
+      if (!grip && !canDragBody(entry)) return pointerType === "touch" ? { kind: "pinch" } : undefined;
+      const before = preview.current?.id === entry.id ? preview.current.point : entry.placement;
+      let moving: Draft | undefined;
+      return {
+        kind: "item",
+        press() {
+          pieces.current.get(entry.id)?.focus({ preventScroll: true });
+          setSelected(entry.id);
+        },
+        move(delta) {
+          moving = { id: entry.id, point: snapNotebookPoint({ x: before.x + delta.x, y: before.y + delta.y }) };
+          setPreview(moving);
+        },
+        finish(cancelled) {
+          if (cancelled) setPreview(pending.current);
+          else if (moving) save(moving);
+        },
+      };
+    },
+  });
+  const { bounds, camera, view, interaction, isBusy, restore, setCamera, viewportProps } = canvas;
+  const viewport = viewportProps.ref;
+  const panning = interaction === "pan" || interaction === "pinch";
 
   useLayoutEffect(() => {
     if (!current) return;
@@ -156,16 +147,16 @@ export function NotebookCollage({ entries, cameraKey, arranging, picking, arriva
     const { x, y } = entry.placement;
     const size = readSize(node);
     const old = camera.current;
-    const scale = fitHeight ? Math.min(old.scale, Math.max(1, height - 16) / Math.max(1, size.height)) : old.scale;
-    const left = x * old.scale + old.x;
-    const top = y * old.scale + old.y;
+    const scale = fitHeight ? clamp((height - 16) / Math.max(1, size.height), canvasScale.min * baseScale, old.scale) : old.scale;
+    const { x: left, y: top } = canvasToScreen(entry.placement, old);
     if (scale === old.scale && left >= 8 && left + size.width * scale <= width - 8 &&
         top >= 8 && top + size.height * scale <= height - 8) return;
+    const centeredTop = (height - size.height * scale) / 2;
     setCamera({
       x: width / 2 - (x + size.width / 2) * scale,
-      y: height / 2 - (y + size.height / 2) * scale,
+      y: (fitHeight ? Math.max(8, centeredTop) : centeredTop) - y * scale,
       scale,
-    }, !fitHeight);
+    }, { save: !fitHeight });
   }
 
   useLayoutEffect(() => {
@@ -187,14 +178,14 @@ export function NotebookCollage({ entries, cameraKey, arranging, picking, arriva
   // 手机选卡时纸面暂时缩到窗口底部，完成后恢复浏览时的镜头。
   useLayoutEffect(() => {
     if (picking) return;
-    setCamera(readCamera(cameraKey));
+    restore();
     const id = lastNarrowCapture.current;
     if (!id) return;
     lastNarrowCapture.current = undefined;
     const entry = entries.find((piece) => piece.id === id);
     const piece = pieces.current.get(id);
     if (entry && piece) reveal(entry, piece);
-  }, [cameraKey, picking]);
+  }, [restore, picking]);
 
   function setPreview(next?: Draft) {
     preview.current = next;
@@ -202,100 +193,15 @@ export function NotebookCollage({ entries, cameraKey, arranging, picking, arriva
   }
 
   function save(next: Draft) {
+    pending.current = next;
     void onMove(next.id, next.point).finally(() => {
+      if (pending.current === next) pending.current = undefined;
       if (preview.current === next) setPreview();
     });
   }
 
   function canDragBody(entry: PlacedNotebookEntry) {
     return !picking && (entry.kind === "card" || arranging);
-  }
-
-  function start(event: ReactPointerEvent<HTMLDivElement>) {
-    if (!event.isPrimary || event.button !== 0 || gesture.current || !(event.target instanceof Element)) return;
-    const grip = current?.kind === "quote" && event.target.closest(".notebook-quote-grip");
-    if (!grip && event.target.closest("button, dialog, .notebook-piece-actions")) return;
-    const piece = event.target.closest<HTMLElement>("[data-notebook-piece]");
-    const entry = grip ? current : piece && entries.find(({ id }) => id === piece.dataset.notebookPiece);
-    if (entry && !grip && !canDragBody(entry)) return;
-    const target = event.currentTarget;
-    const { pointerId, clientX, clientY } = event;
-    const last = preview.current;
-    event.preventDefault();
-    gesture.current = {
-      pointerId, start: { x: clientX, y: clientY }, origin: camera.current, moved: false, cleanup,
-      ...(entry && { piece: { id: entry.id, start: last?.id === entry.id ? last.point : entry.placement } }),
-    };
-    if (entry) {
-      pieces.current.get(entry.id)?.focus({ preventScroll: true });
-      setSelected(entry.id);
-    }
-    // 拖出纸面时仍要接住松手，也不能依赖浏览器一直保留 pointer capture。
-    window.addEventListener("pointermove", move, true);
-    window.addEventListener("pointerup", drop, true);
-    window.addEventListener("pointercancel", cancel, true);
-    window.addEventListener("keydown", escape, true);
-    window.addEventListener("blur", cancel);
-    target.setPointerCapture(pointerId);
-
-    function drop(pointer: PointerEvent) {
-      if (pointer.pointerId === pointerId) finish(false);
-    }
-    function cancel(pointer: Event) {
-      if (!(pointer instanceof PointerEvent) || pointer.pointerId === pointerId) finish(true);
-    }
-    function escape(key: globalThis.KeyboardEvent) {
-      if (key.key !== "Escape") return;
-      key.preventDefault();
-      key.stopPropagation();
-      finish(true);
-    }
-    function cleanup() {
-      window.removeEventListener("pointermove", move, true);
-      window.removeEventListener("pointerup", drop, true);
-      window.removeEventListener("pointercancel", cancel, true);
-      window.removeEventListener("keydown", escape, true);
-      window.removeEventListener("blur", cancel);
-      if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId);
-    }
-  }
-
-  function move(event: PointerEvent) {
-    const active = gesture.current;
-    if (!active || active.pointerId !== event.pointerId) return;
-    if (event.pointerType === "mouse" && event.buttons === 0) {
-      finish(true);
-      return;
-    }
-    const dx = event.clientX - active.start.x;
-    const dy = event.clientY - active.start.y;
-    if (!active.moved && Math.hypot(dx, dy) < 4) return;
-    active.moved = true;
-    const { scale, x, y } = active.origin;
-    if (active.piece) {
-      const point = snapNotebookPoint({ x: active.piece.start.x + dx / scale, y: active.piece.start.y + dy / scale });
-      active.draft = { id: active.piece.id, point };
-      setPreview(active.draft);
-    } else {
-      setPanning(true);
-      setCamera({ scale, x: x + dx, y: y + dy });
-    }
-  }
-
-  function finish(cancelled: boolean) {
-    const active = gesture.current;
-    if (!active) return;
-    gesture.current = undefined;
-    active.cleanup();
-    if (active.draft) {
-      if (cancelled) setPreview();
-      else save(active.draft);
-    } else if (!active.piece) {
-      setPanning(false);
-      if (cancelled) setCamera(active.origin);
-      else if (active.moved) setCamera(camera.current, !picking);
-      else setSelected(undefined);
-    }
   }
 
   function select(entry: PlacedNotebookEntry, node: HTMLElement) {
@@ -305,14 +211,15 @@ export function NotebookCollage({ entries, cameraKey, arranging, picking, arriva
   }
 
   function keyboard(event: KeyboardEvent<HTMLElement>, entry?: PlacedNotebookEntry) {
-    const direction = arrows[event.key];
+    const direction = canvasArrows[event.key];
     if (event.key === "Escape" && current) {
       event.stopPropagation();
       setSelected(undefined);
       pieces.current.get(current.id)?.focus({ preventScroll: true });
       return;
     }
-    if (gesture.current) return;
+    if (isBusy()) return;
+    if (!entry && event.target === viewport.current && canvas.onZoomKey(event)) return;
     if (entry && (event.key === "Enter" || event.key === " ")) {
       event.preventDefault();
       setSelected(entry.id);
@@ -334,39 +241,23 @@ export function NotebookCollage({ entries, cameraKey, arranging, picking, arriva
         save(next);
       } else {
         const step = event.shiftKey ? 32 : 8;
-        const { scale, x, y } = camera.current;
-        setCamera({ scale, x: x - direction.x * step, y: y - direction.y * step }, true);
+        canvas.panBy({ x: -direction.x * step, y: -direction.y * step });
       }
     }
   }
 
-  function zoom(multiplier: number) {
-    if (gesture.current) return;
-    const { x, y, scale } = camera.current;
-    const next = clamp(scale * multiplier, Math.min(.1, scale), 2);
-    const center = { x: bounds.width / 2, y: bounds.height / 2 };
-    setCamera({ x: center.x - (center.x - x) * next / scale, y: center.y - (center.y - y) * next / scale, scale: next }, true);
-  }
-
   function fit() {
-    if (!entries.length || !bounds.width || !bounds.height || gesture.current) return;
-    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-    for (const entry of entries) {
+    if (!entries.length || isBusy()) return;
+    canvas.fit(entries.map((entry) => {
       const { x, y } = entry.placement;
       const node = pieces.current.get(entry.id);
-      left = Math.min(left, x);
-      top = Math.min(top, y);
-      right = Math.max(right, x + (node?.offsetWidth || notebookPieceSize.width));
-      bottom = Math.max(bottom, y + (node?.offsetHeight || notebookPieceHeight(entry)));
-    }
-    const width = right - left, height = bottom - top;
-    const scale = Math.min(1, Math.max(1, bounds.width - 36) / width, Math.max(1, bounds.height - 62) / height);
-    setCamera({ x: (bounds.width - width * scale) / 2 - left * scale,
-      y: (bounds.height - 22 - height * scale) / 2 - top * scale, scale }, true);
+      return { left: x, top: y, right: x + (node?.offsetWidth || notebookPieceSize.width),
+        bottom: y + (node?.offsetHeight || notebookPieceHeight(entry)) };
+    }), 40);
   }
 
   const positioned = current && (draft?.id === current.id ? draft.point : current.placement);
-  const screen = positioned && { x: positioned.x * view.scale + view.x, y: positioned.y * view.scale + view.y };
+  const screen = positioned && canvasToScreen(positioned, view);
   const showActions = screen && !draft && !panning && screen.x + selectedSize.width * view.scale > 0 &&
     screen.x < bounds.width && screen.y + selectedSize.height * view.scale > 0 && screen.y < bounds.height;
   const near = screen && screen.y + selectedSize.height * view.scale + 5;
@@ -378,13 +269,12 @@ export function NotebookCollage({ entries, cameraKey, arranging, picking, arriva
   const dotSpacing = cell * Math.max(1, Math.ceil(6 / cell));
   const dotOffset = notebookGrid.inset * view.scale - dotSpacing / 2;
 
-  return <div ref={viewport} className="notebook-paper" role="region" aria-label="手记纸面" tabIndex={picking ? -1 : 0}
+  return <div {...viewportProps} className="notebook-paper" role="region" aria-label="手记纸面" tabIndex={picking ? -1 : 0}
     data-arranging={arranging || undefined} data-panning={panning || undefined} data-placing={Boolean(draft) || undefined}
-    onPointerDown={start}
     onKeyDown={(event) => { if (event.target === event.currentTarget) keyboard(event); }}>
     <div className="notebook-paper-blank" aria-hidden="true" style={{ backgroundPosition: `${view.x + dotOffset}px ${view.y + dotOffset}px`,
       backgroundSize: `${dotSpacing}px ${dotSpacing}px` }} />
-    <div className="notebook-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}>
+    <div className="notebook-world canvas-viewport-world">
       {layout.pieces.map((entry) => {
         const moving = draft?.id === entry.id;
         const point = moving ? draft.point : entry.placement;
@@ -395,18 +285,18 @@ export function NotebookCollage({ entries, cameraKey, arranging, picking, arriva
             "--notebook-piece-width": `${notebookPieceSize.width}px`, "--notebook-piece-height": `${notebookPieceSize.height}px` } as CSSProperties}
           tabIndex={picking ? -1 : 0} aria-label={entry.kind === "card" ? entry.face?.name ?? entry.title : `摘录，${entry.text.slice(0, 32)}`}
           onClick={(event) => { if (!picking && !arranging) select(entry, event.currentTarget); }}
-          onFocus={(event) => { if (!gesture.current && event.currentTarget.matches(":focus-visible")) reveal(entry, event.currentTarget); }}
+          onFocus={(event) => { if (!isBusy() && event.currentTarget.matches(":focus-visible")) reveal(entry, event.currentTarget); }}
           onKeyDown={(event) => keyboard(event, entry)}>
           {entry.kind === "card" ? <NotebookCard entry={entry} /> : <blockquote className="notebook-quote">{entry.text}</blockquote>}
         </article>;
       })}
     </div>
-    {current && actionStyle && <div className="notebook-piece-actions" role="group" aria-label="手记条目操作" ref={actions} style={actionStyle}
+    {current && actionStyle && <div className="notebook-piece-actions" role="group" aria-label="手记条目操作" ref={actions} style={actionStyle} data-canvas-ui
       onKeyDown={(event) => keyboard(event)}>
       {current.kind === "quote" && <button type="button" className="icon-button notebook-quote-grip" aria-label="拖动摘录"
         title="拖动摘录，也可用方向键移动" onClick={() => pieces.current.get(current.id)?.focus({ preventScroll: true })}
         onKeyDown={(event) => {
-          if (!arrows[event.key]) return;
+          if (!canvasArrows[event.key]) return;
           event.stopPropagation();
           keyboard(event, current);
         }}><Icon name="grip" size={16} /></button>}
@@ -420,15 +310,8 @@ export function NotebookCollage({ entries, cameraKey, arranging, picking, arriva
         onRemove(current.id);
       }}><Icon name="trash" size={14} /></button>
     </div>}
-    {!picking && entries.length > 0 && <div className="notebook-zoom" role="group" aria-label="手记视野">
-      <button type="button" className="icon-button" aria-label="缩小手记纸面" title="缩小" disabled={view.scale <= .1} onClick={() => zoom(1 / 1.25)}>
-        <Icon name="minus" size={14} />
-      </button>
-      <button type="button" className="icon-button" aria-label="放大手记纸面" title="放大" disabled={view.scale >= 2} onClick={() => zoom(1.25)}>
-        <Icon name="plus" size={14} />
-      </button>
-      <button type="button" className="text-button" title="放全手记纸面" onClick={fit}><Icon name="fit" size={14} />放全</button>
-    </div>}
+    {!picking && <CanvasZoom className="notebook-zoom" label="手记纸面" scale={canvas.zoomLevel}
+      zoom={canvas.zoom} resetZoom={canvas.resetZoom} fit={fit} canFit={entries.length > 0} />}
     {reading && <NotebookTextDialog entry={reading} onClose={() => setExpanded(undefined)} />}
   </div>;
 }

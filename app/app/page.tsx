@@ -8,6 +8,7 @@ import "@/app/styles/history.css";
 import "@/app/styles/tutorial.css";
 import "@/app/styles/replay.css";
 import "@/app/styles/agent-status.css";
+import "@/app/styles/canvas-viewport.css";
 import "@/app/styles/atlas.css";
 import "@/app/styles/atlas-motion.css";
 import "@/app/styles/canvas.css";

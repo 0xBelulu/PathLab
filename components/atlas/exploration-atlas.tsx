@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSP
 import { newExplorationTitle } from "@/lib/experiences";
 import type { ConversationPreview, ConversationSummary } from "@/lib/probe-events";
 import { useAtlasCanvas } from "@/hooks/use-atlas-canvas";
+import { CanvasZoom } from "@/components/ui/canvas-zoom";
 import { AtlasPlaceDetail } from "@/components/atlas/atlas-place-detail";
 import { AtlasPreview, atlasPreviewConfirmId, placePosition, positions, useAtlasPreview } from "@/components/atlas/atlas-preview";
 import { Icon } from "@/components/ui/icons";
@@ -76,7 +77,7 @@ export function ExplorationAtlas({
   const previewLabels = useRef(new Map<number, HTMLButtonElement>());
   const renameField = useRef<HTMLTextAreaElement>(null);
   const placeLabels = useRef(new Map<string, HTMLButtonElement>());
-  const { offsetStyle, reveal: revealOnCanvas, resetView, viewportProps, forgetPlace } = useAtlasCanvas(accountId);
+  const { offsetStyle, reveal: revealOnCanvas, resetView, viewportProps, forgetPlace, fitPlaces, scale, zoom } = useAtlasCanvas(accountId);
   const places = items.filter((item): item is Place => item.atlas !== undefined)
     .sort((a, b) => a.atlas.slot - b.atlas.slot);
   // 地点按探索先后逐个落位，切到地图时按这个顺序入场。
@@ -286,13 +287,13 @@ export function ExplorationAtlas({
         </section>
         <section className="atlas-map" aria-label="已走过的地方" aria-busy={opening || loading}>
           <div className="atlas-canvas-tools">
-            <p id="atlas-canvas-help">拖动空白处平移，拖动卡片调整位置。<span className="visually-hidden">
-              聚焦画布后可用方向键平移。聚焦卡片后可按住 Shift 再用方向键移动卡片。
+            <p id="atlas-canvas-help">拖动空白处平移，滚轮或双指捏合缩放。<span className="visually-hidden">
+              聚焦画布后可用方向键平移，用加号和减号缩放。聚焦卡片后可按住 Shift 再用方向键移动卡片。
             </span></p>
-            <button className="toolbar-button atlas-reset-view" type="button" onClick={(event) => {
-              event.stopPropagation();
-              resetView();
-            }}><Icon name="compass" />回到起点</button>
+            <div className="atlas-view-actions">
+              <CanvasZoom label="探索地图" scale={scale} zoom={zoom} fit={fitPlaces} canFit={hasPlaces} />
+              <button className="toolbar-button atlas-reset-view" type="button" onClick={resetView}><Icon name="compass" />回到起点</button>
+            </div>
           </div>
           <div className="atlas-viewport" role="group" tabIndex={0} aria-label="探索画布" aria-describedby="atlas-canvas-help"
             {...viewportProps} onFocus={(event) => {
@@ -302,8 +303,8 @@ export function ExplorationAtlas({
               const label = card.querySelector<HTMLElement>(".atlas-place-label, .atlas-place-rename");
               if (label) revealOnCanvas(label, card.querySelector<HTMLElement>(".atlas-place-detail") ?? undefined);
             }}>
-            <div className="atlas-pan-surface" aria-hidden="true" />
-            <div className="atlas-world">
+            <div className="atlas-pan-surface" aria-hidden="true"><div className="atlas-terrain-detail" /></div>
+            <div className="atlas-world canvas-viewport-world">
               {regions.map((region, index) => {
                 const regionPreviews = previews.filter((item) => Math.floor(item.slot / positions.length) === index);
                 const regionLastSlot = regionPreviews.at(-1)?.slot ?? region.at(-1)?.atlas.slot ?? 0;

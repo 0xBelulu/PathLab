@@ -1,0 +1,33 @@
+.canvas-viewport-world {
+  transform: translate(var(--canvas-x, 0px), var(--canvas-y, 0px)) scale(var(--canvas-scale, 1));
+  transform-origin: top left;
+}
+.canvas-zoom {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--paper-raised);
+  box-shadow: var(--shadow-sm);
+}
+.canvas-zoom-level {
+  min-width: 4ch;
+  color: var(--ink-soft);
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+button.canvas-zoom-level {
+  min-height: 30px;
+  padding: 0 2px;
+  border-radius: var(--radius-xs);
+}
+button.canvas-zoom-level:hover { background: var(--sage-wash); color: var(--sage); }
+.canvas-zoom .icon-button { width: 29px; height: 30px; }
+.canvas-zoom .text-button { gap: 4px; padding-inline: 6px; color: var(--sage); white-space: nowrap; }
+@media (hover: none) {
+  .canvas-zoom :is(.text-button, .icon-button, button.canvas-zoom-level) { min-height: 40px; }
+  .canvas-zoom .icon-button { min-width: 36px; }
+}

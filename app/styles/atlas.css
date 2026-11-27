@@ -63,6 +63,7 @@
   color: var(--ink-soft);
   font-size: .79rem;
 }
+.atlas-view-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .atlas-canvas-tools .atlas-reset-view {
   min-height: 34px;
   padding-inline: 9px;
@@ -78,28 +79,45 @@
   box-shadow: var(--shadow-sm);
 }
 .atlas-pan-surface {
-  --pan-x: var(--atlas-pan-x, 0px);
-  --pan-y: var(--atlas-pan-y, 0px);
-  /* 色晕与等高线共用平铺坐标，每块图案在边缘淡出。 */
-  --terrain-sage-size: clamp(360px, 74cqw, 700px) clamp(330px, 51cqw, 500px);
-  --terrain-sage-position: calc(var(--pan-x) - 15cqw) calc(var(--pan-y) + 26cqw);
-  --terrain-mist-size: clamp(440px, 97cqw, 870px) clamp(350px, 60cqw, 570px);
-  --terrain-mist-position: calc(var(--pan-x) + 23cqw) calc(var(--pan-y) - 16cqw);
+  --pan-x: var(--canvas-x, 0px);
+  --pan-y: var(--canvas-y, 0px);
+  --zoom: var(--canvas-scale, 1);
+  /* 拉远时用更宽、更淡的色域概括地貌，逐渐隐去点阵、纸纹与细等高线。 */
+  --terrain-overview: clamp(0, calc((.86 - var(--zoom)) / .36), 1);
+  --terrain-detail: clamp(0, calc((var(--zoom) - .6) / .26), 1);
+  --terrain-color: calc(1 - .56 * var(--terrain-overview));
+  --terrain-zoom: max(var(--zoom), calc(.86 + .32 * var(--terrain-overview)));
+  --terrain-sage-size: calc(clamp(360px, 74cqw, 700px) * var(--terrain-zoom)) calc(clamp(330px, 51cqw, 500px) * var(--terrain-zoom));
+  --terrain-sage-position: calc(var(--pan-x) - 15cqw * var(--terrain-zoom)) calc(var(--pan-y) + 26cqw * var(--terrain-zoom));
+  --terrain-mist-size: calc(clamp(440px, 97cqw, 870px) * var(--terrain-zoom)) calc(clamp(350px, 60cqw, 570px) * var(--terrain-zoom));
+  --terrain-mist-position: calc(var(--pan-x) + 23cqw * var(--terrain-zoom)) calc(var(--pan-y) - 16cqw * var(--terrain-zoom));
   position: absolute;
   inset: 0;
   cursor: grab;
   touch-action: none;
   user-select: none;
   background:
-    radial-gradient(circle, rgb(110 98 77 / .12) .7px, transparent .85px) var(--pan-x) var(--pan-y) / 18px 18px,
-    var(--paper-fiber) var(--pan-x) var(--pan-y) / 480px 480px,
-    radial-gradient(ellipse closest-side, #e1e9e5, transparent) var(--terrain-mist-position) / var(--terrain-mist-size),
-    radial-gradient(ellipse closest-side, #e4e8d7, transparent) var(--terrain-sage-position) / var(--terrain-sage-size),
-    radial-gradient(ellipse closest-side, #eddcd3, transparent)
-      calc(var(--pan-x) + 8cqw) calc(var(--pan-y) + 11cqw) / 680px 490px,
+    radial-gradient(ellipse closest-side, rgb(225 233 229 / var(--terrain-color)), transparent)
+      var(--terrain-mist-position) / var(--terrain-mist-size),
+    radial-gradient(ellipse closest-side, rgb(228 232 215 / var(--terrain-color)), transparent)
+      var(--terrain-sage-position) / var(--terrain-sage-size),
+    radial-gradient(ellipse closest-side, rgb(237 220 211 / var(--terrain-color)), transparent)
+      calc(var(--pan-x) + 8cqw * var(--terrain-zoom)) calc(var(--pan-y) + 11cqw * var(--terrain-zoom))
+      / calc(680px * var(--terrain-zoom)) calc(490px * var(--terrain-zoom)),
     #f5efdf;
 }
-.atlas-pan-surface::before, .atlas-pan-surface::after {
+.atlas-terrain-detail {
+  --dot-spacing: calc(18px * var(--zoom));
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: var(--terrain-detail);
+  background:
+    radial-gradient(circle, rgb(110 98 77 / .12) .7px, transparent .85px) var(--pan-x) var(--pan-y)
+      / var(--dot-spacing) var(--dot-spacing),
+    var(--paper-fiber) var(--pan-x) var(--pan-y) / calc(480px * var(--zoom)) calc(480px * var(--zoom));
+}
+.atlas-terrain-detail::before, .atlas-terrain-detail::after {
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -108,21 +126,22 @@
   background-size: var(--terrain-size);
   mask: radial-gradient(ellipse closest-side, #000 12%, transparent) var(--terrain-position) / var(--terrain-size);
 }
-.atlas-pan-surface::before {
+.atlas-terrain-detail::before {
   --terrain-position: var(--terrain-sage-position);
   --terrain-size: var(--terrain-sage-size);
-  background-image: repeating-radial-gradient(ellipse, transparent 0 11px,
-    rgb(101 119 97 / .15) 12px 12.6px, transparent 13.6px 19px);
+  background-image: repeating-radial-gradient(ellipse, transparent 0 calc(11px * var(--zoom)),
+    rgb(101 119 97 / .15) calc(12px * var(--zoom)) calc(12.6px * var(--zoom)),
+    transparent calc(13.6px * var(--zoom)) calc(19px * var(--zoom)));
 }
-.atlas-pan-surface::after {
+.atlas-terrain-detail::after {
   --terrain-position: var(--terrain-mist-position);
   --terrain-size: var(--terrain-mist-size);
-  background-image: repeating-radial-gradient(ellipse, transparent 0 14px,
-    rgb(96 115 119 / .14) 15px 15.8px, transparent 16.8px 23px);
+  background-image: repeating-radial-gradient(ellipse, transparent 0 calc(14px * var(--zoom)),
+    rgb(96 115 119 / .14) calc(15px * var(--zoom)) calc(15.8px * var(--zoom)),
+    transparent calc(16.8px * var(--zoom)) calc(23px * var(--zoom)));
 }
 .atlas-world {
   position: relative;
-  translate: var(--atlas-pan-x, 0px) var(--atlas-pan-y, 0px);
   pointer-events: none;
 }
 .atlas-region { position: relative; height: calc(var(--atlas-region-height) - 2px); }

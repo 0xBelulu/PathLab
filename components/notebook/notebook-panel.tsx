@@ -85,7 +85,7 @@ export function NotebookPanel({ accountId, books, activeBook, entries, entriesBy
         {!error && pending > 0 && <p className="notebook-status" role="status">{pending} 条改动待同步</p>}
         {entries.length === 0 && <p className="notebook-empty" role="status">{loading ? "正在打开手记…" : activeBook
           ? "画布上的卡片、读到的一句话，都能收进手记。" : "还没有手记。新建一本，就可以开始收录。"}</p>}
-        {activeBook && <NotebookCollage key={activeBook.id} entries={entries} arranging={arranging} picking={picking}
+        {activeBook && <NotebookCollage key={activeBook.id} entries={entries} arranging={arranging} picking={picking} baseScale={compact ? 1 : 1.45}
           cameraKey={`pathlab:notebook-paper:${accountId}:${activeBook.id}:${compact ? "window" : "page"}`}
           arrival={arrival} onArrived={onArrived} onMove={(id, point) => onMove(activeBook.id, id, point)}
           onOpen={onOpen} onRemove={onRemove} />}

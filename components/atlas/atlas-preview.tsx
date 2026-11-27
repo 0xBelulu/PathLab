@@ -116,7 +116,7 @@ export function AtlasPreview({ item, canvasId, offsetStyle, offline, opening, on
       <span className="atlas-marker" aria-hidden="true"><i className="atlas-marker-ping" /></span>
       <span className="atlas-place-text">{item.topic}</span>
     </button>
-    <section className="atlas-place-detail atlas-place-confirm" id={confirmId} aria-labelledby={`${confirmId}-title`}>
+    <section className="atlas-place-detail atlas-place-confirm" id={confirmId} aria-labelledby={`${confirmId}-title`} data-canvas-ui>
       <h2 id={`${confirmId}-title`}>从这里出发？</h2>
       {offline && <p>当前离线，问题会留在信纸里。</p>}
       <div className="atlas-confirm-actions">

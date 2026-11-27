@@ -118,7 +118,7 @@ export function AtlasPlaceDetail({ panelId, item, question, accountId, offline, 
     }
   }
 
-  return <section id={panelId} className="atlas-place-detail" aria-labelledby={panelId + "-title"}>
+  return <section id={panelId} className="atlas-place-detail" aria-labelledby={panelId + "-title"} data-canvas-ui>
     <div className="atlas-detail-copy">
       <p className="atlas-detail-label">原始问题</p>
       <h2 id={panelId + "-title"}>{question}</h2>
