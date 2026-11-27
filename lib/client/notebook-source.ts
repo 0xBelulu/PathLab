@@ -1,5 +1,6 @@
-import { experienceName, type ExperienceCollection } from "@/lib/experiences";
-import type { NotebookTarget } from "@/lib/notebook";
+import { formatQuestionAnswer } from "@/lib/canvas-interactions";
+import { experienceAvatar, experienceName, type ExperienceCollection } from "@/lib/experiences";
+import type { NotebookCardFace, NotebookTarget } from "@/lib/notebook";
 
 export type NotebookCardAttributes = {
   "data-notebook-card": NotebookTarget;
@@ -7,26 +8,55 @@ export type NotebookCardAttributes = {
   tabIndex?: number;
 };
 
-export function notebookCardContent(collection: ExperienceCollection | undefined, target: NotebookTarget) {
+const paperTones = [0, 1, 2] as const;
+const details = (labels: readonly string[]) => labels.map((label) => label.trim().slice(0, 180)).filter(Boolean).slice(0, 4);
+
+export type NotebookArrival = { id: string; origin: DOMRect };
+
+export function notebookCardContent(collection: ExperienceCollection | undefined, target: NotebookTarget): {
+  title: string; text: string; face?: NotebookCardFace;
+} | undefined {
+  if (!collection) return;
   const id = target.slice(target.indexOf(":") + 1);
   if (target.startsWith("person:")) {
-    const person = collection?.items.find((item) => item.id === id);
-    if (person) return { title: person.title, text: person.summary };
+    const person = collection.items.find((item) => item.id === id);
+    if (person) {
+      const index = collection.items.filter((item) => item.groupId === person.groupId).indexOf(person);
+      return { title: person.title, text: person.summary, face: {
+        paper: paperTones[index % 3],
+        portraits: [experienceAvatar(person.source.ref, person.gender)],
+        name: experienceName(person).trim().slice(0, 120) || undefined,
+        label: person.personLabel?.trim().slice(0, 180) || undefined,
+        details: details(person.tags ?? []).slice(0, 3),
+      } };
+    }
   } else if (target.startsWith("path:")) {
-    const group = collection?.groups.find((item) => item.id === id);
-    if (group) return { title: group.title, text: collection?.items.filter((item) => item.groupId === id).map(experienceName).join("、") ?? "" };
+    const index = collection.groups.findIndex((item) => item.id === id);
+    const group = collection.groups[index];
+    if (group) {
+      const people = collection.items.filter((item) => item.groupId === id);
+      return { title: group.title, text: people.map(experienceName).join("、"), face: {
+        paper: paperTones[index % 3], count: people.length,
+        portraits: people.slice(0, 3).map((item) => experienceAvatar(item.source.ref, item.gender)),
+      } };
+    }
   } else if (target.startsWith("thought:")) {
-    const thought = collection?.thoughts?.find((item) => item.id === id);
-    if (thought) return { title: thought.title, text: thought.intro };
+    const thought = collection.thoughts?.find((item) => item.id === id);
+    if (thought) return { title: thought.title, text: thought.intro, face: { details: details(thought.branches.map(({ label }) => label)) } };
   } else if (target.startsWith("experiment:")) {
-    const experiment = collection?.experiments?.find((item) => item.id === id);
-    if (experiment) return { title: experiment.title, text: experiment.description ?? "" };
+    const experiment = collection.experiments?.find((item) => item.id === id);
+    if (experiment) return { title: experiment.title, text: experiment.description ?? "",
+      face: { details: details(experiment.outputs.map(({ label }) => label)) } };
   } else if (target.startsWith("question:")) {
-    const question = collection?.questions?.find((item) => item.id === id);
-    if (question) return { title: question.question, text: question.type === "text" ? "" : question.options.join("、") };
+    const question = collection.questions?.find((item) => item.id === id);
+    if (question) {
+      const options = question.type === "text" ? [] : question.options;
+      return { title: question.question, text: formatQuestionAnswer(question.answer) || options.join("、"),
+        face: { details: question.answer === undefined ? details(options) : [] } };
+    }
   } else if (target.startsWith("continuation:")) {
-    const card = collection?.continuations?.find((item) => item.id === id);
-    if (card) return { title: card.invitation, text: "" };
+    const card = collection.continuations?.find((item) => item.id === id);
+    if (card) return { title: card.invitation, text: card.response === card.invitation ? "" : card.response ?? "" };
   }
 }
 
@@ -49,7 +79,7 @@ export function animateNotebookCard(origin: DOMRect, landing: HTMLElement | null
   const x = Math.max(14, Math.min(window.innerWidth - 134, origin.left + origin.width / 2 - 66));
   const y = Math.max(54, Math.min(window.innerHeight - 53, origin.top + origin.height / 2 - 17));
   const dx = destination.left + destination.width / 2 - 66 - x;
-  const dy = destination.top - y;
+  const dy = destination.top + Math.min(destination.height / 2, 45) - 17 - y;
   const slip = document.createElement("span");
   slip.className = "notebook-flying-card";
   slip.setAttribute("aria-hidden", "true");
@@ -64,6 +94,6 @@ export function animateNotebookCard(origin: DOMRect, landing: HTMLElement | null
     { opacity: 0, transform: `translate(${dx}px, ${dy}px) rotate(0) scale(.72)` },
   ], { duration: 390, easing: "cubic-bezier(.21,.68,.29,1)" });
   void flight.finished.then(() => {
-    if (landing.isConnected) landing.animate([{ opacity: 1, transform: "scaleX(.84)" }, { opacity: 0, transform: "scaleX(1)" }], 240);
+    if (landing.isConnected) landing.animate([{ filter: "brightness(1.09)" }, { filter: "none" }], 240);
   }).catch(() => {}).finally(() => slip.remove());
 }

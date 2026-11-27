@@ -43,7 +43,7 @@ import { NotebookWindow } from "@/components/notebook/notebook-window";
 import { NotebookSelection } from "@/components/notebook/notebook-selection";
 import { useNotebook } from "@/hooks/use-notebook";
 import { notebookQuoteLimit, type NotebookEntry, type NotebookTarget } from "@/lib/notebook";
-import { animateNotebookCard, notebookCardContent } from "@/lib/client/notebook-source";
+import { notebookCardContent, type NotebookArrival } from "@/lib/client/notebook-source";
 
 export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, connected, checkingConnection, connectionError, sessionExpired, onReconnect, cacheError, onLogout }: {
   modelCatalog: ModelCatalog; zhihuReady: boolean; accountId: string; accountName?: string; connected: boolean;
@@ -72,9 +72,12 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const [pickingBookId, setPickingBookId] = useState<string>();
   const [notebookJump, setNotebookJump] = useState<NotebookEntry>();
   const [notebookNotice, setNotebookNotice] = useState<{ text: string; undo?: string }>();
+  const [notebookArrival, setNotebookArrival] = useState<NotebookArrival>();
   const notebookNav = useRef<HTMLButtonElement>(null);
   const notebookClose = useRef<HTMLButtonElement>(null);
-  const notebookLanding = useRef<HTMLSpanElement>(null);
+  const notebookArrived = useCallback((id: string) => {
+    setNotebookArrival((current) => current?.id === id ? undefined : current);
+  }, []);
   const notebook = useNotebook(accountId, connected, Boolean(notebookView));
   const pickingCards = Boolean(pickingBookId && pickingBookId === notebook.activeBook?.id);
   const fullNotebook = notebookView === "full";
@@ -635,12 +638,14 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
 
   function closeNotebook() {
     setPickingBookId(undefined);
+    setNotebookArrival(undefined);
     setNotebookView(undefined);
     window.requestAnimationFrame(() => notebookNav.current?.focus());
   }
 
   function openNotebook(view: "floating" | "full") {
     setPickingBookId(undefined);
+    setNotebookArrival(undefined);
     setNotebookView(view);
     window.requestAnimationFrame(() => notebookClose.current?.focus());
   }
@@ -652,7 +657,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       setNotebookNotice({ text: `一次可摘录 ${notebookQuoteLimit} 字，请缩短选区。` });
       return;
     }
-    const content = target.startsWith("reply:") ? { title: "Agent 回复", text: "" } : notebookCardContent(liveExperiences, target);
+    const content = target.startsWith("reply:") ? { title: "Agent 回复", text: "", face: undefined } : notebookCardContent(liveExperiences, target);
     if (!content) return;
     const destination = notebook.activeBook?.title;
     if (!destination) {
@@ -660,12 +665,13 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       return;
     }
     const entry = await notebook.add({ conversationId, target, kind, exploration: explorationTitle.slice(0, 100),
-      title: content.title.slice(0, 240), text: kind === "quote" ? quote : content.text.slice(0, notebookQuoteLimit) });
+      title: content.title.slice(0, 240), text: kind === "quote" ? quote : content.text.slice(0, notebookQuoteLimit),
+      ...(kind === "card" && content.face && { face: content.face }) });
     if (!entry) {
       setNotebookNotice({ text: `这条内容已在「${destination}」里。` });
       return;
     }
-    if (origin) animateNotebookCard(origin, notebookLanding.current, entry.title);
+    if (origin) setNotebookArrival({ origin, id: entry.id });
     setNotebookNotice({ text: `${kind === "quote" ? "已摘录到" : "卡片已收进"}「${destination}」`, undo: entry.id });
   }
 
@@ -687,11 +693,13 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   }
 
   const notebookPanel = {
+    accountId,
     books: notebook.books, activeBook: notebook.activeBook, entries: notebook.entries, entriesByBook: notebook.entriesByBook,
     loading: notebook.loading, pending: notebook.pendingCount, error: notebook.error,
     onSelectBook: notebook.selectBook, onCreateBook: notebook.createBook, onRenameBook: notebook.renameBook, onDeleteBook: notebook.deleteBook,
     closeRef: notebookClose, onClose: closeNotebook, onOpen: (entry: NotebookEntry) => { void openNotebookSource(entry); },
-    onRemove: (id: string) => { void notebook.remove(id); }, onSync: connected ? () => { void notebook.refresh(); } : undefined,
+    onRemove: (id: string) => { void notebook.remove(id); }, onMove: notebook.move,
+    onSync: connected ? () => { void notebook.refresh(); } : undefined,
   };
   const readyNotebookJump = notebookEnabled && !opening && notebookJump?.conversationId === liveChat.conversationId ? notebookJump : undefined;
 
@@ -922,8 +930,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
             opening={opening} draft={draft} reasoningOptions={reasoningOptions} recommendedReasoning={recommendedReasoning}
             onBegin={beginTutorial} onDismiss={() => saveTutorialPreference("dismissed")} onClose={closeTutorial} />}
         </main>
-        {floatingNotebook && <NotebookWindow {...notebookPanel} accountId={accountId} canvasRef={experiencePane}
-          picking={pickingCards && canPickNotebook} canPick={canPickNotebook} landingRef={notebookLanding}
+        {floatingNotebook && <NotebookWindow {...notebookPanel} canvasRef={experiencePane}
+          picking={pickingCards && canPickNotebook} canPick={canPickNotebook} arrival={notebookArrival} onArrived={notebookArrived}
           onExpand={() => openNotebook("full")} onPick={() => {
             if (!pickingCards) window.getSelection()?.removeAllRanges();
             setPickingBookId(pickingCards ? undefined : notebook.activeBook?.id);

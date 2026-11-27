@@ -3,6 +3,14 @@ import type { CanvasContinuation, CanvasExperiment, CanvasQuestion, CanvasThough
 export type ExperienceSection = { heading: string; text: string };
 export type ExperienceGender = "male" | "female" | "unknown";
 
+export function experienceAvatar(sourceRef: string, gender?: ExperienceGender) {
+  if (gender === "female") return "/avatars/line-bob.png";
+  if (gender !== "male") return "/avatars/line-neutral.svg";
+  let hash = 2166136261;
+  for (const character of sourceRef) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619) >>> 0;
+  return `/avatars/${["line-glasses", "line-waves"][hash % 2]}.png`;
+}
+
 export type ExperienceSource = {
   ref: string;
   title: string;

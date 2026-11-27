@@ -3,16 +3,8 @@
 import type { NotebookCardAttributes } from "@/lib/client/notebook-source";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { experienceName, experiencePersonKey, type Experience, type ExperienceDraftPerson, type ExperienceGender, type ExperienceGroup } from "@/lib/experiences";
+import { experienceAvatar, experienceName, experiencePersonKey, type Experience, type ExperienceDraftPerson, type ExperienceGender, type ExperienceGroup } from "@/lib/experiences";
 import { Icon } from "@/components/ui/icons";
-
-export function experienceAvatar(sourceRef: string, gender?: ExperienceGender) {
-  if (gender === "female") return "/avatars/line-bob.png";
-  if (gender !== "male") return "/avatars/line-neutral.svg";
-  let hash = 2166136261;
-  for (const character of sourceRef) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619) >>> 0;
-  return `/avatars/${["line-glasses", "line-waves"][hash % 2]}.png`;
-}
 
 export function Portrait({ item, className }: { item: Experience; className: string }) {
   return <PortraitImage sourceRef={item.source.ref} gender={item.gender} className={className} />;

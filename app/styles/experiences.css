@@ -45,11 +45,13 @@
   gap: clamp(20px, 3cqw, 32px) clamp(16px, 2.5cqw, 26px);
   padding: 4px 3px 12px;
 }
-.postcard {
+.postcard, .notebook-postcard {
   --card-paper: #f7f8eb;
   --card-edge: #d7dac4;
   --card-ink: #4a644d;
   --card-tilt: -.65deg;
+}
+.postcard {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -68,13 +70,13 @@
   transform: translateY(var(--card-lift, 0px)) rotate(var(--card-tilt));
   transition: transform .25s var(--ease-out), box-shadow .25s var(--ease-out);
 }
-.person-postcard:nth-child(3n + 2), .group-postcard[data-paper="1"] {
+.person-postcard:nth-child(3n + 2), .group-postcard[data-paper="1"], .notebook-postcard[data-paper="1"] {
   --card-paper: #fcf0df;
   --card-edge: #e6d2bb;
   --card-ink: #8a5233;
   --card-tilt: .65deg;
 }
-.person-postcard:nth-child(3n), .group-postcard[data-paper="2"] {
+.person-postcard:nth-child(3n), .group-postcard[data-paper="2"], .notebook-postcard[data-paper="2"] {
   --card-paper: #eaf0f7;
   --card-edge: #cbd6e5;
   --card-ink: #47617b;

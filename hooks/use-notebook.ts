@@ -4,11 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiRequestError } from "@/lib/client/client-api";
 import { changeLocalNotebook, emptyNotebook, notebookLibrary, type LocalNotebook } from "@/lib/client/local-history";
 import {
-  defaultNotebook, notebookSourceKey, notebookTitleLimit, type NotebookBook, type NotebookCapture, type NotebookChange,
-  type NotebookEntry, type NotebookSnapshot,
+  defaultNotebook, nextNotebookPoint, notebookSourceKey, notebookTitleLimit, positionLegacyNotebookEntries,
+  type NotebookBook, type NotebookCapture, type NotebookChange, type NotebookEntry, type NotebookPoint,
+  type NotebookSnapshot, type PlacedNotebookEntry,
 } from "@/lib/notebook";
 
-const noEntries: NotebookEntry[] = [];
+const noEntries: PlacedNotebookEntry[] = [];
 
 export function useNotebook(accountId: string, connected: boolean, open: boolean) {
   const [state, setState] = useState(emptyNotebook);
@@ -75,6 +76,8 @@ export function useNotebook(accountId: string, connected: boolean, open: boolean
                 await api("/api/notebook/books", { id: change.notebookId, title: change.title }, "PATCH", accountId);
               } else if (change.action === "deleteBook") {
                 await api("/api/notebook/books", { id: change.notebookId }, "DELETE", accountId);
+              } else if (change.action === "move") {
+                await api("/api/notebook", { id: change.entryId, notebookId: change.notebookId, placement: change.placement }, "PATCH", accountId);
               } else if (change.book) await api("/api/notebook/books", change.book, "POST", accountId);
               else await api("/api/notebook", change.entry ?? { id: change.id }, change.entry ? "POST" : "DELETE", accountId);
             } catch (problem) {
@@ -85,7 +88,7 @@ export function useNotebook(accountId: string, connected: boolean, open: boolean
           }
           const snapshot = await api<NotebookSnapshot>("/api/notebook", undefined, "GET", accountId);
           await commit((cached) => ({
-            ...(snapshot.version >= cached.version ? snapshot : cached),
+            ...(snapshot.version >= cached.version ? { ...snapshot, entries: positionLegacyNotebookEntries(snapshot.entries) } : cached),
             pending: cached.pending.filter((change) => {
               const sent = acknowledged.get(change.id);
               if (!sent || sent.action !== change.action) return true;
@@ -163,21 +166,37 @@ export function useNotebook(accountId: string, connected: boolean, open: boolean
     const key = notebookSourceKey(entry);
     const next = await commit((cached) => {
       const library = notebookLibrary(cached);
+      const pieces = library.entriesByBook.get(activeBook.id) ?? noEntries;
       if (!library.books.some(({ id }) => id === activeBook.id) ||
-          library.entriesByBook.get(activeBook.id)?.some((item) => notebookSourceKey(item) === key)) return cached;
-      return { ...cached, pending: [...cached.pending, { id: entry.id, entry }] };
+          pieces.some((item) => notebookSourceKey(item) === key)) return cached;
+      const placement = nextNotebookPoint(pieces, entry);
+      return { ...cached, pending: [...cached.pending, { id: entry.id, entry: { ...entry, placement } }] };
     });
     void latestRefresh.current();
     return next.pending.some(({ id }) => id === entry.id) ? entry : undefined;
   }
 
   async function remove(id: string) {
-    await commit((cached) => ({ ...cached, pending: [...cached.pending.filter((item) => item.id !== id), { id }] }));
+    await commit((cached) => ({ ...cached, pending: [...cached.pending.filter((item) =>
+      item.id !== id && (item.action !== "move" || item.entryId !== id)), { id }] }));
+    void latestRefresh.current();
+  }
+
+  async function move(notebookId: string, entryId: string, point: NotebookPoint) {
+    const editId = crypto.randomUUID();
+    await commit((cached) => {
+      const pieces = notebookLibrary(cached).entriesByBook.get(notebookId);
+      const entry = pieces?.find(({ id }) => id === entryId);
+      if (!pieces || !entry || (entry.placement.x === point.x && entry.placement.y === point.y)) return cached;
+      const editedAt = pieces.reduce((time, piece) => Math.max(time, (piece.placement.editedAt ?? 0) + 1), Date.now());
+      const change: NotebookChange = { id: editId, action: "move", notebookId, entryId, placement: { ...point, editedAt, editId } };
+      return { ...cached, pending: [...cached.pending, change] };
+    });
     void latestRefresh.current();
   }
 
   return {
-    books, activeBook, entries, entriesByBook, loading, error, createBook, renameBook, deleteBook, selectBook, add, remove, refresh,
+    books, activeBook, entries, entriesByBook, loading, error, createBook, renameBook, deleteBook, selectBook, add, remove, move, refresh,
     pendingCount: state.pending.length,
   };
 }

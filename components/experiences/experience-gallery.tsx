@@ -17,7 +17,7 @@ import { CanvasDraftCard, CanvasPreviews, CanvasWaitHead } from "@/components/ca
 import { revealNotebookSource, type NotebookCardAttributes } from "@/lib/client/notebook-source";
 import type { NotebookEntry, NotebookTarget } from "@/lib/notebook";
 
-export { experienceAvatar } from "@/components/experiences/experience-cards";
+export { experienceAvatar } from "@/lib/experiences";
 
 const emptyItems: Experience[] = [];
 

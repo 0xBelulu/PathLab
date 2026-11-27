@@ -15,7 +15,7 @@ import * as notebook from "@/lib/server/routes/notebook";
 type Handler = (request: Request, waitUntil?: (task: Promise<void>) => void) => Promise<Response>;
 const routes = new Map<string, Record<string, Handler>>([
   ["/api/session", session], ["/api/conversations", conversations],
-  ["/api/notebook", { GET: notebook.GET, POST: notebook.POST, DELETE: notebook.DELETE }],
+  ["/api/notebook", { GET: notebook.GET, POST: notebook.POST, PATCH: notebook.PATCH, DELETE: notebook.DELETE }],
   ["/api/notebook/books", { POST: notebook.createBook, PATCH: notebook.renameBook, DELETE: notebook.deleteBook }],
   ["/api/shares", { GET: canvasShares.GET, POST: canvasShares.POST, DELETE: canvasShares.DELETE }],
   ["/api/shared-canvas", { GET: canvasShares.publicCanvas }],

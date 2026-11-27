@@ -40,7 +40,7 @@ function readFrame(key: string): Frame | undefined {
 }
 
 export function NotebookWindow({ accountId, canvasRef, ...panel }: Omit<ComponentProps<typeof NotebookPanel>, "compact" | "moveHandle"> & {
-  accountId: string; canvasRef: RefObject<HTMLDivElement | null>;
+  canvasRef: RefObject<HTMLDivElement | null>;
 }) {
   const instance = useRef<HTMLDivElement>(null);
   const preferred = useRef<Frame | undefined>(undefined);
@@ -160,7 +160,7 @@ export function NotebookWindow({ accountId, canvasRef, ...panel }: Omit<Componen
 
   return <div className="notebook-window" data-window-action={action} style={style} ref={instance}
     onPointerDown={begin}>
-    <NotebookPanel {...panel} compact moveHandle={<button type="button" className="icon-button notebook-window-grip"
+    <NotebookPanel {...panel} accountId={accountId} compact moveHandle={<button type="button" className="icon-button notebook-window-grip"
       title="拖动手记窗口，也可用方向键移动" aria-label="移动手记窗口" onKeyDown={(event) => keyboard(event, "move")}>
       <Icon name="grip" size={16} />
     </button>} />

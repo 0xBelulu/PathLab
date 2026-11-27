@@ -161,9 +161,11 @@ Thought 用短标题点题，引子默认只用一句短话，从用户明确说
 
 完整手记的左侧列出已保存的手记和每本的条目数，点名称在右侧打开，也可以新建、重命名或删除。删除需确认，会移除该本手记及其中所有条目；删除当前手记后会打开列表里仍存在的第一本。小手记保留新建与下拉切换。旧版收录的内容都在「随手记」，本机会按账号记住上次打开的手记。
 
-在人物经历正文或已完成的 Agent 回复中选中文字，点选区旁的「摘到手记」即可原样保存到当前手记。整卡也存入当前手记。同一内容可以收入多本手记，每本各自去重。条目支持「回到原卡」或「回到原处」，也可移除。完整手记可从小手记展开，也可从「开始」或「地图」顶栏直接打开。原探索删除后，已同步的手记仍保留当时保存的内容。
+在人物经历正文或已完成的 Agent 回复中选中文字，点选区旁的「摘到手记」即可原样保存到当前手记。同一内容可以收入多本手记，每本各自去重。卡片保留收录时的纸色、头像或卡面要点，摘录直接排成文字。新条目自动落在留白处。点中条目可以回到来源或移除，长摘录和卡片的完整摘要可在「查看全文」里阅读。原探索删除后，已同步的手记仍保留当时保存的内容。
 
-手记及其条目按账号保存在本机 IndexedDB 和云端 D1。离线时仍可新建、重命名、删除手记和收录本机已有的探索内容，联网后补发。打开手记、回到页面或同步连接恢复后会读取云端改动。手记属于私人账号数据，公开探索链接中没有手记条目。
+小窗口和完整手记共用一张纸面。拖动空白处可平移，右下角可缩放或放全。卡片可以直接拖动和叠放。点一下摘录即可拖动工具条上的把手，正文仍可选中文字。点「编排」可按住摘录正文来拖动。拖动时，条目左上角吸附到纸面的点阵。方向键每次移动一格，按住 Shift 移动四格，拖动途中按 Esc 取消。新收录的内容也会对齐点阵，已保存的位置会在下一次移动时对齐。浏览器分别记住小窗和全页的视野。首次升级到纸面布局时，旧内容按新到旧先排成两列。
+
+手记及其条目、卡面和摆放位置按账号保存在本机 IndexedDB 和云端 D1。离线时仍可管理手记、收录本机已有的内容和编排条目，联网后补发。打开手记、回到页面或同步连接恢复后会读取云端改动。手记属于私人账号数据，公开探索链接中没有手记条目。
 
 ## 历史与运行状态
 
@@ -271,7 +273,7 @@ npm.cmd run smoke
 | `/api/conversations` | `GET` 返回当前账号的历史清单和版本号。已保存首条消息的记录带 `atlas: {slot, question}`，分别是账号内的地点槽位和首条用户原文。 `GET ?id=…` 返回保存的结果、调用摘要和对话版本。最近一轮可恢复时带 `resumableRunId`。有录制时带 `hasReplay: true`，`GET ?id=…&replay=1` 按需读取录制。 |
 | `/api/conversations` | `GET ?id=…&preview=1` 返回 `{conversation:{revision,experiences,turnCount}}`，供地图地点读取画布预览；`GET ?id=…&status=1` 返回 `{conversation:{status,revision,activeRunId?}}` 供轻量状态同步。 |
 | `/api/conversations` | `PATCH {"id":"…","title":"…"}` 重命名，`DELETE {"id":"…"}` 删除探索及其录制，包括正在运行或初始化的对话。重复删除安全。提交确认前也可用创建请求的 `operationId` 取消创建。 |
-| `/api/notebook` | 登录后 `GET` 返回 `{version,books,entries}`，条目带有 `notebookId`。`POST {id,notebookId,conversationId,exploration,target,kind,title,text,createdAt}` 将本人探索的内容存入指定手记，省略 `notebookId` 时存入 `default`（随手记）。`kind` 为 `card` 或 `quote`，`target` 包含来源类型和稳定 ID，如 `person:…`、`thought:…` 或 `reply:…`。摘录最多 2,400 字。`DELETE {id}` 移除条目，重复请求及延迟到达的同 ID 保存都安全。 |
+| `/api/notebook` | 登录后 `GET` 返回 `{version,books,entries}`，条目带 `notebookId` 和 `placement`。`POST {id,notebookId,conversationId,exploration,target,kind,title,text,createdAt,face?,placement?}` 保存本人探索的卡片或摘录，可附卡面快照和建议落点 `{x,y}`。省略 `notebookId` 时存入 `default`（随手记）。`kind` 为 `card` 或 `quote`，`target` 包含来源类型和稳定 ID，如 `person:…`、`thought:…` 或 `reply:…`。摘录最多 2,400 字。`PATCH {id,notebookId,placement:{x,y,editedAt,editId}}` 移动条目并更新叠放顺序，按时间和 UUID 判定最新编辑。`DELETE {id}` 移除条目，重复请求及延迟到达的同 ID 保存都安全。 |
 | `/api/notebook/books` | 登录后 `POST {id,title,createdAt}` 新建一本手记，`PATCH {id,title}` 重命名，`DELETE {id}` 删除整本及其中条目。标题最多 40 字。重复删除安全，迟到的建本或收录请求无法恢复已删除的手记。 |
 | `/api/shares` | 登录后 `GET` 返回 `{shares:[{token,title,createdAt}]}`，`GET ?conversationId=…` 返回该探索的 `{revision,snapshot:{title,experiences,turns}}` 供发布前预览。 |
 | `/api/shares` | 登录后 `POST {"conversationId":"…","revision":123}` 发布预览版本，返回 `{share:{token,title,createdAt}}`。版本变化返回 409。`DELETE {"token":"…"}` 撤销本人创建的链接，返回 `{ok:true}`。 |
