@@ -1,0 +1,580 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createAgentTestEnv } from "./helpers/agent-test-env.mjs";
+
+const {
+  answerFromDraft,
+  emptyQuestionDraft,
+  questionDraftKey,
+  require,
+  transpiledRequire,
+  environment,
+  ApiError,
+  llmOptions,
+  llmSettings,
+  search,
+  parseModelJson,
+  CardDraftTracker,
+  modelStream,
+  recordProbe,
+  replayPlayer,
+  replayTimeline,
+  createDebugSession,
+  debugEnabled,
+  parseQuestions,
+  validateQuestionAnswers,
+  createConversation,
+  resumableRunId,
+  createProbeStream,
+  callExperienceTool,
+  canvasCheckpoint,
+  resolveCanvasAction,
+  registerSources,
+  callModel,
+  runProbe,
+  HistoryPanel,
+  CanvasQuestionCard,
+  StageButton,
+  QuestionsForm,
+  api,
+  probeRecovery,
+  readProbe,
+  readProbeTurn,
+  localHistory,
+  Workbench,
+  applyReplayStep,
+  reduceChat,
+  InlineCall,
+  writtenCanvasQuestions,
+  ConversationQuestion,
+  ModelDraftRows,
+  modelDraftActivity,
+  ExperienceGallery,
+  experienceAvatar,
+  AgentStatus,
+  QuotaIndicator,
+  contextSegments,
+  diffSegments,
+  buildSnapshot,
+  initialSnapshot,
+  summarizeModelUsage,
+  completedModelCalls,
+  React,
+  renderToStaticMarkup,
+  settings,
+  source,
+  searchOutput,
+  withFetch,
+  withFetchImpl
+} = createAgentTestEnv(import.meta.url);
+
+test("experience cards bind actual sources, keep IDs and support partial CRUD and targeted reads", () => {
+  const conversation = createConversation("owner", crypto.randomUUID(), "外地工作");
+  const excerpt = "真实来源里的经历。".repeat(500);
+  const { items: [{ ref }] } = registerSources(conversation.sources, { scope: "zhihu", hasMore: false, items: [{
+    id: "first", title: "作者亲历", summary: excerpt, url: "https://example.com/person", author: "来源作者",
+  }] });
+  const card = { sourceRef: ref, title: "一段异地经历", summary: "来源摘要", relevance: "相似的异地条件",
+    sections: [{ heading: "当时", text: "作者接受了外地工作。" }] };
+  const groupTitle = "去了外地工作";
+  const result = callExperienceTool("edit_experiences", conversation, { groups: [{ title: groupTitle, people: [card, { ...card, sourceRef: "invented" }] }] });
+  assert.equal(result.added.length, 1);
+  assert.equal(result.warnings.length, 1);
+  assert.deepEqual(result.changes.filter(({ kind }) => !kind).map(({ operation, status, label }) => ({ operation, status, label })), [
+    { operation: "add", status: "success", label: card.title }, { operation: "add", status: "skipped", label: card.title },
+  ]);
+  const id = result.added[0];
+  const overview = callExperienceTool("read_experiences", conversation);
+  assert.equal(overview.items[0].id, id);
+  assert.equal(overview.items[0].sections, undefined);
+  const full = callExperienceTool("read_experiences", conversation, { ids: [id, "missing"] });
+  assert.equal(full.items[0].source.excerpt, excerpt.slice(0, 200) + "…（来源节选，全文以检索结果为准）");
+  assert.equal(full.items[0].source.author, "来源作者");
+  assert.deepEqual(full.missing, ["missing"]);
+  const upsert = callExperienceTool("edit_experiences", conversation, { groups: [{ title: groupTitle, people: [{ ...card, title: "再次提交同一来源" }] }] });
+  assert.equal(upsert.changes[0].operation, "update", "upserts report the actual action");
+  assert.deepEqual(upsert.changes[0].fields, ["title"]);
+  assert.equal(conversation.experiences.items.length, 1);
+  assert.equal(conversation.experiences.items[0].id, id);
+  callExperienceTool("edit_experiences", conversation, { update: [{ id, identity: "来源明确的背景" }] });
+  assert.equal(conversation.experiences.items[0].identity, "来源明确的背景");
+  assert.equal(conversation.experiences.items[0].summary, card.summary);
+  const rebound = callExperienceTool("edit_experiences", conversation, { update: [{ id, sourceRef: "unretrieved" }] });
+  assert.equal(rebound.warnings.length, 1);
+  assert.equal(conversation.experiences.items[0].source.ref, ref, "edits cannot rebind an old story to a different source");
+  const revision = conversation.experiences.revision;
+  assert.throws(() => callExperienceTool("edit_experiences", conversation, { groups: [{ title: groupTitle, people: [card] }], remove: "bad" }), /remove/);
+  assert.equal(conversation.experiences.revision, revision, "malformed batches cannot partly mutate before validation");
+  const removal = callExperienceTool("edit_experiences", conversation, { remove: [id] });
+  assert.deepEqual(removal.changes, [{ operation: "remove", status: "success", id, label: "再次提交同一来源" },
+    { kind: "group", operation: "remove", status: "success", id: overview.groups[0].id, label: groupTitle }]);
+  assert.equal(result.changes[1].label, card.title, "old receipts keep the name at the time of the action");
+  assert.equal(conversation.experiences.items.length, 0);
+  assert.equal(conversation.experiences.groups.length, 0);
+  assert.ok(conversation.sources.has(ref), "removing a card keeps the retrieved source available");
+});
+
+
+test("one article can supply distinct people, a question and an experiment in one edit", () => {
+  const conversation = createConversation("owner", crypto.randomUUID(), "工作以后读研");
+  const excerpt = "一位物流员工辞职跨考。另一位运营边工作边读非全。";
+  const { items: [{ ref }] } = registerSources(conversation.sources, { scope: "zhihu", hasMore: false, items: [{
+    id: "article", title: "工作后读研的两个人", summary: excerpt, url: "https://example.com/two-people",
+  }] });
+  const first = { sourceRef: ref, nickname: "阿野", title: "辞职跨考", summary: "物流员工辞职跨考。", relevance: "同样辞职读研。",
+    sections: [{ heading: "经历", text: "一位物流员工辞职跨考。" }] };
+  const second = { ...first, personRef: "非全日制运营", nickname: "阿栗", title: "在职读非全", summary: "运营边工作边读非全。",
+    sections: [{ heading: "经历", text: "另一位运营边工作边读非全。" }] };
+  const saved = callExperienceTool("edit_experiences", conversation, {
+    groups: [{ title: "辞职跨考", people: [first] }, { title: "在职读非全", people: [second] }],
+    questions: [{ id: "read", question: "读研想拿到什么？", type: "text" }],
+    experiments: [{ id: "money", ref: "money", title: "读研账本",
+      inputs: [{ id: "savings", kind: "range", label: "存款", min: 50_000, max: 800_000, step: 20_000, initial: 240_000 }],
+      outputs: [{ id: "left", label: "余额", operation: "difference", values: ["savings", 200_000] }] }],
+    layout: { rows: [{ columns: [["question:read"]] }, { columns: [["paths"]] }, { full: "experiment:money" }] },
+  });
+  const { questions: [question], experiments: [experiment], groups, items } = conversation.experiences;
+  assert.equal(saved.warnings, undefined);
+  assert.equal(saved.added.length, 2);
+  assert.deepEqual(saved.order, [`question:${question.id}`, ...groups.map(({ id }) => `path:${id}`), `experiment:${experiment.id}`]);
+  assert.notEqual(question.id, "read");
+  assert.notEqual(experiment.id, "money");
+  assert.deepEqual(saved.changes.filter(({ kind }) => kind === "question" || kind === "experiment")
+    .map(({ operation, status }) => [operation, status]), [["add", "success"], ["add", "success"]]);
+  assert.deepEqual(items.map(({ source, nickname }) => [source.ref, nickname]), [[ref, "阿野"], [ref, "阿栗"]]);
+  assert.equal(callExperienceTool("read_experiences", conversation).items[1].personRef, second.personRef);
+  assert.equal(experiment.inputs[0].step, "any");
+  assert.equal(experiment.inputs[0].initial, 240_000);
+  assert.match(resolveCanvasAction(conversation.experiences,
+    { type: "share_experiment", id: experiment.id, version: experiment.version, values: { savings: 800_000 } }).message, /余额：600,000/);
+  assert.throws(() => resolveCanvasAction(conversation.experiences,
+    { type: "share_experiment", id: experiment.id, version: experiment.version, values: { savings: 800_001 } }), /不在可选范围内/);
+
+  const retried = callExperienceTool("edit_experiences", conversation, {
+    groups: [{ id: groups[1].id, people: [second] }, { title: "重复归类", people: [first] }],
+    questions: [{ id: crypto.randomUUID(), question: "过时的修改", type: "text" }],
+  });
+  assert.deepEqual(retried.updated, [items[1].id]);
+  assert.equal(retried.count, 2);
+  assert.equal(retried.groupCount, 2);
+  assert.equal(conversation.experiences.questions.length, 1);
+  assert.match(retried.warnings[0], /阿野.*personRef/);
+  assert.match(retried.warnings[1], /找不到该问题 ID/);
+  const drafted = new CardDraftTracker();
+  drafted.append(JSON.stringify({ groups: [{ title: "同篇材料", people: [first, second] }] }));
+  const draftPaths = drafted.preview;
+  assert.equal(draftPaths[0].people[1].personRef, second.personRef);
+  const markup = renderToStaticMarkup(React.createElement(ExperienceGallery, {
+    title: "新探索", collection: { ...conversation.experiences, groups: [], items: [], order: [] }, running: true, snapshot: true, draftPaths,
+  }));
+  assert.equal([...markup.matchAll(/class="group-card-portrait"/g)].length, 2);
+});
+
+
+test("person labels and fact tags survive partial edits without overwriting the story or source", () => {
+  const conversation = createConversation("owner", crypto.randomUUID(), "工作与关系");
+  const { items: [{ ref }] } = registerSources(conversation.sources, { scope: "zhihu", hasMore: false, items: [{
+    id: "person", title: "亲历来源", summary: "我去外地工作，每月回去见伴侣。", url: "https://example.com/card-tags", author: "原始作者昵称",
+  }] });
+  callExperienceTool("edit_experiences", conversation, { groups: [{ title: "去了外地，每月见面", people: [{ sourceRef: ref, title: "每个月往返的后来",
+    personLabel: "为工作去外地的人", tags: ["每月见面", " 每月见面 ", "", "外地工作"],
+    summary: "一段关于往返的经历。", relevance: "相同的工作安排。", sections: [{ heading: "当时", text: "当事人去了外地工作。" }],
+  }] }] });
+  const original = structuredClone(conversation.experiences.items[0]);
+  assert.deepEqual(original.tags, ["每月见面", "外地工作"]);
+  const outline = callExperienceTool("read_experiences", conversation);
+  assert.equal(outline.items[0].personLabel, original.personLabel);
+  assert.deepEqual(outline.items[0].tags, original.tags);
+  callExperienceTool("edit_experiences", conversation, { update: [{ id: original.id, personLabel: "定期回去见面的人" }] });
+  const edited = conversation.experiences.items[0];
+  assert.equal(edited.personLabel, "定期回去见面的人");
+  assert.deepEqual(edited.tags, original.tags);
+  assert.equal(edited.title, original.title);
+  assert.deepEqual(edited.source, original.source);
+  const invalid = callExperienceTool("edit_experiences", conversation, { update: [{ id: original.id, tags: "擅自改成字符串" }] });
+  assert.equal(invalid.warnings.length, 1);
+  assert.deepEqual(conversation.experiences.items[0].tags, original.tags);
+  callExperienceTool("edit_experiences", conversation, { update: [{ id: original.id, tags: [] }] });
+  assert.deepEqual(conversation.experiences.items[0].tags, [], "explicitly clearing tags is supported");
+});
+
+
+test("reading nicknames and optional gender persist across edits, reads and source upserts", () => {
+  const conversation = createConversation("owner", crypto.randomUUID(), "读取昵称");
+  const { items: [{ ref }] } = registerSources(conversation.sources, { scope: "zhihu", hasMore: false, items: [{
+    id: "nicknamed", title: "来源", summary: "当事人说自己是男性，每月往返两座城。", url: "https://example.com/nickname", author: "作者的原网名",
+  }] });
+  const card = { sourceRef: ref, title: "每月往返的经历", nickname: " 阿舟 ", personLabel: "每月往返两座城", gender: " male ",
+    tags: [], summary: "当事人往返两地。", relevance: "相似处境。", sections: [{ heading: "当时", text: "当事人去了外地工作。" }] };
+  const saved = callExperienceTool("edit_experiences", conversation, { groups: [{ title: "每月往返两座城", people: [card] }] });
+  const id = saved.added[0];
+  assert.equal(saved.changes[1].label, "阿舟");
+  assert.equal(conversation.experiences.items[0].nickname, "阿舟");
+  assert.equal(conversation.experiences.items[0].gender, "male");
+  assert.equal(conversation.experiences.items[0].source.author, "作者的原网名");
+  assert.match(canvasCheckpoint(conversation.experiences, conversation.title), /"nickname":"阿舟"/);
+  const outline = callExperienceTool("read_experiences", conversation).items[0];
+  assert.equal(outline.nickname, "阿舟");
+  assert.ok(!("gender" in outline) && !("identity" in outline), "the outline stays navigation-only");
+  callExperienceTool("edit_experiences", conversation, { update: [{ id, summary: "更新摘要。" }] });
+  const { nickname: _nickname, gender: _gender, ...olderAdd } = card;
+  callExperienceTool("edit_experiences", conversation, { groups: [{ id: outline.groupId, people: [olderAdd] }] });
+  assert.equal(conversation.experiences.items[0].nickname, "阿舟", "upserts without presentation fields preserve the saved name");
+  assert.equal(conversation.experiences.items[0].gender, "male");
+  for (const gender of [null, "", "unknown", "不清楚", "不知道", "unexpected", {}, 0]) {
+    const result = callExperienceTool("edit_experiences", conversation, { update: [{ id, gender }] });
+    assert.equal(result.warnings, undefined, "an optional avatar hint must not reject an otherwise valid edit");
+    assert.equal(conversation.experiences.items[0].gender, "unknown");
+    assert.equal(conversation.experiences.items[0].nickname, "阿舟");
+  }
+  callExperienceTool("edit_experiences", conversation, { update: [{ id, gender: "FEMALE", nickname: "小禾" }] });
+  const read = callExperienceTool("read_experiences", conversation, { ids: [id] }).items[0];
+  assert.equal(read.gender, "female");
+  assert.equal(read.nickname, "小禾");
+  assert.equal(read.source.author, "作者的原网名");
+  const removed = callExperienceTool("edit_experiences", conversation, { remove: [id] });
+  assert.equal(removed.changes[0].label, "小禾");
+  assert.equal(saved.changes[1].label, "阿舟", "renaming does not rewrite earlier receipts");
+});
+
+
+test("avatars respect gender hints and unknown or older records use a neutral illustration", () => {
+  assert.equal(experienceAvatar("source-one", "female"), "/avatars/line-bob.png");
+  for (const ref of ["source-one", "source-two", "source-three"]) {
+    assert.match(experienceAvatar(ref, "male"), /line-(glasses|waves)\.png$/);
+    assert.equal(experienceAvatar(ref, "male"), experienceAvatar(ref, "male"));
+    assert.equal(experienceAvatar(ref, "unknown"), "/avatars/line-neutral.svg");
+    assert.equal(experienceAvatar(ref), "/avatars/line-neutral.svg");
+  }
+});
+
+
+test("category cards include title, count, portraits and at most two person clues", () => {
+  const base = { id: "person", groupId: "group", title: "详情里的经历标题", identity: "已知背景", summary: "保存的摘要。", relevance: "相关性。",
+    sections: [{ heading: "当时", text: "来源材料。" }], source: { ref: "saved-source", author: "突兀的原始昵称", title: "来源", url: "https://example.com/saved", excerpt: "摘录" } };
+  const collection = { query: "问题", revision: 2,
+    groups: [{ id: "group", title: "去了外地，但每周见面" }], order: ["path:group"],
+    items: [
+      { ...base, nickname: "小禾", personLabel: "靠请假凑见面", gender: "female", tags: ["280 公里", "休息日错开"] },
+      { ...base, id: "older", title: "只能周末往返" },
+      { ...base, id: "third", nickname: "阿远", personLabel: "搬家后改坐高铁" },
+    ] };
+  const render = (collection) => renderToStaticMarkup(React.createElement(ExperienceGallery, {
+    title: "外地工作与两城生活", collection, running: false, failed: false,
+  }));
+  const current = render(collection);
+  assert.match(current, /<h1[^>]*>外地工作与两城生活<\/h1>/);
+  assert.match(current, /class="canvas-query-toggle"[^>]* aria-expanded="false"[^>]*>.*从你的问题出发<\/button>/);
+  assert.match(current, /class="disclosure-panel people-query"[^>]* aria-hidden="true"[^>]*>.*<p>问题<\/p>/);
+  assert.match(current, /aria-label="去了外地，但每周见面，3 位"/);
+  assert.match(current, /class="group-card-count">3 位/);
+  assert.match(current, /class="group-card-portrait" src="\/avatars\/line-bob\.png" alt="" aria-hidden="true"/);
+  assert.equal([...current.matchAll(/class="group-card-portrait"/g)].length, 3);
+  assert.equal([...current.matchAll(/class="group-card-preview-row"/g)].length, 2);
+  assert.match(current, /class="group-card-preview-row"><strong>小禾<\/strong><span>靠请假凑见面<\/span>/);
+  assert.match(current, /class="group-card-preview-row"><span>只能周末往返<\/span>/);
+  assert.match(current, /aria-describedby="([^"]+)".*id="\1" hidden="">小禾，靠请假凑见面。只能周末往返<\/span>/);
+  assert.match(current, /class="group-card-link">Ta们走过的路/);
+  assert.match(render({ ...collection, items: collection.items.slice(0, 1) }), /class="group-card-link">Ta走过的路/);
+  assert.doesNotMatch(current, /person-postcard|阿远|280 公里|突兀的原始昵称|详情里的经历标题/);
+
+  const mixed = render({ ...collection, questions: [{ id: "care", question: "多久回一次家？", type: "text", version: 1 }],
+    order: ["path:group", "question:care"] });
+  assert.doesNotMatch(current + mixed, /他们走过的路|canvas-section-break/);
+  assert.ok(mixed.indexOf('id="category-group"') < mixed.indexOf('id="canvas-question-care"'));
+});
+
+
+test("a drafting person hovers until the whole object closes and seeking shows the settled avatar", () => {
+  const collection = { query: "问题", revision: 0, groups: [], items: [], order: [] };
+  const render = (complete, snapshot, queued = []) => renderToStaticMarkup(React.createElement(ExperienceGallery, {
+    title: "工作几年再读研", collection, running: true, snapshot,
+    draftPaths: [{ index: 0, title: "工作几年再读研", people: [{ index: 0, sourceRef: "source", nickname: "阿禾", complete }, ...queued] }],
+  }));
+  assert.match(render(false), /class="group-draft-paper-body"><img[^>]*>.*阿禾/);
+  assert.doesNotMatch(render(false), /data-filing|class="group-card-portrait"|正在写/);
+  assert.match(render(true), /class="group-draft-paper-body" data-filing="true"/);
+  assert.doesNotMatch(render(true), /class="group-card-portrait"/);
+  assert.match(render(true, true), /class="group-card-portrait"/);
+  assert.doesNotMatch(render(true, true), /group-draft-pocket/);
+  const queued = [{ index: 1, sourceRef: "second", nickname: "小舟", complete: false }];
+  assert.doesNotMatch(render(true, false, queued), /小舟/, "the next sheet waits until the first has filed");
+  assert.match(render(true, true, queued), /class="group-draft-paper" data-slot="1">.*小舟/);
+});
+
+
+test("card edits show named actions and confirmed outcomes instead of raw JSON", () => {
+  const call = { kind: "tool", id: "edit", modelId: "model", callId: "tool-call", name: "edit_experiences",
+    input: { remove: ["saved-card"] } };
+  const render = (updates, ended = true) => renderToStaticMarkup(React.createElement(InlineCall, { call: { ...call, ...updates }, ended }));
+  const completed = render({ durationMs: 3, output: { added: ["new-card"], updated: ["edited-card"], removed: ["saved-card"], count: 2, changes: [
+    { operation: "add", status: "success", label: "新婚后去外地的人", id: "new-card" },
+    { operation: "update", status: "success", label: "重新安排见面的人", id: "edited-card", fields: ["personLabel", "tags"] },
+    { operation: "remove", status: "success", label: "为伴侣留下的人", id: "saved-card" },
+    { operation: "add", status: "skipped", label: "没有来源的人", message: "缺少实际检索来源" },
+  ] } });
+  assert.match(completed, /class="disclosure-toggle inline-call-row" aria-expanded="false"/);
+  for (const value of ["新建 1 张", "修改 1 张", "删除 1 张", "新婚后去外地的人", "重新安排见面的人", "为伴侣留下的人", "成功", "未成功", "已更新：处境说明、标签", "缺少实际检索来源"]) assert.ok(completed.includes(value), value);
+  assert.doesNotMatch(completed, /<pre>|调用参数|工具返回|saved-card|edited-card|new-card/);
+  assert.match(render({}, false), /处理中/);
+  assert.match(render({}), /未确认/);
+  const failed = render({ durationMs: 2, error: { code: "invalid_input", message: "参数需要是数组" } });
+  assert.match(failed, /class="disclosure-panel" data-open="false"/);
+  assert.match(failed, /参数需要是数组/);
+  assert.match(failed, /未成功/);
+  assert.doesNotMatch(failed, /invalid_input|<pre>/);
+  const legacy = render({ durationMs: 3, output: { added: [], updated: [], removed: ["saved-card"], count: 0, warnings: ["remove：找不到指定卡片，其他操作已保留。"] } });
+  assert.match(legacy, /删除 1 张/);
+  assert.match(legacy, /找不到指定卡片/);
+  assert.doesNotMatch(legacy, /saved-card|<pre>/);
+});
+
+
+test("ordinary cards keep the saved order and start a new section at an explicit break", () => {
+  const conversation = createConversation("owner", "layout", "怎么调整一周的安排？");
+  const saved = callExperienceTool("edit_experiences", conversation, {
+    questions: [
+      { ref: "one", question: "周六能留几个小时？", type: "text" },
+      { ref: "two", question: "周日需要往返吗？", type: "text" },
+      { question: "工作日也能调整吗？", type: "text" },
+    ],
+    layout: { after: "question:one", place: [{ section: "接下来看看周日" }, "question:two"] },
+  });
+  const [first, second, spare] = conversation.experiences.questions;
+  const [firstRef, secondRef, spareRef] = [first, second, spare].map(({ id }) => `question:${id}`);
+  const section = saved.order[1];
+  assert.deepEqual(saved.order, [firstRef, { id: section.id, section: "接下来看看周日" }, secondRef, spareRef]);
+  assert.equal(saved.changes.find(({ kind }) => kind === "section").id, section.id);
+  const markup = renderToStaticMarkup(React.createElement(ExperienceGallery, { title: "新探索", collection: conversation.experiences }));
+  for (const question of [first, second, spare]) {
+    assert.equal(markup.split(`id="canvas-question-${question.id}"`).length, 2, "every card renders exactly once");
+  }
+  const heading = '<h2 class="canvas-section-break">接下来看看周日</h2>';
+  assert.ok(markup.indexOf(`id="canvas-question-${first.id}"`) < markup.indexOf(heading));
+  assert.ok(markup.indexOf(heading) < markup.indexOf(`id="canvas-question-${second.id}"`));
+
+  const partial = callExperienceTool("edit_experiences", conversation, {
+    questions: [{ id: second.id, question: "周日几点出发？", type: "text" }, { question: "什么时候休息？", type: "text" }],
+    layout: { place: [secondRef, "question:missing"] },
+  });
+  assert.equal(partial.changes.find(({ kind }) => kind === "layout").status, "success");
+  assert.match(partial.warnings[0], /question:missing/);
+  const appendedRef = `question:${conversation.experiences.questions[3].id}`;
+  assert.deepEqual(conversation.experiences.order, [firstRef, section, spareRef, appendedRef, secondRef]);
+  assert.equal(conversation.experiences.questions[1].version, 2);
+
+  callExperienceTool("edit_experiences", conversation, { remove: [first.id] });
+  assert.deepEqual(conversation.experiences.order, [spareRef, appendedRef, secondRef]);
+  const offer = callExperienceTool("offer_continuation", conversation, {
+    invitation: "要不要看看周末只留一段空档的人？", request: "找一些周末只留一段空档的人。",
+  });
+  assert.equal(conversation.experiences.order.at(-1), `continuation:${offer.id}`);
+  const withOffer = renderToStaticMarkup(React.createElement(ExperienceGallery, {
+    title: "新探索", collection: conversation.experiences, canStage: true,
+  }));
+  assert.doesNotMatch(withOffer, /canvas-section-break/);
+  assert.match(withOffer, /class="canvas-exhibit canvas-question canvas-continuation"/);
+  assert.match(withOffer, /暂存邀请.*输入你的想法…/);
+  callExperienceTool("edit_experiences", conversation, { layout: { after: spareRef, place: [{ section: "" }] } });
+  assert.equal(conversation.experiences.order.at(-1), `continuation:${offer.id}`);
+  const divided = renderToStaticMarkup(React.createElement(ExperienceGallery, { title: "新探索", collection: conversation.experiences }));
+  assert.match(divided, /<hr class="canvas-section-break"\/>/);
+});
+
+
+test("Thought has its own section between saved cards and streamed drafts", () => {
+  const thought = { id: "focus", version: 1, title: "热爱能有几种样子？", intro: "从一个生活片段想起。", branches: [] };
+  const first = { id: "before", version: 1, type: "text", question: "这周有多少空闲时间？" };
+  const second = { id: "after", version: 1, type: "text", question: "哪段时间可以腾出来？" };
+  const collection = { query: "生活", revision: 1, groups: [], items: [], thoughts: [thought] };
+  const render = (order, questions = [], draftPaths = []) => renderToStaticMarkup(React.createElement(ExperienceGallery, {
+    title: "热爱在生活里的样子", collection: { ...collection, questions, order }, draftPaths,
+  }));
+  const rule = '<hr class="canvas-section-break"/>';
+  assert.doesNotMatch(render(["thought:focus"]), /canvas-section-break/);
+  const between = render(["question:before", "thought:focus", "question:after"], [first, second]).split(rule);
+  assert.equal(between.length, 3);
+  assert.match(between[0], /id="canvas-question-before"/);
+  assert.match(between[1], /class="canvas-exhibit canvas-thought"/);
+  assert.match(between[2], /id="canvas-question-after"/);
+  const labeled = render(["thought:focus", { id: "section", section: "接下来试试安排" }, "question:after"], [second]);
+  assert.equal(labeled.match(/canvas-section-break/g).length, 1);
+  assert.match(labeled, /class="canvas-section-break">接下来试试安排/);
+  const drafted = render(["thought:focus"], [], [{ index: 0, title: "在周末给自己留一点时间", people: [] }]).split(rule);
+  assert.equal(drafted.length, 2);
+  assert.match(drafted[0], /class="canvas-exhibit canvas-thought"/);
+  assert.match(drafted[1], /class="postcard group-postcard"/);
+});
+
+
+test("Thought validation identifies the card, branch and field to fix", () => {
+  const conversation = createConversation("owner", "thought-validation", "怎么安排休息？");
+  const thought = { title: "怎么休息", intro: "先选一个想聊的方向。" };
+  const leaf = { id: "rest", label: "留一点空档" };
+  const cases = [
+    [[leaf, { ...leaf, children: [] }], /thoughts\[1\]\.branches\[1\]\.id.*thoughts\[1\]\.branches\[0\]\.id.*重复/],
+    [[{ ...leaf, children: "rest" }], /thoughts\[1\]\.branches\[0\]\.children.*需要是数组/],
+    [[{ ...leaf, children: [{ id: "later", label: "周末", question: " " }] }],
+      /thoughts\[1\]\.branches\[0\]\.children\[0\]\.question/],
+    [[{ ...leaf, children: [{ id: "later", label: "周末", children: [
+      { id: "day", label: "星期六", children: [{ id: "morning", label: "上午" }] },
+    ] }] }], /thoughts\[1\]\.branches\[0\]\.children\[0\]\.children\[0\]\.children.*第三层/],
+  ];
+  for (const [branches, message] of cases) {
+    const result = callExperienceTool("edit_experiences", conversation, {
+      writeMode: "preview", thoughts: [thought, { ...thought, branches }],
+    });
+    assert.equal(result.valid, false);
+    assert.deepEqual(result.checks.map(({ status }) => status), ["valid", "skipped"]);
+    assert.match(result.checks[1].message, message);
+    assert.match(result.warnings[0], message);
+    assert.equal(conversation.experiences.thoughts, undefined);
+    assert.equal(conversation.experiences.revision, 0);
+  }
+});
+
+
+test("canvas edit checks leave the title and cards untouched until an atomic batch passes", () => {
+  const conversation = createConversation("owner", "edit-checks", "怎么安排休息？");
+  const input = {
+    title: "周末怎么休息",
+    questions: [{ ref: "shift", type: "text", question: "周末哪天有空？" }],
+    thoughts: [{ ref: "rest", title: "留一点空档", intro: "有一段不用做计划的时间。",
+      branches: [{ id: "later", label: "周末", question: "你想留出哪一段时间？", children: [] }] }],
+    layout: { after: null, place: ["question:shift", "thought:rest"] },
+  };
+  const collection = conversation.experiences;
+  const before = structuredClone(collection);
+  const edit = (writeMode, fields = input) => callExperienceTool("edit_experiences", conversation, { ...fields, writeMode });
+  const preview = edit("preview");
+  assert.deepEqual([preview.outcome, preview.valid, preview.revision], ["preview", true, 0]);
+  assert.ok(preview.checks.every(({ id, status }) => id === undefined && status === "valid"));
+  assert.equal(preview.changes, undefined);
+  const rendered = (output) => renderToStaticMarkup(React.createElement(InlineCall, { ended: true, call: {
+    kind: "tool", id: "edit", modelId: "model", callId: "tool-call", name: "edit_experiences", durationMs: 1,
+    input: { ...input, writeMode: "preview" }, output,
+  } }));
+  assert.match(rendered(preview), /试运行通过，画布未改动/);
+  assert.deepEqual(writtenCanvasQuestions({ id: "edit", name: "edit_experiences", output: preview }), []);
+  const rejected = edit("atomic", { ...input, layout: { place: ["question:shift", "thought:missing"] } });
+  assert.deepEqual([rejected.outcome, rejected.valid, rejected.revision], ["rejected", false, 0]);
+  assert.match(rejected.warnings[0], /thought:missing/);
+  assert.match(rendered(rejected), /整批校验未通过，画布未改动/);
+  assert.deepEqual(collection, before);
+  assert.equal(conversation.title, "");
+
+  const saved = edit("atomic");
+  assert.equal(saved.revision, 1);
+  assert.equal(conversation.title, input.title);
+  const [thought] = collection.thoughts;
+  assert.deepEqual(saved.order, ["question:" + collection.questions[0].id, "thought:" + thought.id]);
+  assert.deepEqual(thought.branches, [{ id: "later", label: "周末", question: "你想留出哪一段时间？" }]);
+  const cardWithThought = (value) => renderToStaticMarkup(React.createElement(ExperienceGallery, {
+    title: input.title, collection: { ...collection, thoughts: [value] },
+  }));
+  assert.match(cardWithThought(thought), /aria-expanded="false".*thought-branch-reveal.*data-open="false".*你想留出哪一段时间？/);
+  assert.match(cardWithThought({ ...thought, response: { choices: ["later"] } }), /thought-branch-question">你想留出哪一段时间？/);
+
+  const partial = edit(undefined, { questions: [{ type: "text", question: "周六能留几个小时？" }], thoughts: [{}] });
+  assert.deepEqual(partial.changes.map(({ status }) => status), ["success", "skipped"]);
+  assert.match(partial.warnings[0], /thoughts\[0\]\.title/);
+  assert.equal(collection.revision, 2);
+});
+
+
+test("short canvas edits preserve existing question options and Thought branches", () => {
+  const conversation = createConversation("owner", "short-edits", "怎么安排休息？");
+  const edit = (fields) => callExperienceTool("edit_experiences", conversation, fields);
+  const collection = conversation.experiences;
+  const branches = [{ id: "quiet", label: "安静休息", question: "哪里适合待一会儿？" }];
+  edit({
+    questions: [{ question: "怎么休息？" }, { question: "哪些时候有空？", type: "multiple_choice", options: ["周六", "周日"] }],
+    thoughts: [{ title: "留一点空档", intro: "不用安排一整天。", branches }],
+  });
+  const [text, choice] = collection.questions;
+  const [thought] = collection.thoughts;
+  assert.equal(text.type, "text");
+
+  const updated = edit({
+    questions: [{ id: choice.id, question: "周末哪些时候有空？" }],
+    thoughts: [{ id: thought.id, title: "给休息留点空档" }],
+  });
+  assert.deepEqual(updated.changes.map(({ fields }) => fields), [["question"], ["title"]]);
+  assert.deepEqual(collection.questions[1], { ...choice, version: 2, question: "周末哪些时候有空？" });
+  assert.deepEqual(collection.thoughts[0], { ...thought, version: 2, title: "给休息留点空档" });
+
+  edit({ questions: [{ id: choice.id, type: "text" }], thoughts: [{ id: thought.id, branches: [] }] });
+  assert.equal(collection.questions[1].type, "text");
+  assert.equal(collection.questions[1].options, undefined);
+  assert.deepEqual(collection.thoughts[0].branches, []);
+});
+
+
+test("conversation shows successful question writes and reads archived question receipts", () => {
+  const question = { kind: "question", operation: "add", status: "success" };
+  const call = { id: "edit", name: "edit_experiences", output: { changes: [
+    { ...question, id: "saved", label: "准备哪天出发？" },
+    { ...question, id: "removed", label: "准备去哪里？" },
+    { ...question, id: "removed", operation: "remove" },
+    { ...question, id: "skipped", status: "skipped", label: "未保存的题" },
+    { ...question, id: "unchanged", operation: "update", fields: [], label: "重复的题" },
+  ] } };
+  assert.deepEqual(writtenCanvasQuestions(call), [{ key: "edit/saved", canvasId: "saved", question: "准备哪天出发？" }]);
+});
+
+
+test("shared question drafts compose the same answers for canvas and conversation", () => {
+  const { answerFromDraft, emptyQuestionDraft, questionDraftKey } = require("../lib/canvas-interactions.ts");
+  const single = { id: "q1", question: "去哪？", type: "single_choice", options: ["A", "B"], version: 2 };
+  assert.equal(questionDraftKey(single), "q1@2");
+  assert.equal(answerFromDraft(single, emptyQuestionDraft), undefined);
+  assert.equal(answerFromDraft(single, { choices: ["B"], custom: "" }), "B");
+  assert.deepEqual(answerFromDraft(single, { choices: ["B"], custom: " 自己写 " }), { choices: [], custom: "自己写" });
+  const multiple = { ...single, type: "multiple_choice" };
+  assert.deepEqual(answerFromDraft(multiple, { choices: ["A", "B"], custom: "" }), ["A", "B"]);
+  assert.deepEqual(answerFromDraft(multiple, { choices: ["A"], custom: "补充" }), { choices: ["A"], custom: "补充" });
+  const text = { id: "q2", question: "说说", type: "text", version: 1 };
+  assert.equal(answerFromDraft(text, { choices: [], custom: "  " }), undefined);
+  assert.equal(answerFromDraft(text, { choices: [], custom: "好" }), "好");
+});
+
+
+test("canvas question can stage a selected option and identifies a staged draft", () => {
+  const question = { id: "q1", version: 1, question: "去哪？", type: "single_choice", options: ["A", "B"] };
+  const props = { question, disabled: false, submitting: false, onStage() {}, onDraftChange() {} };
+  const draft = { choices: ["B"], custom: "" };
+  const stagedAction = (answer) => ({ type: "answer", id: question.id, version: question.version, answer });
+  const render = (overrides) => renderToStaticMarkup(React.createElement(CanvasQuestionCard, { ...props, draft, ...overrides }));
+
+  assert.match(render({ draft: { choices: [], custom: "" } }), /<button type="submit" disabled=""/);
+  assert.match(render({ draft: { choices: [], custom: "" }, stagedAction: stagedAction("B") }), /<button type="submit" data-remove-staged="true">移除暂存<\/button>/);
+  assert.match(render({ draft: { choices: [], custom: "" }, stagedAction: stagedAction("B"), disabled: true }), /<button type="submit" disabled="" data-remove-staged="true">移除暂存<\/button>/);
+  assert.match(render(), /<button type="submit">/);
+  assert.match(render({ stagedAction: stagedAction("B") }), /<button type="submit" disabled="" data-staged="true">已暂存/);
+  assert.match(render({ stagedAction: stagedAction("A") }), /<button type="submit">更新暂存/);
+  assert.match(render({ disabled: true }), /<button type="submit" disabled=""/);
+  assert.match(render({ submitting: true }), /<button type="submit" disabled=""/);
+  assert.match(renderToStaticMarkup(React.createElement(StageButton, {
+    label: "暂存想法", staged: true, unchanged: false, remove: true, disabled: false, submitting: false,
+  })), /<button type="submit" data-remove-staged="true">移除暂存<\/button>/);
+});
+
+
+test("conversation question keeps options behind a collapsed head and shows a saved answer", () => {
+  const question = { id: "q1", version: 1, question: "读完这三年，你最想拿到的是哪一样？", type: "single_choice", options: ["A", "B"] };
+  const base = { question, draft: { choices: [], custom: "" }, onDraftChange() {}, disabled: false, onStage() {} };
+  const markup = renderToStaticMarkup(React.createElement(ConversationQuestion, base));
+  assert.match(markup, /留给你的问题/);
+  assert.match(markup, /aria-expanded="false"/);
+  assert.match(markup, /class="disclosure-panel"/);
+  assert.match(markup, /data-open="false"/);
+  assert.match(markup, /暂存回答/);
+  assert.match(markup, /type="radio"/);
+  const removeStaged = renderToStaticMarkup(React.createElement(ConversationQuestion, { ...base, stagedAnswer: "B" }));
+  assert.match(removeStaged, /data-remove-staged="true">移除暂存<\/button>/);
+  const answered = renderToStaticMarkup(React.createElement(ConversationQuestion, { ...base, question: { ...question, answer: "B" } }));
+  assert.match(answered, /已提交/);
+  assert.match(answered, />B</);
+  assert.doesNotMatch(answered, /type="radio"/);
+});
+

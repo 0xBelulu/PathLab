@@ -1,0 +1,222 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createAgentTestEnv } from "./helpers/agent-test-env.mjs";
+
+const {
+  answerFromDraft,
+  emptyQuestionDraft,
+  questionDraftKey,
+  require,
+  transpiledRequire,
+  environment,
+  ApiError,
+  llmOptions,
+  llmSettings,
+  search,
+  parseModelJson,
+  CardDraftTracker,
+  modelStream,
+  recordProbe,
+  replayPlayer,
+  replayTimeline,
+  createDebugSession,
+  debugEnabled,
+  parseQuestions,
+  validateQuestionAnswers,
+  createConversation,
+  resumableRunId,
+  createProbeStream,
+  callExperienceTool,
+  canvasCheckpoint,
+  resolveCanvasAction,
+  registerSources,
+  callModel,
+  runProbe,
+  HistoryPanel,
+  CanvasQuestionCard,
+  StageButton,
+  QuestionsForm,
+  api,
+  probeRecovery,
+  readProbe,
+  readProbeTurn,
+  localHistory,
+  Workbench,
+  applyReplayStep,
+  reduceChat,
+  InlineCall,
+  writtenCanvasQuestions,
+  ConversationQuestion,
+  ModelDraftRows,
+  modelDraftActivity,
+  ExperienceGallery,
+  experienceAvatar,
+  AgentStatus,
+  QuotaIndicator,
+  contextSegments,
+  diffSegments,
+  buildSnapshot,
+  initialSnapshot,
+  summarizeModelUsage,
+  completedModelCalls,
+  React,
+  renderToStaticMarkup,
+  settings,
+  source,
+  searchOutput,
+  withFetch,
+  withFetchImpl
+} = createAgentTestEnv(import.meta.url);
+
+test("card reads and empty searches keep readable previews", () => {
+  const base = { kind: "tool", id: "read", modelId: "model", callId: "tool-call", durationMs: 1 };
+  const read = renderToStaticMarkup(React.createElement(InlineCall, { ended: true, call: { ...base,
+    name: "read_experiences", input: { ids: ["saved-card"] }, output: { items: [{ title: "已存经历", sections: [{ heading: "后来", text: "已存详情" }] }], missing: ["missing-card"] } } }));
+  assert.match(read, /class="disclosure-toggle inline-call-row" aria-expanded="false"/);
+  assert.match(read, /已读取 1 张人物卡片/);
+  assert.match(read, /已存经历/);
+  assert.match(read, /1 张指定卡片未找到/);
+  assert.doesNotMatch(read, /<pre>|missing-card|调用参数|工具返回/);
+  assert.doesNotMatch(read, /class="search-preview"/);
+  const search = renderToStaticMarkup(React.createElement(InlineCall, { ended: true, call: { ...base,
+    name: "search_zhihu", input: { query: "异地" }, output: { items: [] } } }));
+  assert.match(search, /class="disclosure-toggle inline-call-row" aria-expanded="false"/);
+  assert.match(search, /本次搜索没有找到结果/);
+  assert.doesNotMatch(search, /<pre>|调用参数|工具返回|调用数据/);
+  const inspector = renderToStaticMarkup(React.createElement(AgentStatus, { modelUsage: summarizeModelUsage([]), turns: [{ id: 1, message: "读取", status: "done", entries: [{ ...base,
+    name: "read_experiences", input: { ids: ["saved-card"] }, output: { items: [{ sections: [{ heading: "后来", text: "已存详情" }] }] } }] }] }));
+  assert.doesNotMatch(inspector, /调用参数|工具返回|运行过程/);
+});
+
+
+test("usage stays partial for older calls and the inspector shows context in K", () => {
+  const call = { kind: "model", id: "flash", name: "deepseek-flash", input: {}, durationMs: 1,
+    usage: { input: 24_000, output: 800, hit: 20_000, miss: 4_000 },
+    cost: { units: 760_000, period: "off-peak", rates: { hit: .02, miss: 1, output: 4 } } };
+  const legacy = { ...call, id: "legacy", usage: { input: 2_000, output: 100 }, cost: undefined };
+  const summary = summarizeModelUsage([legacy, call, call]);
+  assert.equal(summary.input, 26_000);
+  assert.equal(summary.output, 900);
+  assert.equal(summary.hitRate, 20_000 / 24_000);
+  assert.equal(summary.cost, 760_000);
+  assert.equal(summary.missingCost, 1);
+  const markup = renderToStaticMarkup(React.createElement(AgentStatus, { modelUsage: summary,
+    turns: [{ id: 1, message: "用量", status: "done", entries: [legacy, call] }] }));
+  assert.match(markup, /上下文 24\.8K \/ 1,048\.6K/);
+  assert.match(markup, /83\.3%/);
+  assert.match(markup, /0\.0076/);
+  assert.match(markup, /部分用量或费用缺失/);
+  assert.doesNotMatch(markup, /本轮用量/);
+  assert.doesNotMatch(markup, /Flash · 空闲价/);
+});
+
+
+test("inspector labels cumulative usage and lists every user message", () => {
+  const usageCall = (id, input, output, units) => ({ kind: "model", id, name: "deepseek-flash", input: {}, durationMs: 1,
+    usage: { input, output, hit: input, miss: 0 },
+    cost: { units, period: "off-peak", rates: { hit: .02, miss: 1, output: 4 } } });
+  const turns = [
+    { id: 1, message: "第一问\n再补充一点", status: "done", entries: [usageCall("text", 1_000, 100, 10_000)] },
+    { id: 2, message: "画布问答｜要不要继续\n我的回答：要", status: "done",
+      canvasSubmission: { type: "question", id: "q1", version: 1, question: "要不要继续", questionType: "text", answer: "要" },
+      entries: [usageCall("answer", 2_000, 200, 20_000)] },
+  ];
+  const markup = renderToStaticMarkup(React.createElement(AgentStatus, {
+    modelUsage: summarizeModelUsage(turns.flatMap(completedModelCalls)), turns,
+  }));
+  assert.match(markup, /用量汇总/);
+  assert.match(markup, /消息用量明细/);
+  assert.match(markup, /<table class="usage-table">/);
+  assert.match(markup, /<th scope="col">输入<\/th>/);
+  assert.match(markup, /第一问 再补充一点/);
+  assert.match(markup, /问答/);
+  assert.match(markup, /要不要继续/);
+  assert.match(markup, /0\.0001/);
+  assert.match(markup, /0\.0002/);
+});
+
+
+test("inspector assembles each finished turn and marks what the next turn added", () => {
+  const system = { role: "system", content: "规则" };
+  const tools = [{ type: "function", function: { name: "search_zhihu", parameters: {} } }];
+  const first = { role: "user", content: "第一问" };
+  const firstCall = { role: "assistant", content: null,
+    tool_calls: [{ id: "c1", type: "function", function: { name: "search_zhihu", arguments: "{}" } }] };
+  const firstTool = { role: "tool", tool_call_id: "c1", content: "{\"items\":[]}" };
+  const firstAnswer = { role: "assistant", content: "第一答" };
+  const firstModel = { kind: "model", id: "m1", name: "deepseek-flash", historyLength: 0, durationMs: 1,
+    input: { messages: [system, first, firstCall, firstTool], tools },
+    output: { choices: [{ message: { content: "第一答" } }] } };
+  const second = { role: "user", content: "第二问\n\n【画布状态】{\"revision\":2}" };
+  const secondCall = { role: "assistant", content: null,
+    tool_calls: [{ id: "c2", type: "function", function: { name: "read_experiences", arguments: "{}" } }] };
+  const secondTool = { role: "tool", tool_call_id: "c2", content: "{\"items\":[]}" };
+  const secondModel = { kind: "model", id: "m2", name: "deepseek-flash", historyLength: 4, durationMs: 1,
+    input: { messages: [system, first, firstCall, firstTool, firstAnswer, second, secondCall, secondTool], tools },
+    output: { choices: [{ message: { content: "第二答" } }] } };
+  const turns = [
+    { id: 1, message: "第一问", status: "done", entries: [firstModel] },
+    { id: 2, message: "第二问", status: "done", entries: [secondModel] },
+  ];
+
+  const firstSegments = contextSegments(firstModel, turns[0]);
+  const secondSegments = contextSegments(secondModel, turns[1]);
+  assert.equal(firstSegments.length, 6);
+  assert.equal(secondSegments.length, 11);
+  assert.match(secondSegments.map(({ label }) => label).join(" "), /历史 · 用户/);
+  assert.match(secondSegments.map(({ label }) => label).join(" "), /画布索引/);
+  const diff = diffSegments(secondSegments, firstSegments, 5);
+  assert.equal(diff.filter(({ diff: state }) => state === "added").length, 5);
+
+  const start = initialSnapshot(firstModel);
+  assert.equal(start.segments.length, 2);
+  assert.equal(start.messages.length, 1);
+  const firstDiff = buildSnapshot(firstModel, turns[0], start);
+  assert.equal(firstDiff.segments.filter(({ diff: state }) => state === "added").length, 4);
+
+  const previous = buildSnapshot(firstModel, turns[0]);
+  const snapshot = buildSnapshot(secondModel, turns[1], previous);
+  assert.equal(snapshot.removed, 0);
+  assert.equal(snapshot.rewritten, false);
+  const markup = renderToStaticMarkup(React.createElement(AgentStatus, {
+    modelUsage: summarizeModelUsage([firstModel, secondModel]), turns,
+  }));
+  assert.match(markup, /上下文装配/);
+  assert.match(markup, /第 2 轮结束/);
+  assert.match(markup, /相对第 1 轮：新增 5 段/);
+  assert.match(markup, /之前轮次/);
+  assert.match(markup, /画布索引/);
+  assert.match(markup, /第 2 轮/);
+});
+
+
+test("model rows keep thoughts and errors while the separate draft area describes live canvas work", () => {
+  const call = { kind: "model", id: "model", name: "fixture", input: {} };
+  const render = (updates = {}, live = false) => renderToStaticMarkup(React.createElement(InlineCall, {
+    call: { ...call, ...updates }, ended: !live, live,
+  }));
+  assert.equal(render({}, true), "");
+  assert.equal(render({ durationMs: 1, output: { choices: [{ message: { content: "正文" } }] } }), "");
+  const thinking = render({ streamedThought: "比对材料" }, true);
+  assert.match(thinking, /class="disclosure-toggle inline-call-row" aria-expanded="true"/);
+  assert.match(thinking, /比对材料/);
+  const drafts = {
+    0: { kind: "cards", progress: { argumentChars: 120, groups: 0, people: 1 } },
+    1: { kind: "question" },
+    2: { kind: "cards", progress: { argumentChars: 120, groups: 0, people: 0, operation: "experiments",
+      experiment: 2, experiments: 1, experimentField: "outputs" } },
+  };
+  assert.equal(render({ drafts, streamPhase: "tool_arguments" }, true), "");
+  const drafting = renderToStaticMarkup(React.createElement(ModelDraftRows, { drafts }));
+  assert.match(drafting, /已写完 1 份人物草稿/);
+  assert.match(drafting, /正在写问题/);
+  assert.match(drafting, /第 2 个实验 · 正在配置计算与反馈/);
+  assert.match(drafting, /已写完 1 个实验草稿/);
+  assert.equal(modelDraftActivity({ 1: drafts[1] }), "正在写问题");
+  assert.equal(modelDraftActivity({ 2: drafts[2] }), "正在配置实验");
+  assert.doesNotMatch(drafting, /inline-call-row|模型响应/);
+  const failure = render({ durationMs: 2, error: { code: "upstream_timeout", message: "模型请求超时" } });
+  assert.match(failure, /模型调用异常/);
+  assert.match(failure, /模型请求超时/);
+});
+
