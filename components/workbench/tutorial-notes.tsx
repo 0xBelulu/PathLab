@@ -186,7 +186,7 @@ function tutorialCopy(cue: TutorialCue): readonly [string, readonly string[]] {
     }
     case "summary":
       return [
-        "前两章已完成",
+        "前两节已完成",
         [
           "你已经走完了「提问 → 定方向 → 读经历」的完整闭环。接下来可以在沙盒里随意逛逛：试试划词或点「收进手记」、打开顶栏「手记」和「地图」，或在对话里点「撤回至此」重选方向。",
           "随时点右上角「退出演示」就能清掉临时演示数据，回到你的真实账号工作台。",
@@ -201,7 +201,7 @@ export function TutorialInstruction({ chapter, cue, error, headingRef, onAcknowl
   const [title, paragraphs] = tutorialCopy(cue);
   const acknowledge = cue.kind === "intro" || cue.kind === "tutorial-entry" || cue.kind === "model" ||
     cue.kind === "canvas-intro" || cue.kind === "results-intro" || cue.kind === "summary";
-  const chapterLabel = chapter === 0 ? "开场" : chapter === 1 ? "第一章 · 发送" : "第二章 · 探索";
+  const chapterLabel = chapter === 0 ? "开场" : chapter === 1 ? "第一节 · 发送" : "第二节 · 探索";
   const actionLabel = cue.kind === "intro" ? "开始教程" : cue.kind === "results-intro" ? "继续" : "我知道了";
   return <TutorialNote title={title} chapter={chapterLabel} headingRef={headingRef}
     pageKey={cue.kind === "branch" ? cue.branch.id : cue.kind === "card" ? cue.step.action : cue.kind}

@@ -73,11 +73,11 @@ test("tutorial instructions only provide reading acknowledgements", () => {
   assert.match(entry, /顶栏的「更多」，再选「新手教程」/);
   assert.deepEqual([...entry.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((match) => match[1]), ["我知道了"]);
   const model = renderGuide({ kind: "model" }, 1);
-  assert.match(model, /第一章 · 发送/);
+  assert.match(model, /第一节 · 发送/);
   assert.match(model, /DeepSeek/);
   assert.deepEqual([...model.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((entry) => entry[1]), ["我知道了"]);
   const canvasIntro = renderGuide({ kind: "canvas-intro" });
-  assert.match(canvasIntro, /第二章 · 探索/);
+  assert.match(canvasIntro, /第二节 · 探索/);
   assert.match(canvasIntro, /画布上出现卡片了/);
   assert.match(canvasIntro, /Agent.*产出/);
   assert.match(canvasIntro, /点击交互/);
@@ -90,13 +90,13 @@ test("tutorial instructions only provide reading acknowledgements", () => {
   assert.doesNotMatch(resultsWithoutExperiment, /小实验/);
   assert.deepEqual([...resultsWithoutExperiment.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((entry) => entry[1]), ["继续"]);
   const choosing = renderGuide({ kind: "branch", branch: { id: "where", label: "热爱该放在哪个位置" } });
-  assert.match(choosing, /第二章 · 探索/);
+  assert.match(choosing, /第二节 · 探索/);
   assert.match(choosing, /点高亮的「热爱该放在哪个位置」/);
   for (const kind of ["examples", "reasoning-slider", "first-send", "watch-first", "watch-second", "stage", "send-second", "return"]) {
     assert.doesNotMatch(renderGuide({ kind }), /<button|data-tutorial-highlight/);
   }
   const finish = renderGuide({ kind: "summary" });
-  assert.match(finish, /前两章已完成/);
+  assert.match(finish, /前两节已完成/);
   assert.deepEqual([...finish.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((entry) => entry[1]), ["我知道了"]);
   const send = renderToStaticMarkup(React.createElement(ComposerSendButton, { disabled: false, highlightSend: true, title: "发送消息" }));
   assert.match(send, /aria-label="发送消息" data-tutorial-highlight="accent"/);
