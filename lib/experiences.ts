@@ -92,7 +92,7 @@ export function experienceName(item: Pick<Experience, "nickname" | "personLabel"
 export const newExplorationTitle = "新探索";
 
 export type ExperienceChange = {
-  kind?: "title" | "group" | "question" | "experiment" | "thought" | "section" | "layout";
+  kind?: "title" | "group" | "question" | "experiment" | "thought" | "continuation" | "section" | "layout";
   operation: "add" | "update" | "remove";
   status: "success" | "skipped";
   id?: string;

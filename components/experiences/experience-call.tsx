@@ -10,7 +10,7 @@ const fieldNames: Record<string, string> = {
   description: "玩法说明", inputs: "输入", outputs: "反馈", question: "题干", type: "作答方式", options: "选项", order: "阅读顺序",
   intro: "引子", branches: "思想分支",
 };
-const kindNames = { title: "探索标题", group: "类别", question: "问题", experiment: "实验", thought: "Thought", section: "分段", layout: "布局" };
+const kindNames = { title: "探索标题", group: "类别", question: "问题", experiment: "实验", thought: "Thought", continuation: "继续邀请", section: "分段", layout: "布局" };
 type ChangeRow = Omit<ExperienceChange, "status"> & {
   status: ExperienceChange["status"] | "valid" | "pending" | "unknown" | "failed";
   count?: number;

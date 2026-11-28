@@ -32,7 +32,7 @@ export const questionEditSchema = {
 
 export const experimentEditSchema = {
   type: "object", additionalProperties: false,
-  description: "用少量可调条件帮用户看清一个实际取舍。比如想试午休够不够去一趟图书馆，调午休时长和往返时间，只显示「能在馆里待多久」。午休 60 分钟、往返 35 分钟，就剩 25 分钟。新增时提供标题、输入和输出。修改时传已有 id 和变动字段，传入的 inputs 或 outputs 会整组替换。",
+  description: "用少量可调条件帮用户看清一个实际取舍，保持克制精简（通常 2–3 个输入、1–2 个核心输出），默认排在经历卡片下方。比如想试午休够不够去一趟图书馆，调午休时长和往返时间，只显示「能在馆里待多久」。午休 60 分钟、往返 35 分钟，就剩 25 分钟。新增时提供标题、输入和输出。修改时传已有 id 和变动字段，传入的 inputs 或 outputs 会整组替换。",
   properties: {
     id: { ...string, description: "仅修改实验时填写已保存的 ID。新建时省略，若需编排请用 ref。" },
     ref: layoutRefSchema,

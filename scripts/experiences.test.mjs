@@ -379,6 +379,32 @@ test("ordinary cards keep the saved order and start a new section at an explicit
   assert.equal(conversation.experiences.order.at(-1), `continuation:${offer.id}`);
   const divided = renderToStaticMarkup(React.createElement(ExperienceGallery, { title: "新探索", collection: conversation.experiences }));
   assert.match(divided, /<hr class="canvas-section-break"\/>/);
+
+  const secondOffer = callExperienceTool("offer_continuation", conversation, {
+    invitation: "要不要顺便看看工作日的安排？", request: "找一些工作日留出空档的人。",
+  });
+  secondOffer.response = secondOffer.request;
+  const removedOffers = callExperienceTool("edit_experiences", conversation, { remove: [offer.id, secondOffer.id] });
+  assert.equal(conversation.experiences.continuations.length, 0);
+  assert.ok(!conversation.experiences.order.includes(`continuation:${offer.id}`));
+  assert.ok(!conversation.experiences.order.includes(`continuation:${secondOffer.id}`));
+  assert.deepEqual(removedOffers.changes, [
+    { kind: "continuation", operation: "remove", status: "success", id: offer.id, label: offer.invitation },
+    { kind: "continuation", operation: "remove", status: "success", id: secondOffer.id, label: secondOffer.invitation },
+  ]);
+  const receiptMarkup = renderToStaticMarkup(React.createElement(InlineCall, {
+    ended: true,
+    call: { kind: "tool", id: "remove-offers", modelId: "model", callId: "call-remove", name: "edit_experiences",
+      durationMs: 2, input: { remove: [offer.id, secondOffer.id] }, output: removedOffers },
+  }));
+  assert.match(receiptMarkup, /删除 2 继续邀请/);
+  assert.match(receiptMarkup, /继续邀请 · 要不要看看周末只留一段空档的人？/);
+  const { experiencesPrompt, experienceTools } = require("../lib/server/agent/experiences.ts");
+  assert.ok(experiencesPrompt.startsWith("你是 PathLab 的探索搭档"));
+  assert.match(experiencesPrompt, /不要把用户的注意力当成无限资源/);
+  assert.match(experiencesPrompt, /只有内容确实进入另一个主题或阶段时/);
+  const editTool = experienceTools.find(({ function: fn }) => fn.name === "edit_experiences");
+  assert.match(editTool.function.parameters.properties.remove.description, /继续邀请/);
 });
 
 

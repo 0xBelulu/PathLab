@@ -268,6 +268,7 @@ export function editExperiences(conversation: Conversation, collection: Experien
     const experiment = collection.experiments?.find((item) => item.id === id);
     const question = collection.questions?.find((item) => item.id === id);
     const thought = collection.thoughts?.find((item) => item.id === id);
+    const continuation = collection.continuations?.find((item) => item.id === id);
     const section = order.find((entry) => typeof entry !== "string" && entry.id === id);
     if (index >= 0) removePerson(index);
     else if (group) {
@@ -295,6 +296,9 @@ export function editExperiences(conversation: Conversation, collection: Experien
         collection.thoughts = collection.thoughts?.filter((item) => item.id !== id);
         changes.push({ kind: "thought", operation: "remove", status: "success", id: thought.id, label: thought.title });
       }
+    } else if (continuation) {
+      collection.continuations = collection.continuations?.filter((item) => item.id !== id);
+      changes.push({ kind: "continuation", operation: "remove", status: "success", id: continuation.id, label: continuation.invitation });
     } else if (section && typeof section !== "string") {
       order = order.filter((entry) => entry !== section);
       changes.push({ kind: "section", operation: "remove", status: "success", id: section.id, label: section.section || "无标题分段" });
