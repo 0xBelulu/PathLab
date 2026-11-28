@@ -102,6 +102,7 @@ export function ReasoningPicker({ options, value, disabled, onChange, open: cont
   const ratio = dragRatio ?? index / steps;
   const previewIndex = Math.round(ratio * steps);
   const previewLevel = levels[Math.min(levels.length - 1, previewIndex)];
+  const displayLabel = commitOnRelease && dragRatio !== undefined ? previewLevel?.label ?? label : label;
 
   function ratioAt(clientX: number) {
     const rect = slider.current?.getBoundingClientRect();
@@ -147,8 +148,8 @@ export function ReasoningPicker({ options, value, disabled, onChange, open: cont
       </button>
       <div id="reasoning-popover" className="reasoning-popover" hidden={!open || disabled}>
         <div className="reasoning-heading">
-          <div><span>思考强度</span> <strong key={commitOnRelease ? undefined : label} className="reasoning-value">
-            {commitOnRelease && dragRatio !== undefined ? previewLevel?.label ?? label : label}
+          <div><span>思考强度</span> <strong key={displayLabel} className="reasoning-value">
+            {displayLabel}
           </strong></div>
         </div>
         {levels.length > 1 && <div id="reasoning-slider" ref={slider} className="reasoning-slider" role="slider"

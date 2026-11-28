@@ -292,6 +292,17 @@ function findProps(tree, predicate) {
   }
 }
 
+function findElement(tree, predicate) {
+  const nodes = [tree];
+  for (const node of nodes) {
+    if (Array.isArray(node)) nodes.push(...node);
+    else if (node?.props) {
+      if (predicate(node)) return node;
+      nodes.push(node.props.children);
+    }
+  }
+}
+
 function propsWhere(tree, predicate, description) {
   return findProps(tree, predicate) ?? assert.fail(`Missing ${description} in workbench`);
 }
@@ -315,8 +326,9 @@ test("the tutorial slider commits clicks and drags on pointerup and supports key
     setPointerCapture: (id) => { pointer = id; },
     releasePointerCapture: () => { pointer = undefined; },
   };
+  let tree;
   function render() {
-    const tree = harness.render(() => harness.exports.ReasoningPicker({
+    tree = harness.render(() => harness.exports.ReasoningPicker({
       options: tutorialModel, value, open: true, highlightLevel: "high", commitOnRelease: true,
       onChange(level) { commits.push(level); value = level; },
     }));
@@ -324,14 +336,19 @@ test("the tutorial slider commits clicks and drags on pointerup and supports key
     slider.ref.current = element;
     return slider;
   }
+  const valueKey = () => findElement(tree, (node) => node.props.className === "reasoning-value")?.key;
   const pointerEvent = (type, x) => ({ type, clientX: x, clientY: 10, pointerId: 1, currentTarget: element });
+  render();
+  assert.equal(valueKey(), "无");
   render().onPointerDown(pointerEvent("pointerdown", 14));
   render().onPointerMove(pointerEvent("pointermove", 134));
   assert.equal(render()["aria-valuetext"], "高");
+  assert.equal(valueKey(), "高");
   assert.deepEqual(commits, []);
   render().onPointerCancel(pointerEvent("pointercancel", 134));
   assert.deepEqual(commits, []);
   assert.equal(render()["aria-valuetext"], "无");
+  assert.equal(valueKey(), "无");
 
   render().onPointerDown(pointerEvent("pointerdown", 14));
   render().onPointerMove(pointerEvent("pointermove", 134));
