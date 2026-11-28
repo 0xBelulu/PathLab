@@ -441,7 +441,7 @@ export function ExplorationAtlas({
                   {index === 0 && !surveying && <span className="atlas-compass" aria-hidden="true"><Icon name="compass" size={46} /></span>}
                   {index === 0 && surveying && <AtlasSurveying />}
                   {!hasPlaces && previews.length === 0 && !loading && <p className="atlas-empty">
-                    {ephemeral ? "完成一轮观摩后，这里会出现一张临时便签。" : "选一个问题，留下你的第一个地点。"}
+                    {ephemeral ? "完成一轮演示后，这里会出现一张临时便签。" : "选一个问题，留下你的第一个地点。"}
                   </p>}
                   {region.standalone.map(({ item, anchorSlot, offset }) => {
                     const { id, title, atlas: { slot, question }, status } = item;

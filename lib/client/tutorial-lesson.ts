@@ -16,16 +16,17 @@ export const tutorialModel: ModelOptions = {
 };
 
 export type TutorialLesson =
+  | { step: "intro" }
   | { step: "examples" }
   | { step: "model"; id: TutorialTrackId }
   | { step: "reasoning" | "first-send"; id: TutorialTrackId; level: string }
-  | { step: "explore"; id: TutorialTrackId; choices: string[]; cardIndex: number; summaryRead: boolean };
+  | { step: "explore"; id: TutorialTrackId; canvasRead: boolean; choices: string[]; resultsRead: boolean; cardIndex: number; summaryRead: boolean };
 
-export const emptyTutorialLesson: TutorialLesson = { step: "examples" };
+export const emptyTutorialLesson: TutorialLesson = { step: "intro" };
 
 type LessonAction =
   | { type: "example" | "launch" | "revisit"; id: TutorialTrackId }
-  | { type: "ack-model" | "reset" }
+  | { type: "begin" | "ack-model" | "ack-canvas" | "ack-results" | "reset" }
   | { type: "reasoning"; level: string }
   | { type: "branch"; id: string; branches: readonly ThoughtBranch[] }
   | { type: "navigate"; from: ExperienceView; to: ExperienceView; cards: readonly TutorialCardStep[] }
@@ -33,6 +34,8 @@ type LessonAction =
 
 export function reduceTutorialLesson(state: TutorialLesson, action: LessonAction): TutorialLesson {
   switch (action.type) {
+    case "begin":
+      return state.step === "intro" ? { step: "examples" } : state;
     case "example":
       return state.step !== "explore" || state.summaryRead ? { step: "model", id: action.id } : state;
     case "ack-model":
@@ -43,14 +46,18 @@ export function reduceTutorialLesson(state: TutorialLesson, action: LessonAction
       return { ...state, step: action.level === tutorialReasoningTarget ? "first-send" : "reasoning", level: action.level };
     case "launch":
       if (state.step !== "first-send" || action.id !== state.id) return state;
-      return { step: "explore", id: action.id, choices: [], cardIndex: 0, summaryRead: false };
+      return { step: "explore", id: action.id, canvasRead: false, choices: [], resultsRead: false, cardIndex: 0, summaryRead: false };
     case "revisit":
-      return { step: "explore", id: action.id, choices: [], cardIndex: 0, summaryRead: false };
+      return { step: "explore", id: action.id, canvasRead: true, choices: [], resultsRead: true, cardIndex: 0, summaryRead: false };
+    case "ack-canvas":
+      return state.step === "explore" && !state.canvasRead ? { ...state, canvasRead: true } : state;
+    case "ack-results":
+      return state.step === "explore" && !state.resultsRead ? { ...state, resultsRead: true } : state;
     case "branch":
-      if (state.step !== "explore" || action.branches[state.choices.length]?.id !== action.id) return state;
+      if (state.step !== "explore" || !state.canvasRead || action.branches[state.choices.length]?.id !== action.id) return state;
       return { ...state, choices: [...state.choices, action.id] };
     case "navigate": {
-      if (state.step !== "explore") return state;
+      if (state.step !== "explore" || !state.resultsRead) return state;
       const card = action.cards[state.cardIndex];
       if (!card || experiencePage(action.from) !== experiencePage(card.from) || experiencePage(action.to) !== card.to) return state;
       return { ...state, cardIndex: state.cardIndex + 1 };
@@ -58,7 +65,7 @@ export function reduceTutorialLesson(state: TutorialLesson, action: LessonAction
     case "ack-summary":
       return state.step === "explore" && state.cardIndex === action.cardCount ? { ...state, summaryRead: true } : state;
     case "reset":
-      return emptyTutorialLesson;
+      return { step: "examples" };
   }
 }
 

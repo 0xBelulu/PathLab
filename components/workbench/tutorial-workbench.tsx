@@ -98,7 +98,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
   const cardStep = guided?.phase === "explore" && lesson.step === "explore" ? targets?.cards[lesson.cardIndex] : undefined;
   const atCardStep = cardStep && experiencePage(galleryView) === experiencePage(cardStep.from);
   const onHome = section === "start" && !notebook.view && !historyOpen;
-  const homeSample = lesson.step !== "examples" && lesson.step !== "explore" && sample?.id === lesson.id ? sample : undefined;
+  const homeSample = lesson.step !== "intro" && lesson.step !== "examples" && lesson.step !== "explore" && sample?.id === lesson.id ? sample : undefined;
   const canChoose = onHome && !busy && (lesson.step === "examples" || homeSample?.status === "failed");
   const canAdjust = onHome && homeSample?.status !== "failed" && (lesson.step === "reasoning" || lesson.step === "first-send");
   const nearGuide = guidedCanvas && !notebook.view && !historyOpen && (!cardStep || atCardStep);
@@ -106,6 +106,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
   let cue: TutorialCue | undefined;
   if (lesson.step !== "explore") {
     if (!onHome) cue = { kind: "return" };
+    else if (lesson.step === "intro") cue = { kind: "intro" };
     else if (canChoose) cue = { kind: "examples" };
     else if (lesson.step === "model") cue = { kind: "model" };
     else if (lesson.step === "reasoning") cue = { kind: reasoningOpen ? "reasoning-slider" : "reasoning-trigger" };
@@ -117,7 +118,15 @@ export function TutorialWorkbench({ accountId, onExit }: {
     else if (thoughtStep?.kind === "send-second") {
       cue = sidebarOpen ? sidebarView === "agent" ? { kind: "conversation" } : thoughtStep : { kind: "expand-sidebar" };
     } else if (thoughtStep || cardStep) {
-      cue = narrow && sidebarOpen ? { kind: "collapse-sidebar" } : cardStep ? { kind: "card", step: cardStep } : thoughtStep;
+      cue = narrow && sidebarOpen ? { kind: "collapse-sidebar" }
+        : !lesson.canvasRead && phase === "stage_turn1" ? { kind: "canvas-intro" }
+        : !lesson.resultsRead && phase === "explore" ? {
+          kind: "results-intro",
+          groupCount: experiences?.groups.length ?? 0,
+          itemCount: experiences?.items.length ?? 0,
+          experimentTitle: experiences?.experiments?.[0]?.title,
+        }
+        : cardStep ? { kind: "card", step: cardStep } : thoughtStep;
     } else if (phase === "explore") cue = { kind: "summary" };
   }
 
@@ -160,7 +169,10 @@ export function TutorialWorkbench({ accountId, onExit }: {
   }
 
   function acknowledge() {
+    if (cue?.kind === "intro") advance({ type: "begin" });
     if (cue?.kind === "model") advance({ type: "ack-model" });
+    if (cue?.kind === "canvas-intro") advance({ type: "ack-canvas" });
+    if (cue?.kind === "results-intro") advance({ type: "ack-results" });
     if (cue?.kind === "summary" && targets) advance({ type: "ack-summary", cardCount: targets.cards.length });
   }
 
@@ -357,20 +369,21 @@ export function TutorialWorkbench({ accountId, onExit }: {
           <TutorialComposer inResearch={inResearch} cue={cue?.kind} canSend={cue?.kind === "first-send" || cue?.kind === "send-second"}
             onSubmit={submit} busy={busy} staged={staged} unavailableItems={staging.unavailableItems} onRemove={staging.removeStagedItem}
             home={lesson.step === "explore" ? undefined : {
-              id: lesson.step === "examples" ? undefined : lesson.id,
+              id: "id" in lesson ? lesson.id : undefined,
               level: "level" in lesson ? lesson.level : "off",
               canChoose, reasoningOpen, reasoningEnabled: canAdjust,
               onChoose: selectExample,
+              onAcknowledgeModel: lesson.step === "model" ? acknowledge : undefined,
               onReasoningOpen: (open) => { if (!open || canAdjust) setReasoningOpen(open); },
               onLevel: (level) => { if (canAdjust && reasoningOpen) advance({ type: "reasoning", level }); },
             }} />
         </ConversationWorkspace>
       </main>
       {notebook.window}
-      {!historyOpen && cue && <TutorialInstruction chapter={lesson.step === "explore" ? 2 : 1} cue={cue}
+      {!historyOpen && cue && <TutorialInstruction chapter={lesson.step === "intro" ? 0 : lesson.step === "explore" ? 2 : 1} cue={cue}
         onAcknowledge={acknowledge} error={homeSample?.status === "failed" ? replay.error : undefined} />}
       {historyOpen && <HistoryPanel items={historyItems} activeId={activeId} loading={false} error="" disabled={false} readOnly={false}
-        notice="本次观摩的临时探索"
+        notice="本次演示的临时探索"
         closing={historyClosing} onClose={() => setHistoryClosing(true)} onClosed={() => {
           setHistoryClosing(false);
           setHistoryOpen(false);

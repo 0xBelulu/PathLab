@@ -101,8 +101,12 @@ test("tutorial history retains only local examples and reopening restores their 
 test("the guided Thought rejects alternatives and requires the sample's branch order and exact staging", () => {
   for (const script of Object.values(scripts)) {
     const targets = tutorialLessonTargets(script);
-    const { branches, thought } = targets;
-    let lesson = { step: "explore", id: script.id, choices: [], cardIndex: 0, summaryRead: false };
+    const { branches, cards, thought } = targets;
+    let lesson = { step: "explore", id: script.id, canvasRead: false, choices: [], resultsRead: false, cardIndex: 0, summaryRead: false };
+    assert.equal(reduceTutorialLesson(lesson, { type: "branch", id: branches[0].id, branches }), lesson);
+    lesson = reduceTutorialLesson(lesson, { type: "ack-canvas" });
+    assert.equal(lesson.canvasRead, true);
+    assert.equal(reduceTutorialLesson(lesson, { type: "navigate", from: cards[0].from, to: cards[1].from, cards }), lesson);
     for (const branch of branches) {
       assert.deepEqual(tutorialThoughtStep(targets, lesson.choices, []), { kind: "branch", branch });
       assert.equal(reduceTutorialLesson(lesson, { type: "branch", id: "other", branches }), lesson);
@@ -111,6 +115,12 @@ test("the guided Thought rejects alternatives and requires the sample's branch o
     assert.deepEqual(tutorialThoughtStep(targets, lesson.choices, []), { kind: "stage" });
     assert.deepEqual(tutorialThoughtStep(targets, lesson.choices, [{ ...thought, version: thought.version + 1 }]), { kind: "stage" });
     assert.deepEqual(tutorialThoughtStep(targets, lesson.choices, [thought]), { kind: "send-second" });
+    const unlocked = reduceTutorialLesson(lesson, { type: "ack-results" });
+    assert.equal(unlocked.resultsRead, true);
+    assert.equal(reduceTutorialLesson(unlocked, { type: "navigate", from: cards[0].from, to: cards[1].from, cards }).cardIndex, 1);
+    assert.deepEqual(reduceTutorialLesson(lesson, { type: "revisit", id: script.id }), {
+      step: "explore", id: script.id, canvasRead: true, choices: [], resultsRead: true, cardIndex: 0, summaryRead: false,
+    });
   }
 });
 
@@ -419,6 +429,9 @@ test("entering and leaving the real workbench keeps its account data separate fr
   propsOf(root, "WorkspaceTabs").onNotebook();
   assert.deepEqual(propsOf(renderTutorial(), "NotebookPanel").entries, []);
   continueGuide();
+  assert.equal(guide().cue.kind, "intro");
+  assert.equal(composer().home.canChoose, false);
+  guide().onAcknowledge();
 
   for (const script of Object.values(scripts)) {
     const alreadyPlayed = playbacks;
@@ -433,7 +446,8 @@ test("entering and leaving the real workbench keeps its account data separate fr
     submit();
     composer().home.onLevel("high");
     assert.equal(playbacks, alreadyPlayed);
-    guide().onAcknowledge();
+    if (script.id === "tutorial-math") guide().onAcknowledge();
+    else composer().home.onAcknowledgeModel();
     assert.equal(guide().cue.kind, "reasoning-trigger");
     composer().home.onLevel("high");
     submit();
@@ -458,6 +472,12 @@ test("entering and leaving the real workbench keeps its account data separate fr
 
     assert.equal(sidebar().highlightedControl, "collapse-sidebar");
     sidebar().onCollapse();
+    assert.equal(guide().cue.kind, "canvas-intro");
+    assert.equal(gallery().thoughtGuide.allowBranch, undefined);
+    assert.equal(gallery().thoughtGuide.highlightBranch, undefined);
+    gallery().thoughtGuide.onChoose(branches[0].id);
+    assert.equal(guide().cue.kind, "canvas-intro");
+    guide().onAcknowledge();
     for (const branch of branches) {
       const prompt = gallery().thoughtGuide;
       assert.equal(prompt.highlightBranch, branch.id);
@@ -496,6 +516,10 @@ test("entering and leaving the real workbench keeps its account data separate fr
 
     assert.equal(sidebar().highlightedControl, "collapse-sidebar");
     sidebar().onCollapse();
+    assert.equal(guide().cue.kind, "results-intro");
+    gallery().navigation.onChange(cards[1].from, "control");
+    assert.deepEqual(gallery().navigation.view, {});
+    guide().onAcknowledge();
     gallery().navigation.onChange({ groupId: "wrong-group" }, "control");
     assert.deepEqual(gallery().navigation.view, {});
     gallery().navigation.onChange(cards[2].from, "notebook");

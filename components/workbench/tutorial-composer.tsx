@@ -21,6 +21,7 @@ export function TutorialComposer({
     reasoningEnabled: boolean;
     reasoningOpen: boolean;
     onChoose: (id: TutorialTrackId) => void;
+    onAcknowledgeModel?: () => void;
     onReasoningOpen: (open: boolean) => void;
     onLevel: (level: string) => void;
   };
@@ -31,7 +32,7 @@ export function TutorialComposer({
   return <section className="compose-area" aria-label="发送消息">
     {!inResearch && <div className="empty-intro">
       <h1>最近，有什么事想弄明白？</h1>
-      <p className="empty-sub">{home ? "选一个示例，看看别人是怎么走过来的。" : "从顶栏继续当前的观摩。"}</p>
+      <p className="empty-sub">{home ? "挑一个示例，在本地沙盒里走一遍「提问 → 定方向 → 读经历」，不消耗正式额度。" : "从顶栏「继续引导」回到刚才的教程步骤。"}</p>
     </div>}
     <div className={inResearch ? "composer-dock" : "home-letter"}>
       {!inResearch && <div className="home-envelope" aria-hidden="true">
@@ -42,18 +43,21 @@ export function TutorialComposer({
         {!inResearch && <KanshanGreeting pose="home" active />}
         <label className="visually-hidden" htmlFor="idea-message">你的消息</label>
         <textarea id="idea-message" rows={2} readOnly value={inResearch ? "" : prompt}
-          placeholder={staged.length ? "想法已暂存" : inResearch ? "在画布选一个方向…" : "选择示例后会自动填入问题"} />
+          placeholder={staged.length ? "想法已暂存（正式探索时还能在这里补充说明）" : inResearch ? "先在画布选一个方向…" : cue === "intro" ? "点击左下角「开始教程」后，即可选择下方示例" : "点击下方任一示例，问题会自动填入这里"} />
         {homeForm && <div className="composer-options">
-          <span className="tutorial-model" data-tutorial-highlight={cue === "model" ? "target" : undefined}>
-            {tutorialModel.name}
-          </span>
+          {cue === "model"
+            ? <button type="button" className="tutorial-model" data-tutorial-highlight="target"
+                onClick={() => homeForm.onAcknowledgeModel?.()}>
+                {tutorialModel.name}
+              </button>
+            : <span className="tutorial-model">{tutorialModel.name}</span>}
           <ReasoningPicker options={tutorialModel} value={homeForm.level} disabled={!homeForm.reasoningEnabled}
             open={homeForm.reasoningOpen} onOpenChange={homeForm.onReasoningOpen} onChange={homeForm.onLevel}
             commitOnRelease highlightTrigger={cue === "reasoning-trigger"}
             highlightLevel={cue === "reasoning-slider" ? tutorialReasoningTarget : undefined} />
         </div>}
         <ComposerSendButton disabled={!canSend} highlightSend={cue === "first-send" || cue === "send-second"}
-          title={canSend ? "发送消息" : inResearch ? "暂存想法后发送" : "完成引导步骤后发送"} />
+          title={canSend ? "发送消息" : inResearch ? "先在画布暂存想法" : "按左下角便签完成发送前准备"} />
       </form>
     </div>
     {homeForm && <div className="tutorial-tracks" role="group" aria-label="选择演示问题"

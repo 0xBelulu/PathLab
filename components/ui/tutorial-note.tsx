@@ -67,6 +67,7 @@ export function TutorialNote({
   chapter?: string;
 }) {
   const cardRef = useRef<HTMLElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const [settled, setSettled] = useState(false);
   const [offset, setOffset] = useState<CardPlacement>();
   const [narrow, setNarrow] = useState(false);
@@ -103,6 +104,10 @@ export function TutorialNote({
     setOffset(undefined);
     cancelDrag();
   }, [narrow, cancelDrag]);
+
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [pageKey]);
 
   useEffect(() => {
     const card = cardRef.current;
@@ -162,10 +167,10 @@ export function TutorialNote({
           moveBy(delta.x, delta.y, bounds.localLeft, bounds.localTop);
         }}>
         <Icon name="grip" size={13} className="tutorial-grip" />
-        <span className="tutorial-badge"><Icon name="compass" size={14} />新手观摩</span>
+        <span className="tutorial-badge"><Icon name="compass" size={14} />新手教程</span>
         {chapter && <span className="tutorial-chapter">{chapter}</span>}
       </div>
-      <div role="status" aria-atomic="true">
+      <div ref={scrollRef} className="tutorial-scroll" role="status" aria-atomic="true">
         <div key={pageKey} className="tutorial-copy" data-paged={pageKey !== undefined || undefined}>
           <h2 className="tutorial-title">{title}</h2>
           {children && <div className="tutorial-body">{children}</div>}

@@ -21,8 +21,11 @@
   left: clamp(16px, 2.6vw, 32px);
   bottom: clamp(14px, 2.2vh, 22px);
   z-index: 4;
-  width: min(372px, calc(100% - 32px));
-  padding: 15px 17px 16px;
+  display: flex;
+  flex-direction: column;
+  width: min(440px, calc(100% - 32px));
+  max-height: min(300px, calc(100% - 28px));
+  padding: 16px 19px 17px;
   border: 1px solid var(--tutorial-border);
   border-radius: 3px;
   background:
@@ -77,6 +80,7 @@
 .tutorial-handle:hover .tutorial-grip { color: var(--ink-faint); }
 .tutorial-handle {
   display: flex;
+  flex: none;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px 9px;
@@ -110,7 +114,16 @@
   font-size: .82rem;
   font-weight: 600;
 }
-.tutorial-copy { margin-top: 8px; }
+.tutorial-scroll {
+  flex: 1;
+  min-height: 0;
+  margin: 9px -7px 0 -2px;
+  padding-inline: 2px 7px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.tutorial-copy { margin-top: 0; }
 .tutorial-title {
   color: var(--tutorial-ink);
   font: 600 1.12rem/1.38 var(--font-serif-cn);
@@ -131,6 +144,7 @@
 }
 .tutorial-actions {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 10px;
@@ -216,12 +230,16 @@
   display: inline-flex;
   align-items: center;
   min-height: 32px;
-  padding-inline: 10px;
+  padding: 0 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius-pill);
   color: var(--ink);
   background: var(--paper-raised);
   font-size: .78rem;
+  font-weight: 500;
+}
+button.tutorial-model:hover:not(:disabled) {
+  background: var(--paper-sunken);
 }
 .tutorial-workbench .home-letter:has(.reasoning-trigger[aria-expanded="true"]) { z-index: 1; }
 
@@ -274,13 +292,13 @@
 }
 @media (min-width: 851px) {
   .tutorial-workbench .workbench-layout:has(.tutorial-card) .people-workspace {
-    scroll-padding-block-end: min(175px, 35%);
+    scroll-padding-block-end: min(210px, 38%);
   }
   .tutorial-workbench .workbench-layout:has(.tutorial-card) :is(.people-desk, .experience-letter, .atlas-content) {
-    padding-bottom: 255px;
+    padding-bottom: 290px;
   }
   .tutorial-workbench .workbench-layout:has(.tutorial-card) .conversation.is-empty .compose-area {
-    padding-block-end: clamp(140px, 22vh, 225px);
+    padding-block-end: clamp(150px, 24vh, 240px);
   }
 }
 
@@ -291,6 +309,7 @@
     inset: auto;
     flex: none;
     width: auto;
+    max-height: min(36dvh, 260px);
     margin: 0 12px max(12px, env(safe-area-inset-bottom));
   }
   /* 窄屏卡片固定在底部，不再提供拖拽把手。 */
@@ -300,9 +319,6 @@
 
 @media (max-width: 620px) {
   .tutorial-workbench .workbench-header { flex-wrap: wrap; gap: 4px 8px; }
-  .tutorial-card { padding: 14px 15px 15px; }
-  .tutorial-title { font-size: 1.06rem; }
-  .tutorial-body { font-size: .9rem; }
 }
 
 @media (max-width: 520px) {

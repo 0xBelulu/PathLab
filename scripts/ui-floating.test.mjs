@@ -64,10 +64,27 @@ function renderGuide(cue, chapter = 2) {
 }
 
 test("tutorial instructions only provide reading acknowledgements", () => {
+  const intro = renderGuide({ kind: "intro" }, 0);
+  assert.match(intro, /开场/);
+  assert.match(intro, /欢迎来到 PathLab/);
+  assert.deepEqual([...intro.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((entry) => entry[1]), ["开始教程"]);
   const model = renderGuide({ kind: "model" }, 1);
   assert.match(model, /第一章 · 发送/);
   assert.match(model, /DeepSeek/);
   assert.deepEqual([...model.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((entry) => entry[1]), ["我知道了"]);
+  const canvasIntro = renderGuide({ kind: "canvas-intro" });
+  assert.match(canvasIntro, /第二章 · 探索/);
+  assert.match(canvasIntro, /画布上出现卡片了/);
+  assert.match(canvasIntro, /Agent.*产出/);
+  assert.match(canvasIntro, /点击交互/);
+  assert.deepEqual([...canvasIntro.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((entry) => entry[1]), ["我知道了"]);
+  const resultsWithExperiment = renderGuide({ kind: "results-intro", groupCount: 3, itemCount: 6, experimentTitle: "剩下这几天，够练几个题型" });
+  assert.match(resultsWithExperiment, /画布上多了本轮的新卡片/);
+  assert.match(resultsWithExperiment, /3 张「类别卡」.*6 段真实经历.*小实验/);
+  assert.deepEqual([...resultsWithExperiment.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((entry) => entry[1]), ["继续"]);
+  const resultsWithoutExperiment = renderGuide({ kind: "results-intro", groupCount: 4, itemCount: 10 });
+  assert.doesNotMatch(resultsWithoutExperiment, /小实验/);
+  assert.deepEqual([...resultsWithoutExperiment.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((entry) => entry[1]), ["继续"]);
   const choosing = renderGuide({ kind: "branch", branch: { id: "where", label: "热爱该放在哪个位置" } });
   assert.match(choosing, /第二章 · 探索/);
   assert.match(choosing, /点高亮的「热爱该放在哪个位置」/);
@@ -88,10 +105,11 @@ test("the home composer has real example and reasoning controls alongside the fi
     home: { level: "off", canChoose: cue === "examples", reasoningEnabled: cue.startsWith("reasoning"),
       reasoningOpen: cue === "reasoning-slider", onChoose() {}, onReasoningOpen() {}, onLevel() {}, ...home },
   }));
+  assert.match(render("intro"), /点击左下角「开始教程」后，即可选择下方示例/);
   assert.match(render("examples"), /aria-label="选择演示问题" data-tutorial-highlight="target".*高数到底要怎么学？.*人一定要找到自己热爱的事吗？/);
   const model = render("model", { id: "tutorial-passion" });
   assert.match(model, /<textarea[^>]*>人一定要找到自己热爱的事吗？<\/textarea>/);
-  assert.match(model, /<span class="tutorial-model" data-tutorial-highlight="target">DeepSeek<\/span>/);
+  assert.match(model, /<button type="button" class="tutorial-model" data-tutorial-highlight="target">DeepSeek<\/button>/);
   assert.match(render("reasoning-trigger"), /class="reasoning-trigger"[^>]*data-tutorial-highlight="target"[^>]*><span>思考强度<\/span><strong>无/);
   const slider = render("reasoning-slider");
   assert.match(slider, /role="slider"[^>]*aria-valuetext="无"/);

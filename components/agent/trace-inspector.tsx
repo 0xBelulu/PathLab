@@ -242,7 +242,7 @@ export function AgentStatus({ turns, modelUsage, sampledUsage }: { turns: TraceT
       {turns.length > 0 && <section className="agent-context" aria-labelledby="dialog-usage-heading">
         <div className="agent-context-heading">
           <h3 id="dialog-usage-heading">{sampledUsage ? "示例采样用量" : "用量汇总"}</h3>
-          {sampledUsage && <span className="context-meta">本次观摩用量为零</span>}
+          {sampledUsage && <span className="context-meta">本次演示用量为零</span>}
           {missing && <span className="context-meta">部分用量或费用缺失</span>}
         </div>
         <UsageNumbers usage={modelUsage} />
