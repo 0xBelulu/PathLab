@@ -22,7 +22,12 @@
   color: var(--ink-soft);
   rotate: var(--note-tilt);
   transition: rotate var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
-  animation: fade-up var(--dur-2) var(--ease-out) both;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* 仅首次入场播放淡入位移动画；一旦开始拖拽或落定，松手后不再重播入场动画。 */
+  .tutorial-card:not([data-settled], [data-dragging="true"]) {
+    animation: fade-up var(--dur-2) var(--ease-out) both;
+  }
 }
 .tutorial-card::before {
   content: "";
@@ -77,7 +82,6 @@
 .tutorial-card.is-collapsed::before { display: none; }
 .tutorial-card[data-dragging="true"] {
   --note-tilt: 0deg;
-  animation: none;
   transition: none;
   user-select: none;
   box-shadow:
@@ -146,6 +150,7 @@
   user-select: none;
 }
 .tutorial-handle:hover:not(:disabled) { background: rgb(78 96 74 / .07); }
+.tutorial-pill-expand:active:not(:disabled),
 .tutorial-handle:active:not(:disabled) { transform: none; }
 .tutorial-badge {
   display: inline-flex;
