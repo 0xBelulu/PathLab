@@ -1443,6 +1443,7 @@ details[open] > summary > .expand-icon,
   .workspace-nav .wordmark { font-size: 1.34rem; }
   .workspace-sections .toolbar-button { min-width: 44px; }
   .workspace-sections svg { display: none; }
+  .workspace-more-options { inset-inline: auto 0; }
   .composer { padding: 11px 11px 9px 14px; border-radius: 18px; }
   .composer-staged-preview { margin-inline: 12px; padding-inline: 12px; border-radius: 12px 12px 0 0; }
   .composer-options { justify-content: flex-start; }

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useReducer, useRef, useState, type FormEvent } from
 import { ExplorationAtlas } from "@/components/atlas/exploration-atlas";
 import { ExperienceGallery } from "@/components/experiences/experience-gallery";
 import { ConversationWorkspace, useTurnPresentation } from "@/components/workbench/conversation-workspace";
+import { QaDialog } from "@/components/workbench/help-dialog";
 import { HistoryPanel } from "@/components/workbench/history-panel";
 import { RevertDialog } from "@/components/workbench/revert-dialog";
 import { TutorialComposer } from "@/components/workbench/tutorial-composer";
@@ -44,6 +45,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyClosing, setHistoryClosing] = useState(false);
   const [reverting, setReverting] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const follow = useRef(true);
   const memoryLayout = useRef(emptyAtlasLayout);
   const root = useRef<HTMLDivElement>(null);
@@ -51,6 +53,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
   const historyNav = useRef<HTMLButtonElement>(null);
   const atlasHeading = useRef<HTMLHeadingElement>(null);
   const workspaceMain = useRef<HTMLElement>(null);
+  const guideHeading = useRef<HTMLHeadingElement>(null);
   const experiencePane = useRef<HTMLDivElement>(null);
   const conversationToggle = useRef<HTMLButtonElement>(null);
   const conversationCollapse = useRef<HTMLButtonElement>(null);
@@ -98,7 +101,8 @@ export function TutorialWorkbench({ accountId, onExit }: {
   const cardStep = guided?.phase === "explore" && lesson.step === "explore" ? targets?.cards[lesson.cardIndex] : undefined;
   const atCardStep = cardStep && experiencePage(galleryView) === experiencePage(cardStep.from);
   const onHome = section === "start" && !notebook.view && !historyOpen;
-  const homeSample = lesson.step !== "intro" && lesson.step !== "examples" && lesson.step !== "explore" && sample?.id === lesson.id ? sample : undefined;
+  const openingLesson = lesson.step === "intro" || lesson.step === "tutorial-entry";
+  const homeSample = "id" in lesson && lesson.step !== "explore" && sample?.id === lesson.id ? sample : undefined;
   const canChoose = onHome && !busy && (lesson.step === "examples" || homeSample?.status === "failed");
   const canAdjust = onHome && homeSample?.status !== "failed" && (lesson.step === "reasoning" || lesson.step === "first-send");
   const nearGuide = guidedCanvas && !notebook.view && !historyOpen && (!cardStep || atCardStep);
@@ -106,7 +110,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
   let cue: TutorialCue | undefined;
   if (lesson.step !== "explore") {
     if (!onHome) cue = { kind: "return" };
-    else if (lesson.step === "intro") cue = { kind: "intro" };
+    else if (openingLesson) cue = { kind: lesson.step };
     else if (canChoose) cue = { kind: "examples" };
     else if (lesson.step === "model") cue = { kind: "model" };
     else if (lesson.step === "reasoning") cue = { kind: reasoningOpen ? "reasoning-slider" : "reasoning-trigger" };
@@ -170,6 +174,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
 
   function acknowledge() {
     if (cue?.kind === "intro") advance({ type: "begin" });
+    if (cue?.kind === "tutorial-entry") advance({ type: "ack-entry" });
     if (cue?.kind === "model") advance({ type: "ack-model" });
     if (cue?.kind === "canvas-intro") advance({ type: "ack-canvas" });
     if (cue?.kind === "results-intro") advance({ type: "ack-results" });
@@ -190,6 +195,12 @@ export function TutorialWorkbench({ accountId, onExit }: {
     replay.dispatch({ type: "open", id: guidedId });
     setCanvasView(guidedId, cardStep?.from ?? overview);
     showCanvas();
+  }
+
+  function openTutorial() {
+    if (cue?.kind === "return") resume();
+    else if (!cue) selectSection("start");
+    window.requestAnimationFrame(() => guideHeading.current?.focus({ preventScroll: true }));
   }
 
   function stage(action: CanvasAction) {
@@ -322,7 +333,8 @@ export function TutorialWorkbench({ accountId, onExit }: {
         <span className="wordmark-cn">路径实验室</span>
         <span className="header-divider" aria-hidden="true" />
         <WorkspaceTabs active={notebook.full || inResearch ? undefined : atlasOpen ? "map" : "start"} startRef={startNav}
-          notebook={notebook.view} notebookRef={notebook.tabRef} onNotebook={() => notebook.toggle(inResearch)} onSelect={selectSection} />
+          notebook={notebook.view} notebookRef={notebook.tabRef} onNotebook={() => notebook.toggle(inResearch)} onSelect={selectSection}
+          onTutorial={openTutorial} highlightTutorialEntry={cue?.kind === "tutorial-entry"} onOpenHelp={() => setHelpOpen(true)} />
       </div>
       <div className="tutorial-header-actions">
         {cue?.kind === "return" && <button type="button" className="toolbar-button" onClick={resume}
@@ -380,7 +392,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
         </ConversationWorkspace>
       </main>
       {notebook.window}
-      {!historyOpen && cue && <TutorialInstruction chapter={lesson.step === "intro" ? 0 : lesson.step === "explore" ? 2 : 1} cue={cue}
+      {!historyOpen && cue && <TutorialInstruction chapter={openingLesson ? 0 : lesson.step === "explore" ? 2 : 1} cue={cue} headingRef={guideHeading}
         onAcknowledge={acknowledge} error={homeSample?.status === "failed" ? replay.error : undefined} />}
       {historyOpen && <HistoryPanel items={historyItems} activeId={activeId} loading={false} error="" disabled={false} readOnly={false}
         notice="本次演示的临时探索"
@@ -391,6 +403,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
         }} onOpen={openExploration} onRename={rename} onDelete={remove} />}
     </div>
     {notebook.feedback}
+    {helpOpen && <QaDialog onClose={() => setHelpOpen(false)} />}
     {reverting && <RevertDialog turnIndex={1} laterTurns={0} submitting={false} error=""
       onClose={() => setReverting(false)} onConfirm={confirmRevert} />}
   </div>;

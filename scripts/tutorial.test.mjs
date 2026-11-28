@@ -462,6 +462,7 @@ test("entering and leaving the real workbench keeps its account data separate fr
   });
   const renderTutorial = () => tutorial.render(() => tutorial.exports.TutorialWorkbench(entry.props));
   const composer = () => propsOf(renderTutorial(), "TutorialComposer");
+  const tabs = () => propsOf(renderTutorial(), "WorkspaceTabs");
   const guide = () => propsOf(renderTutorial(), "TutorialInstruction");
   const gallery = () => propsOf(renderTutorial(), "ExperienceGallery");
   const sidebar = () => propsOf(renderTutorial(), "ConversationWorkspace");
@@ -474,8 +475,20 @@ test("entering and leaving the real workbench keeps its account data separate fr
   assert.deepEqual(propsOf(renderTutorial(), "NotebookPanel").entries, []);
   continueGuide();
   assert.equal(guide().cue.kind, "intro");
+  assert.equal(tabs().highlightTutorialEntry, false);
   assert.equal(composer().home.canChoose, false);
   guide().onAcknowledge();
+  assert.equal(guide().cue.kind, "tutorial-entry");
+  assert.equal(guide().chapter, 0);
+  assert.equal(tabs().highlightTutorialEntry, true);
+  composer().home.onChoose(tutorialTracks[0].id);
+  assert.equal(composer().home.id, undefined);
+  tabs().onSelect("map");
+  assert.equal(guide().cue.kind, "return");
+  tabs().onTutorial();
+  assert.equal(guide().cue.kind, "tutorial-entry");
+  guide().onAcknowledge();
+  assert.equal(tabs().highlightTutorialEntry, false);
 
   for (const script of Object.values(scripts)) {
     const alreadyPlayed = playbacks;

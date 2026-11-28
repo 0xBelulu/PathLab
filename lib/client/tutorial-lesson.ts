@@ -17,6 +17,7 @@ export const tutorialModel: ModelOptions = {
 
 export type TutorialLesson =
   | { step: "intro" }
+  | { step: "tutorial-entry" }
   | { step: "examples" }
   | { step: "model"; id: TutorialTrackId }
   | { step: "reasoning" | "first-send"; id: TutorialTrackId; level: string }
@@ -26,7 +27,7 @@ export const emptyTutorialLesson: TutorialLesson = { step: "intro" };
 
 type LessonAction =
   | { type: "example" | "launch" | "revisit"; id: TutorialTrackId }
-  | { type: "begin" | "ack-model" | "ack-canvas" | "ack-results" | "reset" }
+  | { type: "begin" | "ack-entry" | "ack-model" | "ack-canvas" | "ack-results" | "reset" }
   | { type: "reasoning"; level: string }
   | { type: "branch"; id: string; branches: readonly ThoughtBranch[] }
   | { type: "navigate"; from: ExperienceView; to: ExperienceView; cards: readonly TutorialCardStep[] }
@@ -35,9 +36,12 @@ type LessonAction =
 export function reduceTutorialLesson(state: TutorialLesson, action: LessonAction): TutorialLesson {
   switch (action.type) {
     case "begin":
-      return state.step === "intro" ? { step: "examples" } : state;
+      return state.step === "intro" ? { step: "tutorial-entry" } : state;
+    case "ack-entry":
+      return state.step === "tutorial-entry" ? { step: "examples" } : state;
     case "example":
-      return state.step !== "explore" || state.summaryRead ? { step: "model", id: action.id } : state;
+      if (state.step === "intro" || state.step === "tutorial-entry" || (state.step === "explore" && !state.summaryRead)) return state;
+      return { step: "model", id: action.id };
     case "ack-model":
       return state.step === "model" ? { step: "reasoning", id: state.id, level: "off" } : state;
     case "reasoning":

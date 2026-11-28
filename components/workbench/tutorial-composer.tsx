@@ -29,6 +29,8 @@ export function TutorialComposer({
 }) {
   const prompt = tutorialTracks.find(({ id }) => id === home?.id)?.prompt ?? "";
   const homeForm = !inResearch && home;
+  const homePlaceholder = cue === "intro" ? "先点教程便签上的「开始教程」"
+    : cue === "tutorial-entry" ? "点便签上的「我知道了」后即可选择示例" : "点击下方任一示例，问题会自动填入这里";
   return <section className="compose-area" aria-label="发送消息">
     {!inResearch && <div className="empty-intro">
       <h1>最近，有什么事想弄明白？</h1>
@@ -43,7 +45,7 @@ export function TutorialComposer({
         {!inResearch && <KanshanGreeting pose="home" active />}
         <label className="visually-hidden" htmlFor="idea-message">你的消息</label>
         <textarea id="idea-message" rows={2} readOnly value={inResearch ? "" : prompt}
-          placeholder={staged.length ? "想法已暂存（正式探索时还能在这里补充说明）" : inResearch ? "先在画布选一个方向…" : cue === "intro" ? "点击左下角「开始教程」后，即可选择下方示例" : "点击下方任一示例，问题会自动填入这里"} />
+          placeholder={staged.length ? "想法已暂存（正式探索时还能在这里补充说明）" : inResearch ? "先在画布选一个方向…" : homePlaceholder} />
         {homeForm && <div className="composer-options">
           {cue === "model"
             ? <button type="button" className="tutorial-model" data-tutorial-highlight="target"

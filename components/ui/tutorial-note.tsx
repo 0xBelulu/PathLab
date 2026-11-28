@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type AnimationEvent, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type AnimationEvent, type CSSProperties, type ReactNode, type Ref } from "react";
 import { Icon } from "@/components/ui/icons";
 import { arrowDelta, clampAxis, snapAxis, type Point } from "@/lib/client/floating-placement";
 import { useDragGesture } from "@/hooks/use-drag-gesture";
@@ -59,12 +59,14 @@ export function TutorialNote({
   actions,
   pageKey,
   chapter,
+  headingRef,
 }: {
   title: string;
   children?: ReactNode;
   actions?: ReactNode;
   pageKey?: string | number;
   chapter?: string;
+  headingRef?: Ref<HTMLHeadingElement>;
 }) {
   const cardRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -171,7 +173,7 @@ export function TutorialNote({
       </div>
       <div ref={scrollRef} className="tutorial-scroll" role="status" aria-atomic="true" data-scrollable={scrollable || undefined}>
         <div key={pageKey} className="tutorial-copy" data-paged={pageKey !== undefined || undefined}>
-          <h2 className="tutorial-title">{title}</h2>
+          <h2 className="tutorial-title" ref={headingRef} tabIndex={headingRef ? -1 : undefined}>{title}</h2>
           {children && <div className="tutorial-body">{children}</div>}
         </div>
       </div>

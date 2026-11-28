@@ -68,6 +68,10 @@ test("tutorial instructions only provide reading acknowledgements", () => {
   assert.match(intro, /开场/);
   assert.match(intro, /欢迎来到 PathLab/);
   assert.deepEqual([...intro.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((entry) => entry[1]), ["开始教程"]);
+  const entry = renderGuide({ kind: "tutorial-entry" }, 0);
+  assert.match(entry, /开场/);
+  assert.match(entry, /顶栏的「更多」，再选「新手教程」/);
+  assert.deepEqual([...entry.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((match) => match[1]), ["我知道了"]);
   const model = renderGuide({ kind: "model" }, 1);
   assert.match(model, /第一章 · 发送/);
   assert.match(model, /DeepSeek/);
@@ -105,7 +109,10 @@ test("the home composer has real example and reasoning controls alongside the fi
     home: { level: "off", canChoose: cue === "examples", reasoningEnabled: cue.startsWith("reasoning"),
       reasoningOpen: cue === "reasoning-slider", onChoose() {}, onReasoningOpen() {}, onLevel() {}, ...home },
   }));
-  assert.match(render("intro"), /点击左下角「开始教程」后，即可选择下方示例/);
+  assert.match(render("intro"), /先点教程便签上的「开始教程」/);
+  const entry = render("tutorial-entry");
+  assert.match(entry, /点便签上的「我知道了」后即可选择示例/);
+  assert.equal((entry.match(/class="tutorial-track" disabled/g) ?? []).length, 2);
   assert.match(render("examples"), /aria-label="选择演示问题" data-tutorial-highlight="target".*高数到底要怎么学？.*人一定要找到自己热爱的事吗？/);
   const model = render("model", { id: "tutorial-passion" });
   assert.match(model, /<textarea[^>]*>人一定要找到自己热爱的事吗？<\/textarea>/);

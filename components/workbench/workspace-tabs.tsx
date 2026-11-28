@@ -4,12 +4,15 @@ import { useEffect, useRef, useState, type Ref } from "react";
 import { Icon } from "@/components/ui/icons";
 import { useSlidingIndicator } from "@/hooks/use-sliding-indicator";
 
-export function WorkspaceTabs({ active, startRef, notebook, notebookRef, onNotebook, onSelect, onTutorial, onManageShares, onOpenHelp }: {
+export function WorkspaceTabs({
+  active, startRef, notebook, notebookRef, onNotebook, onSelect, onTutorial, highlightTutorialEntry, onManageShares, onOpenHelp,
+}: {
   active?: "start" | "map";
   startRef: Ref<HTMLButtonElement>;
   notebook?: "floating" | "full"; notebookRef: Ref<HTMLButtonElement>; onNotebook: () => void;
   onSelect: (section: "start" | "map") => void;
   onTutorial?: () => void;
+  highlightTutorialEntry?: boolean;
   onManageShares?: () => void;
   onOpenHelp?: () => void;
 }) {
@@ -58,6 +61,7 @@ export function WorkspaceTabs({ active, startRef, notebook, notebookRef, onNoteb
         moreButton.current?.focus();
       }}>
         <button className="toolbar-button" type="button" ref={moreButton}
+          data-tutorial-highlight={highlightTutorialEntry && !moreOpen ? "target" : undefined}
           aria-expanded={moreOpen} aria-controls="workspace-more-options" onClick={() => setMoreOpen((open) => !open)}>
           更多<Icon name="chevron" size={12} />
         </button>
@@ -67,7 +71,12 @@ export function WorkspaceTabs({ active, startRef, notebook, notebookRef, onNoteb
             setMoreOpen(false);
             onManageShares();
           }}><Icon name="link" />分享管理</button>}
-          {onTutorial && <button className="toolbar-button" type="button" onClick={() => { setMoreOpen(false); onTutorial(); }}>
+          {onTutorial && <button className="toolbar-button" type="button"
+            data-tutorial-highlight={highlightTutorialEntry && moreOpen ? "target" : undefined} onClick={() => {
+              moreButton.current?.focus();
+              setMoreOpen(false);
+              onTutorial();
+            }}>
             <Icon name="compass" />新手教程
           </button>}
           {onOpenHelp && <button className="toolbar-button" type="button" aria-haspopup="dialog" onClick={() => {

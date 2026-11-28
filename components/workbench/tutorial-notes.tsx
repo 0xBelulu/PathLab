@@ -1,10 +1,11 @@
 "use client";
 
+import type { Ref } from "react";
 import { TutorialNote } from "@/components/ui/tutorial-note";
 import type { TutorialCardStep, TutorialThoughtStep } from "@/lib/client/tutorial-lesson";
 
 export type TutorialCue =
-  | { kind: "intro" | "examples" | "model" | "reasoning-trigger" | "reasoning-slider" | "loading" | "first-send" | "watch-first" | "canvas-intro" | "watch-second" |
+  | { kind: "intro" | "tutorial-entry" | "examples" | "model" | "reasoning-trigger" | "reasoning-slider" | "loading" | "first-send" | "watch-first" | "canvas-intro" | "watch-second" |
       "collapse-sidebar" | "expand-sidebar" | "conversation" | "return" | "summary" }
   | { kind: "results-intro"; groupCount: number; itemCount: number; experimentTitle?: string }
   | TutorialThoughtStep
@@ -50,6 +51,11 @@ function tutorialCopy(cue: TutorialCue): readonly [string, readonly string[]] {
           "遇到生活或学业里的选择时，最让人安心的往往不是「标准答案」，而是走过相似路的人当时怎么想、后来怎样了。",
           "PathLab 会先把你的困惑拆成可探索的岔路口，再去真实经历里按路数归类，方便你对照着读、顺手摘录触动你的片段。",
         ],
+      ];
+    case "tutorial-entry":
+      return [
+        "随时可以再打开教程",
+        ["退出演示后，点顶栏的「更多」，再选「新手教程」，就能重新打开。"],
       ];
     case "examples":
       return [
@@ -189,14 +195,15 @@ function tutorialCopy(cue: TutorialCue): readonly [string, readonly string[]] {
   }
 }
 
-export function TutorialInstruction({ chapter, cue, error, onAcknowledge }: {
-  chapter: 0 | 1 | 2; cue: TutorialCue; error?: string; onAcknowledge: () => void;
+export function TutorialInstruction({ chapter, cue, error, headingRef, onAcknowledge }: {
+  chapter: 0 | 1 | 2; cue: TutorialCue; error?: string; headingRef?: Ref<HTMLHeadingElement>; onAcknowledge: () => void;
 }) {
   const [title, paragraphs] = tutorialCopy(cue);
-  const acknowledge = cue.kind === "intro" || cue.kind === "model" || cue.kind === "canvas-intro" || cue.kind === "results-intro" || cue.kind === "summary";
+  const acknowledge = cue.kind === "intro" || cue.kind === "tutorial-entry" || cue.kind === "model" ||
+    cue.kind === "canvas-intro" || cue.kind === "results-intro" || cue.kind === "summary";
   const chapterLabel = chapter === 0 ? "开场" : chapter === 1 ? "第一章 · 发送" : "第二章 · 探索";
   const actionLabel = cue.kind === "intro" ? "开始教程" : cue.kind === "results-intro" ? "继续" : "我知道了";
-  return <TutorialNote title={title} chapter={chapterLabel}
+  return <TutorialNote title={title} chapter={chapterLabel} headingRef={headingRef}
     pageKey={cue.kind === "branch" ? cue.branch.id : cue.kind === "card" ? cue.step.action : cue.kind}
     actions={acknowledge && <button type="button" className="tutorial-action" onClick={onAcknowledge}>{actionLabel}</button>}>
     {paragraphs.map((text, index) => <p key={index}>{text}</p>)}
