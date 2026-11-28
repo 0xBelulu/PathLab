@@ -20,9 +20,9 @@ const scripts = {
 };
 restore();
 
-function finishTurn(state, script, turn) {
+function finishTurn(state, script, turn, pace = (frames) => frames) {
   const frames = turn === 1 ? script.turn0Frames : script.turn1Frames;
-  for (const { event } of frames) state = reduceTutorial(state, { type: "frame", id: script.id, turn, event });
+  for (const { event } of pace(frames)) state = reduceTutorial(state, { type: "frame", id: script.id, turn, event });
   return reduceTutorial(state, { type: "finish", id: script.id, at: turn });
 }
 
@@ -43,7 +43,7 @@ test("the two sampled tracks stream to their saved canvas snapshots without fail
     let state = reduceTutorial(emptyTutorial, { type: "start", script });
     assert.equal(state.explorations[id].phase, "playing_turn0");
     assert.equal(state.explorations[id].summary, undefined);
-    state = finishTurn(state, script, 1);
+    state = finishTurn(state, script, 1, paceTutorialFrames);
     const first = state.explorations[id];
     assert.equal(first.phase, "stage_turn1");
     assert.equal(first.summary.atlas.turn, 1);
@@ -58,7 +58,7 @@ test("the two sampled tracks stream to their saved canvas snapshots without fail
     state = reduceTutorial(state, { type: "second", id, message: script.turn1Frames[0].event.message });
     assert.equal(state.explorations[id].phase, "playing_turn1");
     assert.equal(state.explorations[id].summary.atlas.turn, 1);
-    state = finishTurn(state, script, 2);
+    state = finishTurn(state, script, 2, paceTutorialFrames);
     const final = state.explorations[id];
     assert.equal(final.phase, "explore");
     assert.equal(final.summary.atlas.turn, 2);
@@ -124,36 +124,80 @@ test("the guided Thought rejects alternatives and requires the sample's branch o
   }
 });
 
-test("the local tutorial pacing preserves frames and meets both tracks' playback budget", () => {
+function recordedActions(frames) {
+  return frames.map(({ event }) => event).filter((event) => {
+    if (event.type !== "model.stream") return true;
+    const { update } = event;
+    return update.kind !== "reasoning" && !(update.kind === "card_progress" &&
+      (update.paths?.length || update.progress.operation === "groups" || update.progress.groups > 0));
+  });
+}
+
+test("the local tutorial pacing preserves recorded actions and meets both tracks' playback budget", () => {
   for (const { turn0Frames, turn1Frames } of Object.values(scripts)) {
     let total = 0;
     for (const frames of [turn0Frames, turn1Frames]) {
       const paced = paceTutorialFrames(frames);
       total += paced.at(-1).at;
       assert.equal(paced[0].at, 0);
-      assert.equal(paced.length, frames.length);
-      for (const [i, { at, event }] of paced.entries()) {
-        assert.equal(event, frames[i].event);
+      assert.deepEqual(recordedActions(paced), recordedActions(frames));
+      for (const [i, { at }] of paced.entries()) {
         if (i) assert.ok(at > paced[i - 1].at);
       }
-      const search = paced.find(({ event }) => event.type === "tool.start");
-      const result = paced.find(({ event }) => event.type === "tool.finish" && event.id === search.event.id);
-      assert.ok(result.at - search.at >= 539.99);
+      for (const { at, event } of paced.filter(({ event }) => event.type === "tool.start")) {
+        const result = paced.find((frame) => frame.event.type === "tool.finish" && frame.event.id === event.id);
+        assert.ok(result.at - at >= (event.name === "edit_experiences" ? 800 : 539));
+      }
     }
     assert.ok(total >= 25_000 && total <= 40_000);
   }
 });
 
-test("long thinking gets faster by content length and each new stretch starts slowly", () => {
+test("thinking starts promptly, displays evenly sized chunks, then rests before continuing", () => {
   const sample = scripts["tutorial-passion"].turn0Frames;
   const base = sample.find(({ event }) => event.type === "model.start").event;
-  const chunk = (id) => ({ type: "model.stream", id, update: { kind: "reasoning", text: "思".repeat(110) } });
-  const events = [base, ...Array.from({ length: 25 }, () => chunk(base.id)), { ...base, id: "next" }, chunk("next")];
+  const chunk = (text, id = base.id) => ({ type: "model.stream", id, update: { kind: "reasoning", text } });
+  const parts = ["先", "思".repeat(5300), "📝", "再查".repeat(2650)];
+  const events = [base, ...parts.map((part) => chunk(part)), { ...base, id: "next" }, chunk("继续", "next")];
   const paced = paceTutorialFrames(events.map((event, i) => ({ at: i * 20, event })));
-  const gap = (index) => paced[index].at - paced[index - 1].at;
-  assert.ok(gap(1) > gap(7) && gap(7) > gap(25));
-  assert.ok(gap(26) >= 515);
-  assert.ok(Math.abs(gap(1) - gap(27)) < 0.01);
+  const thinking = paced.filter(({ event }) => event.type === "model.stream" && event.id === base.id);
+  const texts = thinking.map(({ event }) => event.update.text);
+  const lengths = texts.map((text) => Array.from(text).length);
+  assert.equal(texts.join(""), parts.join(""));
+  assert.ok(thinking[0].at < 70);
+  assert.ok(thinking.at(-1).at < 4300);
+  assert.ok(Math.max(...lengths) - Math.min(...lengths) <= 1);
+  const step = thinking[0].at - paced[0].at;
+  assert.ok(thinking.slice(1).every(({ at }, index) => at - thinking[index].at === step));
+  const next = paced.find(({ event }) => event.type === "model.start" && event.id === "next");
+  assert.ok(next.at - thinking.at(-1).at >= 500);
+});
+
+test("tutorial drafts lay out each category and file one person at a time before the canvas is saved", () => {
+  for (const { turn1Frames, turn1Experiences } of Object.values(scripts)) {
+    const paced = paceTutorialFrames(turn1Frames);
+    const beats = [];
+    for (const { at, event } of paced) {
+      if (event.type !== "model.stream" || event.update.kind !== "card_progress") continue;
+      const path = event.update.paths?.findLast(({ id, title }) => id || title);
+      if (!path) continue;
+      const person = path.people.findLast(({ sourceRef, nickname }) => sourceRef && nickname);
+      const key = [path.title, person?.nickname, person?.complete];
+      if (JSON.stringify(key) !== JSON.stringify(beats.at(-1)?.key)) beats.push({ at, key });
+    }
+    const expected = turn1Experiences.groups.flatMap(({ id, title }) => [
+      [title, undefined, undefined],
+      ...turn1Experiences.items.filter(({ groupId }) => groupId === id)
+        .flatMap(({ nickname }) => [[title, nickname, false], [title, nickname, true]]),
+    ]);
+    assert.deepEqual(beats.map(({ key }) => key), expected);
+    for (let i = 1; i < beats.length; i++) {
+      const previous = beats[i - 1];
+      assert.ok(beats[i].at - previous.at >= (previous.key[2] ? 610 : 320));
+    }
+    const saved = paced.find(({ event }) => event.type === "experiences.update" && event.experiences.groups.length > 0);
+    assert.ok(saved.at - beats.at(-1).at >= 610);
+  }
 });
 
 test("aborting observation discards future frames", async () => {
