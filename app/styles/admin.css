@@ -1,3 +1,8 @@
+.admin-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
 .admin-entry {
   flex: none;
   padding: 6px 10px;
@@ -16,7 +21,7 @@
   width: min(1200px, calc(100% - 48px));
   margin-inline: auto;
 }
-.admin-main { width: min(1200px, calc(100% - 48px)); margin: 36px auto 72px; }
+.admin-main { width: min(1200px, calc(100% - 48px)); margin: 0 auto; padding: 36px 0 72px; }
 .admin-main h1 { margin-bottom: 16px; font-size: clamp(1.55rem, 4vw, 2.2rem); }
 .admin-tabs { display: flex; gap: 4px; margin-bottom: 22px; border-bottom: 1px solid var(--line); }
 .admin-tabs button {

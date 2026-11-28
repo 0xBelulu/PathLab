@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
+import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { passwordMaxLength, passwordMinLength } from "@/lib/password-policy.cjs";
 import { api } from "@/lib/client/client-api";
 import { Icon } from "@/components/ui/icons";
+import { useSlidingIndicator } from "@/hooks/use-sliding-indicator";
 
 export type Login = (credentials: { username: string; password: string }) => Promise<void>;
 
@@ -14,9 +15,25 @@ export function AccessForm({ login }: { login: Login }) {
   const [applying, setApplying] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [username, setUsername] = useState("");
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const indicatorRef = useRef<HTMLSpanElement>(null);
+  const loginTabRef = useRef<HTMLButtonElement>(null);
+  const applyTabRef = useRef<HTMLButtonElement>(null);
+  const nameFieldRef = useRef<HTMLDivElement>(null);
 
-  function switchForm() {
-    setApplying(!applying);
+  useSlidingIndicator(tabsRef, indicatorRef, '[aria-selected="true"]', String(applying));
+
+  useEffect(() => {
+    if (applying) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && nameFieldRef.current?.contains(active)) {
+      active.blur();
+    }
+  }, [applying]);
+
+  function switchMode(nextApplying: boolean) {
+    if (nextApplying === applying && !submitted) return;
+    setApplying(nextApplying);
     setError("");
     setVisible(false);
     setSubmitted(false);
@@ -43,48 +60,220 @@ export function AccessForm({ login }: { login: Login }) {
   }
 
   return (
-    <form key={applying ? "apply" : "login"} className="access-form" method="post" onSubmit={submit}>
-      <div className="access-heading">
-        <span className="access-lock" aria-hidden="true"><Icon name="lock" size={15} /></span>
-        <div>
-          <p className="access-label">{applying ? "申请访问" : "登录 PathLab"}</p>
-          <p className="access-hint">{applying ? "通过审核后，用这里设置的用户名和密码登录。" : "用用户名和密码打开你的工作台。"}</p>
+    <div className="access-card" data-mode={applying ? "apply" : "login"}>
+      <div className="access-card-head">
+        <div
+          className="access-tabs"
+          role="tablist"
+          aria-label="通行方式"
+          ref={tabsRef}
+          onKeyDown={(event) => {
+            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+            event.preventDefault();
+            const next = event.key === "Home" ? false : event.key === "End" ? true : !applying;
+            switchMode(next);
+            (next ? applyTabRef : loginTabRef).current?.focus();
+          }}
+        >
+          <span className="sliding-tab-indicator access-tab-indicator" aria-hidden="true" ref={indicatorRef} />
+          <button
+            ref={loginTabRef}
+            type="button"
+            role="tab"
+            aria-selected={!applying}
+            tabIndex={!applying ? 0 : -1}
+            className="access-tab"
+            disabled={pending}
+            onClick={() => switchMode(false)}
+          >
+            登录
+          </button>
+          <button
+            ref={applyTabRef}
+            type="button"
+            role="tab"
+            aria-selected={applying}
+            tabIndex={applying ? 0 : -1}
+            className="access-tab"
+            disabled={pending}
+            onClick={() => switchMode(true)}
+          >
+            申请访问
+          </button>
         </div>
+        <span className="access-serial" aria-hidden="true">PASS · 01</span>
       </div>
-      {submitted ? <p className="access-success" role="status">申请已提交，等待审核。可以在群里提醒管理员。</p> : <>
-        {applying && <div className="access-field">
-          <label htmlFor="access-name">队内称呼</label>
-          <div className="access-input-wrap"><input id="access-name" name="name" autoComplete="nickname"
-            required maxLength={40} placeholder="填写管理员认识的名字" disabled={pending} /></div>
-        </div>}
-        <div className="access-field">
-          <label htmlFor="access-username">用户名</label>
-          <div className="access-input-wrap"><input id="access-username" name="username" autoComplete="username"
-            autoCapitalize="none" spellCheck={false} required maxLength={32} value={username}
-            onChange={(event) => setUsername(event.target.value)} disabled={pending}
-            placeholder={applying ? "3–32 位字母、数字、短横线或下划线" : "输入用户名"} /></div>
-        </div>
-        <div className="access-field">
-          <label htmlFor="access-password">密码</label>
-          <div className="access-input-wrap has-reveal">
-            <input id="access-password" name="password" type={visible ? "text" : "password"}
-              autoComplete={applying ? "new-password" : "current-password"} required maxLength={passwordMaxLength * 2}
-              minLength={applying ? passwordMinLength : undefined} placeholder={applying ? `至少 ${passwordMinLength} 个字符` : "输入密码"} disabled={pending} />
-            <button className="access-reveal" type="button" aria-pressed={visible}
-              aria-label={visible ? "隐藏密码" : "显示密码"} onClick={() => setVisible((current) => !current)}>
-              <Icon name={visible ? "eyeOff" : "eye"} size={16} />
+      <p key={applying ? "apply-hint" : "login-hint"} className="access-hint">
+        {applying ? "填写称呼与账号信息，审核通过后即可使用。" : "用用户名和密码打开你的工作台。"}
+      </p>
+
+      {submitted ? (
+        <div className="access-receipt" role="status">
+          <div className="access-receipt-mark" aria-hidden="true">
+            <Icon name="check" size={16} />
+          </div>
+          <div className="access-receipt-copy">
+            <strong>申请已收妥</strong>
+            <p>等待审核通过后，就可以用刚设好的用户名和密码登录。可以在群里提醒管理员。</p>
+            <button type="button" className="paper-action access-receipt-back" onClick={() => switchMode(false)}>
+              返回登录
             </button>
           </div>
         </div>
-        <button className="primary access-submit" type="submit" disabled={pending}>
-          {pending ? <><span className="spinner" aria-hidden="true" />提交中…</>
-            : <>{applying ? "提交申请" : "登录"} <Icon name="arrow" size={15} /></>}
-        </button>
-      </>}
-      {error && <p className="error access-error" role="alert">{error}</p>}
-      <button className="access-switch" type="button" onClick={switchForm} disabled={pending}>
-        {applying ? "返回登录" : "申请访问"}
-      </button>
-    </form>
+      ) : (
+        <form className="access-form" method="post" onSubmit={submit}>
+          <div
+            ref={nameFieldRef}
+            className="access-extra-panel"
+            data-open={applying}
+            inert={!applying}
+            aria-hidden={!applying}
+          >
+            <div className="access-extra-clip">
+              <div className="access-extra-inner">
+                <div className="access-field">
+                  <label htmlFor="access-name">队内称呼</label>
+                  <div className="access-input-wrap">
+                    <input
+                      id="access-name"
+                      name="name"
+                      autoComplete="nickname"
+                      required={applying}
+                      maxLength={40}
+                      tabIndex={applying ? undefined : -1}
+                      placeholder="填写管理员认识的名字"
+                      disabled={pending || !applying}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div className="access-field">
+            <label htmlFor="access-username">用户名</label>
+            <div className="access-input-wrap">
+              <input
+                id="access-username"
+                name="username"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                required
+                maxLength={32}
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+                disabled={pending}
+                placeholder={applying ? "3–32 位字母、数字、短横线或下划线" : "输入用户名"}
+              />
+            </div>
+          </div>
+          <div className="access-field">
+            <label htmlFor="access-password">密码</label>
+            <div className="access-input-wrap has-reveal">
+              <input
+                id="access-password"
+                name="password"
+                type={visible ? "text" : "password"}
+                autoComplete={applying ? "new-password" : "current-password"}
+                required
+                maxLength={passwordMaxLength * 2}
+                minLength={applying ? passwordMinLength : undefined}
+                placeholder={applying ? `至少 ${passwordMinLength} 个字符` : "输入密码"}
+                disabled={pending}
+              />
+              <button
+                className="access-reveal"
+                type="button"
+                aria-pressed={visible}
+                aria-label={visible ? "隐藏密码" : "显示密码"}
+                onClick={() => setVisible((current) => !current)}
+              >
+                <Icon name={visible ? "eyeOff" : "eye"} size={16} />
+              </button>
+            </div>
+          </div>
+          {error && <p className="error access-error" role="alert">{error}</p>}
+          <button className="primary access-submit" type="submit" disabled={pending}>
+            {pending ? (
+              <><span className="spinner" aria-hidden="true" />提交中…</>
+            ) : (
+              <span key={applying ? "apply-btn" : "login-btn"} className="access-submit-label">
+                <span>{applying ? "提交申请" : "登录工作台"}</span>
+                <Icon name="arrow" size={15} className="arrow-nudge" />
+              </span>
+            )}
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+/** 田野明信片叠：仅作氛围预览的静态纸质视觉，复用首页与工作台的纸张语言。 */
+export function EntryShowcase() {
+  return (
+    <aside className="entry-field" aria-hidden="true">
+      <div className="entry-field-stage">
+        <svg className="entry-contours" viewBox="0 0 480 540" fill="none">
+          <path d="M18 112C92 78 168 108 242 74S376 32 466 64" stroke="currentColor" strokeOpacity=".28" strokeWidth="1" />
+          <path d="M8 152C96 118 172 152 252 114S386 74 474 106" stroke="currentColor" strokeOpacity=".2" strokeWidth="1" />
+          <path d="M16 446C106 418 176 458 264 422S384 382 464 410" stroke="currentColor" strokeOpacity=".24" strokeWidth="1" />
+          <path d="M34 480C122 456 186 490 272 456S394 418 468 442" stroke="currentColor" strokeOpacity=".16" strokeWidth="1" />
+          <path d="M36 416C116 378 188 386 266 340S374 236 446 186" stroke="#b3222a" strokeOpacity=".42" strokeWidth="1.4" strokeDasharray="2 6" strokeLinecap="round" />
+          <circle cx="36" cy="416" r="3.5" fill="#455947" fillOpacity=".72" />
+          <circle cx="446" cy="186" r="3.5" fill="#b3222a" fillOpacity=".82" />
+          <circle cx="446" cy="186" r="8.5" stroke="#b3222a" strokeOpacity=".28" strokeWidth="1" />
+        </svg>
+
+        <div className="entry-deck">
+          <div className="entry-card-back is-sage" />
+          <div className="entry-card-back is-apricot" />
+
+          <article className="entry-postcard">
+            <span className="entry-tape" />
+            <header className="entry-postcard-head">
+              <span className="entry-postcard-code">FIELD NOTES · 01</span>
+              <span className="entry-stamp">知乎亲历</span>
+            </header>
+
+            <div className="entry-postcard-body">
+              <p className="entry-postcard-quote">
+                一段亲历，<br />
+                一些没想到的后来。
+              </p>
+              <p className="entry-postcard-excerpt">
+                把散在长文角落里的处境与代价摊开，在别人的走法里，照见自己想留住什么。
+              </p>
+            </div>
+
+            <div className="entry-postcard-sample">
+              <div className="entry-sample-avatars">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/avatars/line-glasses.png" alt="" width={36} height={36} />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/avatars/line-bob.png" alt="" width={36} height={36} />
+              </div>
+              <div className="entry-sample-copy">
+                <div className="entry-sample-person">
+                  <strong>林澈</strong>
+                  <span>研发六年 · 婉拒管理岗</span>
+                </div>
+                <div className="entry-sample-tags">
+                  <span>拒绝晋升线</span>
+                  <span>留住晚间生活</span>
+                </div>
+              </div>
+            </div>
+
+            <footer className="entry-postcard-foot">
+              <span>寄给此刻正在犹豫的你</span>
+              <span>ATLAS · 01</span>
+            </footer>
+          </article>
+        </div>
+
+        <p className="entry-field-caption">先认识他们，再想想自己</p>
+      </div>
+    </aside>
   );
 }

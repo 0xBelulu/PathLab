@@ -19,7 +19,7 @@ import "@/app/styles/motion.css";
 import "@/app/styles/notebook.css";
 import { useEffect, useRef, useState } from "react";
 import type { SessionView } from "@/lib/account";
-import { AccessForm, type Login } from "@/components/auth/auth";
+import { AccessForm, EntryShowcase, type Login } from "@/components/auth/auth";
 import { api, ApiRequestError } from "@/lib/client/client-api";
 import { activeAccountKey, lockLocalAccount, readSession, rememberSession, signedOut } from "@/lib/client/local-history";
 import { Workbench } from "@/components/workbench/workbench";
@@ -169,60 +169,42 @@ export default function WorkbenchPage() {
 
 function WorkbenchEntry({ booting, login }: { booting: boolean; login: Login }) {
   return (
-    <div className="entry-shell">
-      <header className="entry-topbar">
-        <div className="entry-brand">
-          <a className="wordmark" href="/" aria-label="PathLab 首页">PathLab<span>.</span></a>
-        </div>
-      </header>
-      <main className="entry-main">
-        <section className="entry-copy">
-          <p className="kicker entry-kicker">PATHLAB · 路径实验室</p>
-          <h1 className="entry-title">
-            带一个生活里的问题，<br />
-            <span className="entry-mark">来画布上看看</span>。
-          </h1>
-          <p className="entry-intro">
-            说说你最近在想的事。你可以在画布上读真实经历、试一种生活安排，再从你在意的地方继续聊。
-          </p>
-          {booting ? <p className="entry-notice" role="status">正在打开工作台…</p> : <AccessForm login={login} />}
-          <ul className="entry-points">
-            <li>
-              <strong>读真实经历</strong>
-              <p>从不同的走法里选一条，看当事人怎样走过，也可以打开知乎原文。</p>
-            </li>
-            <li>
-              <strong>留下关键回答</strong>
-              <p>你提交的答案会留在画布上，回来时还能看到自己当时在意什么。</p>
-            </li>
-            <li>
-              <strong>动手试一种可能</strong>
-              <p>调一调实验里的条件，看看结果怎么变。想继续聊时再分享给 Agent。</p>
-            </li>
-          </ul>
-        </section>
-        <aside className="entry-map" aria-hidden="true">
-          <div className="entry-map-frame">
-            <svg className="entry-map-svg" viewBox="0 0 420 560" fill="none">
-              <g transform="rotate(-9 210 280)"><rect x="53" y="100" width="264" height="335" rx="3" fill="#e8eddf" stroke="#b6c1a7" /></g>
-              <g transform="rotate(7 210 280)"><rect x="98" y="140" width="264" height="335" rx="3" fill="#f6e7d1" stroke="#ceb797" /></g>
-              <rect x="72" y="122" width="270" height="340" rx="3" fill="#fffdf5" stroke="#c8bfab" />
-              <text className="route-num" x="98" y="157">FIELD NOTES / 01</text>
-              <rect x="280" y="144" width="36" height="42" fill="#edf0e4" stroke="#8e9d7b" strokeDasharray="3 2" />
-              <text className="route-label" x="286" y="170">知乎</text>
-              <text className="route-label" x="98" y="236" style={{ fontSize: 24 }}>一段亲历，</text>
-              <text className="route-label" x="98" y="275" style={{ fontSize: 24 }}>一些没想到的后来。</text>
-              <path d="M98 309h190 M98 329h155 M98 349h170" stroke="#d6d0c1" />
-              <path d="M72 405h270" stroke="#d6d0c1" />
-              <text className="route-label" x="98" y="437">寄给此刻正在犹豫的你</text>
-            </svg>
-            <p className="entry-map-caption">先认识他们，再想想自己</p>
-          </div>
-        </aside>
-      </main>
-      <footer className="entry-footer">
-        <span>PathLab · 路径实验室</span>
-      </footer>
+    <div className="entry-stage">
+      <div className="entry-shell">
+        <header className="entry-topbar">
+          <a className="entry-brand" href="/" aria-label="PathLab 首页">
+            <span className="wordmark" lang="en">PathLab<span>.</span></span>
+            <span className="entry-brand-divider" aria-hidden="true" />
+            <span className="entry-brand-name">路径实验室</span>
+          </a>
+          <a className="entry-home-link" href="/">回到首页</a>
+        </header>
+        <main className="entry-main">
+          <section className="entry-copy">
+            <p className="entry-eyebrow"><span aria-hidden="true" />路径实验室 · 进入工作台</p>
+            <h1 className="entry-title">
+              <span>把放不下的问题，</span>
+              <span>带进工作台。</span>
+            </h1>
+            <p className="entry-intro">
+              在这里写下最近在想的事，翻看知乎里的真实亲历，把线索慢慢留到画布和地图上。
+            </p>
+            {booting ? (
+              <div className="access-card entry-booting" role="status">
+                <span className="ink-loader" aria-hidden="true" />
+                <span>正在打开工作台…</span>
+              </div>
+            ) : (
+              <AccessForm login={login} />
+            )}
+          </section>
+          <EntryShowcase />
+        </main>
+        <footer className="entry-footer">
+          <span>PathLab · 路径实验室</span>
+          <span>从一个念头出发</span>
+        </footer>
+      </div>
     </div>
   );
 }

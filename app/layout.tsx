@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { instrumentSans, instrumentSerif, plexMono } from "./fonts";
+import { instrumentSans, instrumentSerif, landingSerifCn, plexMono } from "./fonts";
 import "./styles/tokens.css";
 import "./styles/base.css";
 
@@ -19,7 +19,10 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="zh-CN" className={`${instrumentSans.variable} ${instrumentSerif.variable} ${plexMono.variable}`}>
+    <html
+      lang="zh-CN"
+      className={`${instrumentSans.variable} ${instrumentSerif.variable} ${plexMono.variable} ${landingSerifCn.variable}`}
+    >
       <body>{children}</body>
     </html>
   );
