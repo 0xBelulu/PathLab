@@ -50,10 +50,10 @@ test("TutorialNote renders a draggable expanded card without an initial offset",
   const note = renderToStaticMarkup(React.createElement(TutorialNote, {
     title: "画布已经铺好了",
   }));
-  assert.ok(note.includes('class="tutorial-card"'));
+  assert.match(note, /<aside class="tutorial-card"[^>]*aria-description="使用方向键移动便签"[^>]*tabindex="0"/);
   assert.ok(!note.includes("data-settled"));
   assert.ok(!note.includes("style="));
-  assert.ok(note.includes('aria-label="移动新手引导卡片"'));
+  assert.doesNotMatch(note, /tutorial-handle|tutorial-grip/);
   assert.ok(note.includes("画布已经铺好了"));
 });
 

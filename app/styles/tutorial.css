@@ -38,6 +38,7 @@
   color: var(--ink-soft);
   rotate: var(--note-tilt);
   transition: rotate var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
+  user-select: none;
 }
 @media (prefers-reduced-motion: no-preference) {
   /* 仅首次入场播放淡入位移动画；一旦开始拖拽或落定，松手后不再重播入场动画。 */
@@ -69,32 +70,19 @@
 .tutorial-card[data-dragging="true"] {
   --note-tilt: 0deg;
   transition: none;
-  user-select: none;
+  cursor: grabbing;
   box-shadow:
     0 1px 0 rgb(255 255 255 / .82) inset,
     1px 4px 0 -1px #c8bead80,
     0 24px 44px -16px rgb(66 54 38 / .4);
 }
-.tutorial-handle:active { cursor: grabbing; }
-.tutorial-grip { flex: none; color: var(--ink-ghost); transition: color var(--dur-1) var(--ease-out); }
-.tutorial-handle:hover .tutorial-grip { color: var(--ink-faint); }
-.tutorial-handle {
+.tutorial-meta {
   display: flex;
   flex: none;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px 9px;
-  min-height: 30px;
-  margin: -3px 0 -3px -5px;
-  padding: 2px 6px 2px 4px;
-  border: 0;
-  border-radius: 2px;
-  background: transparent;
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
 }
-.tutorial-handle[tabindex]:hover { background: rgb(78 96 74 / .07); }
 .tutorial-badge {
   display: inline-flex;
   align-items: center;
@@ -291,6 +279,8 @@ button.tutorial-model:hover:not(:disabled) {
   }
 }
 @media (min-width: 851px) {
+  .tutorial-card { cursor: grab; touch-action: pinch-zoom; }
+  .tutorial-scroll:not([data-scrollable]) { touch-action: pinch-zoom; }
   .tutorial-workbench .workbench-layout:has(.tutorial-card) .people-workspace {
     scroll-padding-block-end: min(210px, 38%);
   }
@@ -312,9 +302,6 @@ button.tutorial-model:hover:not(:disabled) {
     max-height: min(36dvh, 260px);
     margin: 0 12px max(12px, env(safe-area-inset-bottom));
   }
-  /* 窄屏卡片固定在底部，不再提供拖拽把手。 */
-  .tutorial-handle { cursor: default; touch-action: auto; }
-  .tutorial-grip { display: none; }
 }
 
 @media (max-width: 620px) {

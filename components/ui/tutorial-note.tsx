@@ -70,24 +70,21 @@ export function TutorialNote({
   const scrollRef = useRef<HTMLDivElement>(null);
   const [settled, setSettled] = useState(false);
   const [offset, setOffset] = useState<CardPlacement>();
+  const [scrollable, setScrollable] = useState(false);
   const [narrow, setNarrow] = useState(false);
   const draggable = !narrow;
 
   const { dragProps, dragging, cancelDrag } = useDragGesture<{ localLeft: number; localTop: number }>({
     onStart: () => setSettled(true),
-    begin() {
-      if (!draggable) return undefined;
-      const card = cardRef.current;
-      if (!card) return undefined;
-      const bounds = cardBounds(card);
-      return { localLeft: bounds.localLeft, localTop: bounds.localTop };
+    begin({ currentTarget, target, pointerType }) {
+      if (!draggable || !(target instanceof Element) ||
+        target.closest("button, a[href], input, select, textarea, label, summary, [contenteditable]")) return;
+      if (pointerType === "touch" && scrollable && scrollRef.current?.contains(target)) return;
+      const { localLeft, localTop } = cardBounds(currentTarget);
+      return { localLeft, localTop };
     },
     move(origin, delta) {
-      const card = cardRef.current;
-      if (!card) return;
-      const bounds = cardBounds(card);
-      setOffset(clampPlacement(card, placed(bounds.width, bounds.height, bounds.top,
-        origin.localLeft + delta.x, origin.localTop + delta.y, card.offsetWidth, card.offsetHeight)));
+      moveBy(delta.x, delta.y, origin.localLeft, origin.localTop);
     },
   });
 
@@ -106,13 +103,13 @@ export function TutorialNote({
   }, [narrow, cancelDrag]);
 
   useEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = 0;
-  }, [pageKey]);
-
-  useEffect(() => {
     const card = cardRef.current;
-    if (!card) return;
+    const scroll = scrollRef.current;
+    const copy = scroll?.firstElementChild;
+    if (!card || !scroll || !(copy instanceof HTMLElement)) return;
+    scroll.scrollTop = 0;
     const sync = () => {
+      setScrollable(copy.offsetHeight > scroll.clientHeight);
       setOffset((previous) => {
         if (!previous) return previous;
         const next = clampPlacement(card, previous);
@@ -121,13 +118,15 @@ export function TutorialNote({
     };
     const resize = new ResizeObserver(sync);
     resize.observe(card);
+    resize.observe(scroll);
+    resize.observe(copy);
     if (card.parentElement) resize.observe(card.parentElement);
     window.addEventListener("resize", sync);
     return () => {
       resize.disconnect();
       window.removeEventListener("resize", sync);
     };
-  }, []);
+  }, [pageKey]);
 
   function moveBy(dx: number, dy: number, localLeft: number, localTop: number) {
     const card = cardRef.current;
@@ -150,27 +149,27 @@ export function TutorialNote({
       data-settled={settled || undefined}
       style={offsetStyle}
       aria-label="新手引导"
+      aria-description={draggable ? "使用方向键移动便签" : undefined}
+      tabIndex={draggable ? 0 : undefined}
+      {...dragProps()}
       onAnimationEnd={(event: AnimationEvent<HTMLElement>) => {
         if (event.target === event.currentTarget) setSettled(true);
       }}
+      onKeyDown={(event) => {
+        if (!draggable || event.target !== event.currentTarget) return;
+        const delta = arrowDelta(event.key);
+        if (!delta) return;
+        event.preventDefault();
+        setSettled(true);
+        const { localLeft, localTop } = cardBounds(event.currentTarget);
+        moveBy(delta.x, delta.y, localLeft, localTop);
+      }}
     >
-      <div className="tutorial-handle" role="group" tabIndex={draggable ? 0 : undefined}
-        aria-label={draggable ? "移动新手引导卡片" : undefined} title={draggable ? "拖动或使用方向键移动卡片" : undefined}
-        {...dragProps()}
-        onKeyDown={(event) => {
-          const delta = arrowDelta(event.key);
-          const card = cardRef.current;
-          if (!draggable || !delta || !card) return;
-          event.preventDefault();
-          setSettled(true);
-          const bounds = cardBounds(card);
-          moveBy(delta.x, delta.y, bounds.localLeft, bounds.localTop);
-        }}>
-        <Icon name="grip" size={13} className="tutorial-grip" />
+      <div className="tutorial-meta">
         <span className="tutorial-badge"><Icon name="compass" size={14} />新手教程</span>
         {chapter && <span className="tutorial-chapter">{chapter}</span>}
       </div>
-      <div ref={scrollRef} className="tutorial-scroll" role="status" aria-atomic="true">
+      <div ref={scrollRef} className="tutorial-scroll" role="status" aria-atomic="true" data-scrollable={scrollable || undefined}>
         <div key={pageKey} className="tutorial-copy" data-paged={pageKey !== undefined || undefined}>
           <h2 className="tutorial-title">{title}</h2>
           {children && <div className="tutorial-body">{children}</div>}
