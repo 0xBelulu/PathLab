@@ -22,7 +22,6 @@ import { applyReplayStep, experienceActivity, reduceChat, visibleDraftPaths } fr
 export { applyReplayStep };
 import { modelDraftActivity } from "@/components/agent/model-call";
 import { WorkspaceSidebar } from "@/components/workbench/workspace-sidebar";
-import { toolNames } from "@/lib/tool-names";
 import { completedModelCalls, contextTokens, summarizeModelUsage } from "@/lib/client/usage-stats";
 import { createDebugSession, debugEnabled, isDebugConversation, type DebugSession } from "@/lib/client/debug-probe";
 import { runFirstSendTransition } from "@/lib/client/motion";
@@ -233,10 +232,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const tutorialHasGroups = Boolean(experiences?.groups.length);
   const canvasActivity = pending && latest?.status === "running"
     ? draftActivity ?? experienceActivity(latest.entries, activeModel) : undefined;
-  const preparingCanvas = pending && Boolean(activeModel?.drafts || chat.canvasDrafts || latest?.entries.some((entry) =>
-    entry.kind === "tool" && !entry.interrupted && entry.durationMs === undefined &&
-    (entry.name === toolNames.editExperiences || entry.name === toolNames.offerContinuation)));
-  const showCanvas = inResearch && (canvasHasCards || preparingCanvas || Boolean(activeTutorialCanvas || (playback.view && liveCanvasHasCards)));
+  const showCanvas = inResearch && (pending || canvasHasCards || Boolean(activeTutorialCanvas || (playback.view && liveCanvasHasCards)));
   const conversationOnly = inResearch && !showCanvas;
   const tutorialSend = section === "start" && tutorial?.step === "send" ? tutorial : undefined;
   const recommendedReasoning = reasoningOptions?.reasoningLevels.find(({ id }) => id === "high");
