@@ -15,7 +15,7 @@ export function POST(request: Request) {
     const settings = llmSettings(modelId);
     const messages = [{ role: "user" as const, content }];
     if (stream !== true) return json(await complete(messages, settings, undefined, session));
-    if (isDeepSeekFlash(settings.model)) await requireDailyBudget();
+    if (isDeepSeekFlash(settings.model)) await requireDailyBudget(session);
 
     const disconnected = new AbortController();
     const signal = AbortSignal.any([request.signal, disconnected.signal]);

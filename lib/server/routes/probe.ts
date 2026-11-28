@@ -87,7 +87,7 @@ export function POST(request: Request, waitUntil?: (task: Promise<void>) => void
     const store = new ConversationStore(serverEnvironment().DB, session);
     const { conversation, run, settings, archive, startDetails, newTurn } = payload.resume === undefined
       ? await prepareRun(session, store, payload, operationId) : await prepareResume(store, payload);
-    if (isDeepSeekFlash(settings.model)) await requireDailyBudget();
+    if (isDeepSeekFlash(settings.model)) await requireDailyBudget(session);
     if (newTurn) limit(`probe:${session}`, 6, 60);
     else limit(`probe-resume:${session}`, 40, 60);
     request.signal.throwIfAborted();

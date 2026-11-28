@@ -39,7 +39,7 @@ export async function requestModel(settings: ModelSettings, input: Record<string
   let held = false;
   if (hold) {
     exchange.d1Queries = (exchange.d1Queries ?? 0) + 1;
-    await holdModelBudget(billing.id, requestedAt);
+    await holdModelBudget(billing.owner, billing.id, requestedAt);
     held = true;
   }
   const messages = { ...defaultMessages, ...options.messages };

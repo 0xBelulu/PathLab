@@ -171,7 +171,7 @@ async function checkAccountRecovery({ origin, account, other, cookie, dir, state
   return replacement;
 }
 
-async function checkDailyQuota({ origin, cookie, dir, state, calls, adminCookie, conversationId }) {
+async function checkDailyQuota({ origin, owner, cookie, dir, state, calls, adminCookie, conversationId }) {
   const readQuota = async (session) => {
     const response = await request(origin, "/api/quota", session);
     assert.equal(response.status, 200, response.ok ? "" : await response.text());
@@ -188,43 +188,74 @@ async function checkDailyQuota({ origin, cookie, dir, state, calls, adminCookie,
   const fresh = await readQuota(cookie);
   assert.deepEqual(Object.keys(fresh).sort(), ["remainingPercent", "resetAt", "status"]);
   assert.equal(fresh.remainingPercent, 100);
+  assert.equal(fresh.status, "available");
   assert.equal(new Date(fresh.resetAt + 28_800_000).toISOString().slice(11), "00:00:00.000Z");
 
   const credentials = { username: "quota-member", password: randomBytes(12).toString("base64url"), name: "额度测试" };
   assert.equal((await post(origin, "/api/applications", credentials)).status, 201);
   const { accounts } = await (await request(origin, "/api/admin/accounts", adminCookie)).json();
   const { id } = accounts.find(({ username }) => username === credentials.username);
-  assert.equal((await post(origin, "/api/admin/accounts", { id, action: "approve" }, adminCookie)).status, 200);
+  const decide = (action) => post(origin, "/api/admin/accounts", { id, action }, adminCookie);
+  assert.equal((await decide("approve")).status, 200);
   const newCookie = await signIn(origin, { ...credentials, id });
   const day = fresh.resetAt - 86_400_000;
-  await d1(dir, state, `INSERT INTO daily_model_budget_calls (id, day_start, units) VALUES ('quota-fixture', ${day}, 299000000)`);
-  assert.deepEqual(await readQuota(newCookie), await readQuota(cookie));
+  await d1(dir, state, `INSERT INTO daily_model_budget_calls (id, owner, day_start, units)
+    VALUES ('quota-fixture', '${owner}', ${day}, 299000000), ('before-budget', '', ${day}, 300000000)`);
+  assert.deepEqual(await readQuota(cookie), { ...fresh, remainingPercent: 1 });
+  assert.deepEqual(await readQuota(newCookie), fresh);
+
+  // Keep the winning upstream request open so the losing request sees the pending hold.
   const before = calls.length;
-  const replies = await Promise.all([cookie, newCookie].map((session) =>
-    post(origin, "/api/llm", { prompt: prompts.quotaBill }, session)));
-  assert.deepEqual(replies.map(({ status }) => status).sort(), [200, 429]);
-  assert.match((await replies.find(({ ok }) => !ok).json()).error.code, /^daily_quota_(busy|exhausted)$/);
-  assert.equal(calls.length, before + 1, "concurrent requests from distinct accounts can claim the remainder only once");
-  assert.equal((await d1First(state, `SELECT SUM(units) AS total FROM daily_model_budget_calls WHERE day_start = ${day}`)).total,
+  const replies = [1, 2].map(() => post(origin, "/api/llm", { prompt: prompts.quotaBill }, cookie));
+  const busyQuota = { ...fresh, remainingPercent: 0, status: "busy" };
+  let otherAfterCall;
+  try {
+    const blocked = await Promise.race(replies);
+    assert.equal(blocked.status, 429);
+    assert.ok(Number(blocked.headers.get("Retry-After")) > 0);
+    assert.match((await blocked.json()).error.code, /^daily_quota_(busy|exhausted)$/);
+    assert.equal(calls.length, before + 1, "concurrent requests from the same account can claim the remainder only once");
+    assert.deepEqual(await readQuota(cookie), busyQuota);
+    assert.deepEqual(await readQuota(newCookie), fresh);
+    assert.equal((await post(origin, "/api/llm", { prompt: prompts.followUp }, newCookie)).status, 200);
+    otherAfterCall = await readQuota(newCookie);
+    assert.equal(otherAfterCall.status, "available");
+    assert.ok(otherAfterCall.remainingPercent < 100);
+    assert.deepEqual(await readQuota(cookie), busyQuota);
+  } finally {
+    for (const { releaseQuota } of calls.slice(before)) releaseQuota?.();
+  }
+  assert.deepEqual((await Promise.all(replies)).map(({ status }) => status).sort(), [200, 429]);
+  assert.equal((await d1First(state,
+    `SELECT SUM(units) AS total FROM daily_model_budget_calls WHERE owner = '${owner}' AND day_start = ${day}`)).total,
     301_000_000, "use the existing pricing calculation once the provider returns usage");
-  assert.equal((await readQuota(newCookie)).remainingPercent, 0);
-  await expectLimit(await post(origin, "/api/llm", { prompt: prompts.quotaBill, stream: true }, newCookie));
-  await expectLimit(await post(origin, "/api/probe", { message: prompts.success }, newCookie));
+  const exhausted = { ...busyQuota, status: "exhausted" };
+  assert.deepEqual(await readQuota(cookie), exhausted);
+  assert.deepEqual(await readQuota(newCookie), otherAfterCall);
+  await expectLimit(await post(origin, "/api/llm", { prompt: prompts.quotaBill, stream: true }, cookie));
+  await expectLimit(await post(origin, "/api/probe", { message: prompts.success }, cookie));
   await expectLimit(await post(origin, "/api/probe", { message: prompts.followUp, conversationId }, cookie));
   assert.equal((await request(origin, `/api/conversations?id=${conversationId}`, cookie)).status, 200);
 
-  await d1(dir, state, previousDay);
-  await d1(dir, state, `INSERT INTO daily_model_budget_calls (id, day_start, units) VALUES ('quota-probe', ${day}, 299000000)`);
+  const previousDayForNewAccount = `${previousDay} WHERE owner = '${id}'`;
+  await d1(dir, state, `${previousDayForNewAccount};
+    INSERT INTO daily_model_budget_calls (id, owner, day_start, units) VALUES ('quota-probe', '${id}', ${day}, 299000000)`);
+  const beforeProbe = calls.length;
   const interrupted = await readProbeStream(origin, newCookie, { message: prompts.success });
   assert.equal(interrupted.at(-1).error.code, "daily_quota_exhausted");
-  assert.equal(calls.length, before + 2, "the next model step is blocked within an accepted probe turn");
+  assert.equal(calls.length, beforeProbe + 1, "the next model step is blocked within an accepted probe turn");
   const { conversationId: interruptedId, runId } = interrupted[0];
   await expectLimit(await post(origin, "/api/probe", { conversationId: interruptedId, resume: { runId } }, newCookie));
-  await d1(dir, state, previousDay);
-  assert.equal((await readQuota(newCookie)).remainingPercent, 100);
+  await d1(dir, state, previousDayForNewAccount);
+  assert.deepEqual(await readQuota(newCookie), fresh);
   const resumed = await readProbeStream(origin, newCookie, { conversationId: interruptedId, resume: { runId } });
   assert.equal(resumed.at(-1).type, "run.end");
-  console.log("PASS  新旧账号共享额度、并发原子预留、按价结算、两种模型入口拦截、跨日恢复探索");
+
+  assert.equal((await decide("disable")).status, 200);
+  assert.equal((await decide("delete")).status, 200);
+  assert.equal((await d1First(state, `SELECT COUNT(*) AS count FROM daily_model_budget_calls WHERE owner = '${id}'`)).count, 0);
+  assert.deepEqual(await readQuota(cookie), exhausted);
+  console.log("PASS  账号每日额度隔离、同账号并发原子预留、按价结算、两种模型入口拦截、跨日恢复、删除账号清理额度");
 }
 
 function request(origin, path, cookie, method = "GET", body) {
@@ -729,7 +760,7 @@ async function main() {
     await restart();
     const quotaAdminCookie = await signInAdmin(origin, bindings.ADMIN_ACCESS_KEY);
     const quotaCookie = await signIn(origin, { ...account, password: replacement });
-    await checkDailyQuota({ origin, cookie: quotaCookie, dir, state, calls,
+    await checkDailyQuota({ origin, owner: account.id, cookie: quotaCookie, dir, state, calls,
       adminCookie: quotaAdminCookie,
       conversationId: continued[0].conversationId });
     assert.equal((await request(origin, "/api/admin/diagnostics", quotaCookie)).status, 401);

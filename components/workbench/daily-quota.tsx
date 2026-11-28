@@ -61,7 +61,7 @@ export function QuotaIndicator({ quota, connected, accountName, onOpen, onLogout
         </div>
       </div>}
       <div className="account-quota-section">
-        <p className="daily-quota-heading">公开版每日共享额度</p>
+        <p className="daily-quota-heading">账号每日额度</p>
         {percent !== undefined && <div className="daily-quota-meter">
           <div className="daily-quota-meter-row">
             <span>今日剩余</span>

@@ -21,12 +21,13 @@ function budgetUnits() {
   return units;
 }
 
-export async function dailyQuota(now = Date.now()): Promise<DailyQuota> {
+export async function dailyQuota(owner: string, now = Date.now()): Promise<DailyQuota> {
   const cap = budgetUnits();
   const start = beijingDayStart(now);
   const row = await serverEnvironment().DB.prepare(`SELECT COALESCE(SUM(units), 0) AS reserved,
     COALESCE(SUM(CASE WHEN pending_until <= ? THEN units ELSE 0 END), 0) AS spent
-    FROM daily_model_budget_calls WHERE day_start = ?`).bind(now, start).first<{ reserved: number; spent: number }>();
+    FROM daily_model_budget_calls WHERE owner = ? AND day_start = ?`)
+    .bind(now, owner, start).first<{ reserved: number; spent: number }>();
   if (!row) throw new Error("Daily model budget query returned no row");
   const remaining = Math.max(0, cap - row.reserved);
   return {
@@ -43,24 +44,24 @@ function assertAvailable(quota: DailyQuota, now: number) {
   if (quota.status === "busy") throw new ApiError(429, "daily_quota_busy", quotaBusy, 5);
 }
 
-export async function requireDailyBudget(now = Date.now()) {
-  assertAvailable(await dailyQuota(now), now);
+export async function requireDailyBudget(owner: string, now = Date.now()) {
+  assertAvailable(await dailyQuota(owner, now), now);
 }
 
-export async function holdModelBudget(id: string, requestedAt: number) {
+export async function holdModelBudget(owner: string, id: string, requestedAt: number) {
   const start = beijingDayStart(requestedAt);
   const { DB } = serverEnvironment();
   const cap = budgetUnits();
   // Admission and the hold share one SQLite write, including across Workers isolates.
   try {
-    const result = await DB.prepare(`INSERT INTO daily_model_budget_calls (id, day_start, units, pending_until)
-      SELECT ?, ?, MIN(?, ? - COALESCE(SUM(units), 0)), ?
-      FROM daily_model_budget_calls WHERE day_start = ?
+    const result = await DB.prepare(`INSERT INTO daily_model_budget_calls (id, owner, day_start, units, pending_until)
+      SELECT ?, ?, ?, MIN(?, ? - COALESCE(SUM(units), 0)), ?
+      FROM daily_model_budget_calls WHERE owner = ? AND day_start = ?
       HAVING COALESCE(SUM(units), 0) < ?`)
-      .bind(id, start, callHold, cap, requestedAt + pendingMs, start, cap).run();
+      .bind(id, owner, start, callHold, cap, requestedAt + pendingMs, owner, start, cap).run();
     if (result.meta.changes) return;
     // A concurrent completion can free space after the write was declined. The caller can retry shortly.
-    assertAvailable(await dailyQuota(requestedAt), requestedAt);
+    assertAvailable(await dailyQuota(owner, requestedAt), requestedAt);
     throw new ApiError(429, "daily_quota_busy", quotaBusy, 5);
   } catch (error) {
     if (error instanceof ApiError) throw error;

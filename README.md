@@ -29,7 +29,7 @@ notepad .dev.vars
 | `SESSION_SECRET` | 用于签发登录会话的随机密钥，至少 32 个字符。 |
 | `ADMIN_ACCESS_KEY` | 独立的后台登录密钥。用 `npm.cmd run --silent admin:key` 生成，生产与预览分别设置。 |
 | `LLM_DEEPSEEK_API_KEY` | DeepSeek API Key 原文。 |
-| `DAILY_MODEL_BUDGET_CNY` | 可选。同一环境的 DeepSeek Flash 每日共享预算，单位为人民币元，默认 `3`。此配置只在服务端使用。 |
+| `DAILY_MODEL_BUDGET_CNY` | 可选。每个活跃账号的 DeepSeek Flash 每日预算，单位为人民币元，默认 `3`。此配置只在服务端使用。 |
 | `ZHIHU_ACCESS_SECRET` | 在知乎开放平台个人中心申请的 Access Secret，填写凭证原文。后端会补齐 Bearer 前缀并生成秒级时间戳。 |
 | `ZHIHU_BASE_URL` | 可选。知乎开放平台 API 根地址覆盖（网关/代理场景），冒烟测试依赖此项指向模拟服务。 |
 | `ZHIHU_SEARCH_INTERVAL_MS` | 可选。搜索请求的发送间隔，默认 `500` 毫秒。冒烟测试设为 `0` 以跳过固定发送间隔。 |
@@ -77,11 +77,11 @@ npm.cmd run account -- reset judge-01
 
 「用量统计」按北京时间显示今天、近 7 天或近 30 天的数据。活跃会话是所选日期内有新提问的去重会话数，提问按提交操作计数，模型调用按上游请求计数。后台从初始化统计的迁移开始记录，删除或重放会话不会修改已记录的用量。输入、输出 Token 来自供应商响应，人民币费用按调用发生时适用的 DeepSeek Flash 价格估算。缺少用量或适用价格时标记为「未计价」。后台汇总只包含账号和用量字段。
 
-### 公开版每日共享额度
+### 账号每日额度
 
-现有账号与新开通账号共用同一环境的每日额度，北京时间 00:00 恢复。工作台右上角账号胶囊显示剩余百分比，点开可查看当前账号、恢复时间或退出登录。额度用完后暂停需要 DeepSeek Flash 的新探索、追问、画布提交、恢复和直调模型请求。历史、画布和录制仍可查看，途中暂停的轮次可在额度恢复后继续。
+每个活跃账号独享一份完整的每日额度，默认 3 元，于北京时间 00:00 重置。工作台右上角账号胶囊显示当前账号的剩余百分比，点开可查看账号、恢复时间或退出登录。额度用完后，该账号需要 DeepSeek Flash 的新探索、追问、画布提交、恢复和直调模型请求会暂停。历史、画布和录制仍可查看，途中暂停的轮次可在额度恢复后继续。
 
-每次 DeepSeek Flash 上游请求先原子预留最多 ¥0.10，完成后沿用现有的 Token 估价结算到请求发起当天。缺少可计价用量时保留预留额。若已发出的请求结算额高于预留额，日总额可能超过预算，后续请求将被拦截。迁移会纳入当天已有的已计价用量，删除账号或对话不会退回公共额度。额度只计 DeepSeek Flash 的模型请求。
+每次 DeepSeek Flash 上游请求先从当前账号的额度中原子预留最多 ¥0.10，完成后沿用现有的 Token 估价结算到请求发起当天。缺少可计价用量时保留预留额。若已发出的请求结算额高于预留额，账号日总额可能超过预算，后续请求将被拦截。迁移通过调用 ID 回填可归属到账号的额度记录，账号额度只统计有归属的记录。删除对话仍保留账号用量，永久删除停用账号时一并清理其额度记录。额度只计 DeepSeek Flash 的模型请求。
 
 ## 类别卡与人物经历
 
@@ -215,7 +215,7 @@ Thought 用短标题点题，引子默认只用一句短话，从用户明确说
 
 ## API 冒烟测试
 
-运行 `npm.cmd run smoke:probe -- --multi` 验收当前人物卡流程：工具列表、分批提交、无效来源隔离、超过 1,600 字的来源全文保留、详情与调用轨迹保存、读取大纲与详情（来源返回节选）、增删改、多模型切换、进程重启恢复、账号隔离和空结果。先构建，再加 `--serve` 可保留模拟卡片工作台；模型和搜索均为本地模拟，不消耗真实额度。
+运行 `npm.cmd run smoke:probe -- --multi` 验收当前人物卡流程：工具列表、分批提交、无效来源隔离、超过 1,600 字的来源全文保留、详情与调用轨迹保存、读取大纲与详情（来源返回节选）、增删改、多模型切换、进程重启恢复、账号隔离和空结果。冒烟测试也覆盖账号额度隔离、同账号并发预留、按价结算、额度拦截与跨日恢复。先构建，再加 `--serve` 可保留模拟卡片工作台。模型和搜索均为本地模拟，不消耗真实额度。
 
 反复检查动画时，先构建，再加 `--serve` 可保留一个可直接播放的模拟探索工作台，每次启动使用独立的临时 D1，模型和知乎调用次数均为零。
 
@@ -252,7 +252,7 @@ npm.cmd run smoke
 | 路径 | 调用方式 |
 | --- | --- |
 | `/api/session` | `POST {"username":"…","password":"…"}` 为已开通账号签发 Cookie。冷却时返回 `429`、`login_cooldown` 和 `Retry-After` 秒数。 `GET` 返回当前账号摘要、模型配置和知乎可用状态。 `DELETE {}` 退出。 |
-| `/api/quota` | 登录后 `GET` 返回共享额度的 `remainingPercent`、北京时间下次零点的 `resetAt`（Unix 毫秒）和 `status`（`available`、`busy` 或 `exhausted`）。 |
+| `/api/quota` | 登录后 `GET` 返回当前账号额度的 `remainingPercent`、北京时间下次零点的 `resetAt`（Unix 毫秒）和 `status`（`available`、`busy` 或 `exhausted`）。 |
 | `/api/applications` | `POST {"username":"…","password":"…","name":"队内称呼"}` 创建待审核申请，返回 `201`。 |
 | `/api/admin/session` | `POST {"key":"…"}` 签发后台 Cookie，`GET` 校验会话，`DELETE {}` 退出后台。 |
 | `/api/admin/accounts` | 管理员 `GET` 获取账号清单，`POST {"id":"…","action":"approve"}` 审核，另支持 `reject`、`disable`，以及删除已停用账号的 `delete`。 |
@@ -278,7 +278,7 @@ npm.cmd run smoke
 | `/api/shares` | 登录后 `POST {"conversationId":"…","revision":123}` 发布预览版本，返回 `{share:{token,title,createdAt}}`。版本变化返回 409。`DELETE {"token":"…"}` 撤销本人创建的链接，返回 `{ok:true}`。 |
 | `/api/shared-canvas` | 公开 `GET ?token=…` 返回 `{snapshot:{title,experiences,turns?},createdAt}`，仅含画布的旧链接省略 `turns`。无效或撤销返回 404，响应不缓存。 |
 
-DeepSeek Flash 请求在开始前遇到共享额度不足时返回 `429` 和 `Retry-After`，错误码为 `daily_quota_exhausted` 或 `daily_quota_busy`。流已打开后，探索通过 `run.error`、直调通过 `llm.error` 报告相同错误码。
+DeepSeek Flash 请求在开始前遇到当前账号额度用尽或被占满时返回 `429` 和 `Retry-After`，错误码为 `daily_quota_exhausted` 或 `daily_quota_busy`。流已打开后，探索通过 `run.error`、直调通过 `llm.error` 报告相同错误码。
 
 发送请求体时使用 JSON。探索记录、对话、LLM 和搜索都要求登录 Cookie。主对话的 POST 可传 `operationId` 以防同一操作重复执行。启动新对话时，该 ID 也是会话 ID。浏览器的带账号请求还会发送 `X-PathLab-Account`，账号须与 Cookie 一致。
 

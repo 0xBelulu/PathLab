@@ -51,9 +51,10 @@ test("probe validates resumes before charging their separate rate bucket and cla
   const saved = conversations.createConversation("acct", "saved", "原始提问");
   const handoff = { type: "run.handoff", runId: "previous", elapsedMs: 20 };
   saved.history.push({ message: "原始提问", events: [handoff] });
-  saved.run = { modelId: "fixture", resumeModel: { model: "fixture", endpoint: "https://model.example/", profileId: "generic" } };
+  saved.run = { modelId: "fixture", resumeModel: { model: "deepseek-flash", endpoint: "https://model.example/", profileId: "generic" } };
   const limits = [];
   const claims = [];
+  const budgetOwners = [];
   class Store {
     async load(id) {
       if (id !== saved.id) throw new ApiError(404, "conversation_missing", "找不到探索。");
@@ -76,14 +77,14 @@ test("probe validates resumes before charging their separate rate bucket and cla
     } }) },
     "../agent/probe-recording": { recordProbe: () => ({}) },
     "../environment": { serverEnvironment: () => ({ DB: {} }) },
-    "../daily-budget": {},
+    "../daily-budget": { requireDailyBudget: async (owner) => budgetOwners.push(owner) },
     "@/lib/server/agent/canvas-interactions": {},
     "@/lib/server/http": http,
     "@/lib/server/rate-limit": { limit: (...args) => limits.push(args) },
     "@/lib/server/session": { requireSession: async () => "acct" },
     "@/lib/server/llm": { llmSettings: () => ({ id: "fixture", ...saved.run.resumeModel, endpoint: new URL(saved.run.resumeModel.endpoint) }) },
     "@/lib/server/llm-profiles": { selectedReasoning: () => undefined },
-    "@/lib/model-usage": { isDeepSeekFlash: () => false },
+    "@/lib/model-usage": require("../lib/model-usage.ts"),
   });
   const payload = { conversationId: saved.id, resume: { runId: handoff.runId }, operationId: "op-2" };
   assert.equal((await probe.POST(jsonRequest({ ...payload, conversationId: "other" }))).status, 404);
@@ -91,6 +92,7 @@ test("probe validates resumes before charging their separate rate bucket and cla
   assert.equal((await probe.POST(jsonRequest({ ...payload, message: "新问题" }))).status, 400);
   assert.deepEqual(limits, []);
   assert.deepEqual(claims, []);
+  assert.deepEqual(budgetOwners, []);
 
   const newTurn = await probe.POST(jsonRequest({ message: "新问题", operationId: "op-1" }));
   assert.equal(newTurn.status, 200);
@@ -101,6 +103,7 @@ test("probe validates resumes before charging their separate rate bucket and cla
   assert.deepEqual(start.resume, { runId: handoff.runId, handoff: true });
   assert.deepEqual(limits, [["probe:acct", 6, 60], ["probe-resume:acct", 40, 60]]);
   assert.deepEqual(claims, [["op-1", "op-1", true], ["saved", "op-2", false]]);
+  assert.deepEqual(budgetOwners, ["acct", "acct"]);
 });
 
 test("probe releases the claimed lease via interrupt when its initial save fails", async ({ mock }) => {
@@ -239,11 +242,11 @@ test("search route passes freshness and cancellation and surfaces auth failures"
 
 // --- llm route -------------------------------------------------------------
 
-function llmRoute({ complete, settings = {}, requireSession = async () => "acct" } = {}) {
+function llmRoute({ complete, settings = {}, requireSession = async () => "acct", requireDailyBudget = async () => {} } = {}) {
   return loadRoute("../lib/server/routes/llm.ts", {
     "@/lib/server/http": http,
     "@/lib/model-usage": require("../lib/model-usage.ts"),
-    "@/lib/server/daily-budget": { requireDailyBudget: async () => {} },
+    "@/lib/server/daily-budget": { requireDailyBudget },
     "@/lib/server/llm": {
       llmSettings: (id) => ({ id: id ?? "m", ...settings }),
       complete: complete ?? (async () => ({ text: "回答" })),
@@ -266,18 +269,24 @@ test("llm route validates prompt and returns a plain completion for non-stream r
 });
 
 test("llm route streams deltas, a completion event and provider errors as ndjson", async () => {
-  const streamed = llmRoute({ complete: async (_m, _s, streaming) => {
-    streaming.onText("第一段");
-    streaming.onText("第二段");
-    return { model: "m" };
-  } });
+  const budgetOwners = [];
+  const streamed = llmRoute({
+    settings: { model: "deepseek-flash" },
+    requireDailyBudget: async (owner) => budgetOwners.push(owner),
+    complete: async (_m, _s, streaming) => {
+      streaming.onText("第一段");
+      streaming.onText("第二段");
+      return { model: "deepseek-flash" };
+    },
+  });
   const ok = await streamed.POST(jsonRequest({ prompt: "问题", stream: true }));
   assert.equal(ok.headers.get("Content-Type"), "application/x-ndjson; charset=utf-8");
   assert.deepEqual(await readNdjson(ok), [
     { type: "assistant.delta", text: "第一段" },
     { type: "assistant.delta", text: "第二段" },
-    { type: "llm.end", model: "m" },
+    { type: "llm.end", model: "deepseek-flash" },
   ]);
+  assert.deepEqual(budgetOwners, ["acct"]);
 
   const failing = llmRoute({ complete: async () => { throw new ApiError(429, "upstream_quota", "额度受限"); } });
   const failed = await failing.POST(jsonRequest({ prompt: "问题", stream: true }));

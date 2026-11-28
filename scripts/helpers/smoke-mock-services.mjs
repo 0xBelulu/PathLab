@@ -18,7 +18,7 @@ export const prompts = {
   liveChunks: "测试逐段回复",
   brokenStream: "测试流式工具参数中断",
   rawToolCall: "测试正文里的工具调用",
-  quotaBill: "测试共享额度结算",
+  quotaBill: "测试账号额度结算",
 };
 export const answers = {
   [prompts.stopModel]: "第一段已经收到。停止前的正文。",
@@ -228,15 +228,19 @@ export function createModelMock({ calls, searches, resumeSearches, deepseek }) {
         return;
       }
       const output = simulated?.output ?? modelResponse(input, calls.length, deepseek);
-      if (prompt === prompts.quotaBill) {
+      const quotaGate = prompt === prompts.quotaBill ? Promise.withResolvers() : undefined;
+      if (quotaGate) {
         // Saturday off-peak price. This response costs ¥0.02.
         output.created = Date.parse("2026-11-14T12:00:00+08:00") / 1_000;
         output.usage = { prompt_tokens: 0, completion_tokens: 5_000 };
-        await delay(500);
       }
       const call = { body, input, output, holdStream: simulated?.holdStream, breakStream: simulated?.breakStream,
-        draftCheckpoint: simulated?.draftCheckpoint };
+        draftCheckpoint: simulated?.draftCheckpoint, releaseQuota: quotaGate?.resolve };
       calls.push(call);
+      if (quotaGate) {
+        await Promise.race([quotaGate.promise, once(response, "close")]);
+        if (response.destroyed) return;
+      }
       if (input.stream) {
         await sendModelStream(response, call);
         return;

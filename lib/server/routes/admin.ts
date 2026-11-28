@@ -61,6 +61,7 @@ export function review(request: Request) {
         DB.prepare(`DELETE FROM account_reviews WHERE account_id = ? AND ${deletable}`).bind(id, id),
         DB.prepare(`DELETE FROM login_cooldowns WHERE username IN (SELECT username FROM accounts WHERE id = ? AND status = 'disabled')`).bind(id),
         DB.prepare(`DELETE FROM model_usage_calls WHERE owner = ? AND ${deletable}`).bind(id, id),
+        DB.prepare(`DELETE FROM daily_model_budget_calls WHERE owner = ? AND ${deletable}`).bind(id, id),
         DB.prepare(`DELETE FROM operations WHERE owner = ? AND ${deletable}`).bind(id, id),
         DB.prepare(`DELETE FROM conversations WHERE owner = ? AND ${deletable}`).bind(id, id),
         DB.prepare(`DELETE FROM accounts WHERE id = ? AND username IS NOT NULL AND status = 'disabled'`).bind(id),
