@@ -333,6 +333,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
   const orienting = cue?.kind === "workspace-split" && phase === "orient_workspace";
   return <div ref={root}
     className={inResearch ? "workbench canvas-workbench experience-workbench tutorial-workbench" : "workbench tutorial-workbench"}
+    data-tutorial-card-step={cue?.kind === "card" || undefined}
     onKeyDown={(event) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       if (historyOpen) setHistoryClosing(true);

@@ -258,6 +258,9 @@ button.tutorial-model:hover:not(:disabled) {
   box-shadow: 0 0 0 2px var(--paper-raised), 0 0 0 5px var(--tutorial-target-ring);
   scroll-margin: 12px;
 }
+.tutorial-workbench:not([data-tutorial-card-step]) .postcard:disabled {
+  opacity: 1;
+}
 .tutorial-workbench .postcard[data-tutorial-highlight]:not(:disabled) {
   outline: 3px solid var(--tutorial-target-ring);
   outline-offset: 3px;

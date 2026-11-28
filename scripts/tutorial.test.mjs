@@ -612,6 +612,7 @@ test("entering and leaving the real workbench keeps its account data separate fr
     assert.equal(sidebar().highlightedControl, "collapse-sidebar");
     sidebar().onCollapse();
     assert.equal(guide().cue.kind, "results-intro");
+    assert.equal(renderTutorial().props["data-tutorial-card-step"], undefined);
     gallery().navigation.onChange(cards[1].from, "control");
     assert.deepEqual(gallery().navigation.view, {});
     guide().onAcknowledge();
@@ -622,6 +623,7 @@ test("entering and leaving the real workbench keeps its account data separate fr
     continueGuide();
     for (const [i, step] of cards.entries()) {
       const nextView = cards[i + 1]?.from ?? {};
+      assert.equal(renderTutorial().props["data-tutorial-card-step"], true);
       assert.deepEqual(gallery().navigation.view, step.from);
       assert.equal(gallery().navigation.highlighted, step.to);
       assert.equal(guide().cue.step.action, step.action);
@@ -633,6 +635,7 @@ test("entering and leaving the real workbench keeps its account data separate fr
       gallery().navigation.onChange(nextView, "control");
     }
     assert.equal(guide().cue.kind, "summary");
+    assert.equal(renderTutorial().props["data-tutorial-card-step"], undefined);
     guide().onAcknowledge();
     assert.equal(findProps(renderTutorial(), (node) => node.type?.name === "TutorialInstruction"), undefined);
     assert.equal(gallery().navigation.allowed, undefined);
