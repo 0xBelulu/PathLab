@@ -1,11 +1,11 @@
 "use client";
 
-import { useRef, useState, type ReactNode, type Ref } from "react";
+import { useState, type ReactNode, type Ref } from "react";
 import { Icon } from "@/components/ui/icons";
 import type { NotebookArrival } from "@/lib/client/notebook-source";
 import type { NotebookBook, NotebookEntry, NotebookPoint, PlacedNotebookEntry } from "@/lib/notebook";
 import { NotebookCollage } from "./notebook-collage";
-import { NotebookLibrary, NotebookNameForm, NotebookTabs } from "./notebook-library";
+import { NotebookBookMenu, NotebookLibrary } from "./notebook-library";
 
 export function NotebookPanel({ accountId, books, activeBook, entries, entriesByBook, compact, picking = false, loading, pending, error, canPick,
   closeRef, moveHandle, arrival, onArrived, onClose, onExpand, onPick, onOpen, onRemove, onMove, onSync, onSelectBook, onCreateBook,
@@ -20,20 +20,9 @@ export function NotebookPanel({ accountId, books, activeBook, entries, entriesBy
   onSelectBook: (id: string) => void; onCreateBook: (title: string) => Promise<void>;
   onRenameBook: (id: string, title: string) => Promise<void>; onDeleteBook: (id: string) => Promise<void>;
 }) {
-  const [creating, setCreating] = useState(false);
   const [arrangingBook, setArrangingBook] = useState<string>();
   const arranging = !picking && activeBook !== undefined && arrangingBook === activeBook.id;
-  const bookTabs = useRef<HTMLDivElement>(null);
-  const newButton = useRef<HTMLButtonElement>(null);
 
-  function closeCreation(saved: boolean) {
-    setCreating(false);
-    if (saved) setArrangingBook(undefined);
-    requestAnimationFrame(() => {
-      if (saved) (bookTabs.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]') ?? newButton.current)?.focus();
-      else newButton.current?.focus();
-    });
-  }
   function selectBook(id: string) {
     if (id !== activeBook?.id) setArrangingBook(undefined);
     onSelectBook(id);
@@ -52,20 +41,26 @@ export function NotebookPanel({ accountId, books, activeBook, entries, entriesBy
     <div className="notebook-reading">
       <header className="notebook-heading">
         <div className="notebook-heading-title">{moveHandle}
-          <h1 id="notebook-heading"><Icon name="notebook" size={compact ? 18 : 26} /><span>{compact ? "手记" : activeBook?.title ?? "手记"}</span></h1>
+          {compact
+            ? <NotebookBookMenu books={books} activeBook={activeBook} entriesByBook={entriesByBook}
+              loading={loading} picking={picking} onSelect={selectBook} onCreate={async (title) => {
+                setArrangingBook(undefined);
+                await onCreateBook(title);
+              }} />
+            : <h1 id="notebook-heading"><Icon name="notebook" size={26} /><span>{activeBook?.title ?? "手记"}</span></h1>}
         </div>
         <div className="notebook-heading-actions">
-          {canPick && !creating && !arranging && <button type="button" className="paper-action notebook-pick" aria-pressed={picking}
+          {canPick && !arranging && <button type="button" className="paper-action notebook-pick" aria-pressed={picking}
             aria-label={picking ? "完成选卡" : "从画布选卡"} title={picking ? "完成选卡" : "从画布选卡"} onClick={onPick}>
             <Icon name={picking ? "check" : "plus"} size={14} />{picking ? "完成" : compact ? "选卡" : "从画布选卡"}
           </button>}
-          {!picking && !creating && <button type="button" className="paper-action notebook-arrange" aria-pressed={arranging}
-            aria-label={arranging ? "完成编排" : "编排"} title={arranging ? "完成编排" : "拖动和摆放摘录"}
+          {!picking && <button type="button" className="paper-action notebook-arrange" aria-pressed={arranging}
+            aria-label={arranging ? "完成编排" : "编排"} title={arranging ? "完成编排" : "显示对齐网格并集中摆放"}
             onClick={() => setArrangingBook(arranging ? undefined : activeBook?.id)}>
             <Icon name={arranging ? "check" : "edit"} size={14} />
             <span className="notebook-arrange-label">{arranging ? "完成" : "编排"}</span>
           </button>}
-          {onExpand && !picking && !creating && <span className="notebook-heading-divider" aria-hidden="true" />}
+          {onExpand && !picking && <span className="notebook-heading-divider" aria-hidden="true" />}
           {onExpand && !picking && <button type="button" className="icon-button" aria-label="展开手记" title="展开手记" onClick={onExpand}>
             <Icon name="external" size={16} />
           </button>}
@@ -74,14 +69,6 @@ export function NotebookPanel({ accountId, books, activeBook, entries, entriesBy
         </div>
       </header>
       {picking && activeBook && <p className="notebook-pick-hint" role="status">点选卡片，收进「{activeBook.title}」</p>}
-      {compact && !picking && (creating
-        ? <NotebookNameForm onCancel={() => closeCreation(false)} onSave={async (title) => { await onCreateBook(title); closeCreation(true); }} />
-        : <div className="notebook-book-tabs">
-          <NotebookTabs books={books} activeId={activeBook?.id} loading={loading} listRef={bookTabs} onSelect={selectBook} />
-          <button ref={newButton} type="button" className="paper-action" aria-label="新建手记" disabled={loading} onClick={() => setCreating(true)}>
-            <Icon name="plus" size={14} />新建
-          </button>
-        </div>)}
       <div className="notebook-list-wrap" data-has-pieces={entries.length > 0 || undefined}>
         {error && <p className="notebook-status" data-error role="status">{error}{onSync && <button type="button" className="text-button" onClick={onSync}>重试</button>}</p>}
         {!error && pending > 0 && <p className="notebook-status" role="status">{pending} 条改动待同步</p>}

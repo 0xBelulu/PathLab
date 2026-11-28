@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type CSSProperties, type Ref } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icons";
 import { notebookTitleLimit, type NotebookBook, type NotebookEntry } from "@/lib/notebook";
 
@@ -28,16 +28,108 @@ export function NotebookNameForm({ initial, onCancel, onSave }: {
   </form>;
 }
 
-export function NotebookTabs({ books, activeId, loading, listRef, onSelect }: {
-  books: NotebookBook[]; activeId?: string; loading: boolean;
-  listRef?: Ref<HTMLDivElement>; onSelect: (id: string) => void;
+export function NotebookBookMenu({ books, activeBook, entriesByBook, loading, picking, onSelect, onCreate }: {
+  books: NotebookBook[];
+  activeBook?: NotebookBook;
+  entriesByBook: ReadonlyMap<string, NotebookEntry[]>;
+  loading: boolean;
+  picking?: boolean;
+  onSelect: (id: string) => void;
+  onCreate: (title: string) => Promise<void>;
 }) {
-  return <div className="notebook-tab-scroll" role="group" aria-label="切换手记" ref={listRef}>
-    {books.map((book, index) => <button key={book.id} type="button" className="notebook-book-tab"
-      aria-pressed={book.id === activeId} title={book.title} disabled={loading}
-      style={{ "--tab-index": index } as CSSProperties} onClick={() => onSelect(book.id)}>
-      <span>{book.title}</span>
-    </button>)}
+  const menuId = useId();
+  const switcherRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const createButtonRef = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const activeTitle = activeBook?.title ?? "手记";
+
+  useEffect(() => {
+    if (picking) {
+      setOpen(false);
+      setCreating(false);
+    }
+  }, [picking]);
+
+  useEffect(() => {
+    if (!open) return;
+    function dismiss(event: PointerEvent) {
+      if (event.target instanceof Node && !switcherRef.current?.contains(event.target)) {
+        setOpen(false);
+        setCreating(false);
+      }
+    }
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [open]);
+
+  return <div className="notebook-book-switcher" ref={switcherRef} onBlur={(event) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) {
+      setOpen(false);
+      setCreating(false);
+    }
+  }} onKeyDown={(event) => {
+    if (event.key !== "Escape" || !open) return;
+    event.stopPropagation();
+    setCreating(false);
+    setOpen(false);
+    triggerRef.current?.focus();
+  }}>
+    <h1 id="notebook-heading">
+      <button ref={triggerRef} type="button" className="notebook-book-trigger"
+        aria-expanded={!picking && open} aria-haspopup="menu" aria-controls={menuId}
+        disabled={loading || picking} title={activeTitle}
+        onClick={() => {
+          if (picking) return;
+          setCreating(false);
+          setOpen((was) => !was);
+        }}>
+        <Icon name="notebook" size={16} />
+        <span className="notebook-book-current">{activeTitle}</span>
+        {!picking && <Icon name="chevron" size={12} className="notebook-book-chevron" />}
+      </button>
+    </h1>
+    <div id={menuId} className="notebook-book-menu" hidden={!open || picking}>
+      {books.length > 0 && <ul className="notebook-book-menu-list" role="menu" aria-label="切换手记">
+        {books.map((book) => {
+          const count = entriesByBook.get(book.id)?.length ?? 0;
+          const current = book.id === activeBook?.id;
+          return <li key={book.id} role="none">
+            <button type="button" role="menuitemradio" aria-checked={current}
+              className="notebook-book-option" data-current={current || undefined}
+              disabled={loading} onClick={() => {
+                onSelect(book.id);
+                setCreating(false);
+                setOpen(false);
+                triggerRef.current?.focus();
+              }}>
+              <span className="notebook-book-option-check" aria-hidden="true">
+                {current && <Icon name="check" size={13} />}
+              </span>
+              <span className="notebook-book-option-title" title={book.title}>{book.title}</span>
+              <span className="notebook-book-option-count">{count}</span>
+            </button>
+          </li>;
+        })}
+      </ul>}
+      <div className="notebook-book-menu-footer">
+        {creating
+          ? <NotebookNameForm onCancel={() => {
+            setCreating(false);
+            requestAnimationFrame(() => createButtonRef.current?.focus());
+          }} onSave={async (title) => {
+            await onCreate(title);
+            setCreating(false);
+            setOpen(false);
+            requestAnimationFrame(() => triggerRef.current?.focus());
+          }} />
+          : <button ref={createButtonRef} type="button" className="notebook-book-create"
+            disabled={loading} onClick={() => setCreating(true)}>
+            <Icon name="plus" size={14} />新建手记
+          </button>}
+      </div>
+    </div>
   </div>;
 }
 

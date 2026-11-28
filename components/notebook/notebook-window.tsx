@@ -47,6 +47,7 @@ export function NotebookWindow({ accountId, canvasRef, closing, onClosed, ...pan
   const gesture = useRef<Gesture | undefined>(undefined);
   const [frame, setFrame] = useState<Frame>();
   const [action, setAction] = useState<Action>();
+  const [settled, setSettled] = useState(false);
   const storageKey = `pathlab:notebook-window:${accountId}`;
 
   useLayoutEffect(() => {
@@ -56,8 +57,8 @@ export function NotebookWindow({ accountId, canvasRef, closing, onClosed, ...pan
     const place = () => {
       if (!area.clientWidth || !area.clientHeight) return;
       const narrow = window.matchMedia(narrowScreen).matches;
-      const width = Math.min(360, area.clientWidth - 2 * edge);
-      const height = Math.min(narrow ? 310 : 390, area.clientHeight - 2 * edge);
+      const width = Math.min(420, area.clientWidth - 2 * edge);
+      const height = Math.min(narrow ? 310 : 440, area.clientHeight - 2 * edge);
       const canvasRight = canvasRef.current?.offsetWidth ?? area.clientWidth;
       const initial = { x: canvasRight - width - 24, y: narrow ? area.clientHeight - height - edge : 72, width, height };
       const next = fit(gesture.current?.placed ?? preferred.current ?? initial, area);
@@ -98,7 +99,7 @@ export function NotebookWindow({ accountId, canvasRef, closing, onClosed, ...pan
     const target = event.target;
     let mode: Action;
     if (target.closest(".notebook-window-resize")) mode = "resize";
-    else if (target.closest(".notebook-heading") && (!target.closest("button") || target.closest(".notebook-window-grip"))) mode = "move";
+    else if (target.closest(".notebook-heading") && (!target.closest("button, input, form, .notebook-book-menu") || target.closest(".notebook-window-grip"))) mode = "move";
     else return;
     event.preventDefault();
     const { pointerId, clientX, clientY } = event;
@@ -139,6 +140,7 @@ export function NotebookWindow({ accountId, canvasRef, closing, onClosed, ...pan
     window.addEventListener("pointercancel", finish, true);
     window.addEventListener("blur", finish);
     element.setPointerCapture(pointerId);
+    setSettled(true);
     setAction(mode);
   }
 
@@ -158,12 +160,17 @@ export function NotebookWindow({ accountId, canvasRef, closing, onClosed, ...pan
     "--notebook-width": `${frame.width}px`, "--notebook-height": `${frame.height}px`,
   } as CSSProperties : undefined;
 
-  return <div className="notebook-window" data-window-action={closing ? undefined : action} data-closing={closing || undefined}
+  return <div className="notebook-window" data-window-action={closing ? undefined : action}
+    data-settled={settled || undefined} data-closing={closing || undefined}
     style={style} ref={instance} onPointerDown={begin}
-    onAnimationEnd={(event) => { if (closing && event.target === event.currentTarget) onClosed?.(); }}>
+    onAnimationEnd={(event) => {
+      if (event.target !== event.currentTarget) return;
+      if (closing) onClosed?.();
+      else setSettled(true);
+    }}>
     <NotebookPanel {...panel} accountId={accountId} compact moveHandle={<button type="button" className="icon-button notebook-window-grip"
       title="拖动手记窗口，也可用方向键移动" aria-label="移动手记窗口" onKeyDown={(event) => keyboard(event, "move")}>
-      <Icon name="grip" size={16} />
+      <Icon name="grip" size={14} />
     </button>} />
     <button type="button" className="notebook-window-resize" title="拖动调整大小，也可用方向键调整"
       aria-label="调整手记窗口大小" onKeyDown={(event) => keyboard(event, "resize")} />

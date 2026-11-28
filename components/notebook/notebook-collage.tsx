@@ -85,12 +85,11 @@ export function NotebookCollage({ entries, cameraKey, baseScale, arranging, pick
   const canvas = useCanvasViewport({
     storageKey: cameraKey, baseScale, remember: !picking, zoomEnabled: !picking,
     resolvePointer(target, pointerType) {
-      const grip = current?.kind === "quote" && target.closest(".notebook-quote-grip");
-      if (!grip && target.closest("button, dialog, [data-canvas-ui]")) return;
+      if (target.closest("button, dialog, [data-canvas-ui]")) return;
       const piece = target.closest<HTMLElement>("[data-notebook-piece]");
-      const entry = grip ? current : piece && entries.find(({ id }) => id === piece.dataset.notebookPiece);
+      const entry = piece && entries.find(({ id }) => id === piece.dataset.notebookPiece);
       if (!entry) return { kind: "pan", tap: () => setSelected(undefined) };
-      if (!grip && !canDragBody(entry)) return pointerType === "touch" ? { kind: "pinch" } : undefined;
+      if (!canDragBody()) return pointerType === "touch" ? { kind: "pinch" } : undefined;
       const before = preview.current?.id === entry.id ? preview.current.point : entry.placement;
       let moving: Draft | undefined;
       return {
@@ -200,8 +199,8 @@ export function NotebookCollage({ entries, cameraKey, baseScale, arranging, pick
     });
   }
 
-  function canDragBody(entry: PlacedNotebookEntry) {
-    return !picking && (entry.kind === "card" || arranging);
+  function canDragBody() {
+    return !picking;
   }
 
   function select(entry: PlacedNotebookEntry, node: HTMLElement) {
@@ -224,7 +223,7 @@ export function NotebookCollage({ entries, cameraKey, baseScale, arranging, pick
       event.preventDefault();
       setSelected(entry.id);
       requestAnimationFrame(() => actions.current?.querySelector("button")?.focus({ preventScroll: true }));
-    } else if (direction && (!entry || canDragBody(entry) || current?.id === entry.id)) {
+    } else if (direction && (!entry || canDragBody() || current?.id === entry.id)) {
       event.preventDefault();
       if (entry) {
         const before = preview.current?.id === entry.id ? preview.current.point : entry.placement;
@@ -280,7 +279,7 @@ export function NotebookCollage({ entries, cameraKey, baseScale, arranging, pick
         const point = moving ? draft.point : entry.placement;
         return <article key={entry.id} ref={(node) => { if (node) pieces.current.set(entry.id, node); else pieces.current.delete(entry.id); }}
           className="notebook-piece" data-notebook-piece={entry.id} data-kind={entry.kind}
-          data-selected={current?.id === entry.id || undefined} data-movable={canDragBody(entry) || undefined} data-moving={moving || undefined}
+          data-selected={current?.id === entry.id || undefined} data-movable={canDragBody() || undefined} data-moving={moving || undefined}
           style={{ left: point.x, top: point.y, zIndex: moving ? entries.length + 1 : layout.layers.get(entry.id),
             "--notebook-piece-width": `${notebookPieceSize.width}px`, "--notebook-piece-height": `${notebookPieceSize.height}px` } as CSSProperties}
           tabIndex={picking ? -1 : 0} aria-label={entry.kind === "card" ? entry.face?.name ?? entry.title : `摘录，${entry.text.slice(0, 32)}`}
@@ -293,13 +292,6 @@ export function NotebookCollage({ entries, cameraKey, baseScale, arranging, pick
     </div>
     {current && actionStyle && <div className="notebook-piece-actions" role="group" aria-label="手记条目操作" ref={actions} style={actionStyle} data-canvas-ui
       onKeyDown={(event) => keyboard(event)}>
-      {current.kind === "quote" && <button type="button" className="icon-button notebook-quote-grip" aria-label="拖动摘录"
-        title="拖动摘录，也可用方向键移动" onClick={() => pieces.current.get(current.id)?.focus({ preventScroll: true })}
-        onKeyDown={(event) => {
-          if (!canvasArrows[event.key]) return;
-          event.stopPropagation();
-          keyboard(event, current);
-        }}><Icon name="grip" size={16} /></button>}
       {canRead && <button type="button" className="text-button" onClick={() => setExpanded(current.id)}>查看全文</button>}
       <button type="button" className="text-button" title={current.exploration} onClick={() => onOpen(current)}>
         {current.kind === "card" ? "回到原卡" : "回到原处"}<Icon name="arrow" size={13} />
