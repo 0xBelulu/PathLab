@@ -178,6 +178,8 @@ Thought 用短标题点题，引子默认只用一句短话，从用户明确说
 
 窄屏打开已保存的探索时优先显示画布，运行中的探索仍会打开对话侧栏。在画布标题下或地图地点详情点击「分享探索」，先预览已保存的版本，再点「生成链接并复制」。任何拿到链接的人都能免登录打开 `/share?token=…`。新链接统一包含只读画布、探索对话和可展开的执行过程。过程显示已保存的思考、搜索结果、画布读取和编辑回执等可见内容。桌面并排显示画布与对话，窄屏可切换两个视图。访客可展开卡片和在当前页试调实验。快照不包含继续对话、任务回放、Agent 状态的原始请求或账号用量。读取快照不会调用模型。预览期间如果探索有更新，需重新预览后发布。
 
+点击用户消息或画布提交下方的回转箭头「撤回至此」，确认后恢复该轮提交前的画布和标题，并清除本轮及其后的对话和任务回放。原文字回到侧栏输入框，画布操作及表单内容回到暂存区，可修改后重新发送。探索始终使用画布和对话侧栏布局。撤回首轮后，原探索地址显示空画布，探索 ID 和已分配的地图槽位会保留。只有联网、探索空闲且该轮有快照时可撤回。灰色箭头表示暂不可撤回，悬停时会提示原因。分享链接仍展示发布时的快照，手记及已发生的模型计费和每日额度沿用原记录。
+
 同一存档版本重复分享会复用探索快照链接。仅含画布的旧链接保留发布时的内容。同一探索可以生成一条包含对话和过程的新链接。在顶栏「更多 → 分享管理」可以按生成时间查看公开页、复制链接或撤销。撤销后链接失效，原探索从服务端删除时也会同时撤销所有链接。
 
 同一对话一次执行一个 Agent 操作。人物卡写入、用户消息、顺序工具记录先保存到 D1，再通知浏览器；同一批并行知乎搜索在启动前合并落库一次，各条搜索完成后立即直推浏览器展示（不被慢搜索阻塞），整批结束后再合并落库一次；流式正文实时推送并在本步模型调用完成或异常收尾时持久化。运行锁有效期为 30 秒。主 Agent 每 8 秒检查运行锁并按需续期，刚完成保存时跳过冗余检查。网页断线后，Cloudflare 的 `waitUntil()` 最多为断线后的执行保留 30 秒，服务端会在约 24 秒后主动保存断点并释放锁；若运行被强制中断，运行锁到期后也允许从保存的上下文继续。 [Workers 运行时限](https://developers.cloudflare.com/workers/platform/limits/#duration)
@@ -269,9 +271,10 @@ npm.cmd run smoke
 | `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"share_experiment","id":"实验 ID","version":1,"values":{"输入 ID":4}}}` 分享实验。按控件 ID 提交全部当前数值，新轮的 `run.start.message` 带服务端生成的消息。实验过期时返回 409。 |
 | `/api/probe` | `POST {"conversationId":"…","resume":{"runId":"…"}}` 继续最近一轮，`resume.runId` 取流末帧 `run.handoff.runId` 或详情的 `resumableRunId`。继续时沿用原模型配置，省略 `message`、`canvasAction`、`modelId`、`reasoningLevel` 和 `mode`。两个标签同时提交时只有一个会获得执行租约。原运行仍在执行或状态已变化时返回 409。 |
 | `/api/probe` | `DELETE {"conversationId":"…","runId":"…"}` 停止 `run.start` 对应的请求或等待接力的断点。`run.stopped` 可从该请求的流或已保存的历史读取。 |
-| `/api/conversations` | `GET` 返回当前账号的历史清单和版本号。首次保存画布卡片后，记录带 `atlas: {slot, question}`，分别是账号内的地点槽位和首次保存卡片的那一轮用户原文。迁移前已有落点的记录沿用原槽位及首条消息。`GET ?id=…` 返回保存的结果、调用摘要和对话版本。最近一轮可恢复时带 `resumableRunId`。有录制时带 `hasReplay: true`，`GET ?id=…&replay=1` 按需读取录制。 |
+| `/api/conversations` | `GET` 返回当前账号的历史清单和版本号。首次保存画布卡片后，记录带 `atlas: {slot, question}`，分别是账号内的地点槽位和首次保存卡片的那一轮用户原文。迁移前已有落点的记录沿用原槽位及首条消息。`GET ?id=…` 返回保存的结果、调用摘要和对话版本，`revertibleTurns` 是具有轮前快照的零基轮次索引。最近一轮可恢复时带 `resumableRunId`。有录制时带 `hasReplay: true`，`GET ?id=…&replay=1` 按需读取录制。 |
 | `/api/conversations` | `GET ?id=…&preview=1` 返回 `{conversation:{revision,experiences,turnCount}}`，供地图地点读取画布预览；`GET ?id=…&status=1` 返回 `{conversation:{status,revision,activeRunId?}}` 供轻量状态同步。 |
 | `/api/conversations` | `PATCH {"id":"…","title":"…"}` 重命名，`DELETE {"id":"…"}` 删除探索及其录制，包括正在运行或初始化的对话。重复删除安全。提交确认前也可用创建请求的 `operationId` 取消创建。 |
+| `/api/conversations` | `POST {"id":"…","targetTurnIndex":0,"revision":12}` 恢复指定轮提交前的快照并截断对话、模型上下文及录制。返回 `{conversation,input}`，其中 `input` 是该轮的原始 `{message}` 或 `{canvasAction}`。会话版本及账号历史版本各递增 1，详情的 `revertedAtRevision` 标记最近一次撤回，用于刷新本机缓存。运行中、版本变化或缺少快照时分别返回 409 `conversation_busy`、`conversation_changed` 或 `snapshot_missing`。 |
 | `/api/notebook` | 登录后 `GET` 返回 `{version,books,entries}`，条目带 `notebookId` 和 `placement`。`POST {id,notebookId,conversationId,exploration,target,kind,title,text,createdAt,face?,placement?}` 保存本人探索的卡片或摘录，可附卡面快照和建议落点 `{x,y}`。省略 `notebookId` 时存入 `default`（随手记）。`kind` 为 `card` 或 `quote`，`target` 包含来源类型和稳定 ID，如 `person:…`、`thought:…` 或 `reply:…`。摘录最多 2,400 字。`PATCH {id,notebookId,placement:{x,y,editedAt,editId}}` 移动条目并更新叠放顺序，按时间和 UUID 判定最新编辑。`DELETE {id}` 移除条目，重复请求及延迟到达的同 ID 保存都安全。 |
 | `/api/notebook/books` | 登录后 `POST {id,title,createdAt}` 新建一本手记，`PATCH {id,title}` 重命名，`DELETE {id}` 删除整本及其中条目。标题最多 40 字。重复删除安全，迟到的建本或收录请求无法恢复已删除的手记。 |
 | `/api/shares` | 登录后 `GET` 返回 `{shares:[{token,title,createdAt}]}`，`GET ?conversationId=…` 返回该探索的 `{revision,snapshot:{title,experiences,turns}}` 供发布前预览。 |
@@ -299,6 +302,8 @@ DeepSeek Flash 请求在开始前遇到当前账号额度用尽或被占满时�
 `card_progress` 在类别预览变化时可带 `paths`，按工具 `index` 替换该工具的画布草稿快照。类别包含零基 `index`、可选的 `id` 与 `title`，以及 `people`。人物草稿带零基 `index` 和已写完的 `sourceRef`、`personRef`、`nickname`、`personLabel`、`gender`。`complete` 在整个人物对象闭合时变为 `true`。空数组清除草稿，省略时保留原预览。画布仅将 `experiences.update` 视为已保存的结果。
 
 经历模式返回 `experiences.update`，其中 `conversation` 是包含 `title` 和 `revision` 的会话摘要，`experiences` 为 `{query,revision,groups,items,questions?,experiments?,thoughts?,continuations?,order}`。`groups` 的每项为 `{id,title}`，`items` 的每项含稳定 `id`、所属 `groupId`、`title`、`nickname`、`personLabel`、`gender`、`tags`、`identity`、`summary`、`relevance`、`sections`、可选 `personRef` 和服务端绑定的 `source:{ref,title,author,url,excerpt}`。交互卡都带 `id` 与配置 `version`。提交后的问题带 `answer`，已继续的邀请带 `response`。`GET /api/conversations?id=…` 恢复同一份 `experiences`。画布更新独立保存在状态中，调用事件归档模型和工具的实际输入输出。
+
+新轮次在处理画布提交前捕获标题、画布和原始输入。轮前快照按轮次保存在 `conversation_parts` 的 `snapshot` 段，与该轮首条归档同时写入。中途停止、出错或接力继续都使用同一份轮前快照。
 
 同一个 Pages 实例内，知乎站内搜索和全网搜索共用 500 毫秒的发送间隔（可用 `ZHIHU_SEARCH_INTERVAL_MS` 覆盖）。上一条请求还在等待响应时，下一条到点就可以发出。缓存命中直接返回，相同的进行中请求合并，已经取消的请求会退出等待。带 `Cache-Control: no-cache` 的刷新会绕过缓存，并发起独立查询。
 

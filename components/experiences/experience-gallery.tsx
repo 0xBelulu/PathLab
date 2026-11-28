@@ -307,14 +307,14 @@ export function ExperienceGallery({
     <div className="people-desk" hidden={page !== "categories"}>
       <header className="people-heading">
         <h1 tabIndex={-1} ref={page === "categories" ? headingRef : undefined}>{title}</h1>
-        <div className="canvas-heading-tools">
-          <button type="button" className="canvas-query-toggle" aria-controls={queryId} aria-expanded={queryOpen}
+        {(collection.query || overviewAction) && <div className="canvas-heading-tools">
+          {collection.query && <button type="button" className="canvas-query-toggle" aria-controls={queryId} aria-expanded={queryOpen}
             onClick={() => setQueryOpen((open) => !open)}>
             <Icon name="search" />{shared ? "原始问题" : "从你的问题出发"}
-          </button>
+          </button>}
           {overviewAction}
-        </div>
-        <Reveal id={queryId} className="people-query" open={queryOpen}><p>{collection.query}</p></Reveal>
+        </div>}
+        {collection.query && <Reveal id={queryId} className="people-query" open={queryOpen}><p>{collection.query}</p></Reveal>}
       </header>
       {hasCards || activity ? <div className="canvas-board">
         <div className="canvas-board-head" data-active={Boolean(activity) || undefined}
@@ -335,8 +335,9 @@ export function ExperienceGallery({
             style={{ "--canvas-seat-row": firstCard + 1, "--canvas-seat-span": firstRowSpan || undefined } as CSSProperties} />}
         </div>}
       </div> : <div className="people-empty"><Icon name="search" size={30} />
-        <h2>{shared ? "这份画布还没有卡片" : failed ? "这轮探索还没完成" : "这轮还没有画布内容"}</h2>
-        {!shared && <p>{failed ? "可以打开「探索对话」查看进度，或发条消息继续。" : "可以打开「探索对话」，从你在意的地方接着聊。"}</p>}
+        <h2>{shared ? "这份画布还没有卡片" : failed ? "这轮探索还没完成" : "画布暂时为空"}</h2>
+        {!shared && <p>{failed ? "可以打开「探索对话」查看进度，或发条消息继续。"
+          : collection.query ? "可以打开「探索对话」，从你在意的地方接着聊。" : "在「探索对话」中发送消息，开始探索。"}</p>}
       </div>}
     </div>
   </section>;

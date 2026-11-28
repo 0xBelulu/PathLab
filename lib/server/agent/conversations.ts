@@ -1,5 +1,5 @@
 import type { ModelSelection, ReasoningOption } from "@/lib/model-options";
-import type { ConversationDetail, ConversationSummary } from "@/lib/probe-events";
+import type { ConversationDetail, ConversationSummary, TurnInput } from "@/lib/probe-events";
 import { newExplorationTitle, type ExperienceCollection } from "@/lib/experiences";
 import type { ResearchSource } from "@/lib/search-types";
 import { ApiError } from "../http";
@@ -40,6 +40,7 @@ export type Conversation = {
   session: string;
   updatedAt: number;
   revision: number;
+  revertedAtRevision?: number;
   title: string;
   busy: boolean;
   turns: Turn[];
@@ -49,6 +50,8 @@ export type Conversation = {
   sources: Map<string, ResearchSource>;
   run?: ActiveRun;
 };
+
+export type TurnSnapshot = Pick<Conversation, "title" | "experiences" | "revision"> & { input: TurnInput };
 
 export function assertIdle(conversation: Conversation) {
   if (conversation.busy) throw new ApiError(409, "conversation_busy", "这条探索正在运行。");
@@ -98,6 +101,7 @@ export function conversationDetail(conversation: Conversation, activeRunId?: str
   return {
     ...summarize(conversation),
     experiences: conversation.experiences,
+    revertedAtRevision: conversation.revertedAtRevision,
     turns: history.map(({ message, events }) => ({ message, events: events.map(withHistoricalModelCost) })),
     modelSelection: selection,
     activeRunId,

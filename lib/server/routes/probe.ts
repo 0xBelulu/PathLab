@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { assertIdle, createConversation, resumableRunId, type ActiveRun } from "@/lib/server/agent/conversations";
+import { assertIdle, createConversation, resumableRunId, type ActiveRun, type TurnSnapshot } from "@/lib/server/agent/conversations";
 import { canvasCheckpoint } from "@/lib/server/agent/experiences";
 import { conversationHistory } from "@/lib/server/agent/conversation-history";
 import { ConversationStore } from "../agent/conversation-store";
@@ -14,6 +14,7 @@ import { requireSession } from "@/lib/server/session";
 import { llmSettings } from "@/lib/server/llm";
 import { selectedReasoning } from "@/lib/server/llm-profiles";
 import type { ProbeEvent } from "@/lib/probe-events";
+import type { CanvasActionRequest } from "@/lib/canvas-interactions";
 import { isDeepSeekFlash } from "@/lib/model-usage";
 
 const live = new Map<string, AbortController>();
@@ -31,7 +32,12 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
   const settings = llmSettings(modelId);
   const reasoning = selectedReasoning(settings.profile, reasoningLevel);
   if (existing) assertIdle(existing);
-  const conversation = existing ?? createConversation(session, operationId, input);
+  const conversation = existing ?? createConversation(session, operationId, "");
+  const { title, experiences, revision } = conversation;
+  const snapshot: TurnSnapshot = { title, experiences, revision,
+    input: submission ? { canvasAction: canvasAction as CanvasActionRequest } : { message: message as string } };
+  const snapshotBody = JSON.stringify(snapshot);
+  if (conversation.history.length === 0) experiences.query = input;
   const archive = { message: input, events: [] as ProbeEvent[] };
   conversation.history.push(archive);
   // 最近一个已完成轮次已经覆盖的画布版本。中断轮次没有记录，会按旧值重新注入。
@@ -51,7 +57,7 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
   };
   conversation.modelSelection = { modelId: settings.id, reasoningLevel: reasoning?.id ?? null };
   const startDetails = { operationId, ...(submission && { message: submission.message, canvasSubmission: submission.canvasSubmission }) };
-  return { conversation, run, settings, archive, startDetails, newTurn: true };
+  return { conversation, run, settings, archive, startDetails, snapshotBody, newTurn: true };
 }
 
 async function prepareResume(store: ConversationStore, payload: Record<string, unknown>) {
@@ -72,7 +78,7 @@ async function prepareResume(store: ConversationStore, payload: Record<string, u
   if (settings.model !== original.model || settings.endpoint.href !== original.endpoint || settings.profileId !== original.profileId) {
     throw new ApiError(409, "resume_model_changed", "原模型的配置已变化，请恢复原模型配置后继续本轮。");
   }
-  return { conversation, run, settings, archive, newTurn: false,
+  return { conversation, run, settings, archive, snapshotBody: undefined, newTurn: false,
     startDetails: { resume: { runId, discardedModelId: run.pendingModelId,
       ...(archive.events.at(-1)?.type === "run.handoff" && { handoff: true as const }) } } };
 }
@@ -85,7 +91,7 @@ export function POST(request: Request, waitUntil?: (task: Promise<void>) => void
     request.signal.throwIfAborted();
     const operationId = payload.operationId === undefined ? randomUUID() : requiredText(payload.operationId, 64, "操作 ID");
     const store = new ConversationStore(serverEnvironment().DB, session);
-    const { conversation, run, settings, archive, startDetails, newTurn } = payload.resume === undefined
+    const { conversation, run, settings, archive, startDetails, snapshotBody, newTurn } = payload.resume === undefined
       ? await prepareRun(session, store, payload, operationId) : await prepareResume(store, payload);
     if (isDeepSeekFlash(settings.model)) await requireDailyBudget(session);
     if (newTurn) limit(`probe:${session}`, 6, 60);
@@ -99,7 +105,7 @@ export function POST(request: Request, waitUntil?: (task: Promise<void>) => void
     const started: ProbeEvent = { type: "run.start", conversationId: conversation.id, runId, ...startDetails };
     archive.events.push(started);
     try {
-      await store.save(conversation, false);
+      await store.save(conversation, false, snapshotBody);
     } catch (error) {
       live.delete(runId);
       await store.interrupt(conversation.id, runId).catch(() => {});

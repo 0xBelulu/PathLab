@@ -83,6 +83,8 @@ export type CanvasAction = { id: string; version: number } & (
 
 export type CanvasAnswer = Pick<CanvasQuestion, "id" | "version"> & { answer: NonNullable<QuestionAnswer> };
 export type CanvasActionBatch = { type: "submit_canvas"; actions: CanvasAction[]; message?: string };
+export type CanvasActionRequest = CanvasAction | CanvasActionBatch
+  | { type: "answer_questions"; answers: CanvasAnswer[]; message?: string };
 export type QuestionSubmission = CanvasAnswer & { type: "question"; question: string; questionType: CanvasQuestion["type"] };
 
 export type CanvasItemSubmission =

@@ -5,8 +5,9 @@ import {
   emptyQuestionDraft, questionDraftKey,
   type CanvasAction, type CanvasQuestion, type QuestionDraft,
 } from "@/lib/canvas-interactions";
-import { previewCanvasAction, type StagedCanvasItem } from "@/lib/client/canvas-submissions";
+import { previewCanvasAction, restoreTurnInput, type StagedCanvasItem } from "@/lib/client/canvas-submissions";
 import type { ExperienceCollection } from "@/lib/experiences";
+import type { TurnInput } from "@/lib/probe-events";
 import type { SidebarView } from "@/hooks/use-replay";
 
 export type PendingCanvasSend = {
@@ -101,10 +102,19 @@ export function useCanvasStaging({
     pendingCanvasSend.current = undefined;
   }
 
+  function restoreStaging(collection: ExperienceCollection | undefined, input: TurnInput) {
+    const { message, items, questionDrafts } = restoreTurnInput(collection, input);
+    pendingCanvasSend.current = undefined;
+    setQuestionDrafts(questionDrafts);
+    setStagedItems(items);
+    setCanvasDraft(message);
+    setAnswerError("");
+  }
+
   return {
     stagedItems, unavailableItems, pendingCanvasSend,
     questionDraftFor, stagedActionFor, stagedQuestionAnswerFor,
     stageCanvasAction, removeStagedItem, confirmCanvasSend, cancelPendingSend,
-    updateQuestionDraft, clearStaging,
+    updateQuestionDraft, clearStaging, restoreStaging,
   };
 }

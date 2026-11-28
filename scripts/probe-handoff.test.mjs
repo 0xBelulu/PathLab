@@ -472,7 +472,7 @@ test("save failures release the lease via interrupt and record accurate slice di
   assert.equal(rayId, "ray-save-fail");
 });
 
-test("ConversationStore.interrupt releases the lease as run_interrupted instead of user stop", async () => {
+function conversationStoreTestDatabase() {
   const loader = transpiledRequire(import.meta.url);
   let ConversationStore;
   try {
@@ -514,6 +514,11 @@ test("ConversationStore.interrupt releases the lease as run_interrupted instead 
     },
   };
 
+  return { ConversationStore, db, sqlite };
+}
+
+test("ConversationStore.interrupt releases the lease as run_interrupted instead of user stop", async () => {
+  const { ConversationStore, db } = conversationStoreTestDatabase();
   const store = new ConversationStore(db, "acct");
   const conversation = createConversation("acct", "conv-1", "提问");
   const runId = await store.claim(conversation, "op-1", true);
@@ -527,4 +532,35 @@ test("ConversationStore.interrupt releases the lease as run_interrupted instead 
   assert.equal(detail.status, "ready");
   assert.equal(detail.resumableRunId, runId);
   assert.equal(detail.turns[0].events.at(-1).error.code, "run_interrupted");
+});
+
+test("a stopped run cannot write replay after its turn is reverted and replaced", async () => {
+  const { ConversationStore, db, sqlite } = conversationStoreTestDatabase();
+  const store = new ConversationStore(db, "acct");
+  const id = "replay-race";
+  const conversation = createConversation("acct", id, "");
+  const runId = await store.claim(conversation, "old-operation", true);
+  const snapshot = JSON.stringify({ title: conversation.title, experiences: conversation.experiences,
+    revision: 0, input: { message: "原来的输入" } });
+  conversation.history.push({ message: "原来的输入", events: [{ type: "run.start", conversationId: id, runId }] });
+  await store.save(conversation, false, snapshot);
+  const order = conversation.revision;
+  assert.equal(await store.stop(id, runId, true), true);
+  const revertStore = new ConversationStore(db, "acct");
+  const { revision } = await revertStore.status(id);
+  const { conversation: reverted } = await revertStore.revert(id, 0, revision);
+  assert.equal(reverted.hasReplay, undefined);
+  assert.deepEqual(reverted.turns, []);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) as n FROM conversation_parts WHERE section GLOB 'replay-stop-*'").get().n, 0);
+
+  const newStore = new ConversationStore(db, "acct");
+  const replacement = await newStore.load(id);
+  const nextRunId = await newStore.claim(replacement, "new-operation", true);
+  replacement.history.push({ message: "重新提问", events: [{ type: "run.start", conversationId: id, runId: nextRunId }] });
+  await newStore.save(replacement, false, snapshot);
+  const tape = JSON.stringify({ runId, startedAt: 1, turnIndex: 0, message: "原来的输入", frames: [] });
+  await store.saveReplay(id, runId, order, tape, 0);
+  const replacementTape = { runId: nextRunId, startedAt: 2, turnIndex: 0, message: "重新提问", frames: [] };
+  await newStore.saveReplay(id, nextRunId, replacement.revision, JSON.stringify(replacementTape), 0);
+  assert.deepEqual(await newStore.replay(id), { version: 1, runs: [replacementTape] });
 });

@@ -15,6 +15,7 @@ export type Turn = {
   id: number;
   message: string;
   canvasSubmission?: CanvasSubmission;
+  revertible?: boolean;
   status: "running" | "done" | "stopped" | "error";
   elapsedMs?: number;
   error?: ProbeError;
@@ -23,6 +24,7 @@ export type Turn = {
 
 export type Chat = { turns: Turn[]; conversationId?: string; activeRunId?: string; resumableRunId?: string;
   experiences?: ExperienceCollection; hasReplay?: boolean;
+  revertedAtRevision?: number;
   titleInfo?: Pick<ConversationSummary, "title" | "revision">;
   draftPaths?: Record<number, ExperienceDraftPath[]>; draftedTitles?: Record<string, string>; canvasDrafts?: CanvasDrafts };
 
@@ -167,22 +169,27 @@ export function reduceChat(chat: Chat, action: Action): Chat {
     return { ...chat, titleInfo: { title, revision } };
   }
   if (action.type === "restore") {
-    const { title, revision } = action.detail;
+    const { title, revision, revertedAtRevision } = action.detail;
+    const sameConversation = chat.conversationId === action.detail.id;
+    if (sameConversation && (chat.revertedAtRevision ?? 0) > (revertedAtRevision ?? 0)) return chat;
+    const sameHistory = sameConversation && chat.revertedAtRevision === revertedAtRevision;
+    const revertible = new Set(action.detail.revertibleTurns);
     return {
       conversationId: action.detail.id,
-      titleInfo: chat.conversationId === action.detail.id && chat.titleInfo && chat.titleInfo.revision > revision
+      titleInfo: sameHistory && chat.titleInfo && chat.titleInfo.revision > revision
         ? chat.titleInfo : { title, revision },
+      revertedAtRevision,
       activeRunId: action.detail.activeRunId,
       resumableRunId: action.detail.resumableRunId,
       hasReplay: action.detail.hasReplay,
-      draftedTitles: chat.conversationId === action.detail.id ? chat.draftedTitles : undefined,
-      experiences: chat.conversationId === action.detail.id && (chat.experiences?.revision ?? -1) > (action.detail.experiences?.revision ?? -1)
+      draftedTitles: sameHistory ? chat.draftedTitles : undefined,
+      experiences: sameHistory && (chat.experiences?.revision ?? -1) > (action.detail.experiences?.revision ?? -1)
         ? chat.experiences : action.detail.experiences,
       turns: action.detail.turns.map(({ message, events }, index) => {
-        let turn = events.reduce<Turn>(reduceTurn, { id: index + 1, message, status: "running", entries: [] });
+        let turn = events.reduce<Turn>(reduceTurn, { id: index + 1, message, status: "running", entries: [], revertible: revertible.has(index) });
         const last = events.at(-1);
         if (last?.type === "run.handoff") turn = { ...turn, status: "stopped", elapsedMs: last.elapsedMs };
-        return chat.conversationId === action.detail.id ? retainStreamedThought(turn, chat.turns[index]) : turn;
+        return sameHistory ? retainStreamedThought(turn, chat.turns[index]) : turn;
       }),
     };
   }

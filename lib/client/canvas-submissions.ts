@@ -1,9 +1,36 @@
 import {
-  continuationSubmission, experimentSubmission, thoughtSelection, type CanvasAction, type CanvasItemSubmission,
+  continuationSubmission, experimentSubmission, questionDraftKey, thoughtSelection,
+  type CanvasAction, type CanvasItemSubmission, type QuestionDraft,
 } from "@/lib/canvas-interactions";
 import type { ExperienceCollection } from "@/lib/experiences";
+import type { TurnInput } from "@/lib/probe-events";
 
 export type StagedCanvasItem = { action: CanvasAction; preview: CanvasItemSubmission };
+
+export function restoreTurnInput(collection: ExperienceCollection | undefined, input: TurnInput) {
+  const { canvasAction } = input;
+  const items: StagedCanvasItem[] = [];
+  const questionDrafts: Record<string, QuestionDraft> = {};
+  if (!canvasAction) return { message: input.message, items, questionDrafts };
+  const { type } = canvasAction;
+  const actions: CanvasAction[] = type === "submit_canvas" ? canvasAction.actions
+    : type === "answer_questions" ? canvasAction.answers.map((answer) => ({ ...answer, type: "answer" })) : [canvasAction];
+  for (const action of actions) {
+    const preview = previewCanvasAction(collection, action);
+    if (!preview) continue;
+    items.push({ action, preview });
+    if (preview.type !== "question") continue;
+    const { answer, questionType } = preview;
+    const question = collection?.questions?.find(({ id }) => id === preview.id);
+    const selectedOption = question?.type === "single_choice" && typeof answer === "string" && question.options.includes(answer);
+    const draft = typeof answer === "string"
+      ? selectedOption ? { choices: [answer], custom: "" } : { choices: [], custom: answer }
+      : Array.isArray(answer) ? { choices: answer, custom: "" } : answer;
+    questionDrafts[questionDraftKey(preview)] = draft;
+  }
+  const message = type === "submit_canvas" || type === "answer_questions" ? canvasAction.message ?? "" : "";
+  return { message, items, questionDrafts };
+}
 
 export function previewCanvasAction(collection: ExperienceCollection | undefined, action: CanvasAction): CanvasItemSubmission | undefined {
   const { id, version } = action;

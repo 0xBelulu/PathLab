@@ -1,6 +1,6 @@
 import { ConversationStore } from "../agent/conversation-store";
 import { serverEnvironment } from "../environment";
-import { guard, json, readJson, requiredText } from "../http";
+import { ApiError, guard, json, readJson, requiredText } from "../http";
 import { requireSession } from "../session";
 
 async function store(request: Request) {
@@ -33,5 +33,17 @@ export function DELETE(request: Request) {
     const { id } = await readJson(request);
     await history.delete(id);
     return json({ ok: true });
+  });
+}
+
+export function POST(request: Request) {
+  return guard(async () => {
+    const history = await store(request);
+    const { id, targetTurnIndex, revision } = await readJson(request);
+    if (typeof targetTurnIndex !== "number" || !Number.isSafeInteger(targetTurnIndex) || targetTurnIndex < 0 ||
+        typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) {
+      throw new ApiError(400, "invalid_revert", "请提供有效的撤回轮次和探索版本。");
+    }
+    return json(await history.revert(requiredText(id, 64, "探索 ID"), targetTurnIndex, revision));
   });
 }

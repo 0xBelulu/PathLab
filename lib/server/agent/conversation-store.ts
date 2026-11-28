@@ -1,5 +1,5 @@
 import { hasExperienceCards, newExplorationTitle } from "@/lib/experiences";
-import type { ConversationPreview, ConversationStatus, ConversationSummary, ProbeEvent } from "@/lib/probe-events";
+import type { ConversationPreview, ConversationRevert, ConversationStatus, ConversationSummary, ProbeEvent } from "@/lib/probe-events";
 import type { ProbeReplay } from "@/lib/probe-replay";
 import type { ResearchSource } from "@/lib/search-types";
 import type { Database, Statement } from "../environment";
@@ -7,12 +7,14 @@ import { dissolveUndersizedAtlasFolders } from "../atlas-store";
 import { ApiError } from "../http";
 import { bodyChunks, deserializeConversation, readConversationState, serializeState, type Part, type Row } from "./conversation-codec";
 import { replayFromParts } from "./conversation-replay";
-import { assertIdle, conversationDetail, type ActiveRun, type Conversation } from "./conversations";
+import { assertIdle, conversationDetail, type ActiveRun, type Conversation, type TurnSnapshot } from "./conversations";
 
 type ListedRow = Row & { atlas_slot: number | null; original_question: string | null };
 
 const leaseMs = 30_000;
 const columns = "id, title, updated_at, revision, active_run, lease_until, waiting";
+const hasReplay = `EXISTS (SELECT 1 FROM conversation_parts WHERE conversation_id = conversations.id
+  AND section GLOB 'replay-run-*') AS has_replay`;
 // 旧版导图/预演记录没有 experiences 状态段；列表直接过滤，打开时再给出明确报错。
 const currentFilter = `EXISTS (SELECT 1 FROM conversation_parts WHERE conversation_id = conversations.id
   AND section = 'state' AND body LIKE '%"experiences"%')`;
@@ -72,18 +74,18 @@ export class ConversationStore {
     };
   }
 
-  async load(id: unknown, includeReplayFlag = false): Promise<Conversation> {
+  async load(id: unknown, detail = false, snapshotIndex = -1): Promise<Conversation> {
     if (typeof id !== "string") throw new ApiError(404, "conversation_missing", "找不到这条探索记录。");
     this.queries += 1;
     const [metadata, data] = await this.db.batch([
-      this.db.prepare(`SELECT ${columns}${includeReplayFlag ? `,
-        EXISTS (SELECT 1 FROM conversation_parts WHERE conversation_id = conversations.id
-          AND section GLOB 'replay-run-*') AS has_replay` : ""}
+      this.db.prepare(`SELECT ${columns}${detail ? `, ${hasReplay},
+        (SELECT json_group_array(ordinal) FROM conversation_parts WHERE conversation_id = conversations.id
+          AND section = 'snapshot' AND chunk = 0) AS snapshot_indices` : ""}
         FROM conversations WHERE owner = ? AND id = ?`).bind(this.owner, id),
       this.db.prepare(`SELECT section, ordinal, body FROM conversation_parts
         WHERE conversation_id = (SELECT id FROM conversations WHERE owner = ? AND id = ?)
-          AND section NOT GLOB 'replay-*'
-        ORDER BY section, ordinal, chunk`).bind(this.owner, id),
+          AND section NOT GLOB 'replay-*' AND (section != 'snapshot' OR ordinal = ?)
+        ORDER BY section, ordinal, chunk`).bind(this.owner, id, snapshotIndex),
     ]);
     const row = metadata.results[0] as Row | undefined;
     if (!row) throw new ApiError(404, "conversation_missing", "找不到这条探索记录。");
@@ -105,8 +107,13 @@ export class ConversationStore {
     const conversation = await this.load(id, true);
     return {
       ...conversationDetail(conversation, conversation.busy ? this.row?.active_run ?? undefined : undefined),
+      revertibleTurns: this.snapshotIndices(conversation.history.length),
       ...(this.row?.has_replay && { hasReplay: true }),
     };
+  }
+
+  private snapshotIndices(before: number) {
+    return (JSON.parse(this.row?.snapshot_indices ?? "[]") as number[]).filter((index) => index < before);
   }
 
   async preview(id: string): Promise<ConversationPreview> {
@@ -152,12 +159,17 @@ export class ConversationStore {
     return replayFromParts(data.results as Part[]);
   }
 
-  async saveReplay(id: string, runId: string, order: number, body: string) {
+  async saveReplay(id: string, runId: string, order: number, body: string, turnIndex: number) {
+    // 回放可能在租约释放后才写入。用已归档的开场事件校验身份，防止同一序号重用后补写旧录制。
+    const start = JSON.stringify({ type: "run.start", conversationId: id, runId }).slice(0, -1);
     this.queries += 1;
     await this.db.batch([...bodyChunks(body)].map(({ offset, text }) => this.db.prepare(`
       INSERT INTO conversation_parts (conversation_id, section, ordinal, chunk, body)
-      SELECT id, ?, ?, ?, ? FROM conversations WHERE owner = ? AND id = ?`)
-      .bind("replay-run-" + runId, order, offset, text, this.owner, id)));
+      SELECT id, ?, ?, ?, ? FROM conversations WHERE owner = ? AND id = ? AND EXISTS (
+        SELECT 1 FROM conversation_parts WHERE conversation_id = conversations.id AND section = ?
+          AND chunk = 0 AND instr(body, ?) = 1
+      )`)
+      .bind("replay-run-" + runId, order, offset, text, this.owner, id, "event-" + turnIndex, start)));
   }
 
   async claim(conversation: Conversation, operationId: string, submitted = false) {
@@ -197,10 +209,13 @@ export class ConversationStore {
     return lease;
   }
 
-  async save(conversation: Conversation, finished: boolean) {
+  async save(conversation: Conversation, finished: boolean, snapshotBody?: string) {
     if (!this.lease) throw new ApiError(409, "operation_interrupted", "操作已停止或超时。");
     const { id, title, history, turns, run, sources, experiences } = conversation;
     const next = new Map<string, string>();
+    // 轮前状态在处理提交前序列化，与首条消息在同一次事务中落盘。
+    const snapshotKey = `snapshot:${history.length - 1}`;
+    if (snapshotBody !== undefined) next.set(snapshotKey, snapshotBody);
     next.set("state:0", serializeState(conversation));
     if (run) next.set("run:0", JSON.stringify(run));
     let sourceIndex = 0;
@@ -229,7 +244,7 @@ export class ConversationStore {
     const guard = "EXISTS (SELECT 1 FROM conversations WHERE id = ? AND owner = ? AND commit_id = ?)";
     const placeOnAtlas = history.length > 0 && hasExperienceCards(experiences);
     const atlasAssignment = placeOnAtlas ? `,
-      atlas_turn = CASE WHEN atlas_slot IS NULL THEN ? ELSE atlas_turn END,
+      atlas_turn = CASE WHEN atlas_slot IS NULL OR atlas_turn < 0 THEN ? ELSE atlas_turn END,
       atlas_slot = COALESCE(atlas_slot, (
         SELECT COALESCE(MAX(placed.atlas_slot), -1) + 1 FROM conversations AS placed
           WHERE placed.owner = conversations.owner AND placed.atlas_slot IS NOT NULL
@@ -257,6 +272,7 @@ export class ConversationStore {
     this.queries += 1;
     const [result] = await this.db.batch(changes);
     if (!result.meta.changes) throw new ApiError(409, "operation_interrupted", "操作已停止或超时。");
+    next.delete(snapshotKey);
     this.parts = next;
     this.lastVerifiedAt = now;
     conversation.revision++;
@@ -293,6 +309,58 @@ export class ConversationStore {
     // mutate 与重查之间对话可能被并发删除，此时不能再假定行存在。
     if (!row) throw new ApiError(404, "conversation_missing", "找不到这条探索记录。");
     return summary(this.row = row);
+  }
+
+  async revert(id: string, target: number, revision: number): Promise<ConversationRevert> {
+    const conversation = await this.load(id, true, target);
+    assertIdle(conversation);
+    const conflict = () => new ApiError(409, "conversation_changed", "这条探索刚有更新，请同步后再撤回。");
+    if (conversation.revision !== revision) throw conflict();
+    const body = this.parts.get(`snapshot:${target}`);
+    if (target >= conversation.history.length || !body) {
+      throw new ApiError(409, "snapshot_missing", "该轮次缺少画布快照，暂不支持撤回。");
+    }
+    const snapshot = JSON.parse(body) as TurnSnapshot;
+    const stopSections = conversation.history.slice(target).flatMap(({ events }) =>
+      events.flatMap((event) => event.type === "run.start" ? ["replay-stop-" + event.runId] : []));
+    const firstRemovedTurn = conversation.turns.findIndex((turn, index) => (turn.historyIndex ?? index) >= target);
+    const keepTurns = firstRemovedTurn < 0 ? conversation.turns.length : firstRemovedTurn;
+    const now = Date.now();
+    const token = crypto.randomUUID();
+    const guard = "EXISTS (SELECT 1 FROM conversations WHERE id = ? AND owner = ? AND commit_id = ?)";
+    const commit = [id, this.owner, token] as const;
+    const restored: Conversation = {
+      ...conversation, title: snapshot.title, experiences: snapshot.experiences,
+      revision: revision + 1, revertedAtRevision: revision + 1, updatedAt: now, run: undefined,
+      history: conversation.history.slice(0, target), turns: conversation.turns.slice(0, keepTurns),
+    };
+    this.queries += 1;
+    const [result, , , replay] = await this.db.batch([
+      this.db.prepare(`UPDATE conversations SET title = ?, updated_at = ?, revision = revision + 1, commit_id = ?,
+        active_run = NULL, lease_until = NULL, waiting = 0, atlas_turn = CASE WHEN atlas_turn >= ? THEN -1 ELSE atlas_turn END
+        WHERE id = ? AND owner = ? AND revision = ? AND (active_run IS NULL OR lease_until <= ?)`)
+        .bind(restored.title, now, token, target, id, this.owner, revision, now),
+      // 每段录制的 ordinal 是开场事件落盘后的会话版本。同轮接力与后续轮次的版本均大于轮前版本。
+      this.db.prepare(`DELETE FROM conversation_parts WHERE conversation_id = ? AND ${guard} AND (
+        section IN ('state', 'run')
+        OR (section IN ('message', 'snapshot') AND ordinal >= ?)
+        OR (section GLOB 'event-*' AND CAST(substr(section, 7) AS INTEGER) >= ?)
+        OR (section = 'turn' AND ordinal >= ?)
+        OR (section GLOB 'replay-run-*' AND ordinal > ?)
+        OR section IN (SELECT value FROM json_each(?))
+      )`).bind(id, ...commit, target, target, keepTurns, snapshot.revision, JSON.stringify(stopSections)),
+      this.db.prepare(`UPDATE accounts SET history_version = history_version + 1 WHERE id = ? AND ${guard}`)
+        .bind(this.owner, ...commit),
+      // 回放标记与更新在同一事务读取，避免把并发新轮的录制带入返回值。
+      this.db.prepare(`SELECT ${hasReplay} FROM conversations WHERE id = ? AND owner = ?`).bind(id, this.owner),
+      ...[...bodyChunks(serializeState(restored))].map(({ offset, text }) => this.db.prepare(`
+        INSERT INTO conversation_parts (conversation_id, section, ordinal, chunk, body)
+        SELECT ?, 'state', 0, ?, ? WHERE ${guard}`).bind(id, offset, text, ...commit)),
+    ]);
+    if (!result.meta.changes) throw conflict();
+    return { conversation: { ...conversationDetail(restored), revertibleTurns: this.snapshotIndices(target),
+      ...((replay.results[0] as Pick<Row, "has_replay"> | undefined)?.has_replay && { hasReplay: true }) },
+      input: snapshot.input };
   }
 
   async delete(id: unknown) {

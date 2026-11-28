@@ -273,3 +273,98 @@ test("offline deletion survives stale history, late details and confirmation", a
     assert.ok(await localHistory.localConversation("different-account", conversation.id));
   } finally { globalThis.indexedDB = previous; }
 });
+
+test("a reverted detail replaces the canvas and invalidates earlier replay writes", async () => {
+  const previous = globalThis.indexedDB;
+  globalThis.indexedDB = memoryIndexedDB();
+  try {
+    const conversation = { id: "reverted", title: "曾用标题", updatedAt: 1, revision: 8, status: "ready",
+      experiences: { query: "起点", revision: 4, groups: [], items: [], order: [] },
+      turns: ["起点", "撤回的追问"].map((message) => ({ message, events: [{ type: "run.end" }] })),
+      hasReplay: true, revertibleTurns: [0, 1] };
+    const oldReplay = { version: 1, runs: [{ runId: "retained" }, { runId: "removed" }] };
+    await localHistory.saveLocalConversation("account", conversation);
+    await localHistory.saveLocalReplay("account", conversation.id, 8, oldReplay);
+    const detail = { ...conversation, revision: 9, revertedAtRevision: 9, title: "轮前标题",
+      experiences: { ...conversation.experiences, revision: 2 }, turns: conversation.turns.slice(0, 1), revertibleTurns: [0] };
+    let chat = reduceChat({ turns: [] }, { type: "restore", detail: conversation });
+    chat = reduceChat(chat, { type: "restore", detail });
+    assert.equal(chat.titleInfo.title, detail.title);
+    assert.equal(chat.experiences, detail.experiences);
+    assert.deepEqual(chat.turns.map(({ message, revertible }) => [message, revertible]), [["起点", true]]);
+    assert.equal(reduceChat(chat, { type: "restore", detail: conversation }), chat);
+
+    await localHistory.saveLocalConversation("account", detail);
+    await localHistory.saveLocalConversation("account", conversation);
+    await localHistory.saveLocalReplay("account", conversation.id, 8, oldReplay);
+    assert.equal(await localHistory.localReplay("account", conversation.id), undefined);
+    assert.deepEqual(await localHistory.localConversation("account", conversation.id), detail);
+    const currentReplay = { ...oldReplay, runs: oldReplay.runs.slice(0, 1) };
+    await localHistory.saveLocalReplay("account", conversation.id, 9, currentReplay);
+    await localHistory.saveLocalConversation("account", { ...detail, revision: 10 });
+    assert.deepEqual(await localHistory.localReplay("account", conversation.id), currentReplay);
+  } finally { globalThis.indexedDB = previous; }
+});
+
+test("the undo icon stays visible in the markup for unavailable turns and is hidden in replay", () => {
+  const { ConversationTurns } = require("../components/workbench/conversation-turns.tsx");
+  const turns = [
+    { id: 1, message: "旧消息", status: "done", entries: [], revertible: false },
+    { id: 2, message: "画布提交", status: "done", entries: [], revertible: true,
+      canvasSubmission: { type: "question", id: "question", version: 1, question: "去哪？", questionType: "text", answer: "回家" } },
+  ];
+  const render = (options = {}) => renderToStaticMarkup(React.createElement(ConversationTurns,
+    { turns, connected: true, canRevert: true, ...options }));
+  const markup = render();
+  assert.match(markup, /class="user-message"[^>]*>旧消息<\/p><button[^>]*aria-disabled="true"[^>]*title="该轮次缺少画布快照，暂不支持撤回"><svg/);
+  assert.match(markup, /class="canvas-submission"[\s\S]*?<button[^>]*aria-disabled="false"[^>]*title="撤回至此"><svg/);
+  assert.doesNotMatch(markup, />该轮次缺少画布快照，暂不支持撤回</);
+  assert.doesNotMatch(render({ canRevert: false }), /aria-disabled="false"/);
+  assert.doesNotMatch(render({ playbackView: true }), /class="turn-revert"/);
+});
+
+test("the empty exploration canvas gives a next step without an empty original question", () => {
+  const canvas = renderToStaticMarkup(React.createElement(ExperienceGallery, {
+    title: "新探索", collection: { query: "", revision: 0, groups: [], items: [], order: [] },
+    finished: false, failed: false, submitting: false, interactionError: "",
+  }));
+  assert.match(canvas, /aria-label="探索画布"/);
+  assert.match(canvas, /画布暂时为空/);
+  assert.match(canvas, /在「探索对话」中发送消息，开始探索。/);
+  assert.doesNotMatch(canvas, /class="canvas-query-toggle"/);
+});
+
+test("revert restores staged canvas actions and editable question drafts", () => {
+  const { restoreTurnInput } = require("../lib/client/canvas-submissions.ts");
+  const questions = [
+    { id: "choice", version: 1, type: "single_choice", question: "去哪？", options: ["留在家", "出门"] },
+    { id: "mix", version: 2, type: "multiple_choice", question: "做什么？", options: ["读书", "散步"] },
+    { id: "text", version: 1, type: "text", question: "为什么？" },
+  ];
+  const collection = { questions,
+    thoughts: [{ id: "thought", version: 1, title: "想法", branches: [{ id: "branch", label: "选择" }] }],
+    continuations: [{ id: "continue", version: 1, invitation: "继续吗？", request: "找一些经历" }],
+    experiments: [{ id: "experiment", version: 1, title: "实验", inputs: [{ id: "time", kind: "range", label: "时间" }], outputs: [] }],
+  };
+  const actions = [
+    { type: "answer", id: "choice", version: 1, answer: "留在家" },
+    { type: "answer", id: "mix", version: 2, answer: { choices: ["散步"], custom: "写字" } },
+    { type: "answer", id: "text", version: 1, answer: "我的理由" },
+    { type: "respond_thought", id: "thought", version: 1, choices: ["branch"], note: "保留草稿" },
+    { type: "continue_exploration", id: "continue", version: 1, text: "换个方向" },
+    { type: "share_experiment", id: "experiment", version: 1, values: { time: 6 } },
+  ];
+  const restored = restoreTurnInput(collection, { canvasAction: { type: "submit_canvas", actions, message: "  补充消息  " } });
+  assert.deepEqual(restored.items.map(({ action }) => action), actions);
+  assert.equal(restored.message, "  补充消息  ");
+  assert.deepEqual(restored.questionDrafts, {
+    "choice@1": { choices: ["留在家"], custom: "" },
+    "mix@2": { choices: ["散步"], custom: "写字" },
+    "text@1": { choices: [], custom: "我的理由" },
+  });
+  assert.equal(restoreTurnInput(collection, { message: " 原始文字 " }).message, " 原始文字 ");
+  const [{ type, ...legacyAnswer }] = actions;
+  const legacy = restoreTurnInput(collection, { canvasAction: { type: "answer_questions", answers: [legacyAnswer] } });
+  assert.deepEqual(legacy.items[0].action, actions[0]);
+  assert.deepEqual(legacy.questionDrafts["choice@1"], restored.questionDrafts["choice@1"]);
+});

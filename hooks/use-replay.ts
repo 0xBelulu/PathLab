@@ -15,13 +15,14 @@ type ReplaySession = {
 };
 
 export function useReplay({
-  connected, accountId, conversationId, hasReplay, isBusy, getSidebar, sending, viewId, viewRevision, deletedConversations, follow,
+  connected, accountId, conversationId, hasReplay, revertedAtRevision, isBusy, getSidebar, sending, viewId, viewRevision, deletedConversations, follow,
   setHistoryOpen, setSidebarView, setSidebarOpen, replayToggle, replayControl,
 }: {
   connected: boolean;
   accountId: string;
   conversationId?: string;
   hasReplay?: boolean;
+  revertedAtRevision?: number;
   isBusy: () => boolean;
   getSidebar: () => { open: boolean; view: SidebarView };
   sending: Ref<boolean>;
@@ -68,11 +69,11 @@ export function useReplay({
         } catch (error) {
           if (!current()) return;
           if (error instanceof ApiRequestError && [401, 403, 404].includes(error.status)) throw error;
-          replay = await localReplay(accountId, id).catch(() => undefined);
+          replay = await localReplay(accountId, id, revertedAtRevision).catch(() => undefined);
           if (!replay) throw error;
         }
       } else {
-        replay = await localReplay(accountId, id).catch(() => undefined);
+        replay = await localReplay(accountId, id, revertedAtRevision).catch(() => undefined);
         if (!replay) throw new Error("这段回放尚未保存到本机，联网后可查看。");
       }
       if (!current()) return;

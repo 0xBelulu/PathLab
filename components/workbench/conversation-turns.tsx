@@ -10,6 +10,7 @@ import { InlineCall } from "@/components/workbench/inline-call";
 import { ModelDraftRows } from "@/components/agent/model-call";
 import { CanvasSubmissionCard } from "@/components/canvas/canvas-submission";
 import { ConversationQuestion } from "@/components/canvas/conversation-question";
+import { Icon } from "@/components/ui/icons";
 import { revealNotebookSource } from "@/lib/client/notebook-source";
 import type { NotebookEntry } from "@/lib/notebook";
 
@@ -19,6 +20,7 @@ export function ConversationTurns({
   experiences, answeredInConversation, canStage, debugMode, readOnly, connected, quotaNotice, busy, stopping,
   resumableRunId, questionDraftFor, updateQuestionDraft, stagedQuestionAnswerFor, stageCanvasAction,
   removeStagedItem, onResume, notebookEnabled, notebookJump, onNotebookSourceMissing,
+  canRevert, onRevert,
 }: {
   turns: Turn[];
   latest?: Turn;
@@ -48,6 +50,8 @@ export function ConversationTurns({
   notebookEnabled?: boolean;
   notebookJump?: NotebookEntry;
   onNotebookSourceMissing?: () => void;
+  canRevert: boolean;
+  onRevert: (turnIndex: number) => void;
 }) {
   useEffect(() => {
     if (!notebookJump) return;
@@ -61,6 +65,11 @@ export function ConversationTurns({
   return <>
     {turns.map((turn, turnIndex) => {
       const turnNumber = playbackView ? turn.id : turnIndex + 1;
+      const revertEnabled = Boolean(turn.revertible && canRevert);
+      const revertHint = turn.revertible === false ? "该轮次缺少画布快照，暂不支持撤回"
+        : !connected ? "联网后可撤回"
+        : !canRevert ? "探索空闲后可撤回"
+        : !turn.revertible ? "同步该轮后可撤回" : "撤回至此";
       const visibleEntries = turn.entries.filter((entry) => entry.kind === "assistant" || !entry.interrupted);
       const last = visibleEntries.at(-1);
       const reply = turn.status === "done" && last?.kind === "assistant" ? last : undefined;
@@ -80,8 +89,16 @@ export function ConversationTurns({
       return (
         <section className="turn" key={turn.id} aria-label={`第 ${turnNumber} 轮对话`} aria-busy={turn.status === "running"}>
           <span className="turn-index" aria-hidden="true">{String(turnNumber).padStart(2, "0")}</span>
-          {turn.canvasSubmission ? <CanvasSubmissionCard submission={turn.canvasSubmission} />
-            : <p className="user-message">{turn.message}</p>}
+          <div className="turn-user">
+            {turn.canvasSubmission ? <CanvasSubmissionCard submission={turn.canvasSubmission} />
+              : <p className="user-message">{turn.message}</p>}
+            {!readOnly && !playbackView && !debugMode &&
+              <button className="turn-revert" type="button" aria-haspopup="dialog" aria-label="撤回至此"
+                aria-disabled={!revertEnabled} aria-description={revertEnabled ? undefined : revertHint} title={revertHint}
+                onClick={revertEnabled ? () => onRevert(turnIndex) : undefined}>
+                <Icon name="undo" size={18} />
+              </button>}
+          </div>
           <div className="response-flow">
             {entries.length > 0 && <ConversationProcess showSummary={showSummary} hasReply={reply !== undefined} elapsedMs={turn.elapsedMs}
               notebookJump={process.some((entry) => entry.kind === "assistant" && `reply:${entry.id}` === notebookJump?.target) ? notebookJump : undefined}>

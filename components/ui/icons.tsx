@@ -2,7 +2,8 @@ export type IconName =
   | "trace" | "new" | "send" | "stop" | "close" | "search" | "chevron" | "copy" | "check"
   | "arrow" | "thinking" | "history" | "document" | "question" | "eye" | "eyeOff" | "logout"
   | "plus" | "minus" | "fit" | "external" | "clock" | "alert" | "branch" | "spark" | "lock"
-  | "user" | "play" | "pause" | "grip" | "map" | "compass" | "edit" | "trash" | "link" | "share" | "notebook" | "folder";
+  | "user" | "play" | "pause" | "grip" | "map" | "compass" | "edit" | "trash" | "link" | "share" | "notebook" | "folder"
+  | "undo";
 
 const paths: Record<IconName, string> = {
   trace: "M3 4h18v16H3z M15 4v16 M18 8h.01 M18 12h.01",
@@ -43,6 +44,7 @@ const paths: Record<IconName, string> = {
   share: "M12 14V4 M8.5 7.5 12 4l3.5 3.5 M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5",
   notebook: "M6 3h12a2 2 0 0 1 2 2v15H7a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1ZM5 17h15M9 8h7M9 12h5",
   folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z",
+  undo: "m8 5-4 4 4 4M4 9h10a5 5 0 0 1 0 10H6",
 };
 
 export function Icon({ name, size = 16, className }: { name: IconName; size?: number; className?: string }) {

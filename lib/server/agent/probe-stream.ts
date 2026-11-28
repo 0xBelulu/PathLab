@@ -207,7 +207,7 @@ export function createProbeStream({
           }
           const chunk = capture(terminal);
           const tape = recording.finish();
-          if (tape) await store.saveReplay(conversation.id, runId, order, tape).catch(() => {});
+          if (tape) await store.saveReplay(conversation.id, runId, order, tape, conversation.history.length - 1).catch(() => {});
           write(chunk);
           terminalSent = true;
           if (terminal.type === "run.error") {

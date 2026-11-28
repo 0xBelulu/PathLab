@@ -173,8 +173,9 @@ export async function changeLocalAtlasLayout(account: string, change: (current: 
   return next;
 }
 
-export async function localReplay(account: string, id: string) {
-  return (await read<CachedReplay>("details", [account, id, "replay"]))?.replay;
+export async function localReplay(account: string, id: string, revertedAtRevision = 0) {
+  const cached = await read<CachedReplay>("details", [account, id, "replay"]);
+  if (cached && cached.revision >= revertedAtRevision) return cached.replay;
 }
 
 export async function saveLocalReplay(account: string, id: string, revision: number, replay: ProbeReplay) {
@@ -182,11 +183,13 @@ export async function saveLocalReplay(account: string, id: string, revision: num
   const done = completion(transaction);
   const details = transaction.objectStore("details");
   const key = [account, id, "replay"];
-  const [previous, history] = await Promise.all([
+  const [previous, history, conversation] = await Promise.all([
     value(details.get(key)) as Promise<CachedReplay | undefined>,
     value(transaction.objectStore("history").get(account)) as Promise<CachedManifest | undefined>,
+    value(details.get([account, id])) as Promise<ConversationDetail | undefined>,
   ]);
-  if (!history?.removed?.includes(id) && (!previous || previous.revision <= revision)) {
+  if (!history?.removed?.includes(id) && (!previous || previous.revision <= revision) &&
+      (conversation?.revertedAtRevision === undefined || revision >= conversation.revertedAtRevision)) {
     details.put({ revision, replay } satisfies CachedReplay, key);
   }
   await done;
@@ -252,6 +255,11 @@ export async function saveLocalConversation(account: string, conversation: Conve
     value(transaction.objectStore("history").get(account)) as Promise<CachedManifest | undefined>,
   ]);
   if (!history?.removed?.includes(conversation.id) && (!previous || previous.revision <= conversation.revision)) {
+    if (conversation.revertedAtRevision !== undefined) {
+      const replayKey = [account, conversation.id, "replay"];
+      const replay = await value(details.get(replayKey)) as CachedReplay | undefined;
+      if (replay && replay.revision < conversation.revertedAtRevision) details.delete(replayKey);
+    }
     details.put(conversation, key);
   }
   await done;

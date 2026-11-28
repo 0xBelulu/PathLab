@@ -318,8 +318,6 @@
   min-height: 0;
 }
 .workspace-conversation-home, .agent-status-panel { flex: 1; }
-.conversation-workbench .workspace-sidebar-heading { position: relative; min-height: 54px; }
-.conversation-workbench { --replay-top: 9px; }
 .workspace-sidebar {
   --sidebar-width: clamp(300px, 30vw, 440px);
   --sidebar-content-width: var(--sidebar-preferred-width, var(--sidebar-width));
@@ -397,8 +395,6 @@
   color: var(--ink);
   font-weight: 620;
 }
-.workspace-sidebar-actions { display: flex; align-items: center; gap: 6px; }
-.workspace-sidebar-actions .text-button { white-space: nowrap; }
 .workspace-conversation-home > [hidden], .workspace-sidebar > [hidden] { display: none; }
 @media (min-width: 851px) {
   .workspace-sidebar > :is(.workspace-sidebar-heading, .conversation, .agent-status-panel) {
@@ -416,11 +412,6 @@
     var(--paper);
 }
 .conversation-scroll { flex: 1; min-height: 0; overflow: auto; }
-.conversation-content {
-  width: min(100%, 940px);
-  margin-inline: auto;
-  padding: 42px clamp(20px, 5vw, 56px) 28px;
-}
 
 .is-empty { justify-content: safe center; overflow-y: auto; }
 .conversation.is-empty {
@@ -559,6 +550,37 @@
   letter-spacing: .1em;
 }
 .turn + .turn .turn-index { top: 41px; }
+.turn-user { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.turn-revert {
+  display: grid;
+  place-items: center;
+  align-self: flex-end;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  transition: color var(--dur-1) var(--ease-out);
+}
+.turn-revert[aria-disabled="true"] {
+  color: var(--ink-faint);
+  cursor: not-allowed;
+}
+.turn-revert[aria-disabled="false"]:is(:hover, :focus-visible) {
+  color: var(--accent);
+}
+@media (hover: hover) and (pointer: fine) {
+  .turn-user:not(:hover):not(:focus-within) .turn-revert { opacity: 0; }
+}
+@media (pointer: coarse) {
+  .turn-revert { width: 44px; height: 44px; }
+}
+.revert-dialog-copy { display: grid; gap: 12px; padding: 18px 22px; }
+.revert-dialog-copy strong { color: var(--error); }
+.revert-dialog .revert-dialog-actions { justify-content: flex-end; }
 .user-message {
   align-self: flex-end;
   max-width: min(80%, 600px);
@@ -1435,7 +1457,6 @@ details[open] > summary > .expand-icon,
   .daily-quota-trigger { gap: 5px; padding-inline: 10px; }
   .daily-quota { position: static; }
   .daily-quota-detail { inset: calc(100% + 8px) 12px auto auto; }
-  .conversation-content { padding-top: 28px; }
   .turn-index { display: none; }
   .user-message { max-width: 88%; }
 }

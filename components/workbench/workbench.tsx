@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
-import type { ConversationDetail } from "@/lib/probe-events";
+import type { ConversationDetail, ConversationRevert } from "@/lib/probe-events";
 import { hasExperienceCards, newExplorationTitle } from "@/lib/experiences";
 import { concreteSelection, configuredSelection, type ModelCatalog, type ModelSelection } from "@/lib/model-options";
 import { HistoryPanel } from "@/components/workbench/history-panel";
@@ -38,6 +38,9 @@ import { useCanvasStaging } from "@/hooks/use-canvas-staging";
 import { useConversationSync } from "@/hooks/use-conversation-sync";
 import { useProbeRunner, type LocalRun, type RetryProbeSubmission } from "@/hooks/use-probe-runner";
 import { ConversationTurns } from "@/components/workbench/conversation-turns";
+import { RevertDialog } from "@/components/workbench/revert-dialog";
+import { api, ApiRequestError } from "@/lib/client/client-api";
+import { saveLocalConversation } from "@/lib/client/local-history";
 import { CanvasTutorialNote, StartTutorialNote } from "@/components/workbench/tutorial-notes";
 import { NotebookPanel } from "@/components/notebook/notebook-panel";
 import { NotebookWindow } from "@/components/notebook/notebook-window";
@@ -110,6 +113,10 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const [stopping, setStopping] = useState(false);
   const [remoteRunning, setRemoteRunning] = useState(false);
   const [recovering, setRecovering] = useState(false);
+  const [revertTarget, setRevertTarget] = useState<{ id: string; revision: number; turnIndex: number; laterTurns: number }>();
+  const [reverting, setReverting] = useState(false);
+  const [revertError, setRevertError] = useState("");
+  const revertInFlight = useRef(false);
   const [retrySubmission, setRetrySubmission] = useState<RetryProbeSubmission>();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarView, setSidebarView] = useState<SidebarView>("conversation");
@@ -157,7 +164,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     invalidateHistory } = history;
   const playback = useReplay({
     connected, accountId, conversationId: liveChat.conversationId, hasReplay: liveChat.hasReplay,
-    isBusy: () => busyRef.current, getSidebar: () => replayUi.current,
+    revertedAtRevision: liveChat.revertedAtRevision,
+    isBusy: () => busyRef.current || revertInFlight.current, getSidebar: () => replayUi.current,
     sending, viewId, viewRevision, deletedConversations, follow,
     setHistoryOpen, setSidebarView, setSidebarOpen, replayToggle, replayControl,
   });
@@ -204,9 +212,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const debugFirstSend = debugMode && (!inResearch || !chat.conversationId);
   const canSend = !readOnly && preferencesReady && Boolean(model) && !invalidReasoning
     && (debugMode ? debugFirstSend : connected && !quotaNotice);
-  const selectionLocked = readOnly || !preferencesReady || opening || pending;
-  const busy = pending || opening;
+  const busy = pending || opening || reverting;
+  const selectionLocked = readOnly || !preferencesReady || busy;
   const canStage = inResearch && !readOnly && !debugMode && !busy && Boolean(chat.conversationId);
+  const canRevert = connected && !busy && !readOnly && !debugMode && !stopping && !recovering &&
+    latest?.status !== "running" && !liveChat.activeRunId;
   const notebookEnabled = section === "canvas" && !readOnly && !debugMode && Boolean(liveChat.conversationId) && !isDebugConversation(liveChat.conversationId);
   const liveCanvasHasCards = hasExperienceCards(liveChat.experiences);
   const canPickNotebook = notebookEnabled && !notebook.loading && Boolean(notebook.activeBook) && !opening && liveCanvasHasCards;
@@ -234,8 +244,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const tutorialHasGroups = Boolean(experiences?.groups.length);
   const canvasActivity = pending && latest?.status === "running"
     ? draftActivity ?? experienceActivity(latest.entries, activeModel) : undefined;
-  const showCanvas = inResearch && (pending || canvasHasCards || Boolean(activeTutorialCanvas || (playback.view && liveCanvasHasCards)));
-  const conversationOnly = inResearch && !showCanvas;
   const tutorialSend = section === "start" && tutorial?.step === "send" ? tutorial : undefined;
   const recommendedReasoning = reasoningOptions?.reasoningLevels.find(({ id }) => id === "high");
   const inviteToTutorial = section === "start" && tutorialPrompt && !tutorial && connected && !debugMode &&
@@ -342,9 +350,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
 
   useEffect(() => {
     const container = scrollRef.current;
-    if ((!sidebarOpen && showCanvas) || agentStatusOpen || !container) return;
+    if ((!sidebarOpen && inResearch) || agentStatusOpen || !container) return;
     if (follow.current) container.scrollTop = container.scrollHeight;
-  }, [chat.turns, sidebarOpen, showCanvas, agentStatusOpen]);
+  }, [chat.turns, sidebarOpen, inResearch, agentStatusOpen]);
 
   useEffect(() => {
     if (!notebookNotice) return;
@@ -480,7 +488,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const message = draft.trim();
-    if (!canSend || busy || sending.current || playback.session.current) return;
+    if (!canSend || busy || sending.current || revertInFlight.current || playback.session.current) return;
     if (inResearch && staging.stagedItems.length) {
       if (!latest || !chat.conversationId || staging.unavailableItems.size) return;
       setAnswerError("");
@@ -516,23 +524,80 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   }
 
   function collapseSidebar() {
-    if (!showCanvas) {
+    setSidebarOpen(false);
+    if (!inResearch) {
       setSidebarView("conversation");
-      setSidebarOpen(false);
-      if (conversationOnly) conversationTabRef.current?.focus();
       return;
     }
-    setSidebarOpen(false);
     window.requestAnimationFrame(() => conversationToggle.current?.focus());
   }
 
   function resumeTurn() {
     if (debugMode || playback.session.current || readOnly || !latest || !chat.conversationId || !chat.resumableRunId ||
-        !connected || quotaNotice || busy || sending.current) return;
+        !connected || quotaNotice || busy || sending.current || revertInFlight.current) return;
     ++detailRequest.current;
     setLoadError("");
     follow.current = true;
     void runner.streamTurn(latest.id, { conversationId: chat.conversationId, resume: { runId: chat.resumableRunId } }, false);
+  }
+
+  function requestRevert(turnIndex: number) {
+    const id = liveChat.conversationId;
+    if (!id || viewId.current !== id || !canRevert || sending.current || revertInFlight.current ||
+        playback.session.current || !liveChat.turns[turnIndex]?.revertible) return;
+    const revision = Math.max(viewRevision.current, titleInfo?.revision ?? -1);
+    setRevertError("");
+    setRevertTarget({ id, turnIndex, revision, laterTurns: liveChat.turns.length - turnIndex - 1 });
+  }
+
+  async function confirmRevert() {
+    const target = revertTarget;
+    if (!target || revertInFlight.current || sending.current || playback.session.current) return;
+    const { id, revision, turnIndex } = target;
+    if (!canRevert || viewId.current !== id) {
+      setRevertError("探索状态已变化，请同步后再撤回。");
+      return;
+    }
+    const attempt = ++detailRequest.current;
+    const current = () => viewId.current === id && detailRequest.current === attempt && !deletedConversations.current.has(id);
+    revertInFlight.current = true;
+    setReverting(true);
+    setRevertError("");
+    let focusInput = false;
+    try {
+      const { conversation, input } = await api<ConversationRevert>("/api/conversations",
+        { id, revision, targetTurnIndex: turnIndex }, "POST", accountId);
+      await saveLocalConversation(accountId, conversation)
+        .catch(() => setLocalError("无法保存到本机，联网后仍可查看。"));
+      setRevertTarget(undefined);
+      if (current() && conversation.revision >= viewRevision.current) {
+        runner.cancelCurrentRequests();
+        setRetrySubmission(undefined);
+        setLoadError("");
+        staging.restoreStaging(conversation.experiences, input);
+        sync.applyDetail(conversation);
+        setCanvasView("overview");
+        setSidebarView("conversation");
+        setSidebarOpen(true);
+        follow.current = true;
+        focusInput = true;
+      }
+      void refreshHistory();
+    } catch (error) {
+      if (!current()) return;
+      const message = error instanceof Error ? error.message : "暂时无法撤回，请重试。";
+      if (error instanceof ApiRequestError && (error.status === 409 || error.status === 404)) {
+        setRevertTarget(undefined);
+        setLoadError(message);
+        void sync.reconcile(id, true);
+      } else {
+        setRevertError(message);
+      }
+    } finally {
+      revertInFlight.current = false;
+      setReverting(false);
+      if (focusInput) window.requestAnimationFrame(() => { if (current()) inputRef.current?.focus(); });
+    }
   }
 
   function startOver(conversationId?: string) {
@@ -542,6 +607,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     playback.exit(false);
     runner.cancelCurrentRequests();
     setRetrySubmission(undefined);
+    setRevertTarget(undefined);
     ++detailRequest.current;
     viewId.current = conversationId;
     viewRevision.current = -1;
@@ -709,16 +775,16 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     session={playback.view && replay ? { player: replay, status: playback.view.status } : undefined}
     entryRef={replayToggle} playButtonRef={replayControl} loading={playback.loading} disabled={busy}
     error={playback.error} onOpen={() => { void playback.open(); }} onExit={() => playback.exit()} />;
-  const shareableCanvasId = section === "canvas" && !readOnly && !debugConversation ? liveChat.conversationId : undefined;
+  const shareableCanvasId = section === "canvas" && !readOnly && !debugConversation && liveChat.turns.length > 0
+    ? liveChat.conversationId : undefined;
   return (
-    <div className={showCanvas ? "workbench canvas-workbench experience-workbench"
-      : conversationOnly ? "workbench canvas-workbench conversation-workbench" : "workbench"} onKeyDown={(event) => {
+    <div className={inResearch ? "workbench canvas-workbench experience-workbench" : "workbench"} onKeyDown={(event) => {
       if (event.key !== "Escape") return;
       if (historyOpen) closeHistory();
       else if (floatingNotebook && pickingCards) setPickingBookId(undefined);
       else if (notebookView) closeNotebook();
       else if (atlasOpen) showStart();
-      else if (agentStatusOpen || (sidebarOpen && showCanvas)) collapseSidebar();
+      else if (agentStatusOpen || (sidebarOpen && inResearch)) collapseSidebar();
       else if (readOnly) playback.exit();
     }}>
       <header className="workbench-header" inert={historyOpen}>
@@ -790,8 +856,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               }
             : undefined} />}
         <main className="workbench-main" id="workbench-main" ref={workspaceMain} tabIndex={-1} hidden={atlasOpen || fullNotebook} aria-busy={busy}>
-          {showCanvas && <div className="experience-pane" ref={experiencePane}>
-            <ExperienceGallery key={playback.view ? "replay-" + playback.view.pass : "live"}
+          {inResearch && <div className="experience-pane" ref={experiencePane}>
+            <ExperienceGallery key={playback.view ? "replay-" + playback.view.pass : `live-${chat.revertedAtRevision ?? 0}`}
               collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [], order: [] }}
               title={playback.view ? chat.titleInfo?.title ?? newExplorationTitle : explorationTitle}
               draftPaths={draftPaths}
@@ -822,7 +888,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               onClose={closeTutorial} onBegin={beginTutorial} onShowMap={showTutorialMap}
               onPage={(target, page) => setTutorial((current) => current === target ? { ...current, page } : current)} />
           </div>}
-          {showCanvas && <aside className="conversation-rail" aria-label="已收起的侧栏"
+          {inResearch && <aside className="conversation-rail" aria-label="已收起的侧栏"
             data-collapsed={sidebarOpen ? "true" : undefined}
             inert={sidebarOpen} aria-hidden={sidebarOpen || undefined}>
             <button type="button" ref={conversationToggle} aria-controls="research-conversation" aria-expanded={false}
@@ -835,20 +901,18 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               {!readOnly && staging.stagedItems.length > 0 && <small className="rail-answer-count" aria-hidden="true">{staging.stagedItems.length}</small>}
             </button>
           </aside>}
-          <WorkspaceSidebar isSidebar={showCanvas || (!inResearch && agentStatusOpen)} hidden={showCanvas && !sidebarOpen}>
+          <WorkspaceSidebar isSidebar={inResearch || agentStatusOpen} hidden={inResearch && !sidebarOpen}>
           {(inResearch || agentStatusOpen) && <header className="panel-heading workspace-sidebar-heading">
-            <SidebarViewTabs view={sidebarView} conversationOnly={conversationOnly}
+            <SidebarViewTabs view={sidebarView}
               conversationRef={conversationTabRef} agentRef={agentTabRef}
               onSelect={(next) => next === "conversation" ? setSidebarView("conversation") : openAgentStatus()} />
-            {conversationOnly ? replayControls : <div className="workspace-sidebar-actions">
-              <button type="button" className="icon-button sidebar-collapse" ref={conversationCollapse}
-                aria-label={inResearch ? "收起侧栏" : "关闭 Agent 状态"} aria-expanded
-                aria-controls={agentStatusOpen ? "agent-status-panel" : "research-conversation"}
-                onClick={collapseSidebar}><Icon name="chevron" size={17} /></button>
-            </div>}
+            <button type="button" className="icon-button sidebar-collapse" ref={conversationCollapse}
+              aria-label={inResearch ? "收起侧栏" : "关闭 Agent 状态"} aria-expanded
+              aria-controls={agentStatusOpen ? "agent-status-panel" : "research-conversation"}
+              onClick={collapseSidebar}><Icon name="chevron" size={17} /></button>
           </header>}
-          <section className={showCanvas ? "conversation canvas-conversation" : inResearch ? "conversation" : "conversation is-empty"}
-            id="research-conversation" aria-label={conversationOnly ? "对话" : "探索对话"} hidden={agentStatusOpen}>
+          <section className={inResearch ? "conversation canvas-conversation" : "conversation is-empty"}
+            id="research-conversation" aria-label="探索对话" hidden={agentStatusOpen}>
           <div className="conversation-scroll" ref={scrollRef} onScroll={(event) => {
             const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
             follow.current = scrollHeight - scrollTop - clientHeight < 72;
@@ -866,12 +930,12 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
                 stageCanvasAction={staging.stageCanvasAction} removeStagedItem={staging.removeStagedItem}
                 notebookEnabled={notebookEnabled} notebookJump={readyNotebookJump?.target.startsWith("reply:") ? readyNotebookJump : undefined}
                 onNotebookSourceMissing={notebookSourceMissing}
-                onResume={resumeTurn} />
+                onResume={resumeTurn} canRevert={canRevert} onRevert={requestRevert} />
             </div>
           </div>
           <ComposerPanel
             inResearch={inResearch} atlasOpen={atlasOpen} opening={opening} readOnly={readOnly}
-            busy={busy} hasCanvas={hasCanvas} canvasHasCards={liveCanvasHasCards} pending={pending} connected={connected}
+            busy={busy} hasCanvas={hasCanvas} pending={pending} connected={connected}
             checkingConnection={checkingConnection} connectionError={connectionError} sessionExpired={sessionExpired}
             loadError={loadError} hasConversation={Boolean(chat.conversationId)} recovering={recovering}
             canSend={canSend} canStop={canStop} visibleStopping={visibleStopping} sendBlockedReason={sendBlockedReason}
@@ -937,6 +1001,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
           setNotebookNotice({ text: "已撤销" });
         }}>撤销</button>}
       </div>}
+      {revertTarget && <RevertDialog turnIndex={revertTarget.turnIndex} laterTurns={revertTarget.laterTurns}
+        submitting={reverting} error={revertError} onClose={() => setRevertTarget(undefined)} onConfirm={() => void confirmRevert()} />}
       {sharePanel?.type === "publish" && <CanvasShareDialog key={sharePanel.id}
         accountId={accountId} conversationId={sharePanel.id} onClose={() => setSharePanel(undefined)} />}
       {sharePanel?.type === "manage" && <CanvasShareManager accountId={accountId}

@@ -7,10 +7,11 @@ export type Row = {
   id: string; title: string; updated_at: number; revision: number;
   active_run: string | null; lease_until: number | null; waiting: number;
   has_replay?: number;
+  snapshot_indices?: string;
 };
 export type Part = { section: string; ordinal: number; body: string };
 type Entries<T> = T extends Map<infer K, infer V> ? [K, V][] : never;
-type State = Pick<Conversation, "modelSelection" | "run" | "experiences"> & {
+type State = Pick<Conversation, "modelSelection" | "run" | "experiences" | "revertedAtRevision"> & {
   sources?: Entries<Conversation["sources"]>;
 };
 
@@ -27,8 +28,8 @@ export function* bodyChunks(body: string) {
 }
 
 export function serializeState(conversation: Conversation) {
-  const { modelSelection, experiences } = conversation;
-  return JSON.stringify({ modelSelection, experiences });
+  const { modelSelection, experiences, revertedAtRevision } = conversation;
+  return JSON.stringify({ modelSelection, experiences, revertedAtRevision });
 }
 
 function fixInterruptedHistory(conversation: Conversation, row: Row) {

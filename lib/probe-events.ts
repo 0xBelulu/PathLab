@@ -1,4 +1,4 @@
-import type { CanvasSubmission } from "./canvas-interactions";
+import type { CanvasActionRequest, CanvasSubmission } from "./canvas-interactions";
 import type { ModelSelection, ReasoningOption } from "./model-options";
 import type { ExperienceCollection, ExperienceDraftPath } from "./experiences";
 import type { ModelCost, PromptCache } from "./model-usage";
@@ -74,8 +74,13 @@ export type ConversationDetail = ConversationSummary & {
   activeRunId?: string;
   resumableRunId?: string;
   hasReplay?: boolean;
+  revertibleTurns?: number[];
+  revertedAtRevision?: number;
   turns: { message: string; events: ProbeEvent[] }[];
 };
+
+export type TurnInput = { message: string; canvasAction?: never } | { message?: never; canvasAction: CanvasActionRequest };
+export type ConversationRevert = { conversation: ConversationDetail; input: TurnInput };
 
 export type ConversationPreview = {
   revision: number;

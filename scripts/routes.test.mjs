@@ -307,6 +307,11 @@ function conversationsRoute({ requireSession = async () => "acct" } = {}) {
     async status(id) { calls.push(["status", id]); return { status: "running", revision: 3, activeRunId: "r1" }; }
     async rename(id, title) { calls.push(["rename", id, title]); return { id, title }; }
     async delete(id) { calls.push(["delete", id]); }
+    async revert(id, target, revision) {
+      calls.push(["revert", id, target, revision]);
+      if (target === 1) throw new ApiError(409, "snapshot_missing", "该轮次缺少画布快照，暂不支持撤回。");
+      return { conversation: { id, revision: revision + 1, turns: [] }, input: { message: "原始提问" } };
+    }
   }
   const route = loadRoute("../lib/server/routes/conversations.ts", {
     "../agent/conversation-store": { ConversationStore: Store },
@@ -345,11 +350,29 @@ test("conversations route lists, details, renames and deletes through the store"
   assert.deepEqual(calls.at(-1), ["delete", "c1"]);
 });
 
+test("conversations route validates the expected version and zero-based revert target", async () => {
+  const { route, calls } = conversationsRoute();
+  const request = { id: "c1", revision: 7, targetTurnIndex: 0 };
+  const response = await route.POST(jsonRequest(request));
+  assert.deepEqual(await response.json(), { conversation: { id: "c1", revision: 8, turns: [] }, input: { message: "原始提问" } });
+  assert.deepEqual(calls.at(-1), ["revert", "c1", 0, 7]);
+  for (const input of [{ revision: undefined }, { revision: "7" }, { targetTurnIndex: -1 }, { targetTurnIndex: 1.5 }]) {
+    const rejected = await route.POST(jsonRequest({ ...request, ...input }));
+    assert.equal(rejected.status, 400);
+    assert.equal((await rejected.json()).error.code, "invalid_revert");
+    assert.deepEqual(calls.at(-1), ["construct", "acct"]);
+  }
+  const missing = await route.POST(jsonRequest({ ...request, targetTurnIndex: 1 }));
+  assert.equal(missing.status, 409);
+  assert.equal((await missing.json()).error.code, "snapshot_missing");
+});
+
 test("conversations route denies unauthenticated access", async () => {
   const { route } = conversationsRoute({ requireSession: async () => { throw new ApiError(401, "session_required", "请登录"); } });
   const response = await route.GET(new Request("http://localhost/api/conversations"));
   assert.equal(response.status, 401);
   assert.equal((await response.json()).error.code, "session_required");
+  assert.equal((await route.POST(jsonRequest({ id: "c1", revision: 7, targetTurnIndex: 0 }))).status, 401);
 });
 
 // --- diagnostics route ---------------------------------------------------

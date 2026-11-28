@@ -558,6 +558,8 @@ async function main() {
     const verifyPersisted = await verifyExperiences({ origin, cookie, otherCookie: await signIn(origin, other),
       thoughtCookie: extraCookie, continuationCookie: stopCookie, seedLegacyShare,
       calls, searches, post, request, readProbeStream, followProbe, multi, streaming: deepseek, checkTrace, adminCookie,
+      removeSnapshot: (id, index) => d1(dir, state,
+        `DELETE FROM conversation_parts WHERE conversation_id = '${id}' AND section = 'snapshot' AND ordinal = ${index}`),
       runState: (id) => d1First(state, `WITH checkpoint AS (
         SELECT group_concat(body, '') AS body FROM (
           SELECT body FROM conversation_parts WHERE conversation_id = '${id}' AND section = 'run' ORDER BY chunk))

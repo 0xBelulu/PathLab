@@ -336,7 +336,10 @@ export function experiencesResponse(input, index, toolCall) {
     usage: { prompt_tokens: 180, completion_tokens: 150, total_tokens: 330, prompt_cache_hit_tokens: 100, prompt_cache_miss_tokens: 80 } } };
 }
 
-export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCookie, continuationCookie, calls, searches, post, request, readProbeStream, followProbe, multi, streaming, checkTrace, adminCookie, seedLegacyShare, runState }) {
+export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCookie, continuationCookie, calls, searches, post, request, readProbeStream, followProbe, multi, streaming, checkTrace, adminCookie, seedLegacyShare, runState, removeSnapshot }) {
+  const historyPath = "/api/conversations";
+  const revert = (id, targetTurnIndex, revision, owner = continuationCookie) =>
+    post(origin, historyPath, { id, targetTurnIndex, revision }, owner);
   const replayPath = (id) => `/api/conversations?id=${id}&replay=1`;
   const probe = (input, owner = cookie, onEvent) => readProbeStream(origin, owner, input, onEvent);
   async function verifyReplay(owner, streams) {
@@ -607,7 +610,6 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.deepEqual(charges(detail.turns[0].events), firstCharges, "model charges survive reopening and restart");
   assert.deepEqual(detail.turns[0].events.filter(({ type, output }) => type === "tool.finish" && output?.changes).flatMap(({ output }) => output.changes), changes,
     "readable receipts survive restart with their original names and outcomes");
-  const historyPath = "/api/conversations";
   const history = async (owner = cookie) => (await (await request(origin, historyPath, owner)).json()).conversations;
   const historyItem = async () => (await history()).find((item) => item.id === id);
   const atlas = { slot: 0, question: initial.message };
@@ -836,6 +838,9 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
     if (event.type !== (streaming ? "assistant.delta" : "model.start")) return;
     const { conversation } = await (await request(origin, `/api/conversations?id=${target.conversationId}`, cookie)).json();
     assert.equal(conversation.hasReplay, undefined);
+    const rejected = await revert(conversation.id, 0, conversation.revision, cookie);
+    assert.equal(rejected.status, 409);
+    assert.equal((await rejected.json()).error.code, "conversation_busy");
     assert.equal((await request(origin, "/api/probe", cookie, "DELETE", { ...target, runId: "stale" })).status, 200);
     assert.equal((await request(origin, "/api/probe", cookie, "DELETE", target)).status, 200);
   });
@@ -1082,5 +1087,92 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
     assert.deepEqual(reloaded.experiences, finalCanvas);
     assert.deepEqual(reloaded.turns.slice(1, 3).map(({ events }) => events[0]), [accepted[0], customized[0]]);
     assert.deepEqual(reloaded.turns[4].events[0], mixedTurn[0]);
+
+    const currentDetail = async () => (await (await request(origin, historyPath + "?id=" + continuationId, continuationCookie)).json()).conversation;
+    const currentHistory = async () => (await request(origin, historyPath, continuationCookie)).json();
+    assert.deepEqual(reloaded.revertibleTurns, [0, 1, 2, 3, 4, 5]);
+    await removeSnapshot(continuationId, 3);
+    assert.deepEqual((await currentDetail()).revertibleTurns, [0, 1, 2, 4, 5]);
+    const missingSnapshot = await revert(continuationId, 3, reloaded.revision);
+    assert.equal(missingSnapshot.status, 409);
+    assert.equal((await missingSnapshot.json()).error.code, "snapshot_missing");
+    assert.equal((await revert(continuationId, 4, reloaded.revision, otherCookie)).status, 404);
+    assert.equal((await currentDetail()).revision, reloaded.revision);
+    assert.equal((await request(origin, historyPath, continuationCookie, "PATCH", {
+      id: continuationId, title: "撤回前的临时标题",
+    })).status, 200);
+    const beforeRevert = await currentDetail();
+    const priorManifest = await currentHistory();
+    const originalSlot = priorManifest.conversations.find(({ id }) => id === continuationId).atlas.slot;
+    const beforeShare = await publishShare(continuationId, beforeRevert.revision, continuationCookie);
+    const beforePublic = await getPublicShare(beforeShare);
+    const beforeQuota = await (await request(origin, "/api/quota", continuationCookie)).json();
+    const beforeRun = await runState(continuationId);
+    const callsBeforeRevert = calls.length;
+
+    const competing = await Promise.all(Array.from({ length: 2 }, () => revert(continuationId, 4, beforeRevert.revision)));
+    assert.deepEqual(competing.map(({ status }) => status).sort(), [200, 409]);
+    const { conversation: restored, input } = await competing.find(({ ok }) => ok).json();
+    assert.equal((await competing.find(({ ok }) => !ok).json()).error.code, "conversation_changed");
+    assert.deepEqual(input, { canvasAction: mixed });
+    assert.equal(restored.revision, beforeRevert.revision + 1);
+    assert.equal(restored.revertedAtRevision, restored.revision);
+    assert.equal(restored.title, afterReject.title);
+    assert.deepEqual(restored.experiences, afterMove);
+    assert.deepEqual([restored.experiences.questions[0].answer, restored.experiences.thoughts[0].response,
+      restored.experiences.continuations.at(-1).response, restored.experiences.continuations.at(-2).response],
+      [undefined, undefined, undefined, undefined]);
+    assert.deepEqual(restored.turns, beforeRevert.turns.slice(0, 4));
+    assert.deepEqual(restored.revertibleTurns, [0, 1, 2]);
+    assert.equal(restored.hasReplay, true);
+    assert.deepEqual(await currentDetail(), restored);
+    assert.equal((await currentHistory()).version, priorManifest.version + 1);
+    await verifyReplay(continuationCookie, [continuationStart, accepted, customized, movedOn]);
+    assert.deepEqual(await runState(continuationId), beforeRun, "revert preserves the submitted-operation ledger");
+    assert.deepEqual(await (await request(origin, "/api/quota", continuationCookie)).json(), beforeQuota);
+    assert.deepEqual(await (await request(origin, "/api/admin/usage?range=7d", adminSession)).json(), usageBeforeRestart);
+    assert.equal(calls.length, callsBeforeRevert);
+    assert.deepEqual(await getPublicShare(beforeShare), beforePublic);
+    const restoredShare = await publishShare(continuationId, restored.revision, continuationCookie);
+    assert.notEqual(restoredShare.token, beforeShare.token);
+    assert.equal((await getPublicShare(restoredShare)).snapshot.turns.length, 4);
+
+    const retried = await readContinuation(await proceed(input.canvasAction));
+    assert.equal(retried.at(-1).type, "run.end");
+    assert.deepEqual(retried.find(({ type }) => type === "model.start").input, mixedTurn.find(({ type }) => type === "model.start").input,
+      "the re-sent turn sees exactly the original prefix");
+    assert.deepEqual(collectionOf(retried), afterMixed);
+    checkTrace(retried, calls.splice(callsBeforeRevert));
+    const beforeFirst = await currentDetail();
+    assert.ok(beforeFirst.revision > restored.revision);
+    assert.deepEqual(beforeFirst.revertibleTurns, [0, 1, 2, 4]);
+    await verifyReplay(continuationCookie, [continuationStart, accepted, customized, movedOn, retried]);
+    const firstRevert = await revert(continuationId, 0, beforeFirst.revision);
+    assert.equal(firstRevert.status, 200, await firstRevert.clone().text());
+    const { conversation: empty, input: firstInput } = await firstRevert.json();
+    assert.equal(empty.revision, beforeFirst.revision + 1);
+    assert.equal(empty.id, continuationId);
+    assert.equal(empty.title, "新探索");
+    assert.deepEqual(empty.experiences, { query: "", revision: 0, groups: [], items: [], order: [] });
+    assert.deepEqual(empty.turns, []);
+    assert.deepEqual(empty.revertibleTurns, []);
+    assert.equal(empty.hasReplay, undefined);
+    assert.deepEqual(await currentDetail(), empty);
+    assert.deepEqual(await (await request(origin, replayPath(continuationId), continuationCookie)).json(), { version: 1, runs: [] });
+    assert.deepEqual(firstInput, { message: "测试继续入口：异地工作后还想固定见面。" });
+    const newQuestion = firstInput.message.replace("固定见面", "轮流见面");
+    const restarted = await probe({ conversationId: continuationId, message: newQuestion }, continuationCookie);
+    assert.equal(restarted.at(-1).type, "run.end");
+    assert.equal(restarted[0].conversationId, continuationId);
+    checkTrace(restarted, calls.splice(callsBeforeRevert));
+    const restartedDetail = await currentDetail();
+    assert.ok(restartedDetail.revision > empty.revision);
+    assert.equal(restartedDetail.experiences.query, newQuestion);
+    assert.deepEqual(restartedDetail.turns.map(({ message }) => message), [newQuestion]);
+    assert.deepEqual((await currentHistory()).conversations.find(({ id }) => id === continuationId).atlas,
+      { slot: originalSlot, question: newQuestion });
+    await verifyReplay(continuationCookie, [restarted]);
+    assert.deepEqual(await getPublicShare(beforeShare), beforePublic);
+    console.log("PASS  撤回轮前画布、标题和模型上下文，清理录制，恢复批量输入及同一探索的首轮");
   };
 }
