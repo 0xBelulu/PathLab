@@ -31,10 +31,11 @@ function clampWidth(width: number, { min, max }: SidebarSize) {
   return Math.min(max, Math.max(min, width));
 }
 
-export function WorkspaceSidebar({ isSidebar, hidden, ephemeral, children }: {
+export function WorkspaceSidebar({ isSidebar, hidden, ephemeral, tutorialOrient, children }: {
   isSidebar: boolean;
   hidden: boolean;
   ephemeral?: boolean;
+  tutorialOrient?: boolean;
   children: ReactNode;
 }) {
   const sidebar = useRef<HTMLDivElement>(null);
@@ -119,6 +120,7 @@ export function WorkspaceSidebar({ isSidebar, hidden, ephemeral, children }: {
   return <div ref={sidebar} id={isSidebar ? "workspace-sidebar" : undefined}
     className={isSidebar ? "workspace-sidebar" : "workspace-conversation-home"}
     data-collapsed={collapsed ? "true" : undefined}
+    data-tutorial-orient={isSidebar && tutorialOrient ? "true" : undefined}
     data-resizing={dragging ? "true" : undefined}
     inert={collapsed} aria-hidden={collapsed || undefined}
     style={width === undefined ? undefined : { "--sidebar-preferred-width": `${width}px` } as CSSProperties}>

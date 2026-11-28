@@ -15,11 +15,11 @@ export function useTutorialPlayback() {
   const [sandbox, dispatch] = useReducer(reduceTutorial, emptyTutorial);
   const [sample, setSample] = useState<Sample>();
   const [error, setError] = useState("");
-  const task = useRef<{ id: TutorialTrackId; controller: AbortController; type: "load" | "play" } | undefined>(undefined);
+  const task = useRef<{ id: TutorialTrackId; controller: AbortController; type: "load" | "open" | "play" } | undefined>(undefined);
   const sending = useRef(false);
 
   function cancel(id?: TutorialTrackId) {
-    if (!task.current || (id !== undefined && (task.current.id !== id || task.current.type !== "play"))) return;
+    if (!task.current || (id !== undefined && (task.current.id !== id || task.current.type === "load"))) return;
     task.current.controller.abort();
     task.current = undefined;
     sending.current = false;
@@ -47,7 +47,26 @@ export function useTutorialPlayback() {
     }
   }
 
-  async function play(script: TutorialTrackScript, turn: 1 | 2, onStart: () => void) {
+  async function openSplit(script: TutorialTrackScript, onOpen: () => void) {
+    if (task.current) return;
+    const request = { id: script.id, controller: new AbortController(), type: "open" as const };
+    task.current = request;
+    sending.current = true;
+    try {
+      await runFirstSendTransition(() => {
+        if (request.controller.signal.aborted) return;
+        dispatch({ type: "prepare", script });
+        onOpen();
+      });
+    } finally {
+      if (task.current === request) {
+        task.current = undefined;
+        sending.current = false;
+      }
+    }
+  }
+
+  async function play(script: TutorialTrackScript, turn: 1 | 2, onStart: () => void, options?: { skipTransition?: boolean }) {
     if (task.current) return;
     const { id } = script;
     const request = { id, controller: new AbortController(), type: "play" as const };
@@ -63,7 +82,7 @@ export function useTutorialPlayback() {
       onStart();
     };
     try {
-      if (turn === 1) await runFirstSendTransition(start);
+      if (turn === 1 && !options?.skipTransition) await runFirstSendTransition(start);
       else start();
       if (signal.aborted) return;
       const result = await playDebugProbe(paceTutorialFrames(frames), signal, (event) => {
@@ -78,5 +97,5 @@ export function useTutorialPlayback() {
     }
   }
 
-  return { ...sandbox, dispatch, sample, error, load, play, cancel, sending };
+  return { ...sandbox, dispatch, sample, error, load, openSplit, play, cancel, sending };
 }

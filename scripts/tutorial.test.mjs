@@ -40,7 +40,10 @@ test("the two sampled tracks stream to their saved canvas snapshots without fail
       assert.ok(frames.every(({ at }, index) => Number.isFinite(at) && (index === 0 || at >= frames[index - 1].at)));
       assert.ok(frames.every(({ event }) => !event.error && event.type !== "run.stopped" && !event.output?.error));
     }
-    let state = reduceTutorial(emptyTutorial, { type: "start", script });
+    const prepared = reduceTutorial(emptyTutorial, { type: "prepare", script });
+    assert.equal(prepared.explorations[id].phase, "orient_workspace");
+    assert.equal(prepared.explorations[id].summary, undefined);
+    let state = reduceTutorial(prepared, { type: "start", script });
     assert.equal(state.explorations[id].phase, "playing_turn0");
     assert.equal(state.explorations[id].summary, undefined);
     state = finishTurn(state, script, 1, paceTutorialFrames);
@@ -102,7 +105,11 @@ test("the guided Thought rejects alternatives and requires the sample's branch o
   for (const script of Object.values(scripts)) {
     const targets = tutorialLessonTargets(script);
     const { branches, cards, thought } = targets;
-    let lesson = { step: "explore", id: script.id, canvasRead: false, choices: [], resultsRead: false, cardIndex: 0, summaryRead: false };
+    let lesson = { step: "explore", id: script.id, splitRead: false, canvasRead: false, choices: [], resultsRead: false, cardIndex: 0, summaryRead: false };
+    assert.equal(reduceTutorialLesson(lesson, { type: "ack-canvas" }), lesson);
+    assert.equal(reduceTutorialLesson(lesson, { type: "branch", id: branches[0].id, branches }), lesson);
+    lesson = reduceTutorialLesson(lesson, { type: "ack-split" });
+    assert.equal(lesson.splitRead, true);
     assert.equal(reduceTutorialLesson(lesson, { type: "branch", id: branches[0].id, branches }), lesson);
     lesson = reduceTutorialLesson(lesson, { type: "ack-canvas" });
     assert.equal(lesson.canvasRead, true);
@@ -119,7 +126,7 @@ test("the guided Thought rejects alternatives and requires the sample's branch o
     assert.equal(unlocked.resultsRead, true);
     assert.equal(reduceTutorialLesson(unlocked, { type: "navigate", from: cards[0].from, to: cards[1].from, cards }).cardIndex, 1);
     assert.deepEqual(reduceTutorialLesson(lesson, { type: "revisit", id: script.id }), {
-      step: "explore", id: script.id, canvasRead: true, choices: [], resultsRead: true, cardIndex: 0, summaryRead: false,
+      step: "explore", id: script.id, splitRead: true, canvasRead: true, choices: [], resultsRead: true, cardIndex: 0, summaryRead: false,
     });
   }
 });
@@ -538,9 +545,23 @@ test("entering and leaving the real workbench keeps its account data separate fr
     submit();
     submit();
     await settle();
+    assert.equal(playbacks, alreadyPlayed);
+    assert.equal(guide().chapter, 2);
+    assert.equal(guide().cue.kind, "workspace-split");
+    assert.ok(gallery().orientSlot);
+    assert.ok(sidebar().orientSlot);
+    tabs().onSelect("map");
+    assert.equal(guide().cue.kind, "return");
+    continueGuide();
+    assert.equal(guide().cue.kind, "workspace-split");
+    assert.equal(playbacks, alreadyPlayed);
+    guide().onAcknowledge();
+    await settle();
     assert.equal(playbacks, alreadyPlayed + 1);
     assert.equal(guide().chapter, 2);
     assert.equal(guide().cue.kind, "watch-first");
+    assert.equal(gallery().orientSlot, undefined);
+    assert.equal(sidebar().orientSlot, undefined);
     finishPlayback();
     await settle();
 

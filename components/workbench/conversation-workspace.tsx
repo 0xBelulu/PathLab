@@ -43,7 +43,7 @@ export function useTurnPresentation(chat: Chat, visibleStreaming: boolean, pendi
 
 export function ConversationWorkspace({
   inResearch, sidebarOpen, sidebarView, follow, conversationToggle, conversationCollapse,
-  stagedCount, onCollapse, onExpand, onSelect, turnProps, modelUsage, agentKey, ephemeral, highlightedControl, children,
+  stagedCount, onCollapse, onExpand, onSelect, turnProps, modelUsage, agentKey, ephemeral, highlightedControl, orientSlot, children,
 }: {
   inResearch: boolean; sidebarOpen: boolean; sidebarView: SidebarView; follow: RefObject<boolean>;
   conversationToggle: RefObject<HTMLButtonElement | null>; conversationCollapse: RefObject<HTMLButtonElement | null>;
@@ -51,7 +51,7 @@ export function ConversationWorkspace({
   turnProps: ComponentProps<typeof ConversationTurns>;
   modelUsage: ComponentProps<typeof AgentStatus>["modelUsage"];
   highlightedControl?: "collapse-sidebar" | "expand-sidebar" | "conversation";
-  agentKey?: string; ephemeral?: boolean; children: ReactNode;
+  agentKey?: string; ephemeral?: boolean; orientSlot?: ReactNode; children: ReactNode;
 }) {
   const conversationTab = useRef<HTMLButtonElement>(null);
   const agentTab = useRef<HTMLButtonElement>(null);
@@ -76,7 +76,8 @@ export function ConversationWorkspace({
         {stagedCount > 0 && <small className="rail-answer-count" aria-hidden="true">{stagedCount}</small>}
       </button>
     </aside>}
-    <WorkspaceSidebar isSidebar={inResearch || agentOpen} hidden={inResearch && !sidebarOpen} ephemeral={ephemeral}>
+    <WorkspaceSidebar isSidebar={inResearch || agentOpen} hidden={inResearch && !sidebarOpen} ephemeral={ephemeral}
+      tutorialOrient={Boolean(inResearch && orientSlot)}>
       {(inResearch || agentOpen) && <header className="panel-heading workspace-sidebar-heading">
         <SidebarViewTabs view={sidebarView} conversationRef={conversationTab} agentRef={agentTab} onSelect={onSelect}
           highlightConversation={highlightedControl === "conversation"} />
@@ -87,12 +88,13 @@ export function ConversationWorkspace({
           onClick={onCollapse}><Icon name="chevron" size={17} /></button>
       </header>}
       <section className={inResearch ? "conversation canvas-conversation" : "conversation is-empty"}
-        id="research-conversation" aria-label="探索对话" hidden={agentOpen}>
+        id="research-conversation" aria-label="探索对话" hidden={agentOpen}
+        data-tutorial-orient={inResearch && orientSlot ? "true" : undefined}>
         <div className="conversation-scroll" ref={scroll} onScroll={(event) => {
           const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
           follow.current = scrollHeight - scrollTop - clientHeight < 72;
         }}>
-          <div className="conversation-content"><ConversationTurns {...turnProps} turns={inResearch ? turns : []} /></div>
+          {orientSlot ?? <div className="conversation-content"><ConversationTurns {...turnProps} turns={inResearch ? turns : []} /></div>}
         </div>
         {children}
       </section>

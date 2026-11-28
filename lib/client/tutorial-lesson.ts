@@ -21,13 +21,13 @@ export type TutorialLesson =
   | { step: "examples" }
   | { step: "model"; id: TutorialTrackId }
   | { step: "reasoning" | "first-send"; id: TutorialTrackId; level: string }
-  | { step: "explore"; id: TutorialTrackId; canvasRead: boolean; choices: string[]; resultsRead: boolean; cardIndex: number; summaryRead: boolean };
+  | { step: "explore"; id: TutorialTrackId; splitRead: boolean; canvasRead: boolean; choices: string[]; resultsRead: boolean; cardIndex: number; summaryRead: boolean };
 
 export const emptyTutorialLesson: TutorialLesson = { step: "intro" };
 
 type LessonAction =
   | { type: "example" | "launch" | "revisit"; id: TutorialTrackId }
-  | { type: "begin" | "ack-entry" | "ack-model" | "ack-canvas" | "ack-results" | "reset" }
+  | { type: "begin" | "ack-entry" | "ack-model" | "ack-split" | "ack-canvas" | "ack-results" | "reset" }
   | { type: "reasoning"; level: string }
   | { type: "branch"; id: string; branches: readonly ThoughtBranch[] }
   | { type: "navigate"; from: ExperienceView; to: ExperienceView; cards: readonly TutorialCardStep[] }
@@ -50,11 +50,13 @@ export function reduceTutorialLesson(state: TutorialLesson, action: LessonAction
       return { ...state, step: action.level === tutorialReasoningTarget ? "first-send" : "reasoning", level: action.level };
     case "launch":
       if (state.step !== "first-send" || action.id !== state.id) return state;
-      return { step: "explore", id: action.id, canvasRead: false, choices: [], resultsRead: false, cardIndex: 0, summaryRead: false };
+      return { step: "explore", id: action.id, splitRead: false, canvasRead: false, choices: [], resultsRead: false, cardIndex: 0, summaryRead: false };
     case "revisit":
-      return { step: "explore", id: action.id, canvasRead: true, choices: [], resultsRead: true, cardIndex: 0, summaryRead: false };
+      return { step: "explore", id: action.id, splitRead: true, canvasRead: true, choices: [], resultsRead: true, cardIndex: 0, summaryRead: false };
+    case "ack-split":
+      return state.step === "explore" && !state.splitRead ? { ...state, splitRead: true } : state;
     case "ack-canvas":
-      return state.step === "explore" && !state.canvasRead ? { ...state, canvasRead: true } : state;
+      return state.step === "explore" && state.splitRead && !state.canvasRead ? { ...state, canvasRead: true } : state;
     case "ack-results":
       return state.step === "explore" && !state.resultsRead ? { ...state, resultsRead: true } : state;
     case "branch":

@@ -10,6 +10,7 @@ const {
 } = createAgentTestEnv(import.meta.url);
 const { ComposerSendButton } = require("../components/workbench/composer-panel.tsx");
 const { TutorialComposer } = require("../components/workbench/tutorial-composer.tsx");
+const { TutorialSplitPane } = require("../components/workbench/tutorial-notes.tsx");
 const { CanvasThoughtCard } = require("../components/canvas/canvas-thought.tsx");
 const { tutorialLessonTargets } = require("../lib/client/tutorial-lesson.ts");
 const sampled = require("../lib/client/tutorial-scripts/passion.json");
@@ -76,6 +77,19 @@ test("tutorial instructions only provide reading acknowledgements", () => {
   assert.match(model, /第一节 · 发送/);
   assert.match(model, /DeepSeek/);
   assert.deepEqual([...model.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((entry) => entry[1]), ["我知道了"]);
+  const splitCue = renderGuide({ kind: "workspace-split" }, 2);
+  assert.match(splitCue, /第二节 · 探索/);
+  assert.match(splitCue, /先看一眼探索页的左右分工/);
+  assert.deepEqual([...splitCue.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((entry) => entry[1]), ["开始探索"]);
+  const canvasZone = renderToStaticMarkup(React.createElement(TutorialSplitPane, { zone: "canvas" }));
+  assert.match(canvasZone, /data-zone="canvas"/);
+  assert.match(canvasZone, /探索画布.*画布的职责.*把问题铺成可点选的卡片桌面/);
+  assert.doesNotMatch(canvasZone, /<button/);
+  const agentZone = renderToStaticMarkup(React.createElement(TutorialSplitPane, { zone: "agent", question: "高数到底要怎么学？" }));
+  assert.match(agentZone, /高数到底要怎么学？/);
+  assert.match(agentZone, /data-zone="agent"/);
+  assert.match(agentZone, /Agent 侧栏.*Agent 的职责.*负责拆题、检索与汇报进度/);
+  assert.doesNotMatch(agentZone, /<button|进度暂未确认/);
   const canvasIntro = renderGuide({ kind: "canvas-intro" });
   assert.match(canvasIntro, /第二节 · 探索/);
   assert.match(canvasIntro, /画布上出现卡片了/);
@@ -123,6 +137,12 @@ test("the home composer has real example and reasoning controls alongside the fi
   assert.doesNotMatch(slider, /role="slider"[^>]*data-tutorial-highlight=/);
   assert.match(slider, /class="reasoning-tick" data-tutorial-highlight="tick"[^>]*><span>高<\/span>/);
   assert.equal((slider.match(/data-tutorial-highlight/g) ?? []).length, 1);
+  const pausedInSplit = renderToStaticMarkup(React.createElement(TutorialComposer, {
+    inResearch: true, cue: "workspace-split", canSend: false, staged: [], unavailableItems: new Set(), busy: false,
+    onSubmit() {}, onRemove() {},
+  }));
+  assert.match(pausedInSplit, /认清左右分工后，点教程便签上的「开始探索」/);
+  assert.match(pausedInSplit, /class="primary send-button"[^>]*disabled=""[^>]*title="点教程便签上的「开始探索」"/);
 });
 
 test("the next-action ring attaches to the actual thought branch and stage button", () => {

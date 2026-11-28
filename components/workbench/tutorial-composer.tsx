@@ -45,7 +45,9 @@ export function TutorialComposer({
         {!inResearch && <KanshanGreeting pose="home" active />}
         <label className="visually-hidden" htmlFor="idea-message">你的消息</label>
         <textarea id="idea-message" rows={2} readOnly value={inResearch ? "" : prompt}
-          placeholder={staged.length ? "想法已暂存（正式探索时还能在这里补充说明）" : inResearch ? "先在画布选一个方向…" : homePlaceholder} />
+          placeholder={staged.length ? "想法已暂存（正式探索时还能在这里补充说明）"
+            : cue === "workspace-split" ? "认清左右分工后，点教程便签上的「开始探索」"
+            : inResearch ? "先在画布选一个方向…" : homePlaceholder} />
         {homeForm && <div className="composer-options">
           {cue === "model"
             ? <button type="button" className="tutorial-model" data-tutorial-highlight="target"
@@ -59,7 +61,7 @@ export function TutorialComposer({
             highlightLevel={cue === "reasoning-slider" ? tutorialReasoningTarget : undefined} />
         </div>}
         <ComposerSendButton disabled={!canSend} highlightSend={cue === "first-send" || cue === "send-second"}
-          title={canSend ? "发送消息" : inResearch ? "先在画布暂存想法" : "按左下角便签完成发送前准备"} />
+          title={canSend ? "发送消息" : cue === "workspace-split" ? "点教程便签上的「开始探索」" : inResearch ? "先在画布暂存想法" : "按教程便签完成发送前准备"} />
       </form>
     </div>
     {homeForm && <div className="tutorial-tracks" role="group" aria-label="选择演示问题"

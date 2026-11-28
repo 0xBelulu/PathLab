@@ -317,3 +317,144 @@ button.tutorial-model:hover:not(:disabled) {
   .tutorial-tracks { grid-template-columns: minmax(0, 1fr); gap: 16px; margin-block-start: 20px; }
   .tutorial-track { rotate: none; }
 }
+
+/* 探索页开场左右分工（左画布浅青苔绿 × 右侧栏暖麦纸，文字始终居中不预设躲避偏移）。 */
+.tutorial-workbench .people-workspace[data-tutorial-orient="true"] {
+  display: flex;
+  background:
+    radial-gradient(125% 88% at 35% 12%, rgb(255 253 247 / .55), rgb(255 253 247 / 0) 62%),
+    var(--paper-fiber) 0 0 / 470px 470px,
+    linear-gradient(165deg, #eef2e7 0%, #e6ecdd 100%);
+}
+.tutorial-workbench .workspace-sidebar[data-tutorial-orient="true"] {
+  border-inline-start: 1.5px dashed #c8baa3;
+  background:
+    radial-gradient(100% 80% at 60% 0%, rgb(255 251 242 / .55), rgb(255 251 242 / 0) 60%),
+    var(--paper-fiber) 0 0 / 520px 520px,
+    linear-gradient(165deg, #f8f1e4 0%, #f1e6d4 100%);
+}
+.tutorial-workbench .conversation[data-tutorial-orient="true"] {
+  background: transparent;
+}
+.tutorial-workbench .conversation[data-tutorial-orient="true"] .conversation-scroll {
+  display: flex;
+}
+.tutorial-split-agent {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 14px;
+  width: 100%;
+  min-height: 100%;
+  padding: 18px 18px 14px;
+}
+.tutorial-split-query {
+  display: flex;
+  justify-content: flex-end;
+}
+.tutorial-split-stage {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 100%;
+  padding: clamp(20px, 4vw, 44px) clamp(16px, 3vw, 28px);
+}
+.tutorial-split-agent .tutorial-split-stage {
+  min-height: 0;
+  padding: 0;
+}
+.tutorial-split-frame {
+  width: min(440px, 100%);
+  padding: clamp(20px, 3vw, 28px) clamp(18px, 3vw, 30px);
+  border: 1px dashed rgb(92 106 89 / .36);
+  border-radius: 6px;
+  background: rgb(255 253 248 / .58);
+  box-shadow: 0 1px 2px rgb(45 38 28 / .04);
+  text-align: center;
+}
+.tutorial-split-frame[data-zone="agent"] {
+  width: min(360px, 100%);
+  padding: clamp(16px, 2.4vw, 22px) clamp(14px, 2.2vw, 20px);
+  border-color: rgb(138 82 51 / .3);
+  background: rgb(255 252 246 / .56);
+}
+.tutorial-split-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border: 1px solid #c7d1bd;
+  border-radius: 3px;
+  background: var(--tutorial-wash);
+  color: var(--tutorial-ink);
+  font-size: .78rem;
+  font-weight: 600;
+}
+.tutorial-split-frame[data-zone="agent"] .tutorial-split-badge {
+  border-color: #dfc9ad;
+  background: #f5e6cf;
+  color: #8a5233;
+}
+.tutorial-split-role {
+  margin-top: 10px;
+  color: var(--tutorial-accent);
+  font-size: .78rem;
+  font-weight: 600;
+  letter-spacing: .04em;
+}
+.tutorial-split-frame[data-zone="agent"] .tutorial-split-role {
+  color: #8a5233;
+}
+.tutorial-split-heading {
+  margin-top: 5px;
+  color: #313c33;
+  font: 600 clamp(1.06rem, 1.8vw, 1.32rem)/1.36 var(--font-serif-cn);
+  letter-spacing: -.015em;
+}
+.tutorial-split-frame[data-zone="agent"] .tutorial-split-heading {
+  color: var(--ink);
+  font-size: clamp(1rem, 1.4vw, 1.15rem);
+}
+.tutorial-split-copy {
+  margin-top: 8px;
+  color: var(--ink-soft);
+  font-size: .9rem;
+  line-height: 1.66;
+  text-wrap: pretty;
+}
+.tutorial-split-frame[data-zone="agent"] .tutorial-split-copy {
+  font-size: .84rem;
+  line-height: 1.6;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tutorial-split-frame {
+    animation: fade-up var(--dur-2) var(--ease-out) both;
+  }
+}
+@media (max-width: 850px) {
+  .tutorial-workbench .workbench-main:has(.workspace-sidebar[data-tutorial-orient="true"]) {
+    flex-direction: column;
+  }
+  .tutorial-workbench .workbench-main:has(.workspace-sidebar[data-tutorial-orient="true"]) .experience-pane {
+    flex: 1 1 50%;
+  }
+  .tutorial-workbench .workspace-sidebar[data-tutorial-orient="true"] {
+    position: relative;
+    inset: auto;
+    flex: 1 1 50%;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    height: auto;
+    border-inline-start: 0;
+    border-block-start: 1.5px dashed #c8baa3;
+    box-shadow: none;
+  }
+  .tutorial-workbench .workspace-sidebar[data-tutorial-orient="true"] > :is(.workspace-sidebar-heading, .conversation, .agent-status-panel) {
+    width: 100%;
+  }
+  .tutorial-workbench .workspace-sidebar[data-tutorial-orient="true"] .compose-area {
+    display: none;
+  }
+}

@@ -5,7 +5,7 @@ import { TutorialNote } from "@/components/ui/tutorial-note";
 import type { TutorialCardStep, TutorialThoughtStep } from "@/lib/client/tutorial-lesson";
 
 export type TutorialCue =
-  | { kind: "intro" | "tutorial-entry" | "examples" | "model" | "reasoning-trigger" | "reasoning-slider" | "loading" | "first-send" | "watch-first" | "canvas-intro" | "watch-second" |
+  | { kind: "intro" | "tutorial-entry" | "examples" | "model" | "reasoning-trigger" | "reasoning-slider" | "loading" | "first-send" | "workspace-split" | "watch-first" | "canvas-intro" | "watch-second" |
       "collapse-sidebar" | "expand-sidebar" | "conversation" | "return" | "summary" }
   | { kind: "results-intro"; groupCount: number; itemCount: number; experimentTitle?: string }
   | TutorialThoughtStep
@@ -96,7 +96,15 @@ function tutorialCopy(cue: TutorialCue): readonly [string, readonly string[]] {
         "发出第一轮提问",
         [
           "点右下角高亮的发送箭头。",
-          "发出后界面会展开成「左画布 + 右侧栏」的工作台：右侧展示思考与检索过程，左侧逐步铺开探索画布。",
+          "发出后工作台会先为你展开双栏探索页，认清左右分工后再启动第一轮探索。",
+        ],
+      ];
+    case "workspace-split":
+      return [
+        "先看一眼探索页的左右分工",
+        [
+          "接下来的研究都在这对「画布 + Agent 侧栏」工作台里推进；右侧负责想办法与检索，左侧负责把思路和真实经历铺成可点选的卡片。",
+          "认清两侧职责后，点下方「开始探索」启动第一轮（这张便签也可以随时拖开）。",
         ],
       ];
     case "watch-first":
@@ -195,14 +203,54 @@ function tutorialCopy(cue: TutorialCue): readonly [string, readonly string[]] {
   }
 }
 
+const splitZoneCopy = {
+  canvas: {
+    badge: "探索画布",
+    role: "画布的职责",
+    heading: "把问题铺成可点选的卡片桌面",
+    body: "Agent 整理出的「念头卡」「类别卡」「真人经历」与「小实验」都会落在这一侧；你可以直接点击挑方向、看细节、顺手摘进「手记」。",
+  },
+  agent: {
+    badge: "Agent 侧栏",
+    role: "Agent 的职责",
+    heading: "负责拆题、检索与汇报进度",
+    body: "会决定先拆哪些切入点、去搜什么经历，并实时写下判断；在「探索对话」补充沟通，也能切去「Agent 状态」看调用与开销。",
+  },
+} as const;
+
+/** 首次进入探索工作台时在画布与侧栏各自居中展示的职责说明。 */
+export function TutorialSplitPane({ zone, question }: { zone: "canvas" | "agent"; question?: string }) {
+  const { badge, role, heading, body } = splitZoneCopy[zone];
+  const stage = (
+    <div className="tutorial-split-stage">
+      <div className="tutorial-split-frame" data-zone={zone}>
+        <span className="tutorial-split-badge">{badge}</span>
+        <p className="tutorial-split-role">{role}</p>
+        <h2 className="tutorial-split-heading">{heading}</h2>
+        <p className="tutorial-split-copy">{body}</p>
+      </div>
+    </div>
+  );
+  if (zone === "canvas") return stage;
+  return (
+    <div className="tutorial-split-agent">
+      {question && <div className="tutorial-split-query"><p className="user-message">{question}</p></div>}
+      {stage}
+    </div>
+  );
+}
+
 export function TutorialInstruction({ chapter, cue, error, headingRef, onAcknowledge }: {
   chapter: 0 | 1 | 2; cue: TutorialCue; error?: string; headingRef?: Ref<HTMLHeadingElement>; onAcknowledge: () => void;
 }) {
   const [title, paragraphs] = tutorialCopy(cue);
   const acknowledge = cue.kind === "intro" || cue.kind === "tutorial-entry" || cue.kind === "model" ||
-    cue.kind === "canvas-intro" || cue.kind === "results-intro" || cue.kind === "summary";
+    cue.kind === "workspace-split" || cue.kind === "canvas-intro" || cue.kind === "results-intro" || cue.kind === "summary";
   const chapterLabel = chapter === 0 ? "开场" : chapter === 1 ? "第一节 · 发送" : "第二节 · 探索";
-  const actionLabel = cue.kind === "intro" ? "开始教程" : cue.kind === "results-intro" ? "继续" : "我知道了";
+  const actionLabel = cue.kind === "intro" ? "开始教程"
+    : cue.kind === "workspace-split" ? "开始探索"
+    : cue.kind === "results-intro" ? "继续"
+    : "我知道了";
   return <TutorialNote title={title} chapter={chapterLabel} headingRef={headingRef}
     pageKey={cue.kind === "branch" ? cue.branch.id : cue.kind === "card" ? cue.step.action : cue.kind}
     actions={acknowledge && <button type="button" className="tutorial-action" onClick={onAcknowledge}>{actionLabel}</button>}>

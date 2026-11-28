@@ -18,7 +18,7 @@ export const tutorialTracks = [
 ] as const;
 
 export type TutorialTrackId = typeof tutorialTracks[number]["id"];
-type TutorialPhase = "playing_turn0" | "stage_turn1" | "playing_turn1" | "explore";
+type TutorialPhase = "orient_workspace" | "playing_turn0" | "stage_turn1" | "playing_turn1" | "explore";
 export type TutorialTrackScript = {
   id: TutorialTrackId;
   title: string;
@@ -58,7 +58,7 @@ type TutorialState = {
 export const emptyTutorial: TutorialState = { explorations: {} };
 
 type TutorialAction =
-  | { type: "start"; script: TutorialTrackScript }
+  | { type: "prepare" | "start"; script: TutorialTrackScript }
   | { type: "second"; id: TutorialTrackId; message: string }
   | { type: "frame"; id: TutorialTrackId; turn: 1 | 2; event: ProbeEvent }
   | { type: "finish" | "revert"; id: TutorialTrackId; at: number }
@@ -66,12 +66,12 @@ type TutorialAction =
   | { type: "rename"; id: TutorialTrackId; title: string; at: number };
 
 export function reduceTutorial(state: TutorialState, action: TutorialAction): TutorialState {
-  if (action.type === "start") {
+  if ("script" in action) {
     const { script } = action;
     const previous = state.explorations[script.id];
     const slot = previous?.slot ?? (Object.values(state.explorations).some((item) => item.slot === 0) ? 1 : 0);
     return { activeId: script.id, explorations: { ...state.explorations, [script.id]: {
-      script, slot, phase: "playing_turn0",
+      script, slot, phase: action.type === "prepare" ? "orient_workspace" : "playing_turn0",
       chat: reduceChat({ turns: [] }, { type: "submit", id: 1, message: script.starterPrompt }),
     } } };
   }

@@ -8,7 +8,7 @@ import { QaDialog } from "@/components/workbench/help-dialog";
 import { HistoryPanel } from "@/components/workbench/history-panel";
 import { RevertDialog } from "@/components/workbench/revert-dialog";
 import { TutorialComposer } from "@/components/workbench/tutorial-composer";
-import { TutorialInstruction, type TutorialCue } from "@/components/workbench/tutorial-notes";
+import { TutorialInstruction, TutorialSplitPane, type TutorialCue } from "@/components/workbench/tutorial-notes";
 import { useWorkspaceNotebook } from "@/components/workbench/workspace-notebook";
 import { WorkspaceTabs } from "@/components/workbench/workspace-tabs";
 import { useCanvasStaging } from "@/hooks/use-canvas-staging";
@@ -117,6 +117,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
     else if (lesson.step === "first-send") cue = { kind: homeSample?.status === "ready" && !busy ? "first-send" : "loading" };
   } else if (!lesson.summaryRead) {
     if (!nearGuide) cue = { kind: "return" };
+    else if (phase === "orient_workspace") cue = { kind: "workspace-split" };
     else if (phase === "playing_turn0") cue = { kind: "watch-first" };
     else if (phase === "playing_turn1") cue = { kind: "watch-second" };
     else if (thoughtStep?.kind === "send-second") {
@@ -176,6 +177,14 @@ export function TutorialWorkbench({ accountId, onExit }: {
     if (cue?.kind === "intro") advance({ type: "begin" });
     if (cue?.kind === "tutorial-entry") advance({ type: "ack-entry" });
     if (cue?.kind === "model") advance({ type: "ack-model" });
+    if (cue?.kind === "workspace-split" && exploration?.phase === "orient_workspace") {
+      void replay.play(exploration.script, 1, () => {
+        advance({ type: "ack-split" });
+        setSidebarView("conversation");
+        setSidebarOpen(true);
+        follow.current = true;
+      }, { skipTransition: true });
+    }
     if (cue?.kind === "canvas-intro") advance({ type: "ack-canvas" });
     if (cue?.kind === "results-intro") advance({ type: "ack-results" });
     if (cue?.kind === "summary" && targets) advance({ type: "ack-summary", cardCount: targets.cards.length });
@@ -194,6 +203,10 @@ export function TutorialWorkbench({ accountId, onExit }: {
     }
     replay.dispatch({ type: "open", id: guidedId });
     setCanvasView(guidedId, cardStep?.from ?? overview);
+    if (guided?.phase === "orient_workspace") {
+      setSidebarView("conversation");
+      setSidebarOpen(true);
+    }
     showCanvas();
   }
 
@@ -230,7 +243,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
     event.preventDefault();
     if (cue?.kind === "first-send" && homeSample?.status === "ready") {
       const firstScript = homeSample.script;
-      void replay.play(firstScript, 1, () => {
+      void replay.openSplit(firstScript, () => {
         advance({ type: "launch", id: firstScript.id });
         staging.clearStaging();
         setCanvasView(firstScript.id, overview);
@@ -317,6 +330,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
   const staged = guidedCanvas ? staging.stagedItems : [];
   const sidebarCue = cue?.kind === "expand-sidebar" || cue?.kind === "collapse-sidebar" || cue?.kind === "conversation" ? cue.kind : undefined;
   const guidedThought = targets?.thought;
+  const orienting = cue?.kind === "workspace-split" && phase === "orient_workspace";
   return <div ref={root}
     className={inResearch ? "workbench canvas-workbench experience-workbench tutorial-workbench" : "workbench tutorial-workbench"}
     onKeyDown={(event) => {
@@ -366,11 +380,13 @@ export function TutorialWorkbench({ accountId, onExit }: {
               canStage: cue?.kind === "stage", highlightStage: cue?.kind === "stage",
             } : undefined}
             stagedActionFor={guidedCanvas ? staging.stagedActionFor : undefined} onStage={stage} onUnstage={staging.removeStagedItem}
+            orientSlot={orienting ? <TutorialSplitPane zone="canvas" /> : undefined}
             notebook={notebook.gallery} />
         </div>}
         <ConversationWorkspace inResearch={inResearch} sidebarOpen={sidebarOpen} sidebarView={inResearch ? sidebarView : "conversation"}
           conversationToggle={conversationToggle} conversationCollapse={conversationCollapse} follow={follow}
           stagedCount={staged.length} modelUsage={modelUsage} agentKey={activeId} ephemeral highlightedControl={sidebarCue}
+          orientSlot={orienting ? <TutorialSplitPane zone="agent" question={script?.starterPrompt} /> : undefined}
           onCollapse={collapseSidebar} onExpand={() => {
             setSidebarOpen(true);
             window.requestAnimationFrame(() => conversationCollapse.current?.focus());

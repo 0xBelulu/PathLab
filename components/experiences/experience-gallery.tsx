@@ -50,10 +50,10 @@ function canvasDrafts(collection: SharedCanvasContent, paths: ExperienceDraftPat
 
 export function ExperienceGallery({
   title, collection, draftPaths, draftFallbacks, draftedTitles, snapshot, paused, activity, finished, failed, canStage, activeInteraction, interactionError, submitting,
-  questionDraft, onQuestionDraft, stagedActionFor, onStage, onUnstage, navigation, shared, overviewAction, notebook, thoughtGuide,
+  questionDraft, onQuestionDraft, stagedActionFor, onStage, onUnstage, navigation, shared, overviewAction, notebook, thoughtGuide, orientSlot,
 }: {
   title: string; collection: SharedCanvasContent; activity?: string; finished: boolean; failed: boolean; canStage?: boolean;
-  shared?: boolean; overviewAction?: ReactNode;
+  shared?: boolean; overviewAction?: ReactNode; orientSlot?: ReactNode;
   draftPaths?: ExperienceDraftPath[]; draftedTitles?: Record<string, string>; snapshot?: boolean; paused?: boolean;
   draftFallbacks?: CanvasDraft[];
   activeInteraction?: string; interactionError: string; submitting: boolean;
@@ -286,6 +286,7 @@ export function ExperienceGallery({
   const firstRowSpan = (firstRowEnd < 0 ? orderedBlocks.length : firstRowEnd) - firstCard;
 
   return <section className="people-workspace" ref={scrollRef} aria-label="探索画布" data-replay-paused={paused || undefined}
+    data-tutorial-orient={page === "categories" && orientSlot ? "true" : undefined}
     data-notebook-picking={notebook?.picking || undefined} onClickCapture={(event) => {
       const card = cardAt(event.target);
       if (!notebook || !card) return;
@@ -326,7 +327,7 @@ export function ExperienceGallery({
         positions.current.delete("person-" + id);
         changeView({ groupId: group.id, personId: id });
       }} /> : null}
-    <div className="people-desk" hidden={page !== "categories"}>
+    {page === "categories" && orientSlot ? orientSlot : <div className="people-desk" hidden={page !== "categories"}>
       <header className="people-heading">
         <h1 tabIndex={-1} ref={page === "categories" ? headingRef : undefined}>{title}</h1>
         {(collection.query || overviewAction) && <div className="canvas-heading-tools">
@@ -361,6 +362,6 @@ export function ExperienceGallery({
         {!shared && <p>{failed ? "可以打开「探索对话」查看进度，或发条消息继续。"
           : collection.query ? "可以打开「探索对话」，从你在意的地方接着聊。" : "在「探索对话」中发送消息，开始探索。"}</p>}
       </div>}
-    </div>
+    </div>}
   </section>;
 }
