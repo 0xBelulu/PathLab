@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { api, ApiRequestError } from "@/lib/client/client-api";
 import { changeLocalNotebook, emptyNotebook, notebookLibrary, type LocalNotebook } from "@/lib/client/local-history";
 import {
@@ -10,18 +10,23 @@ import {
 } from "@/lib/notebook";
 
 const noEntries: PlacedNotebookEntry[] = [];
+const emptyTutorialNotebook: LocalNotebook = { ...emptyNotebook, books: [{ ...defaultNotebook, title: "默认手记" }] };
 
-export function useNotebook(accountId: string, connected: boolean, open: boolean) {
-  const [state, setState] = useState(emptyNotebook);
-  const [loading, setLoading] = useState(true);
+export function useNotebook(accountId: string, connected: boolean, open: boolean, {
+  ephemeral = false, suspended,
+}: { ephemeral?: boolean; suspended?: RefObject<boolean> } = {}) {
+  const paused = Boolean(suspended?.current);
+  const [state, setState] = useState(() => ephemeral ? emptyTutorialNotebook : emptyNotebook);
+  const [loading, setLoading] = useState(!ephemeral);
   const [error, setError] = useState("");
-  const current = useRef(emptyNotebook);
+  const current = useRef(state);
   const localWrites = useRef(Promise.resolve());
   const inFlight = useRef<Promise<void> | undefined>(undefined);
   const retry = useRef(false);
   const memoryOnly = useRef(false);
   const selectionKey = `pathlab:notebook-active:${accountId}`;
   const [preferredBookId, setPreferredBookId] = useState(() => {
+    if (ephemeral) return defaultNotebook.id;
     try { return localStorage.getItem(selectionKey) ?? defaultNotebook.id; }
     catch { return defaultNotebook.id; }
   });
@@ -32,7 +37,8 @@ export function useNotebook(accountId: string, connected: boolean, open: boolean
   const commit = useCallback((change: (local: LocalNotebook) => LocalNotebook) => {
     const task = localWrites.current.then(async () => {
       let next: LocalNotebook;
-      try {
+      if (ephemeral) next = change(current.current);
+      else try {
         next = await changeLocalNotebook(accountId, (cached) => {
           if (!memoryOnly.current) return change(cached);
           const pending = new Map(cached.pending.map((item) => [item.id, item]));
@@ -51,9 +57,10 @@ export function useNotebook(accountId: string, connected: boolean, open: boolean
     });
     localWrites.current = task.then(() => {}, () => {});
     return task;
-  }, [accountId]);
+  }, [accountId, ephemeral]);
 
   const refresh = useCallback(async () => {
+    if (ephemeral || suspended?.current) return;
     if (inFlight.current) {
       retry.current = true;
       return inFlight.current;
@@ -63,6 +70,7 @@ export function useNotebook(accountId: string, connected: boolean, open: boolean
         retry.current = false;
         try {
           const local = await commit((cached) => cached);
+          if (suspended?.current) return;
           if (!connected || local.version >= 0 || local.pending.length) setLoading(false);
           if (!connected) {
             setError(memoryOnly.current ? "本机存储暂不可用，保持页面打开以便联网同步。" : "");
@@ -71,6 +79,7 @@ export function useNotebook(accountId: string, connected: boolean, open: boolean
           const acknowledged = new Map<string, NotebookChange>();
           let rejected = "";
           for (const change of local.pending) {
+            if (suspended?.current) return;
             try {
               if (change.action === "renameBook") {
                 await api("/api/notebook/books", { id: change.notebookId, title: change.title }, "PATCH", accountId);
@@ -86,6 +95,7 @@ export function useNotebook(accountId: string, connected: boolean, open: boolean
             }
             acknowledged.set(change.id, change);
           }
+          if (suspended?.current) return;
           const snapshot = await api<NotebookSnapshot>("/api/notebook", undefined, "GET", accountId);
           await commit((cached) => ({
             ...(snapshot.version >= cached.version ? { ...snapshot, entries: positionLegacyNotebookEntries(snapshot.entries) } : cached),
@@ -102,17 +112,18 @@ export function useNotebook(accountId: string, connected: boolean, open: boolean
           setLoading(false);
           setError(memoryOnly.current ? "手记暂存在当前页面，连接恢复后会再次同步。" : "手记暂未同步，正在显示本机内容。");
         }
-      } while (retry.current);
+      } while (retry.current && !suspended?.current);
     };
     const task = run().finally(() => { inFlight.current = undefined; });
     inFlight.current = task;
     await task;
-  }, [accountId, commit, connected]);
+  }, [accountId, commit, connected, ephemeral, suspended]);
 
   // 切换连接状态时，已经开始的同步仍可落盘，下一次同步使用新的连接状态。
   const latestRefresh = useRef(refresh);
   latestRefresh.current = refresh;
   useEffect(() => {
+    if (ephemeral || paused) return;
     let active = true;
     function sync() {
       if (document.visibilityState === "hidden") return;
@@ -130,10 +141,11 @@ export function useNotebook(accountId: string, connected: boolean, open: boolean
       window.removeEventListener("focus", sync);
       document.removeEventListener("visibilitychange", sync);
     };
-  }, [open, refresh]);
+  }, [ephemeral, open, paused, refresh]);
 
   function selectBook(id: string) {
     setPreferredBookId(id);
+    if (ephemeral || suspended?.current) return;
     try { localStorage.setItem(selectionKey, id); } catch { /* 当前页面仍可切换手记。 */ }
   }
 
@@ -197,6 +209,6 @@ export function useNotebook(accountId: string, connected: boolean, open: boolean
 
   return {
     books, activeBook, entries, entriesByBook, loading, error, createBook, renameBook, deleteBook, selectBook, add, remove, move, refresh,
-    pendingCount: state.pending.length,
+    pendingCount: ephemeral ? 0 : state.pending.length,
   };
 }

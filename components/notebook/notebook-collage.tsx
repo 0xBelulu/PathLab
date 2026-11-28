@@ -50,7 +50,7 @@ function NotebookTextDialog({ entry, onClose }: { entry: PlacedNotebookEntry; on
 
 export function NotebookCollage({ entries, cameraKey, baseScale, arranging, picking, arrival, onArrived, onMove, onOpen, onRemove }: {
   entries: PlacedNotebookEntry[];
-  cameraKey: string;
+  cameraKey?: string;
   baseScale: number;
   arranging: boolean;
   picking: boolean;

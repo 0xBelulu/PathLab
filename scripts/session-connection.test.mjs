@@ -41,6 +41,7 @@ function homeHarness(request) {
         return [hooks[index], (value) => { hooks[index] = typeof value === "function" ? value(hooks[index]) : value; }];
       },
       useRef(initial) { const index = cursor++; return hooks[index] ??= { current: initial }; },
+      useCallback(callback) { const index = cursor++; return hooks[index] ??= callback; },
       useEffect(effect) { const index = cursor++; if (!(index in hooks)) { hooks[index] = true; effects.push(effect); } },
     },
     "@/components/auth/auth": { AccessForm: () => null },
@@ -150,5 +151,23 @@ test("going offline disables online operations and reconnecting restores the sam
     await flush();
     assert.equal(home.view().props.connected, true);
     assert.equal(home.view().key, original.key);
+  } finally { home.close(); }
+});
+
+test("background session verification waits until the tutorial closes", async () => {
+  let calls = 0;
+  const home = homeHarness(async () => { calls++; return session; });
+  try {
+    await flush();
+    assert.equal(calls, 1);
+    home.view().props.onTutorialChange(true);
+    home.fire("focus");
+    home.fire("online");
+    await flush();
+    assert.equal(calls, 1);
+    home.view().props.onTutorialChange(false);
+    home.fire("focus");
+    await flush();
+    assert.equal(calls, 2);
   } finally { home.close(); }
 });

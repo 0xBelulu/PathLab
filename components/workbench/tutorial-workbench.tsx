@@ -1,0 +1,384 @@
+"use client";
+
+import { useEffect, useMemo, useReducer, useRef, useState, type FormEvent } from "react";
+import { ExplorationAtlas } from "@/components/atlas/exploration-atlas";
+import { ExperienceGallery } from "@/components/experiences/experience-gallery";
+import { ConversationWorkspace, useTurnPresentation } from "@/components/workbench/conversation-workspace";
+import { HistoryPanel } from "@/components/workbench/history-panel";
+import { RevertDialog } from "@/components/workbench/revert-dialog";
+import { TutorialComposer } from "@/components/workbench/tutorial-composer";
+import { TutorialInstruction, type TutorialCue } from "@/components/workbench/tutorial-notes";
+import { useWorkspaceNotebook } from "@/components/workbench/workspace-notebook";
+import { WorkspaceTabs } from "@/components/workbench/workspace-tabs";
+import { useCanvasStaging } from "@/hooks/use-canvas-staging";
+import type { SidebarView } from "@/hooks/use-replay";
+import { useTutorialPlayback } from "@/hooks/use-tutorial-playback";
+import type { CanvasAction } from "@/lib/canvas-interactions";
+import type { Chat } from "@/lib/client/chat-state";
+import { experiencePage, type ExperienceView } from "@/lib/client/experience-view";
+import { emptyAtlasLayout } from "@/lib/client/local-history";
+import type { TutorialTrackId } from "@/lib/client/tutorial";
+import {
+  emptyTutorialLesson, matchesTutorialThought, reduceTutorialLesson, tutorialLessonTargets, tutorialThoughtStep,
+} from "@/lib/client/tutorial-lesson";
+import type { ConversationPreview } from "@/lib/probe-events";
+
+const emptyChat: Chat = { turns: [] };
+const overview: ExperienceView = {};
+const emptyChoices: string[] = [];
+const noop = () => {};
+
+export function TutorialWorkbench({ accountId, onExit }: {
+  accountId: string; onExit: (preference: "completed" | "dismissed") => void;
+}) {
+  const replay = useTutorialPlayback();
+  const { activeId, explorations, sample } = replay;
+  const [lesson, advance] = useReducer(reduceTutorialLesson, emptyTutorialLesson);
+  const [completedOnce, setCompletedOnce] = useState(false);
+  const [section, setSection] = useState<"start" | "map" | "canvas">("start");
+  const [views, setViews] = useState<Partial<Record<TutorialTrackId, ExperienceView>>>({});
+  const [reasoningOpen, setReasoningOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarView, setSidebarView] = useState<SidebarView>("conversation");
+  const [narrow, setNarrow] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyClosing, setHistoryClosing] = useState(false);
+  const [reverting, setReverting] = useState(false);
+  const follow = useRef(true);
+  const memoryLayout = useRef(emptyAtlasLayout);
+  const root = useRef<HTMLDivElement>(null);
+  const startNav = useRef<HTMLButtonElement>(null);
+  const historyNav = useRef<HTMLButtonElement>(null);
+  const atlasHeading = useRef<HTMLHeadingElement>(null);
+  const workspaceMain = useRef<HTMLElement>(null);
+  const experiencePane = useRef<HTMLDivElement>(null);
+  const conversationToggle = useRef<HTMLButtonElement>(null);
+  const conversationCollapse = useRef<HTMLButtonElement>(null);
+
+  const exploration = activeId ? explorations[activeId] : undefined;
+  const { phase, script, chat = emptyChat, summary } = exploration ?? {};
+  const historyItems = Object.values(explorations).flatMap(({ summary: item }) => item ? [item] : [])
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+  const title = summary?.title ?? script?.title ?? "";
+  const inResearch = section === "canvas" && Boolean(exploration);
+  const atlasOpen = section === "map";
+  const playing = phase === "playing_turn0" || phase === "playing_turn1";
+  const busy = sample?.status === "loading" || replay.sending.current;
+  const { experiences } = chat;
+  const { progress, modelUsage, draftPaths, canvasActivity } = useTurnPresentation(chat, playing, playing);
+
+  const guidedId = lesson.step === "explore" ? lesson.id : undefined;
+  const guided = guidedId ? explorations[guidedId] : undefined;
+  const guidedScript = guided?.script;
+  const targets = useMemo(() => guidedScript && tutorialLessonTargets(guidedScript), [guidedScript]);
+  const galleryView = (activeId && views[activeId]) || overview;
+  const guidedCanvas = inResearch && activeId === guidedId;
+  const canStage = guidedCanvas && phase === "stage_turn1" && !busy;
+  const staging = useCanvasStaging({
+    liveExperiences: guided?.chat.experiences, readOnly: false, canStage, busy, sending: replay.sending,
+    hasReplaySession: () => false, setAnswerError: noop, setSidebarView, setSidebarOpen, setCanvasDraft: noop,
+  });
+  const notebook = useWorkspaceNotebook({
+    accountId, connected: true, ephemeral: true, canvas: inResearch, enabled: inResearch && Boolean(chat.conversationId),
+    opening: false, conversationId: chat.conversationId, experiences, title, canvasRef: experiencePane,
+    onOpenSource: (entry, reveal) => {
+      if (!openExploration(entry.conversationId)) return;
+      if (entry.target.startsWith("reply:")) {
+        follow.current = false;
+        setSidebarView("conversation");
+        setSidebarOpen(true);
+      }
+      reveal();
+    },
+  });
+
+  const choices = lesson.step === "explore" ? lesson.choices : emptyChoices;
+  const thoughtStep = canStage && targets ? tutorialThoughtStep(targets, choices,
+    staging.unavailableItems.size ? [] : staging.stagedItems.map(({ action }) => action)) : undefined;
+  const cardStep = guided?.phase === "explore" && lesson.step === "explore" ? targets?.cards[lesson.cardIndex] : undefined;
+  const atCardStep = cardStep && experiencePage(galleryView) === experiencePage(cardStep.from);
+  const onHome = section === "start" && !notebook.view && !historyOpen;
+  const homeSample = lesson.step !== "examples" && lesson.step !== "explore" && sample?.id === lesson.id ? sample : undefined;
+  const canChoose = onHome && !busy && (lesson.step === "examples" || homeSample?.status === "failed");
+  const canAdjust = onHome && homeSample?.status !== "failed" && (lesson.step === "reasoning" || lesson.step === "first-send");
+  const nearGuide = guidedCanvas && !notebook.view && !historyOpen && (!cardStep || atCardStep);
+
+  let cue: TutorialCue | undefined;
+  if (lesson.step !== "explore") {
+    if (!onHome) cue = { kind: "return" };
+    else if (canChoose) cue = { kind: "examples" };
+    else if (lesson.step === "model") cue = { kind: "model" };
+    else if (lesson.step === "reasoning") cue = { kind: reasoningOpen ? "reasoning-slider" : "reasoning-trigger" };
+    else if (lesson.step === "first-send") cue = { kind: homeSample?.status === "ready" && !busy ? "first-send" : "loading" };
+  } else if (!lesson.summaryRead) {
+    if (!nearGuide) cue = { kind: "return" };
+    else if (phase === "playing_turn0") cue = { kind: "watch-first" };
+    else if (phase === "playing_turn1") cue = { kind: "watch-second" };
+    else if (thoughtStep?.kind === "send-second") {
+      cue = sidebarOpen ? sidebarView === "agent" ? { kind: "conversation" } : thoughtStep : { kind: "expand-sidebar" };
+    } else if (thoughtStep || cardStep) {
+      cue = narrow && sidebarOpen ? { kind: "collapse-sidebar" } : cardStep ? { kind: "card", step: cardStep } : thoughtStep;
+    } else if (phase === "explore") cue = { kind: "summary" };
+  }
+
+  const cueKey = cue?.kind === "branch" ? cue.branch.id : cue?.kind === "card" ? cue.step.action : cue?.kind;
+  const allowedPage = nearGuide
+    ? cue?.kind === "card" ? cue.step.to : cardStep || phase !== "explore" ? false : undefined
+    : undefined;
+  const canRevert = phase === "explore" && !busy && (lesson.step === "examples" || (lesson.step === "explore" && lesson.summaryRead));
+
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 850px)");
+    const update = () => setNarrow(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    if (!cueKey || historyOpen) return;
+    const frame = window.requestAnimationFrame(() => {
+      const target = root.current?.querySelector<HTMLElement>("[data-tutorial-highlight]:not(:disabled)");
+      if (!target || target.closest("[hidden], [inert]")) return;
+      target.scrollIntoView({
+        block: experiencePane.current?.contains(target) ? "center" : "nearest",
+        inline: "nearest",
+      });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeId, cueKey, historyOpen, narrow]);
+
+  function setCanvasView(id: TutorialTrackId, view: ExperienceView) {
+    setViews((current) => ({ ...current, [id]: view }));
+  }
+
+  function selectExample(id: TutorialTrackId) {
+    if (!canChoose) return;
+    setReasoningOpen(false);
+    advance({ type: "example", id });
+    void replay.load(id);
+  }
+
+  function acknowledge() {
+    if (cue?.kind === "model") advance({ type: "ack-model" });
+    if (cue?.kind === "summary" && targets) advance({ type: "ack-summary", cardCount: targets.cards.length });
+  }
+
+  function showCanvas() {
+    notebook.hide();
+    setSection("canvas");
+    window.requestAnimationFrame(() => workspaceMain.current?.focus({ preventScroll: true }));
+  }
+
+  function resume() {
+    if (!guidedId) {
+      selectSection("start");
+      return;
+    }
+    replay.dispatch({ type: "open", id: guidedId });
+    setCanvasView(guidedId, cardStep?.from ?? overview);
+    showCanvas();
+  }
+
+  function stage(action: CanvasAction) {
+    if (cue?.kind !== "stage" || !targets || !matchesTutorialThought(targets.thought, action)) return;
+    staging.stageCanvasAction(action);
+  }
+
+  function chooseBranch(id: string) {
+    if (cue?.kind !== "branch" || !targets) return;
+    advance({ type: "branch", id, branches: targets.branches });
+  }
+
+  function changeView(view: ExperienceView, source: "control" | "notebook") {
+    if (!activeId) return;
+    if (source === "control") {
+      const to = experiencePage(view);
+      if (allowedPage !== undefined && to !== allowedPage) return;
+      if (cue?.kind === "card" && targets) {
+        advance({ type: "navigate", from: galleryView, to: view, cards: targets.cards });
+        if (cue.step.action === "back-to-groups") setCompletedOnce(true);
+      }
+    }
+    setCanvasView(activeId, view);
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (cue?.kind === "first-send" && homeSample?.status === "ready") {
+      const firstScript = homeSample.script;
+      void replay.play(firstScript, 1, () => {
+        advance({ type: "launch", id: firstScript.id });
+        staging.clearStaging();
+        setCanvasView(firstScript.id, overview);
+        setReasoningOpen(false);
+        setSidebarView("conversation");
+        setSidebarOpen(true);
+        follow.current = true;
+        showCanvas();
+      });
+    } else if (cue?.kind === "send-second" && script) {
+      void replay.play(script, 2, () => {
+        staging.clearStaging();
+        follow.current = true;
+      });
+    }
+  }
+
+  function openExploration(id: string) {
+    const target = explorations[id as TutorialTrackId];
+    if (!target?.summary) return false;
+    if (id !== activeId) {
+      replay.dispatch({ type: "open", id: target.script.id });
+      setSidebarView("conversation");
+      setSidebarOpen(!narrow);
+      follow.current = true;
+    }
+    setHistoryOpen(false);
+    setHistoryClosing(false);
+    showCanvas();
+    return true;
+  }
+
+  async function loadPreview(id: string): Promise<ConversationPreview> {
+    const target = explorations[id as TutorialTrackId];
+    if (!target?.summary) throw new Error("这条示例已移除。");
+    const saved = target.phase === "playing_turn1" ? target.firstTurn ?? target.chat : target.chat;
+    return { revision: target.summary.revision, experiences: saved.experiences, turnCount: saved.turns.length };
+  }
+
+  async function rename(id: string, name: string) {
+    replay.dispatch({ type: "rename", id: id as TutorialTrackId, title: name, at: Date.now() });
+  }
+
+  async function remove(id: string) {
+    replay.cancel(id as TutorialTrackId);
+    replay.dispatch({ type: "delete", id: id as TutorialTrackId });
+    if (id === guidedId) {
+      staging.clearStaging();
+      advance({ type: "reset" });
+    }
+  }
+
+  function confirmRevert() {
+    if (!canRevert || !script || !exploration?.firstTurn) return;
+    replay.dispatch({ type: "revert", id: script.id, at: Date.now() });
+    advance({ type: "revisit", id: script.id });
+    staging.clearStaging();
+    setCanvasView(script.id, overview);
+    setSidebarView("conversation");
+    setSidebarOpen(!narrow);
+    setReverting(false);
+    follow.current = true;
+  }
+
+  function selectSection(next: "start" | "map") {
+    notebook.hide();
+    setHistoryOpen(false);
+    setReasoningOpen(false);
+    setSection(next);
+    if (next === "start" && lesson.step === "explore" && lesson.summaryRead) advance({ type: "reset" });
+    window.requestAnimationFrame(() => (next === "map" ? atlasHeading : startNav).current?.focus({ preventScroll: true }));
+  }
+
+  function collapseSidebar() {
+    setSidebarOpen(false);
+    window.requestAnimationFrame(() => conversationToggle.current?.focus());
+  }
+
+  function exit() {
+    replay.cancel();
+    onExit(completedOnce ? "completed" : "dismissed");
+  }
+
+  const staged = guidedCanvas ? staging.stagedItems : [];
+  const sidebarCue = cue?.kind === "expand-sidebar" || cue?.kind === "collapse-sidebar" || cue?.kind === "conversation" ? cue.kind : undefined;
+  const guidedThought = targets?.thought;
+  return <div ref={root}
+    className={inResearch ? "workbench canvas-workbench experience-workbench tutorial-workbench" : "workbench tutorial-workbench"}
+    onKeyDown={(event) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (historyOpen) setHistoryClosing(true);
+      else if (notebook.picking) notebook.stopPicking();
+      else if (notebook.view) notebook.close();
+      else if (atlasOpen) selectSection("start");
+      else if (inResearch && sidebarOpen) collapseSidebar();
+    }}>
+    <header className="workbench-header" inert={historyOpen}>
+      <div className="workspace-nav">
+        <a className="wordmark" href="/" aria-label="PathLab 首页">PathLab<span>.</span></a>
+        <span className="wordmark-cn">路径实验室</span>
+        <span className="header-divider" aria-hidden="true" />
+        <WorkspaceTabs active={notebook.full || inResearch ? undefined : atlasOpen ? "map" : "start"} startRef={startNav}
+          notebook={notebook.view} notebookRef={notebook.tabRef} onNotebook={() => notebook.toggle(inResearch)} onSelect={selectSection} />
+      </div>
+      <div className="tutorial-header-actions">
+        {cue?.kind === "return" && <button type="button" className="toolbar-button" onClick={resume}
+          data-tutorial-highlight="target">继续引导</button>}
+        <button type="button" className="toolbar-button" onClick={exit}>退出演示</button>
+      </div>
+    </header>
+    <div className="workbench-layout">
+      {historyOpen && <button type="button" className={historyClosing ? "drawer-scrim is-closing" : "drawer-scrim"}
+        tabIndex={-1} aria-label="关闭记录管理" onClick={() => setHistoryClosing(true)} />}
+      {notebook.fullPanel}
+      {atlasOpen && !notebook.full && <ExplorationAtlas items={historyItems} memoryLayout={memoryLayout} accountId={accountId}
+        headingRef={atlasHeading} manageRef={historyNav} managing={historyOpen} loading={false} opening={false} error="" offline={false}
+        onManage={() => { setHistoryClosing(false); setHistoryOpen(true); }}
+        onLoadDetail={loadPreview} onOpen={openExploration} onRename={rename} onDelete={remove} />}
+      <main className="workbench-main" ref={workspaceMain} id="workbench-main" tabIndex={-1}
+        hidden={atlasOpen || notebook.full} aria-busy={busy}>
+        {inResearch && <div className="experience-pane" ref={experiencePane}>
+          <ExperienceGallery key={`${activeId}-${chat.revertedAtRevision ?? 0}`}
+            collection={experiences ?? { query: script?.starterPrompt ?? "", revision: 0, groups: [], items: [], order: [] }}
+            title={title} activity={canvasActivity} draftPaths={draftPaths} draftFallbacks={chat.canvasDrafts?.kinds}
+            draftedTitles={chat.draftedTitles} finished={!playing && progress.latest?.status === "done"}
+            failed={false} interactionError="" submitting={false} canStage={canStage}
+            navigation={{ view: galleryView, allowed: allowedPage, highlighted: cue?.kind === "card" ? cue.step.to : undefined, onChange: changeView }}
+            thoughtGuide={guidedThought && guidedCanvas ? {
+              id: guidedThought.id, choices, onChoose: chooseBranch,
+              allowBranch: cue?.kind === "branch" ? cue.branch.id : undefined,
+              highlightBranch: cue?.kind === "branch" ? cue.branch.id : undefined,
+              canStage: cue?.kind === "stage", highlightStage: cue?.kind === "stage",
+            } : undefined}
+            stagedActionFor={guidedCanvas ? staging.stagedActionFor : undefined} onStage={stage} onUnstage={staging.removeStagedItem}
+            notebook={notebook.gallery} />
+        </div>}
+        <ConversationWorkspace inResearch={inResearch} sidebarOpen={sidebarOpen} sidebarView={inResearch ? sidebarView : "conversation"}
+          conversationToggle={conversationToggle} conversationCollapse={conversationCollapse} follow={follow}
+          stagedCount={staged.length} modelUsage={modelUsage} agentKey={activeId} ephemeral highlightedControl={sidebarCue}
+          onCollapse={collapseSidebar} onExpand={() => {
+            setSidebarOpen(true);
+            window.requestAnimationFrame(() => conversationCollapse.current?.focus());
+          }} onSelect={setSidebarView} turnProps={{ ...progress, ...staging, ...notebook.turnProps,
+            turns: chat.turns, experiences, canStage, busy, stageCanvasAction: stage,
+            canRevert, onRevert: (index) => { if (canRevert && index === 1) setReverting(true); },
+          }}>
+          <TutorialComposer inResearch={inResearch} cue={cue?.kind} canSend={cue?.kind === "first-send" || cue?.kind === "send-second"}
+            onSubmit={submit} busy={busy} staged={staged} unavailableItems={staging.unavailableItems} onRemove={staging.removeStagedItem}
+            home={lesson.step === "explore" ? undefined : {
+              id: lesson.step === "examples" ? undefined : lesson.id,
+              level: "level" in lesson ? lesson.level : "off",
+              canChoose, reasoningOpen, reasoningEnabled: canAdjust,
+              onChoose: selectExample,
+              onReasoningOpen: (open) => { if (!open || canAdjust) setReasoningOpen(open); },
+              onLevel: (level) => { if (canAdjust && reasoningOpen) advance({ type: "reasoning", level }); },
+            }} />
+        </ConversationWorkspace>
+      </main>
+      {notebook.window}
+      {!historyOpen && cue && <TutorialInstruction chapter={lesson.step === "explore" ? 2 : 1} cue={cue}
+        onAcknowledge={acknowledge} error={homeSample?.status === "failed" ? replay.error : undefined} />}
+      {historyOpen && <HistoryPanel items={historyItems} activeId={activeId} loading={false} error="" disabled={false} readOnly={false}
+        notice="本次观摩的临时探索"
+        closing={historyClosing} onClose={() => setHistoryClosing(true)} onClosed={() => {
+          setHistoryClosing(false);
+          setHistoryOpen(false);
+          window.requestAnimationFrame(() => historyNav.current?.focus());
+        }} onOpen={openExploration} onRename={rename} onDelete={remove} />}
+    </div>
+    {notebook.feedback}
+    {reverting && <RevertDialog turnIndex={1} laterTurns={0} submitting={false} error=""
+      onClose={() => setReverting(false)} onConfirm={confirmRevert} />}
+  </div>;
+}

@@ -1,13 +1,12 @@
 "use client";
 
-import type { Dispatch, MutableRefObject, SetStateAction } from "react";
+import type { Dispatch, MutableRefObject, RefObject, SetStateAction } from "react";
 import type { ConversationDetail } from "@/lib/probe-events";
 import type { CanvasAction, CanvasActionBatch } from "@/lib/canvas-interactions";
 import type { StagedCanvasItem } from "@/lib/client/canvas-submissions";
 import type { Action, Chat } from "@/lib/client/chat-state";
 import type { DebugSession } from "@/lib/client/debug-probe";
 import type { ModelSelection } from "@/lib/model-options";
-import type { Tutorial } from "@/lib/client/tutorial";
 import type { PendingCanvasSend } from "@/hooks/use-canvas-staging";
 import { clearPendingModel } from "@/lib/client/model-preferences";
 import { replaceActiveConversation } from "@/lib/client/conversation-url";
@@ -45,11 +44,11 @@ type RunRecovery = ProbeRecoveryPlan & { submission?: RetryProbeSubmission; dupl
  * UI 状态由调用方注入，这里仅保留运行控制与恢复状态机需要的引用。
  */
 export function useProbeRunner({
-  accountId, selection,
+  accountId, selection, suspended,
   localRun, sending, sendVersion, detailRequest, nextTurn, viewId, deletedConversations,
   recoveryPlan, debugRun,
   dispatch, setStreaming, setAnswerSubmitting, setStopping, setRemoteRunning, setRecovering, setRetrySubmission,
-  setLoadError, setAnswerError, setSidebarOpen, setTutorial, setCanvasDraft,
+  setLoadError, setAnswerError, setSidebarOpen, setCanvasDraft,
   refreshHistory, refreshQuota,
   pendingCanvasSend, confirmCanvasSend, cancelPendingSend,
   draft, stagedItems,
@@ -57,6 +56,7 @@ export function useProbeRunner({
   chat, stopState, hasReplaySession,
 }: {
   accountId: string;
+  suspended?: RefObject<boolean>;
   selection?: ModelSelection;
   localRun: MutableRefObject<LocalRun | null>;
   sending: MutableRefObject<boolean>;
@@ -77,7 +77,6 @@ export function useProbeRunner({
   setLoadError: (message: string) => void;
   setAnswerError: (message: string) => void;
   setSidebarOpen: (open: boolean) => void;
-  setTutorial: Dispatch<SetStateAction<Tutorial | undefined>>;
   setCanvasDraft: Dispatch<SetStateAction<string>>;
   refreshHistory: () => Promise<void>;
   refreshQuota: () => void;
@@ -138,12 +137,9 @@ export function useProbeRunner({
               dispatch({ type: "submit", id: turnId, message: update.message });
             }
             setAnswerSubmitting(false);
-            if (!payload.conversationId) setTutorial((current) =>
-              current?.step === "canvas" && current.turnId === id
-                ? { ...current, id: update.conversationId } : current);
             viewId.current = update.conversationId;
             if (!payload.resume && (!answering || update.message) && selection) clearPendingModel(update.conversationId, selection);
-            replaceActiveConversation(update.conversationId);
+            if (!suspended?.current) replaceActiveConversation(update.conversationId);
             void refreshHistory();
           }
         }
@@ -197,7 +193,7 @@ export function useProbeRunner({
         request.recovery.duplicate = error instanceof ProbeRequestError && error.code === "operation_duplicate";
         recoveryPlan.current = request.recovery;
         viewId.current = target;
-        replaceActiveConversation(target);
+        if (!suspended?.current) replaceActiveConversation(target);
         dispatch({ type: "recover", conversationId: target });
         setRemoteRunning(true);
         setRecovering(true);
@@ -219,7 +215,7 @@ export function useProbeRunner({
       setStreaming(false);
       setAnswerSubmitting(false);
       setStopping(false);
-      if (!recovering && (started || !payload.conversationId || request.stopRequested || syncCanvasChanges)) {
+      if (!recovering && !suspended?.current && (started || !payload.conversationId || request.stopRequested || syncCanvasChanges)) {
         if (!started && !payload.conversationId) {
           void downloadConversation(target).then((detail) => {
             if (viewAttempt === detailRequest.current && viewId.current === undefined && nextTurn.current === id && !sending.current) restore(detail);

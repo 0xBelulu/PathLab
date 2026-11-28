@@ -2,7 +2,7 @@
 
 import type { NotebookCardAttributes } from "@/lib/client/notebook-source";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { experienceAvatar, experienceName, experiencePersonKey, type Experience, type ExperienceDraftPerson, type ExperienceGender, type ExperienceGroup } from "@/lib/experiences";
 import { Icon } from "@/components/ui/icons";
 
@@ -25,6 +25,7 @@ export const draftPersonKey = ({ sourceRef, personRef }: DraftPerson) => experie
 export const savedPersonKey = ({ source, personRef }: Experience) => experiencePersonKey(source.ref, personRef);
 
 type PocketEntry = { person: DraftPerson; phase: "writing" | "filing" | "filed"; enter: boolean };
+const filingTimeoutMs = 610; // group-paper-file (460ms) + 150ms
 
 export function syncPocket(entries: PocketEntry[], items: Experience[], drafts: DraftPerson[], snapshot = false): PocketEntry[] {
   const saved = new Set(items.map(savedPersonKey));
@@ -48,25 +49,44 @@ export function syncPocket(entries: PocketEntry[], items: Experience[], drafts: 
   return next;
 }
 
-export function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot, position, onOpen, idPrefix = "", notebookCard }: {
+export function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot, position, onOpen, idPrefix = "", notebookCard,
+  navigationDisabled, highlighted }: {
   group: ExperienceGroup; items: Experience[]; draftPeople?: DraftPerson[]; snapshot?: boolean; position: number; onOpen?: () => void; idPrefix?: string;
   notebookCard?: NotebookCardAttributes;
+  navigationDisabled?: boolean; highlighted?: boolean;
 }) {
   const previewId = useId();
   const [pocket, setPocket] = useState(() => ({ items, draftPeople, entries: syncPocket([], items, draftPeople, snapshot) }));
-  const pocketRef = useRef(pocket);
-  pocketRef.current = pocket;
   useEffect(() => {
-    const current = pocketRef.current;
-    if (!(current.entries.length || draftPeople.length)) return;
-    if (current.items === items && current.draftPeople === draftPeople) return;
-    setPocket({ items, draftPeople, entries: syncPocket(current.entries, items, draftPeople) });
+    setPocket((current) => {
+      if (!(current.entries.length || draftPeople.length) || (current.items === items && current.draftPeople === draftPeople)) return current;
+      return { items, draftPeople, entries: syncPocket(current.entries, items, draftPeople) };
+    });
   }, [items, draftPeople]);
   const papers = pocket.entries.filter(({ phase }) => phase !== "filed");
   const [paper] = papers;
+  const filingKey = paper?.phase === "filing" ? draftPersonKey(paper.person) : undefined;
+  const finishFiling = useCallback((key: string) => {
+    setPocket((current) => {
+      const index = current.entries.findIndex((entry) => entry.phase === "filing" && draftPersonKey(entry.person) === key);
+      if (index < 0) return current;
+      const entries = [...current.entries];
+      if (current.items.some((item) => savedPersonKey(item) === key)) entries.splice(index, 1);
+      else entries[index] = { ...entries[index], phase: "filed" };
+      return { ...current, entries };
+    });
+  }, []);
+  useEffect(() => {
+    if (filingKey === undefined) return;
+    const timer = setTimeout(() => finishFiling(filingKey), filingTimeoutMs);
+    return () => clearTimeout(timer);
+  }, [filingKey, finishFiling]);
+
   const awaitingPortrait = new Set(papers.map(({ person }) => draftPersonKey(person)));
   const savedPortraits = items.filter((item) => !awaitingPortrait.has(savedPersonKey(item)));
-  const draftPortraits = pocket.entries.filter(({ phase }) => phase === "filed").map(({ person }) => person);
+  const savedKeys = new Set(savedPortraits.map(savedPersonKey));
+  const draftPortraits = pocket.entries.filter(({ person, phase }) => phase === "filed" && !savedKeys.has(draftPersonKey(person)))
+    .map(({ person }) => person);
   const portraitCount = savedPortraits.length + draftPortraits.length;
   const portraitCounts = useRef({ saved: savedPortraits.length, draft: draftPortraits.length });
   const savedArrived = Math.max(0, savedPortraits.length - portraitCounts.current.saved);
@@ -83,7 +103,8 @@ export function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot,
   }));
   return <button className="postcard group-postcard" type="button" id={idPrefix + "category-" + group.id} {...notebookCard}
     data-paper={position % 3} data-tilt={position % 4 === 3 ? "left" : undefined}
-    data-drawing={drafting || undefined} data-draft-entry={!onOpen || undefined} disabled={!onOpen}
+    data-drawing={drafting || undefined} data-draft-entry={!onOpen || undefined} disabled={!onOpen || navigationDisabled}
+    data-tutorial-highlight={highlighted ? "target" : undefined}
     aria-label={onOpen ? group.title + "，" + items.length + " 位" : group.title + "，草稿"}
     aria-describedby={previews.length ? previewId : undefined} onClick={onOpen}>
     {paper && <span className="group-draft-pocket" aria-hidden="true">
@@ -92,13 +113,9 @@ export function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot,
         data-slot={paper.person.index % 2} data-enter={paper.enter || undefined}>
         <span className="group-draft-paper-body" data-filing={paper.phase === "filing" || undefined}
           onAnimationEnd={(event) => {
-            if (event.animationName !== "group-paper-file") return;
-            const key = draftPersonKey(paper.person);
-            setPocket((current) => {
-              const saved = current.items.some((item) => savedPersonKey(item) === key);
-              return { ...current, entries: current.entries.flatMap((entry) => draftPersonKey(entry.person) !== key ? [entry]
-                : saved ? [] : [{ ...entry, phase: "filed" }]) };
-            });
+            if (filingKey !== undefined && event.target === event.currentTarget && event.animationName === "group-paper-file") {
+              finishFiling(filingKey);
+            }
           }}>
           <PortraitImage sourceRef={paper.person.sourceRef} gender={paper.person.gender} className="group-draft-portrait" />
           <span className="group-draft-copy"><strong>{paper.person.nickname}</strong>
@@ -133,15 +150,17 @@ export function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot,
   </button>;
 }
 
-export function PersonCard({ item, onOpen, idPrefix = "", notebookCard }: {
+export function PersonCard({ item, onOpen, idPrefix = "", notebookCard, navigationDisabled, highlighted }: {
   item: Experience | DraftPerson; onOpen?: () => void; idPrefix?: string;
   notebookCard?: NotebookCardAttributes;
+  navigationDisabled?: boolean; highlighted?: boolean;
 }) {
   const saved = "source" in item ? item : undefined;
   const name = saved ? experienceName(saved) : item.nickname;
   const sourceRef = "source" in item ? item.source.ref : item.sourceRef;
   return <button className="postcard person-postcard" type="button" id={saved ? idPrefix + "person-" + saved.id : undefined} {...notebookCard}
-    data-drawing={!saved || undefined} data-draft-entry={!saved || undefined} disabled={!saved}
+    data-drawing={!saved || undefined} data-draft-entry={!saved || undefined} disabled={!saved || navigationDisabled}
+    data-tutorial-highlight={highlighted ? "target" : undefined}
     aria-label={(saved ? "阅读" + name + "的经历" : name + "，草稿") + (item.personLabel ? "，" + item.personLabel : "")} onClick={onOpen}>
     <span className="person-postcard-content">
       <span className="person-postcard-front">
@@ -162,8 +181,11 @@ export function PersonCard({ item, onOpen, idPrefix = "", notebookCard }: {
   </button>;
 }
 
-export function BackButton({ onBack, children }: { onBack: () => void; children: ReactNode }) {
-  return <button className="text-button" type="button" onClick={onBack}>
+export function BackButton({ onBack, children, disabled, highlighted }: {
+  onBack: () => void; children: ReactNode; disabled?: boolean; highlighted?: boolean;
+}) {
+  return <button className="text-button" type="button" onClick={onBack} disabled={disabled}
+    data-tutorial-highlight={highlighted ? "target" : undefined}>
     <span className="back-arrow"><Icon name="arrow" size={16} /></span>{children}
   </button>;
 }

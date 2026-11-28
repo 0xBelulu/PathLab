@@ -1,114 +1,55 @@
 "use client";
 
-import type { ModelOptions } from "@/lib/model-options";
-import type { Tutorial } from "@/lib/client/tutorial";
-import { Icon } from "@/components/ui/icons";
 import { TutorialNote } from "@/components/ui/tutorial-note";
+import type { TutorialCardStep, TutorialThoughtStep } from "@/lib/client/tutorial-lesson";
 
-type SendTutorial = Extract<Tutorial, { step: "send" }>;
-type CanvasTutorial = Extract<Tutorial, { step: "canvas" }>;
+export type TutorialCue =
+  | { kind: "examples" | "model" | "reasoning-trigger" | "reasoning-slider" | "loading" | "first-send" | "watch-first" | "watch-second" |
+      "collapse-sidebar" | "expand-sidebar" | "conversation" | "return" | "summary" }
+  | TutorialThoughtStep
+  | { kind: "card"; step: TutorialCardStep };
 
-/** 开始页的引导便签：邀请开始，或逐步提示发出第一个问题。 */
-export function StartTutorialNote({
-  invite, tutorialSend, opening, draft, reasoningOptions, recommendedReasoning,
-  onBegin, onDismiss, onClose,
-}: {
-  invite: boolean;
-  tutorialSend?: SendTutorial;
-  opening: boolean;
-  draft: string;
-  reasoningOptions?: ModelOptions;
-  recommendedReasoning?: ModelOptions["reasoningLevels"][number];
-  onBegin: (retryDraft?: string) => void;
-  onDismiss: () => void;
-  onClose: () => void;
-}) {
-  if (invite) {
-    return <TutorialNote placement="start" badge="导览" title="花 1 分钟，带你走一遍？" collapsible={false}
-      onClose={onDismiss}
-      actions={<>
-        <button type="button" className="tutorial-action" onClick={() => onBegin()}>
-          带我走一遍<Icon name="arrow" size={15} className="arrow-nudge" />
-        </button>
-        <button type="button" className="tutorial-action quiet" onClick={onDismiss}>不用了</button>
-      </>}>
-      <p>写下一个问题，看看别人的真实经历，再把这次探索留在地图上。</p>
-    </TutorialNote>;
+const cardCopy = {
+  group: ["打开一张类别卡片", "看看这组当事人。"],
+  person: ["打开一张人物卡片", "打开完整经历。"],
+  "back-to-people": ["读一段完整经历", "读完后点上方高亮的「返回人物卡片」。"],
+  "back-to-groups": ["返回总画布", "点上方高亮的「返回类别卡片」。"],
+} as const;
+
+function tutorialCopy(cue: TutorialCue): readonly [string, string] {
+  switch (cue.kind) {
+    case "examples": return ["选一个示例", "点击输入框旁的任意一个示例，问题会自动填好。观摩用量为零。"];
+    case "model": return ["认识模型标志", "输入框旁高亮的是 DeepSeek。本次探索会播放用 DeepSeek 录制的示例。"];
+    case "reasoning-trigger": return ["打开思考强度", "点输入框旁高亮的「思考强度」。"];
+    case "reasoning-slider": return ["把思考强度调到高", "点滑条上标着「高」的刻度，也可以拖动滑块或用方向键选择。「高」兼顾速度和推理质量。"];
+    case "loading": return ["正在准备示例", "剧本准备好后，发送箭头会亮起。"];
+    case "first-send": return ["发送问题", "点输入框右下方高亮的发送箭头，开始第一轮探索。"];
+    case "watch-first": return ["观察第一轮探索", "看看侧栏里的思考过程。画布会出现一张可以选方向的念头卡。"];
+    case "watch-second": return ["观察第二轮探索", "看看侧栏如何查找和筛选经历。对应的类别卡会陆续出现在画布上。"];
+    case "return": return ["回到引导位置", "点工作台顶栏高亮的「继续引导」，回到刚才的位置。"];
+    case "collapse-sidebar": return ["先露出画布", "点侧栏顶部高亮的收起按钮。"];
+    case "expand-sidebar": return ["打开侧栏", "想法已暂存。点高亮的「展开侧栏」。"];
+    case "conversation": return ["切回探索对话", "点侧栏高亮的「探索对话」，查看待发送的想法。"];
+    case "branch": return ["在念头卡选方向", `点高亮的「${cue.branch.label}」。`];
+    case "stage": return ["暂存想法", "点高亮的「暂存想法」，把选好的方向放到侧栏。"];
+    case "send-second": return ["发送暂存的想法", "点侧栏输入框里高亮的发送箭头，开始第二轮探索。"];
+    case "card": {
+      const [title, copy] = cardCopy[cue.step.action];
+      return [title, cue.step.name ? `点高亮的「${cue.step.name}」。${copy}` : copy];
+    }
+    case "summary": return ["前两章已完成", "你可以继续在演示里查看画布、地图和手记。结束时点顶栏的「退出演示」。"];
   }
-  if (!tutorialSend || opening) return null;
-  return <TutorialNote placement="start" step={1} title="发出第一个问题" onClose={onClose}>
-    <p>{!draft.trim()
-      ? "在信纸上写下你想弄明白的事，点击右下角红色按钮发出。"
-      : reasoningOptions && reasoningOptions.reasoningLevels.length > 1
-        ? recommendedReasoning
-          ? "我先替你填了一个例题，可以直接修改。右侧「思考强度」可按需调高（推荐「高」），准备好就点发送。"
-          : "我先替你填了一个例题，可以直接修改。也可以按需调整「思考强度」，准备好就点发送。"
-        : "我先替你填了一个例题，可以直接修改。准备好后，点击右下角发送按钮。"}</p>
-  </TutorialNote>;
 }
 
-/** 画布页的三步引导：等待铺开、失败重试、读卡片与去地图。 */
-export function CanvasTutorialNote({
-  tutorial, pending, hasCards, activity, failed, page, mapId, canvasView, hasGroups, retryDraft,
-  onClose, onBegin, onShowMap, onPage,
-}: {
-  tutorial?: CanvasTutorial;
-  pending: boolean;
-  hasCards: boolean;
-  activity?: string;
-  failed: boolean;
-  page: "read" | "map";
-  mapId?: string;
-  canvasView: "overview" | "group" | "detail";
-  hasGroups: boolean;
-  retryDraft?: string;
-  onClose: () => void;
-  onBegin: (retryDraft?: string) => void;
-  onShowMap: () => void;
-  onPage: (tutorial: CanvasTutorial, page: "read" | "map") => void;
+export function TutorialInstruction({ chapter, cue, error, onAcknowledge }: {
+  chapter: 1 | 2; cue: TutorialCue; error?: string; onAcknowledge: () => void;
 }) {
-  if (!tutorial) return null;
-  if (pending) {
-    return <TutorialNote placement="canvas" step={2}
-      title={hasCards ? "画布正在陆续铺开" : activity || "Agent 正在探索"}
-      onClose={onClose}>
-      <p>{hasCards
-        ? "部分内容已经放上来了，可以先浏览一下；在「探索对话」里也能看到 Agent 的实时思路。"
-        : "稍等片刻，结果会陆续铺在画布上；打开「探索对话」可以看到 Agent 是怎么搜索和思考的。"}</p>
-    </TutorialNote>;
-  }
-  if (failed) {
-    return <TutorialNote placement="canvas" step={2} title="这次没能顺利铺开结果" onClose={onClose}
-      actions={<button type="button" className="tutorial-action" onClick={() => onBegin(retryDraft)}>回到开始再试</button>}>
-      <p>可以在「探索对话」里看看原因或继续追问，也可以回到开始换个问法再试。</p>
-    </TutorialNote>;
-  }
-  if (page === "map") {
-    return <TutorialNote placement="canvas" step={2} page={{ current: 2, total: 2 }} pageKey="map"
-      title="接下来，去地图看看" onClose={onClose}
-      actions={<>
-        <button type="button" className="tutorial-action" onClick={onShowMap}>
-          去地图看看<Icon name="arrow" size={15} className="arrow-nudge" />
-        </button>
-        <button type="button" className="tutorial-action quiet" onClick={() => onPage(tutorial, "read")}>返回</button>
-      </>}>
-      <p>写好卡片的探索会留在「地图」上，方便以后找回。点「去地图看看」，看看刚才的问题落在了哪里。</p>
-    </TutorialNote>;
-  }
-  return <TutorialNote placement="canvas" step={2} page={mapId ? { current: 1, total: 2 } : undefined} pageKey="read"
-    title={!hasCards ? "这一轮已经回复完毕" : canvasView === "detail" ? "慢慢读一读这段经历" : canvasView === "group" ? "挑一位当事人进去看看" : "画布已经铺好了"}
-    onClose={onClose}
-    actions={mapId
-      ? <button type="button" className="tutorial-action" onClick={() => onPage(tutorial, "map")}>好的</button>
-      : <button type="button" className="tutorial-action" onClick={() => onBegin()}>回到开始</button>}>
-    <p>{!hasCards
-      ? "可以在「探索对话」里读一读回复，或者继续补充条件追问。"
-      : canvasView === "detail"
-        ? "每篇背后都是真实的知乎分享，底部还能点开原链接。读完后随时可以返回画布。"
-        : canvasView === "group"
-          ? "悬停或长按明信片能先看摘要，点进去是完整故事。"
-          : hasGroups
-            ? "先随便读一读：经历卡可以点进去看别人的故事，念头、问题和小实验能在卡片上直接互动，也能在「探索对话」继续追问。"
-            : "先读一读画布上的卡片——可以直接在卡片上选方向或做实验，也能在「探索对话」里继续追问。"}</p>
+  const [title, copy] = tutorialCopy(cue);
+  const acknowledge = cue.kind === "model" || cue.kind === "summary";
+  return <TutorialNote title={title} chapter={chapter === 1 ? "第一章 · 发送" : "第二章 · 探索"}
+    pageKey={cue.kind === "branch" ? cue.branch.id : cue.kind === "card" ? cue.step.action : cue.kind}
+    actions={acknowledge && <button type="button" className="tutorial-action" onClick={onAcknowledge}>我知道了</button>}>
+    <p>{copy}</p>
+    {error && <p className="call-error" role="alert">{error}</p>}
   </TutorialNote>;
 }

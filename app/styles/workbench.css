@@ -1180,10 +1180,6 @@ details[open] > summary > .expand-icon,
   touch-action: none;
   user-select: none;
 }
-.reasoning-slider[data-recommended] {
-  --reasoning-rail-top: 18px;
-  height: 58px;
-}
 .reasoning-slider:focus-visible { outline: none; }
 .reasoning-track {
   position: absolute;
@@ -1251,26 +1247,6 @@ details[open] > summary > .expand-icon,
   transition: background-color var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-spring);
 }
 .reasoning-tick[data-passed="true"] { background: rgb(255 253 248 / .55); transform: scale(1.1); }
-.reasoning-recommendation {
-  position: absolute;
-  top: 38px;
-  translate: -50%;
-  color: #374936;
-  font-size: .72rem;
-  font-weight: 650;
-  line-height: 1.4;
-  white-space: nowrap;
-  pointer-events: none;
-}
-.reasoning-recommendation::before {
-  content: "";
-  position: absolute;
-  inset: -5px auto auto 50%;
-  width: 1px;
-  height: 4px;
-  background: var(--sage);
-}
-
 .send-button {
   width: 38px;
   height: 38px;

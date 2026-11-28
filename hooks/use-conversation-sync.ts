@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type MutableRefObject, type RefObject, type SetStateAction } from "react";
 import type { ConversationDetail, ConversationPreview, ConversationStatus } from "@/lib/probe-events";
 import type { Action } from "@/lib/client/chat-state";
 import type { LocalRun, RetryProbeSubmission } from "@/hooks/use-probe-runner";
@@ -25,7 +25,7 @@ const runningPollDelaysMs = [1_500, 2_500, 4_000];
  * 打开 / 恢复后的界面状态由调用方通过 restore 等回调承接。
  */
 export function useConversationSync({
-  accountId, connected, quotaNotice,
+  accountId, connected, quotaNotice, suspended,
   localRun, sending, viewId, viewRevision, detailRequest, nextTurn, pendingAtlasDetail,
   recoveryPlan, deletedConversations, pendingCanvasSend,
   liveConversationId, remoteRunning,
@@ -36,6 +36,7 @@ export function useConversationSync({
 }: {
   accountId: string;
   connected: boolean;
+  suspended?: RefObject<boolean>;
   quotaNotice: string;
   localRun: MutableRefObject<LocalRun | null>;
   sending: MutableRefObject<boolean>;
@@ -74,6 +75,8 @@ export function useConversationSync({
   resumeStream: (turnCount: number, conversationId: string, runId: string, remainingAttempts: number) => void;
   cancelCurrentRequests: () => void;
 }) {
+  const paused = Boolean(suspended?.current);
+  const wasPaused = useRef(false);
   const lastFocusSyncAt = useRef(0);
   const [progressCheck, setProgressCheck] = useState(0);
 
@@ -96,7 +99,7 @@ export function useConversationSync({
   }
 
   async function reconcile(id: string, silent = false, signal?: AbortSignal): Promise<ReconcileResult> {
-    if (!connected || isDebugConversation(id)) return { outcome: "stale" };
+    if (!connected || suspended?.current || isDebugConversation(id)) return { outcome: "stale" };
     const attempt = detailRequest.current;
     try {
       const conversation = await downloadConversation(id, signal);
@@ -159,7 +162,7 @@ export function useConversationSync({
   }
 
   async function openConversation(id: string, entry: ConversationEntry, onOpened?: () => void) {
-    if (isDebugConversation(id) || deletedConversations.current.has(id)) return;
+    if (suspended?.current || isDebugConversation(id) || deletedConversations.current.has(id)) return;
     const fromAtlas = entry === "atlas";
     if (fromAtlas && liveConversationId === id) {
       exitReplay();
@@ -193,7 +196,7 @@ export function useConversationSync({
 
     try {
       const local = await localConversation(accountId, id).catch(() => undefined);
-      if (attempt !== detailRequest.current || deletedConversations.current.has(id)) return;
+      if (suspended?.current || attempt !== detailRequest.current || deletedConversations.current.has(id)) return;
       if (local) {
         hasLocal = true;
         setLoadError("");
@@ -204,7 +207,7 @@ export function useConversationSync({
         return;
       }
       const conversation = await downloadConversation(id);
-      if (attempt !== detailRequest.current) return;
+      if (suspended?.current || attempt !== detailRequest.current) return;
       setLoadError("");
       if (hasLocal) applyDetail(conversation);
       else present(conversation);
@@ -228,7 +231,13 @@ export function useConversationSync({
   }
 
   useEffect(() => {
-    const id = new URL(window.location.href).searchParams.get("conversation");
+    if (paused) {
+      wasPaused.current = true;
+      return;
+    }
+    const linked = new URL(window.location.href).searchParams.get("conversation");
+    const id = linked ?? (wasPaused.current && liveConversationId === viewId.current ? liveConversationId : undefined);
+    wasPaused.current = false;
     if (id && connected && !sending.current && recoveryPlan.current?.conversationId === id && viewId.current === id) {
       setOpening(false);
       retryProgress(id);
@@ -239,10 +248,14 @@ export function useConversationSync({
       if (id && connected && !sending.current) void reconcile(id);
     }
     void refreshHistory();
-    return () => { ++detailRequest.current; invalidateHistory(); };
+    return () => {
+      if (suspended?.current) return;
+      ++detailRequest.current;
+      invalidateHistory();
+    };
     // 与原工作台一致：连接状态变化时重新核对地址栏中的会话。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connected]);
+  }, [connected, paused]);
 
   useEffect(() => {
     if (connected) return;
@@ -256,7 +269,7 @@ export function useConversationSync({
     if (id) {
       viewId.current = id;
       dispatch({ type: "recover", conversationId: id });
-      replaceActiveConversation(id);
+      if (!suspended?.current) replaceActiveConversation(id);
     }
     if (id || (plan && viewId.current === plan.conversationId)) {
       setLoadError("当前离线，联网后会自动检查本轮进度。仍可新建或删除对话。");
@@ -265,16 +278,17 @@ export function useConversationSync({
   }, [connected]);
 
   useEffect(() => {
-    if (!connected || !remoteRunning || !liveConversationId) return;
+    if (paused || !connected || !remoteRunning || !liveConversationId) return;
     const id = liveConversationId;
     const controller = new AbortController();
     const signal = controller.signal;
     let timer: ReturnType<typeof setTimeout>;
     let failures = 0;
     let polls = 0;
-    const isCurrent = () => !signal.aborted && viewId.current === id && !sending.current;
+    const isCurrent = () => !signal.aborted && !suspended?.current && viewId.current === id && !sending.current;
 
     async function update() {
+      if (signal.aborted || suspended?.current) return;
       try {
         const { conversation: status } = await accountApi<{ conversation: ConversationStatus }>(
           conversationPath(id) + "&status=1", undefined, "GET", { signal, timeoutMs: 5_000 });
@@ -344,10 +358,11 @@ export function useConversationSync({
     timer = setTimeout(update, 0);
     return () => { controller.abort(); clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connected, remoteRunning, liveConversationId, progressCheck, quotaNotice]);
+  }, [connected, paused, remoteRunning, liveConversationId, progressCheck, quotaNotice]);
 
   useEffect(() => {
     function refreshOnFocus() {
+      if (suspended?.current) return;
       const now = Date.now();
       if (now - lastFocusSyncAt.current < 15_000) return;
       lastFocusSyncAt.current = now;
@@ -358,10 +373,10 @@ export function useConversationSync({
         else void reconcile(id);
       }
     }
-    if (connected) window.addEventListener("focus", refreshOnFocus);
+    if (connected && !paused) window.addEventListener("focus", refreshOnFocus);
     return () => window.removeEventListener("focus", refreshOnFocus);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connected, remoteRunning]);
+  }, [connected, paused, remoteRunning]);
 
   return { downloadConversation, downloadPreview, reconcile, applyDetail, openConversation, retryProgress };
 }

@@ -5,11 +5,12 @@ import type { SidebarView } from "@/hooks/use-replay";
 import { useSlidingIndicator } from "@/hooks/use-sliding-indicator";
 
 /** 侧栏顶部的视图切换：白色滑块跟随选中项滑动。 */
-export function SidebarViewTabs({ view, conversationRef, agentRef, onSelect }: {
+export function SidebarViewTabs({ view, conversationRef, agentRef, onSelect, highlightConversation }: {
   view: SidebarView;
   conversationRef: RefObject<HTMLButtonElement | null>;
   agentRef: RefObject<HTMLButtonElement | null>;
   onSelect: (view: SidebarView) => void;
+  highlightConversation?: boolean;
 }) {
   const tabsRef = useRef<HTMLDivElement>(null);
   const indicatorRef = useRef<HTMLSpanElement>(null);
@@ -29,6 +30,7 @@ export function SidebarViewTabs({ view, conversationRef, agentRef, onSelect }: {
     <span className="sliding-tab-indicator sidebar-tab-indicator" aria-hidden="true" ref={indicatorRef} />
     <button type="button" role="tab" ref={conversationRef} id="sidebar-tab-conversation"
       className="sidebar-view-tab" aria-selected={!agentActive} aria-controls="research-conversation"
+      data-tutorial-highlight={highlightConversation ? "target" : undefined}
       tabIndex={!agentActive ? 0 : -1}
       onClick={() => onSelect("conversation")}>
       探索对话

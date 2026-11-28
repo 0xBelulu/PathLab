@@ -1,0 +1,126 @@
+import type { CanvasAction, ThoughtBranch } from "@/lib/canvas-interactions";
+import { experiencePage, type ExperiencePage, type ExperienceView } from "@/lib/client/experience-view";
+import type { TutorialTrackId, TutorialTrackScript } from "@/lib/client/tutorial";
+import { experienceName } from "@/lib/experiences";
+import type { ModelOptions } from "@/lib/model-options";
+
+export const tutorialReasoningTarget = "high";
+
+export const tutorialModel: ModelOptions = {
+  id: "deepseek",
+  name: "DeepSeek",
+  defaultReasoningLevel: "off",
+  reasoningLevels: [
+    { id: "off", label: "无" }, { id: "low", label: "低" }, { id: "high", label: "高" }, { id: "max", label: "最高" },
+  ],
+};
+
+export type TutorialLesson =
+  | { step: "examples" }
+  | { step: "model"; id: TutorialTrackId }
+  | { step: "reasoning" | "first-send"; id: TutorialTrackId; level: string }
+  | { step: "explore"; id: TutorialTrackId; choices: string[]; cardIndex: number; summaryRead: boolean };
+
+export const emptyTutorialLesson: TutorialLesson = { step: "examples" };
+
+type LessonAction =
+  | { type: "example" | "launch" | "revisit"; id: TutorialTrackId }
+  | { type: "ack-model" | "reset" }
+  | { type: "reasoning"; level: string }
+  | { type: "branch"; id: string; branches: readonly ThoughtBranch[] }
+  | { type: "navigate"; from: ExperienceView; to: ExperienceView; cards: readonly TutorialCardStep[] }
+  | { type: "ack-summary"; cardCount: number };
+
+export function reduceTutorialLesson(state: TutorialLesson, action: LessonAction): TutorialLesson {
+  switch (action.type) {
+    case "example":
+      return state.step !== "explore" || state.summaryRead ? { step: "model", id: action.id } : state;
+    case "ack-model":
+      return state.step === "model" ? { step: "reasoning", id: state.id, level: "off" } : state;
+    case "reasoning":
+      if ((state.step !== "reasoning" && state.step !== "first-send") ||
+        !tutorialModel.reasoningLevels.some(({ id }) => id === action.level)) return state;
+      return { ...state, step: action.level === tutorialReasoningTarget ? "first-send" : "reasoning", level: action.level };
+    case "launch":
+      if (state.step !== "first-send" || action.id !== state.id) return state;
+      return { step: "explore", id: action.id, choices: [], cardIndex: 0, summaryRead: false };
+    case "revisit":
+      return { step: "explore", id: action.id, choices: [], cardIndex: 0, summaryRead: false };
+    case "branch":
+      if (state.step !== "explore" || action.branches[state.choices.length]?.id !== action.id) return state;
+      return { ...state, choices: [...state.choices, action.id] };
+    case "navigate": {
+      if (state.step !== "explore") return state;
+      const card = action.cards[state.cardIndex];
+      if (!card || experiencePage(action.from) !== experiencePage(card.from) || experiencePage(action.to) !== card.to) return state;
+      return { ...state, cardIndex: state.cardIndex + 1 };
+    }
+    case "ack-summary":
+      return state.step === "explore" && state.cardIndex === action.cardCount ? { ...state, summaryRead: true } : state;
+    case "reset":
+      return emptyTutorialLesson;
+  }
+}
+
+type ThoughtAction = Extract<CanvasAction, { type: "respond_thought" }>;
+
+export type TutorialCardStep = {
+  action: "group" | "person" | "back-to-people" | "back-to-groups";
+  from: ExperienceView;
+  to: ExperiencePage;
+  name?: string;
+};
+
+export function tutorialLessonTargets(script: TutorialTrackScript) {
+  const [action] = script.recommendedSubmission.actions;
+  if (script.recommendedSubmission.actions.length !== 1 || action?.type !== "respond_thought") {
+    throw new Error("示例缺少引导选项。");
+  }
+  const thought = script.turn0Experiences.thoughts?.find(({ id, version }) => id === action.id && version === action.version);
+  const visible = [...(thought?.branches ?? [])];
+  const branches = action.choices.map((id) => {
+    const branch = visible.find((entry) => entry.id === id);
+    if (!branch) throw new Error("示例的引导选项不可用。");
+    if (branch.children) visible.push(...branch.children);
+    return branch;
+  });
+  if (!branches.length || action.note) throw new Error("示例缺少可选的方向。");
+
+  const { groups, items, order } = script.turn1Experiences;
+  const orderedIds = (order ?? []).flatMap((ref) => typeof ref === "string" && ref.startsWith("path:") ? [ref.slice(5)] : []);
+  const peopleByGroup = new Map<string, (typeof items)[number]>();
+  for (const item of items) {
+    if (!peopleByGroup.has(item.groupId)) peopleByGroup.set(item.groupId, item);
+  }
+  const groupId = [...orderedIds, ...groups.map(({ id }) => id)].find((id) => peopleByGroup.has(id) && groups.some((group) => group.id === id));
+  const group = groups.find(({ id }) => id === groupId);
+  const person = group && peopleByGroup.get(group.id);
+  if (!group || !person) throw new Error("示例缺少可阅读的人物卡片。");
+  const groupView = { groupId: group.id };
+  const personView = { ...groupView, personId: person.id };
+  const categoryPage = experiencePage(groupView), personPage = experiencePage(personView);
+  const cards: TutorialCardStep[] = [
+    { action: "group", from: {}, to: categoryPage, name: group.title },
+    { action: "person", from: groupView, to: personPage, name: experienceName(person) },
+    { action: "back-to-people", from: personView, to: categoryPage },
+    { action: "back-to-groups", from: groupView, to: "overview" },
+  ];
+  return { thought: action, branches, cards };
+}
+
+export type TutorialLessonTargets = ReturnType<typeof tutorialLessonTargets>;
+export type TutorialThoughtStep =
+  | { kind: "branch"; branch: ThoughtBranch }
+  | { kind: "stage" | "send-second" };
+
+export function matchesTutorialThought(expected: ThoughtAction, action: CanvasAction | undefined) {
+  return action?.type === "respond_thought" && action.id === expected.id && action.version === expected.version &&
+    !action.note?.trim() && action.choices.length === expected.choices.length &&
+    expected.choices.every((choice) => action.choices.includes(choice));
+}
+
+export function tutorialThoughtStep(targets: TutorialLessonTargets, choices: readonly string[], staged: readonly CanvasAction[]): TutorialThoughtStep {
+  const branch = targets.branches[choices.length];
+  if (branch) return { kind: "branch", branch };
+  return { kind: staged.length === 1 && matchesTutorialThought(targets.thought, staged[0]) ? "send-second" : "stage" };
+}

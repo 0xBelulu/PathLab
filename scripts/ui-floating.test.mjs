@@ -4,10 +4,15 @@ import { test } from "node:test";
 import { createAgentTestEnv } from "./helpers/agent-test-env.mjs";
 
 const {
-  CanvasTutorialNote, StartTutorialNote, TutorialNote,
+  TutorialInstruction, TutorialNote, ExperienceGallery,
   arrowDelta, clampAxis, dragMoved, snapAxis,
-  React, renderToStaticMarkup,
+  React, renderToStaticMarkup, require,
 } = createAgentTestEnv(import.meta.url);
+const { ComposerSendButton } = require("../components/workbench/composer-panel.tsx");
+const { TutorialComposer } = require("../components/workbench/tutorial-composer.tsx");
+const { CanvasThoughtCard } = require("../components/canvas/canvas-thought.tsx");
+const { tutorialLessonTargets } = require("../lib/client/tutorial-lesson.ts");
+const sampled = require("../lib/client/tutorial-scripts/passion.json");
 
 test("snapAxis flips to the opposite edge within the follow zone", () => {
   assert.deepEqual(snapAxis(40, 100, 600), { anchor: "start", value: 40 });
@@ -43,65 +48,89 @@ test("dragMoved starts at the 5px threshold", () => {
 
 test("TutorialNote renders a draggable expanded card without an initial offset", () => {
   const note = renderToStaticMarkup(React.createElement(TutorialNote, {
-    placement: "canvas", title: "画布已经铺好了",
+    title: "画布已经铺好了",
   }));
   assert.ok(note.includes('class="tutorial-card"'));
-  assert.ok(note.includes('data-placement="canvas"'));
   assert.ok(!note.includes("data-settled"));
   assert.ok(!note.includes("style="));
   assert.ok(note.includes('aria-label="移动新手引导卡片"'));
   assert.ok(note.includes("画布已经铺好了"));
 });
 
-test("TutorialNote hides collapse and renders done badge and pager dots", () => {
-  const note = renderToStaticMarkup(React.createElement(TutorialNote, {
-    placement: "start", title: "发出第一个问题", collapsible: false, tone: "done",
-    page: { current: 2, total: 2 },
+function renderGuide(cue, chapter = 2) {
+  return renderToStaticMarkup(React.createElement(TutorialInstruction, {
+    chapter, cue, onAcknowledge() {},
   }));
-  assert.ok(!note.includes("收起新手引导"));
-  assert.ok(note.includes("已完成"));
-  assert.ok(note.includes("第 2 页，共 2 页"));
-  assert.equal((note.match(/tutorial-pager-dot/g) ?? []).length, 2);
+}
+
+test("tutorial instructions only provide reading acknowledgements", () => {
+  const model = renderGuide({ kind: "model" }, 1);
+  assert.match(model, /第一章 · 发送/);
+  assert.match(model, /DeepSeek/);
+  assert.deepEqual([...model.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((entry) => entry[1]), ["我知道了"]);
+  const choosing = renderGuide({ kind: "branch", branch: { id: "where", label: "热爱该放在哪个位置" } });
+  assert.match(choosing, /第二章 · 探索/);
+  assert.match(choosing, /点高亮的「热爱该放在哪个位置」/);
+  for (const kind of ["examples", "reasoning-slider", "first-send", "watch-first", "watch-second", "stage", "send-second", "return"]) {
+    assert.doesNotMatch(renderGuide({ kind }), /<button|data-tutorial-highlight/);
+  }
+  const finish = renderGuide({ kind: "summary" });
+  assert.match(finish, /前两章已完成/);
+  assert.deepEqual([...finish.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((entry) => entry[1]), ["我知道了"]);
+  const send = renderToStaticMarkup(React.createElement(ComposerSendButton, { disabled: false, highlightSend: true, title: "发送消息" }));
+  assert.match(send, /aria-label="发送消息" data-tutorial-highlight="accent"/);
 });
 
-test("StartTutorialNote covers the invite and first-step states", () => {
-  const invite = renderToStaticMarkup(React.createElement(StartTutorialNote, {
-    invite: true, opening: false, draft: "", onBegin() {}, onDismiss() {}, onClose() {},
+test("the home composer has real example and reasoning controls alongside the fixed model", () => {
+  const render = (cue, home = {}) => renderToStaticMarkup(React.createElement(TutorialComposer, {
+    cue, canSend: false, staged: [], unavailableItems: new Set(), busy: false,
+    onSubmit() {}, onRemove() {},
+    home: { level: "off", canChoose: cue === "examples", reasoningEnabled: cue.startsWith("reasoning"),
+      reasoningOpen: cue === "reasoning-slider", onChoose() {}, onReasoningOpen() {}, onLevel() {}, ...home },
   }));
-  assert.ok(invite.includes("花 1 分钟，带你走一遍？"));
-  assert.ok(invite.includes("带我走一遍"));
-  assert.ok(invite.includes("不用了"));
-
-  const send = renderToStaticMarkup(React.createElement(StartTutorialNote, {
-    invite: false, tutorialSend: { step: "send" }, opening: false, draft: "  ",
-    onBegin() {}, onDismiss() {}, onClose() {},
-  }));
-  assert.ok(send.includes("发出第一个问题"));
-  assert.ok(send.includes("在信纸上写下你想弄明白的事"));
+  assert.match(render("examples"), /aria-label="选择演示问题" data-tutorial-highlight="target".*高数到底要怎么学？.*人一定要找到自己热爱的事吗？/);
+  const model = render("model", { id: "tutorial-passion" });
+  assert.match(model, /<textarea[^>]*>人一定要找到自己热爱的事吗？<\/textarea>/);
+  assert.match(model, /<span class="tutorial-model" data-tutorial-highlight="target">DeepSeek<\/span>/);
+  assert.match(render("reasoning-trigger"), /class="reasoning-trigger"[^>]*data-tutorial-highlight="target"[^>]*><span>思考强度<\/span><strong>无/);
+  const slider = render("reasoning-slider");
+  assert.match(slider, /role="slider"[^>]*aria-valuetext="无"/);
+  assert.doesNotMatch(slider, /role="slider"[^>]*data-tutorial-highlight=/);
+  assert.match(slider, /class="reasoning-tick" data-tutorial-highlight="tick"[^>]*><span>高<\/span>/);
+  assert.equal((slider.match(/data-tutorial-highlight/g) ?? []).length, 1);
 });
 
-test("CanvasTutorialNote covers waiting, failure and map page states", () => {
-  const base = {
-    pending: true, hasCards: false, activity: "正在搜索相似经历", failed: false,
-    page: "read", canvasView: "overview", hasGroups: false,
-    onClose() {}, onBegin() {}, onShowMap() {}, onPage() {},
-  };
-  const pending = renderToStaticMarkup(React.createElement(CanvasTutorialNote, {
-    tutorial: { step: "canvas" }, ...base,
+test("the next-action ring attaches to the actual thought branch and stage button", () => {
+  const branches = [{ id: "life", label: "没有热爱也能过" }, { id: "where", label: "热爱该放在哪个位置" }];
+  const thought = { id: "sample", version: 1, title: "「热爱」和「必须」可以分开算", intro: "", branches };
+  const render = (guide) => renderToStaticMarkup(React.createElement(CanvasThoughtCard, {
+    thought, guide, disabled: false, submitting: false, error: "",
   }));
-  assert.ok(pending.includes("正在搜索相似经历"));
+  const choosing = render({ choices: [], onChoose() {}, allowBranch: "where", highlightBranch: "where", canStage: false });
+  assert.match(choosing, /<button[^>]*data-tutorial-highlight="target"[^>]*><span class="thought-choice-label">热爱该放在哪个位置/);
+  assert.match(choosing, /<button[^>]*disabled=""[^>]*><span class="thought-choice-label">没有热爱也能过/);
+  assert.equal((choosing.match(/data-tutorial-highlight/g) ?? []).length, 1);
 
-  const failed = renderToStaticMarkup(React.createElement(CanvasTutorialNote, {
-    tutorial: { step: "canvas" }, ...base, pending: false, failed: true,
-  }));
-  assert.ok(failed.includes("这次没能顺利铺开结果"));
-  assert.ok(failed.includes("回到开始再试"));
+  const staging = render({ choices: ["where"], onChoose() {}, canStage: true, highlightStage: true });
+  assert.match(staging, /<button[^>]*aria-pressed="true"[^>]*><span class="thought-choice-label">热爱该放在哪个位置/);
+  assert.match(staging, /<button type="submit" data-tutorial-highlight="target">暂存想法/);
+  assert.equal((staging.match(/data-tutorial-highlight/g) ?? []).length, 1);
+  assert.doesNotMatch(render(), /data-tutorial-highlight/);
+});
 
-  const map = renderToStaticMarkup(React.createElement(CanvasTutorialNote, {
-    tutorial: { step: "canvas", page: "map" }, ...base, pending: false, page: "map",
-  }));
-  assert.ok(map.includes("接下来，去地图看看"));
-  assert.ok(map.includes("去地图看看"));
+test("card navigation attaches the green ring to the visible group, person and real back buttons", () => {
+  const { cards } = tutorialLessonTargets(sampled);
+  const controls = [/group-postcard/, /person-postcard/, /返回人物卡片/, /返回类别卡片/];
+  for (const [index, step] of cards.entries()) {
+    const gallery = renderToStaticMarkup(React.createElement(ExperienceGallery, {
+      title: sampled.title, collection: sampled.turn1Experiences, finished: true,
+      navigation: { view: step.from, allowed: step.to, highlighted: step.to, onChange() {} },
+    }));
+    const highlights = gallery.match(/<button[^>]*data-tutorial-highlight="target"[^>]*>.*?<\/button>/g) ?? [];
+    assert.equal(highlights.length, 1);
+    assert.match(highlights[0], controls[index]);
+    assert.doesNotMatch(highlights[0], /disabled=""/);
+  }
 });
 
 test("tutorial responsive rules live only in tutorial.css", () => {

@@ -1,0 +1,631 @@
+import assert from "node:assert/strict";
+import Module from "node:module";
+import { test } from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { transpiledRequire } from "./helpers/transpile.mjs";
+
+const { require, restore } = transpiledRequire(import.meta.url);
+const tutorialModule = require("../lib/client/tutorial.ts");
+const { emptyTutorial, reduceTutorial, tutorialTracks } = tutorialModule;
+const { matchesTutorialThought, reduceTutorialLesson, tutorialLessonTargets, tutorialModel, tutorialThoughtStep } = require("../lib/client/tutorial-lesson.ts");
+const { paceTutorialFrames } = require("../lib/client/tutorial-timing.ts");
+const { previewCanvasAction } = require("../lib/client/canvas-submissions.ts");
+const { playDebugProbe } = require("../lib/client/debug-probe.ts");
+const localHistory = require("../lib/client/local-history.ts");
+const { emptyAtlasLayout, emptyNotebook } = localHistory;
+const clientApi = require("../lib/client/client-api.ts");
+const scripts = {
+  "tutorial-math": require("../lib/client/tutorial-scripts/math.json"),
+  "tutorial-passion": require("../lib/client/tutorial-scripts/passion.json"),
+};
+restore();
+
+function finishTurn(state, script, turn) {
+  const frames = turn === 1 ? script.turn0Frames : script.turn1Frames;
+  for (const { event } of frames) state = reduceTutorial(state, { type: "frame", id: script.id, turn, event });
+  return reduceTutorial(state, { type: "finish", id: script.id, at: turn });
+}
+
+test("the two sampled tracks stream to their saved canvas snapshots without failed calls", () => {
+  for (const { id, prompt } of tutorialTracks) {
+    const script = scripts[id];
+    assert.equal(script.id, id);
+    assert.equal(script.starterPrompt, prompt);
+    for (const [frames, duration] of [[script.turn0Frames, 2400], [script.turn1Frames, 4000]]) {
+      assert.equal(frames[0].at, 0);
+      assert.equal(frames[0].event.type, "run.start");
+      assert.equal(frames[0].event.conversationId, id);
+      assert.equal(frames.at(-1).event.type, "run.end");
+      assert.ok(frames.at(-1).at <= duration);
+      assert.ok(frames.every(({ at }, index) => Number.isFinite(at) && (index === 0 || at >= frames[index - 1].at)));
+      assert.ok(frames.every(({ event }) => !event.error && event.type !== "run.stopped" && !event.output?.error));
+    }
+    let state = reduceTutorial(emptyTutorial, { type: "start", script });
+    assert.equal(state.explorations[id].phase, "playing_turn0");
+    assert.equal(state.explorations[id].summary, undefined);
+    state = finishTurn(state, script, 1);
+    const first = state.explorations[id];
+    assert.equal(first.phase, "stage_turn1");
+    assert.equal(first.summary.atlas.turn, 1);
+    assert.deepEqual(first.chat.experiences, script.turn0Experiences);
+    assert.equal(first.chat.experiences.thoughts[0].response, undefined);
+    const [recommended] = script.recommendedSubmission.actions;
+    assert.equal(recommended.type, "respond_thought");
+    assert.ok(previewCanvasAction(first.chat.experiences, recommended));
+    assert.equal(matchesTutorialThought(recommended, { ...recommended, choices: [...recommended.choices].reverse() }), true);
+    assert.equal(matchesTutorialThought(recommended, { ...recommended, note: "我还有一个问题" }), false);
+
+    state = reduceTutorial(state, { type: "second", id, message: script.turn1Frames[0].event.message });
+    assert.equal(state.explorations[id].phase, "playing_turn1");
+    assert.equal(state.explorations[id].summary.atlas.turn, 1);
+    state = finishTurn(state, script, 2);
+    const final = state.explorations[id];
+    assert.equal(final.phase, "explore");
+    assert.equal(final.summary.atlas.turn, 2);
+    assert.deepEqual(final.chat.turns.map(({ status }) => status), ["done", "done"]);
+    assert.ok(final.chat.turns[1].revertible);
+    assert.equal(final.chat.activeRunId, undefined);
+    assert.deepEqual(final.chat.experiences, script.turn1Experiences);
+    assert.equal(final.chat.experiences.order[0], `thought:${recommended.id}`);
+    assert.deepEqual(final.chat.experiences.thoughts[0].response.choices, recommended.choices);
+    const math = id === "tutorial-math";
+    assert.equal(final.chat.experiences.groups.length, math ? 3 : 4);
+    assert.equal(final.chat.experiences.items.length, math ? 6 : 10);
+    assert.ok(final.chat.experiences.items.every(({ source, sections }) => /^https?:\/\//.test(source.url) && sections.length > 0));
+    assert.deepEqual(final.chat.experiences.experiments?.[0].inputs.map(({ kind }) => kind), math ? ["range", "range", "range"] : undefined);
+
+    state = reduceTutorial(state, { type: "revert", id, at: 3 });
+    assert.equal(state.explorations[id].summary.atlas.turn, 1);
+    assert.equal(state.explorations[id].phase, "stage_turn1");
+    assert.deepEqual(state.explorations[id].chat.turns, first.chat.turns);
+    assert.deepEqual(state.explorations[id].chat.experiences, first.chat.experiences);
+  }
+});
+
+test("tutorial history retains only local examples and reopening restores their respective turns", () => {
+  const [math, passion] = Object.values(scripts);
+  let state = finishTurn(reduceTutorial(emptyTutorial, { type: "start", script: math }), math, 1);
+  state = finishTurn(reduceTutorial(state, { type: "start", script: passion }), passion, 1);
+  assert.deepEqual(Object.values(state.explorations).map(({ summary }) => [summary.id, summary.atlas.slot]), [[math.id, 0], [passion.id, 1]]);
+  state = reduceTutorial(state, { type: "rename", id: math.id, title: "考前复习", at: 5 });
+  state = reduceTutorial(state, { type: "open", id: math.id });
+  assert.equal(state.activeId, math.id);
+  assert.equal(state.explorations[math.id].summary.title, "考前复习");
+  assert.deepEqual(state.explorations[math.id].chat.experiences, math.turn0Experiences);
+  state = reduceTutorial(state, { type: "delete", id: math.id });
+  assert.equal(state.activeId, undefined);
+  assert.deepEqual(Object.keys(state.explorations), [passion.id]);
+  assert.deepEqual(emptyTutorial.explorations, {});
+});
+
+test("the guided Thought rejects alternatives and requires the sample's branch order and exact staging", () => {
+  for (const script of Object.values(scripts)) {
+    const targets = tutorialLessonTargets(script);
+    const { branches, thought } = targets;
+    let lesson = { step: "explore", id: script.id, choices: [], cardIndex: 0, summaryRead: false };
+    for (const branch of branches) {
+      assert.deepEqual(tutorialThoughtStep(targets, lesson.choices, []), { kind: "branch", branch });
+      assert.equal(reduceTutorialLesson(lesson, { type: "branch", id: "other", branches }), lesson);
+      lesson = reduceTutorialLesson(lesson, { type: "branch", id: branch.id, branches });
+    }
+    assert.deepEqual(tutorialThoughtStep(targets, lesson.choices, []), { kind: "stage" });
+    assert.deepEqual(tutorialThoughtStep(targets, lesson.choices, [{ ...thought, version: thought.version + 1 }]), { kind: "stage" });
+    assert.deepEqual(tutorialThoughtStep(targets, lesson.choices, [thought]), { kind: "send-second" });
+  }
+});
+
+test("the local tutorial pacing preserves frames and meets both tracks' playback budget", () => {
+  for (const { turn0Frames, turn1Frames } of Object.values(scripts)) {
+    let total = 0;
+    for (const frames of [turn0Frames, turn1Frames]) {
+      const paced = paceTutorialFrames(frames);
+      total += paced.at(-1).at;
+      assert.equal(paced[0].at, 0);
+      assert.equal(paced.length, frames.length);
+      for (const [i, { at, event }] of paced.entries()) {
+        assert.equal(event, frames[i].event);
+        if (i) assert.ok(at > paced[i - 1].at);
+      }
+      const search = paced.find(({ event }) => event.type === "tool.start");
+      const result = paced.find(({ event }) => event.type === "tool.finish" && event.id === search.event.id);
+      assert.ok(result.at - search.at >= 539.99);
+    }
+    assert.ok(total >= 25_000 && total <= 40_000);
+  }
+});
+
+test("long thinking gets faster by content length and each new stretch starts slowly", () => {
+  const sample = scripts["tutorial-passion"].turn0Frames;
+  const base = sample.find(({ event }) => event.type === "model.start").event;
+  const chunk = (id) => ({ type: "model.stream", id, update: { kind: "reasoning", text: "思".repeat(110) } });
+  const events = [base, ...Array.from({ length: 25 }, () => chunk(base.id)), { ...base, id: "next" }, chunk("next")];
+  const paced = paceTutorialFrames(events.map((event, i) => ({ at: i * 20, event })));
+  const gap = (index) => paced[index].at - paced[index - 1].at;
+  assert.ok(gap(1) > gap(7) && gap(7) > gap(25));
+  assert.ok(gap(26) >= 515);
+  assert.ok(Math.abs(gap(1) - gap(27)) < 0.01);
+});
+
+test("aborting observation discards future frames", async () => {
+  const controller = new AbortController();
+  const seen = [];
+  const script = scripts["tutorial-math"];
+  const result = await playDebugProbe(script.turn0Frames, controller.signal, (event) => {
+    seen.push(event);
+    controller.abort();
+  });
+  assert.equal(result, "aborted");
+  assert.deepEqual(seen, [script.turn0Frames[0].event]);
+});
+
+// Exercise the real hooks and their effects without a browser DOM.
+function hookHarness(modulePath, { hooks = [], mocks = {} } = {}) {
+  const slots = [];
+  let cursor = 0;
+  let effects = [];
+  const same = (previous, next) => previous && next && previous.length === next.length &&
+    previous.every((value, index) => Object.is(value, next[index]));
+  const react = {
+    useState(initial) {
+      const slot = slots[cursor++] ??= { value: typeof initial === "function" ? initial() : initial };
+      return [slot.value, (next) => { slot.value = typeof next === "function" ? next(slot.value) : next; }];
+    },
+    useReducer(reducer, initial) {
+      const [value, setValue] = react.useState(initial);
+      return [value, (action) => setValue((previous) => reducer(previous, action))];
+    },
+    useRef(initial) { return slots[cursor++] ??= { current: initial }; },
+    useId() { return `test-${cursor++}`; },
+    useMemo(calculate, dependencies) {
+      const slot = slots[cursor++] ??= {};
+      if (!same(slot.dependencies, dependencies)) Object.assign(slot, { value: calculate(), dependencies });
+      return slot.value;
+    },
+    useCallback(callback, dependencies) { return react.useMemo(() => callback, dependencies); },
+    useEffect(effect, dependencies) {
+      const slot = slots[cursor++] ??= {};
+      if (same(slot.dependencies, dependencies)) return;
+      slot.dependencies = dependencies;
+      effects.push(() => {
+        slot.cleanup?.();
+        slot.cleanup = effect();
+      });
+    },
+  };
+  react.useLayoutEffect = react.useEffect;
+  const loader = transpiledRequire(import.meta.url);
+  const load = Module._load;
+  const targets = new Set([modulePath, ...hooks].map((path) => loader.require.resolve(path)));
+  let exports;
+  try {
+    Module._load = function (id, parent, ...args) {
+      if (targets.has(parent?.filename)) {
+        if (id === "react") return react;
+        if (Object.hasOwn(mocks, id)) return mocks[id];
+      }
+      return load.call(this, id, parent, ...args);
+    };
+    for (const target of targets) delete loader.require.cache[target];
+    exports = loader.require(modulePath);
+  } finally {
+    loader.restore();
+    for (const target of targets) delete loader.require.cache[target];
+  }
+  return {
+    exports,
+    render(component) {
+      cursor = 0;
+      effects = [];
+      const output = component();
+      for (const effect of effects) effect();
+      return output;
+    },
+    unmount() {
+      for (const slot of slots) slot?.cleanup?.();
+      slots.length = 0;
+    },
+  };
+}
+
+function findProps(tree, predicate) {
+  const nodes = [tree];
+  for (const node of nodes) {
+    if (Array.isArray(node)) nodes.push(...node);
+    else if (node?.props) {
+      if (predicate(node)) return node.props;
+      nodes.push(node.props.children);
+    }
+  }
+}
+
+function propsWhere(tree, predicate, description) {
+  return findProps(tree, predicate) ?? assert.fail(`Missing ${description} in workbench`);
+}
+
+function propsOf(tree, type) {
+  return propsWhere(tree, (node) => node.type === type || node.type?.name === type, type);
+}
+
+function buttonWithText(tree, text) {
+  return propsWhere(tree, (node) => node.type === "button" && node.props.children === text, text);
+}
+
+test("the tutorial slider commits clicks and drags on pointerup and supports keyboard steps", () => {
+  const harness = hookHarness("../components/agent/model-pickers.tsx");
+  let value = "off";
+  let pointer;
+  const commits = [];
+  const element = {
+    getBoundingClientRect: () => ({ left: 0, width: 208 }),
+    hasPointerCapture: (id) => pointer === id,
+    setPointerCapture: (id) => { pointer = id; },
+    releasePointerCapture: () => { pointer = undefined; },
+  };
+  function render() {
+    const tree = harness.render(() => harness.exports.ReasoningPicker({
+      options: tutorialModel, value, open: true, highlightLevel: "high", commitOnRelease: true,
+      onChange(level) { commits.push(level); value = level; },
+    }));
+    const slider = propsWhere(tree, (node) => node.props.role === "slider", "slider");
+    slider.ref.current = element;
+    return slider;
+  }
+  const pointerEvent = (type, x) => ({ type, clientX: x, clientY: 10, pointerId: 1, currentTarget: element });
+  render().onPointerDown(pointerEvent("pointerdown", 14));
+  render().onPointerMove(pointerEvent("pointermove", 134));
+  assert.equal(render()["aria-valuetext"], "高");
+  assert.deepEqual(commits, []);
+  render().onPointerCancel(pointerEvent("pointercancel", 134));
+  assert.deepEqual(commits, []);
+  assert.equal(render()["aria-valuetext"], "无");
+
+  render().onPointerDown(pointerEvent("pointerdown", 14));
+  render().onPointerMove(pointerEvent("pointermove", 134));
+  render().onPointerUp(pointerEvent("pointerup", 194));
+  assert.deepEqual(commits, ["max"]);
+  render().onPointerDown(pointerEvent("pointerdown", 194));
+  render().onPointerMove(pointerEvent("pointermove", 134));
+  render().onPointerUp(pointerEvent("pointerup", 134));
+  assert.deepEqual(commits, ["max", "high"]);
+
+  render().onPointerDown(pointerEvent("pointerdown", 74));
+  assert.deepEqual(commits, ["max", "high"]);
+  render().onPointerUp(pointerEvent("pointerup", 74));
+  assert.equal(render()["aria-valuetext"], "低");
+  render().onPointerDown(pointerEvent("pointerdown", 134));
+  render().onPointerUp(pointerEvent("pointerup", 134));
+  assert.equal(render()["aria-valuetext"], "高");
+
+  const press = (key) => render().onKeyDown({ key, preventDefault() {} });
+  press("Home");
+  press("ArrowRight");
+  press("ArrowRight");
+  assert.deepEqual(commits, ["max", "high", "low", "high", "off", "low", "high"]);
+  harness.unmount();
+});
+
+test("entering and leaving the real workbench keeps its account data separate from the tutorial", async (t) => {
+  const history = { version: 1, conversations: [{ id: "real", title: "已有探索", status: "ready", revision: 1, updatedAt: 1,
+    atlas: { slot: 0, question: "已有问题" } }] };
+  const existingNotes = { ...emptyNotebook, version: 1, entries: [{ id: "note", kind: "card", title: "已有手记", text: "原内容",
+    target: "person:existing", conversationId: "real", exploration: "已有探索", createdAt: 1 }] };
+  const accountBefore = structuredClone({ history, notebook: existingNotes });
+  const requests = [];
+  const storageCalls = [];
+  const preferenceWrites = [];
+  const storedPreferences = new Map([
+    ["ideaprobe:model", JSON.stringify("existing-model")],
+    ["ideaprobe:reasoning:existing-model", JSON.stringify("low")],
+  ]);
+  const listeners = new Map();
+  const quiet = () => {};
+  const browser = {
+    window: {
+      location: { href: "https://pathlab.test/app", search: "" },
+      history: { replaceState: () => assert.fail("tutorial must not change the conversation URL") },
+      matchMedia: (query) => ({ matches: query === "(max-width: 850px)", addEventListener: quiet, removeEventListener: quiet }),
+      requestAnimationFrame: quiet, cancelAnimationFrame: quiet,
+      setInterval: quiet, clearInterval: quiet, setTimeout: quiet, clearTimeout: quiet,
+      addEventListener(name, listener) { listeners.set(listener, name); },
+      removeEventListener(_name, listener) { listeners.delete(listener); },
+    },
+    document: { documentElement: { dataset: {} }, visibilityState: "visible", addEventListener: quiet, removeEventListener: quiet },
+    localStorage: {
+      getItem(key) { return storedPreferences.get(key) ?? null; },
+      setItem(...entry) { preferenceWrites.push(entry); storedPreferences.set(...entry); },
+    },
+  };
+  for (const [key, value] of Object.entries(browser)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous);
+      else delete globalThis[key];
+    });
+  }
+  const sharedHooks = [
+    "../components/workbench/conversation-workspace.tsx", "../components/workbench/workspace-notebook.tsx",
+    "../hooks/use-notebook.ts", "../hooks/use-canvas-staging.ts",
+  ];
+  let savedNotebook = existingNotes;
+  const mocks = {
+    "@/lib/client/local-history": { ...localHistory,
+      async localManifest() { storageCalls.push("read history"); return history; },
+      async saveManifest(_account, data) { storageCalls.push("save history"); return data; },
+      async changeLocalNotebook(_account, change) {
+        storageCalls.push("notebook");
+        savedNotebook = change(savedNotebook);
+        return savedNotebook;
+      },
+    },
+    "@/lib/client/client-api": { ...clientApi, async api(path) {
+      requests.push(path);
+      if (path === "/api/conversations") return history;
+      if (path === "/api/notebook") return existingNotes;
+      if (path === "/api/quota") return { status: "available", resetAt: Date.now() + 10000 };
+      assert.fail(`Unexpected account request: ${path}`);
+    } },
+  };
+  const live = hookHarness("../components/workbench/workbench.tsx", {
+    hooks: [...sharedHooks, "../hooks/use-conversation-sync.ts", "../hooks/use-history-sync.ts",
+      "../hooks/use-daily-quota.ts", "../hooks/use-replay.ts"], mocks,
+  });
+  const existingModel = { id: "existing-model", name: "已有模型", reasoningLevels: [{ id: "low", label: "低" }] };
+  const account = { accountId: "existing", connected: true, modelCatalog: { models: [existingModel] }, zhihuReady: true,
+    checkingConnection: false, connectionError: "", sessionExpired: false, cacheError: "", onReconnect: quiet, onLogout: quiet };
+  const renderLive = () => live.render(() => live.exports.Workbench(account));
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  renderLive();
+  await settle();
+  propsOf(renderLive(), "WorkspaceTabs").onSelect("map");
+  await settle();
+  let root = renderLive();
+  assert.deepEqual(propsOf(root, "ExplorationAtlas").items, history.conversations);
+  const requestCount = requests.length;
+  const storageCount = storageCalls.length;
+  propsOf(root, "WorkspaceTabs").onTutorial();
+  const entry = renderLive();
+  assert.equal(entry.type.name, "TutorialWorkbench");
+  for (const [listener, name] of listeners) if (name === "focus") listener();
+
+  let finishPlayback;
+  let playbacks = 0;
+  const tutorial = hookHarness("../components/workbench/tutorial-workbench.tsx", {
+    hooks: [...sharedHooks, "../hooks/use-tutorial-playback.ts"],
+    mocks: { ...mocks,
+      "@/lib/client/tutorial": { ...tutorialModule, loadTutorialTrack: async (id) => scripts[id] },
+      "@/lib/client/motion": { runFirstSendTransition: async (update) => update() },
+      "@/lib/client/debug-probe": { playDebugProbe: (frames, signal, onEvent, options) => new Promise((resolve) => {
+        assert.equal(options.keepFrameSpacing, true);
+        playbacks++;
+        finishPlayback = () => {
+          assert.equal(signal.aborted, false);
+          for (const { event } of frames) onEvent(event);
+          resolve("finished");
+        };
+      }) },
+    },
+  });
+  const renderTutorial = () => tutorial.render(() => tutorial.exports.TutorialWorkbench(entry.props));
+  const composer = () => propsOf(renderTutorial(), "TutorialComposer");
+  const guide = () => propsOf(renderTutorial(), "TutorialInstruction");
+  const gallery = () => propsOf(renderTutorial(), "ExperienceGallery");
+  const sidebar = () => propsOf(renderTutorial(), "ConversationWorkspace");
+  const submit = () => composer().onSubmit({ preventDefault: quiet });
+  const continueGuide = () => buttonWithText(renderTutorial(), "继续引导").onClick();
+  propsOf(renderTutorial(), "WorkspaceTabs").onSelect("map");
+  root = renderTutorial();
+  assert.deepEqual(propsOf(root, "ExplorationAtlas").items, []);
+  propsOf(root, "WorkspaceTabs").onNotebook();
+  assert.deepEqual(propsOf(renderTutorial(), "NotebookPanel").entries, []);
+  continueGuide();
+
+  for (const script of Object.values(scripts)) {
+    const alreadyPlayed = playbacks;
+    const { thought, branches, cards } = tutorialLessonTargets(script);
+    assert.equal(guide().cue.kind, "examples");
+    submit();
+    composer().home.onChoose(script.id);
+    await settle();
+    assert.equal(guide().cue.kind, "model");
+    assert.equal(composer().home.id, script.id);
+    assert.equal(composer().home.level, "off");
+    submit();
+    composer().home.onLevel("high");
+    assert.equal(playbacks, alreadyPlayed);
+    guide().onAcknowledge();
+    assert.equal(guide().cue.kind, "reasoning-trigger");
+    composer().home.onLevel("high");
+    submit();
+    composer().home.onReasoningOpen(true);
+    assert.equal(guide().cue.kind, "reasoning-slider");
+    composer().home.onLevel("max");
+    submit();
+    assert.equal(playbacks, alreadyPlayed);
+    composer().home.onLevel("high");
+    assert.equal(guide().cue.kind, "first-send");
+    composer().home.onLevel("low");
+    assert.equal(composer().canSend, false);
+    composer().home.onLevel("high");
+    submit();
+    submit();
+    await settle();
+    assert.equal(playbacks, alreadyPlayed + 1);
+    assert.equal(guide().chapter, 2);
+    assert.equal(guide().cue.kind, "watch-first");
+    finishPlayback();
+    await settle();
+
+    assert.equal(sidebar().highlightedControl, "collapse-sidebar");
+    sidebar().onCollapse();
+    for (const branch of branches) {
+      const prompt = gallery().thoughtGuide;
+      assert.equal(prompt.highlightBranch, branch.id);
+      prompt.onChoose("wrong-branch");
+      gallery().onStage(thought);
+      submit();
+      assert.equal(guide().cue.branch.id, branch.id);
+      gallery().thoughtGuide.onChoose(branch.id);
+    }
+    assert.equal(guide().cue.kind, "stage");
+    gallery().onStage({ ...thought, choices: [] });
+    assert.equal(guide().cue.kind, "stage");
+    gallery().onStage(thought);
+    assert.equal(sidebar().highlightedControl, "expand-sidebar");
+    submit();
+    assert.equal(playbacks, alreadyPlayed + 1);
+    sidebar().onExpand();
+    sidebar().onSelect("agent");
+    assert.equal(sidebar().highlightedControl, "conversation");
+    sidebar().onSelect("conversation");
+    assert.equal(composer().canSend, true);
+    composer().onRemove(thought.id);
+    assert.equal(composer().canSend, false);
+    sidebar().onCollapse();
+    assert.equal(guide().cue.kind, "stage");
+    gallery().onStage(thought);
+    propsOf(renderTutorial(), "WorkspaceTabs").onSelect("map");
+    assert.equal(guide().cue.kind, "return");
+    continueGuide();
+    assert.equal(sidebar().highlightedControl, "expand-sidebar");
+    sidebar().onExpand();
+    submit();
+    assert.equal(guide().cue.kind, "watch-second");
+    finishPlayback();
+    await settle();
+
+    assert.equal(sidebar().highlightedControl, "collapse-sidebar");
+    sidebar().onCollapse();
+    gallery().navigation.onChange({ groupId: "wrong-group" }, "control");
+    assert.deepEqual(gallery().navigation.view, {});
+    gallery().navigation.onChange(cards[2].from, "notebook");
+    assert.equal(guide().cue.kind, "return");
+    continueGuide();
+    for (const [i, step] of cards.entries()) {
+      const nextView = cards[i + 1]?.from ?? {};
+      assert.deepEqual(gallery().navigation.view, step.from);
+      assert.equal(gallery().navigation.highlighted, step.to);
+      assert.equal(guide().cue.step.action, step.action);
+      if (step.action === "person") {
+        gallery().navigation.onChange({}, "control");
+        gallery().navigation.onChange({ ...step.from, personId: "wrong-person" }, "control");
+        assert.deepEqual(gallery().navigation.view, step.from);
+      }
+      gallery().navigation.onChange(nextView, "control");
+    }
+    assert.equal(guide().cue.kind, "summary");
+    guide().onAcknowledge();
+    assert.equal(findProps(renderTutorial(), (node) => node.type?.name === "TutorialInstruction"), undefined);
+    assert.equal(gallery().navigation.allowed, undefined);
+    if (script.id === "tutorial-math") propsOf(renderTutorial(), "WorkspaceTabs").onSelect("start");
+  }
+
+  root = renderTutorial();
+  const finalGallery = propsOf(root, "ExperienceGallery");
+  finalGallery.notebook.onSave(`person:${finalGallery.collection.items[0].id}`);
+  await settle();
+  propsOf(renderTutorial(), "WorkspaceTabs").onNotebook();
+  assert.equal(propsOf(renderTutorial(), "NotebookWindow").entries.length, 1);
+  propsOf(renderTutorial(), "WorkspaceTabs").onSelect("map");
+  const temporaryAtlas = propsOf(renderTutorial(), "ExplorationAtlas");
+  assert.deepEqual(temporaryAtlas.items.map(({ id }) => id).sort(), ["tutorial-math", "tutorial-passion"]);
+  assert.equal((await temporaryAtlas.onLoadDetail("tutorial-math")).turnCount, 2);
+  temporaryAtlas.onOpen("tutorial-math");
+  assert.equal(propsOf(renderTutorial(), "ExperienceGallery").collection.items.length, 6);
+  assert.deepEqual(requests.slice(requestCount), []);
+  assert.deepEqual(storageCalls.slice(storageCount), []);
+  assert.deepEqual(preferenceWrites, []);
+  buttonWithText(renderTutorial(), "退出演示").onClick();
+  tutorial.unmount();
+  root = renderLive();
+  assert.equal(propsOf(root, "WorkspaceTabs").active, "start");
+  assert.equal(propsOf(root, "ComposerPanel").draft, "");
+  assert.deepEqual(propsOf(root, "ComposerPanel").selection, { modelId: "existing-model", reasoningLevel: "low" });
+  assert.deepEqual(preferenceWrites, [["pathlab:tutorial:existing", "completed"]]);
+  await settle();
+  propsOf(root, "WorkspaceTabs").onNotebook();
+  assert.equal(propsOf(renderLive(), "NotebookPanel").entries[0].title, "已有手记");
+  assert.deepEqual({ history, notebook: existingNotes }, accountBefore);
+  live.unmount();
+});
+
+test("tutorial map and notebook keep edits in memory and reopen with a clean sandbox", async (t) => {
+  const access = [];
+  const localStorage = new Map([
+    ["pathlab:atlas-positions:existing", '{"place:real":{"x":16,"y":20}}'],
+    ["pathlab:notebook-active:existing", "real-book"],
+  ]);
+  const savedStorage = new Map(localStorage);
+  const browser = {
+    localStorage: {
+      getItem(key) { access.push(key); return localStorage.get(key); },
+      setItem(key, value) { access.push(key); localStorage.set(key, value); },
+    },
+    indexedDB: { open() { access.push("IndexedDB"); throw new Error("unexpected storage access"); } },
+    fetch(...args) { access.push(String(args[0])); throw new Error("unexpected network access"); },
+  };
+  for (const [key, value] of Object.entries(browser)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous);
+      else delete globalThis[key];
+    });
+  }
+  const atlas = hookHarness("../hooks/use-atlas-layout.ts");
+  const notebook = hookHarness("../hooks/use-notebook.ts");
+  let places = [];
+  let memory = { current: emptyAtlasLayout };
+  const map = () => atlas.render(() => atlas.exports.useAtlasLayout("existing", true, places, { memory }));
+  const notes = () => notebook.render(() => notebook.exports.useNotebook("existing", true, true, { ephemeral: true }));
+  assert.deepEqual(map().standalone, []);
+  assert.deepEqual(map().folders, []);
+  assert.deepEqual(notes().books.map(({ title }) => title), ["默认手记"]);
+  assert.deepEqual(notes().entries, []);
+  places = tutorialTracks.map(({ id }, slot) => ({ id, atlas: { slot } }));
+  const [first, second] = places;
+  map().movePlace(first.id, 0, { x: 4, y: 12 });
+  assert.deepEqual(map().standalone[0].offset, { x: 4, y: 12 });
+  const folder = map().mergeIntoTarget(second.id, { kind: "place", id: first.id });
+  map().renameFolder(folder, "临时文件夹");
+  atlas.unmount();
+  assert.equal(map().folders[0].folder.title, "临时文件夹");
+  assert.equal(map().folders[0].items.length, 2);
+  await map().refresh();
+
+  const capture = { conversationId: first.id, target: "person:example", title: "一段观察", exploration: "示例" };
+  assert.ok(await notes().add({ ...capture, kind: "card", text: "一张卡片" }));
+  assert.ok(await notes().add({ ...capture, kind: "quote", text: "一段摘录" }));
+  assert.equal(await notes().add({ ...capture, kind: "quote", text: "一段摘录" }), undefined);
+  assert.deepEqual(notes().entries.map(({ kind }) => kind).sort(), ["card", "quote"]);
+  assert.equal(notes().pendingCount, 0);
+  await notes().refresh();
+
+  atlas.unmount();
+  notebook.unmount();
+  memory = { current: emptyAtlasLayout };
+  places = [];
+  assert.deepEqual(map().folders, []);
+  assert.deepEqual(notes().entries, []);
+  assert.deepEqual(emptyNotebook.entries, []);
+  assert.deepEqual(access, []);
+  assert.deepEqual(localStorage, savedStorage);
+});
+
+test("group filing reveals saved portraits when animationend is missing", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const group = hookHarness("../components/experiences/experience-cards.tsx");
+  const items = ["first", "second"].map((id) => ({ id, title: id, source: { ref: id } }));
+  const draftPeople = items.map(({ id }, index) => ({ index, sourceRef: id, nickname: id, complete: true }));
+  const props = { group: { id: "group", title: "考前刷题" }, items, draftPeople, position: 0, onOpen() {} };
+  const render = () => renderToStaticMarkup(group.render(() => group.exports.GroupCard(props)));
+  assert.match(render(), /class="group-card-count">0 位/);
+  t.mock.timers.tick(610);
+  assert.match(render(), /class="group-card-count"[^>]*>1 位/);
+  t.mock.timers.tick(610);
+  const final = render();
+  assert.match(final, /class="group-card-count"[^>]*>2 位/);
+  assert.equal((final.match(/class="group-card-portrait"/g) ?? []).length, 2);
+  assert.doesNotMatch(final, /group-draft-pocket-tab/);
+  group.unmount();
+});

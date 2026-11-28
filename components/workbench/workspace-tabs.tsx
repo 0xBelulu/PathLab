@@ -4,14 +4,13 @@ import { useEffect, useRef, useState, type Ref } from "react";
 import { Icon } from "@/components/ui/icons";
 import { useSlidingIndicator } from "@/hooks/use-sliding-indicator";
 
-export function WorkspaceTabs({ active, startRef, guideMap, notebook, notebookRef, onNotebook, onSelect, onTutorial, onManageShares, onOpenHelp }: {
+export function WorkspaceTabs({ active, startRef, notebook, notebookRef, onNotebook, onSelect, onTutorial, onManageShares, onOpenHelp }: {
   active?: "start" | "map";
   startRef: Ref<HTMLButtonElement>;
-  guideMap?: boolean;
   notebook?: "floating" | "full"; notebookRef: Ref<HTMLButtonElement>; onNotebook: () => void;
   onSelect: (section: "start" | "map") => void;
-  onTutorial: () => void;
-  onManageShares: () => void;
+  onTutorial?: () => void;
+  onManageShares?: () => void;
   onOpenHelp?: () => void;
 }) {
   const navRef = useRef<HTMLElement>(null);
@@ -41,7 +40,6 @@ export function WorkspaceTabs({ active, startRef, guideMap, notebook, notebookRe
       </button>
       <button className="toolbar-button" type="button"
         aria-current={active === "map" ? "page" : undefined} aria-controls={active === "map" ? "exploration-atlas" : undefined}
-        data-tutorial-ready={guideMap || undefined}
         onClick={() => { if (active !== "map") onSelect("map"); }}>
         <Icon name="map" />地图
       </button>
@@ -51,7 +49,7 @@ export function WorkspaceTabs({ active, startRef, guideMap, notebook, notebookRe
         onClick={onNotebook}>
         <Icon name="notebook" />手记
       </button>
-      <div className="workspace-more" ref={moreRef} onBlur={(event) => {
+      {(onManageShares || onTutorial || onOpenHelp) && <div className="workspace-more" ref={moreRef} onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setMoreOpen(false);
       }} onKeyDown={(event) => {
         if (event.key !== "Escape" || !moreOpen) return;
@@ -64,14 +62,14 @@ export function WorkspaceTabs({ active, startRef, guideMap, notebook, notebookRe
           更多<Icon name="chevron" size={12} />
         </button>
         <div className="workspace-more-options" id="workspace-more-options" hidden={!moreOpen}>
-          <button className="toolbar-button" type="button" aria-haspopup="dialog" onClick={() => {
+          {onManageShares && <button className="toolbar-button" type="button" aria-haspopup="dialog" onClick={() => {
             moreButton.current?.focus();
             setMoreOpen(false);
             onManageShares();
-          }}><Icon name="link" />分享管理</button>
-          <button className="toolbar-button" type="button" onClick={() => { setMoreOpen(false); onTutorial(); }}>
+          }}><Icon name="link" />分享管理</button>}
+          {onTutorial && <button className="toolbar-button" type="button" onClick={() => { setMoreOpen(false); onTutorial(); }}>
             <Icon name="compass" />新手教程
-          </button>
+          </button>}
           {onOpenHelp && <button className="toolbar-button" type="button" aria-haspopup="dialog" onClick={() => {
             moreButton.current?.focus();
             setMoreOpen(false);
@@ -80,7 +78,7 @@ export function WorkspaceTabs({ active, startRef, guideMap, notebook, notebookRe
             <Icon name="question" />常见问题与隐私
           </button>}
         </div>
-      </div>
+      </div>}
     </nav>
   );
 }

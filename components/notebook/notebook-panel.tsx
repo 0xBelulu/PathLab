@@ -7,12 +7,12 @@ import type { NotebookBook, NotebookEntry, NotebookPoint, PlacedNotebookEntry } 
 import { NotebookCollage } from "./notebook-collage";
 import { NotebookBookMenu, NotebookLibrary } from "./notebook-library";
 
-export function NotebookPanel({ accountId, books, activeBook, entries, entriesByBook, compact, picking = false, loading, pending, error, canPick,
+export function NotebookPanel({ accountId, books, activeBook, entries, entriesByBook, compact, picking = false, loading, pending, error, canPick, ephemeral,
   closeRef, moveHandle, arrival, onArrived, onClose, onExpand, onPick, onOpen, onRemove, onMove, onSync, onSelectBook, onCreateBook,
   onRenameBook, onDeleteBook }: {
   accountId: string; books: NotebookBook[]; activeBook?: NotebookBook; entriesByBook: ReadonlyMap<string, NotebookEntry[]>;
   entries: PlacedNotebookEntry[]; compact: boolean; picking?: boolean; loading: boolean; pending: number; error: string;
-  canPick?: boolean; closeRef?: Ref<HTMLButtonElement>; arrival?: NotebookArrival; onArrived?: (id: string) => void;
+  canPick?: boolean; ephemeral?: boolean; closeRef?: Ref<HTMLButtonElement>; arrival?: NotebookArrival; onArrived?: (id: string) => void;
   moveHandle?: ReactNode;
   onClose: () => void; onExpand?: () => void; onPick?: () => void; onOpen: (entry: NotebookEntry) => void;
   onRemove: (id: string) => void; onSync?: () => void;
@@ -75,7 +75,7 @@ export function NotebookPanel({ accountId, books, activeBook, entries, entriesBy
         {entries.length === 0 && <p className="notebook-empty" role="status">{loading ? "正在打开手记…" : activeBook
           ? "画布上的卡片、读到的一句话，都能收进手记。" : "还没有手记。新建一本，就可以开始收录。"}</p>}
         {activeBook && <NotebookCollage key={activeBook.id} entries={entries} arranging={arranging} picking={picking} baseScale={compact ? 1 : 1.45}
-          cameraKey={`pathlab:notebook-paper:${accountId}:${activeBook.id}:${compact ? "window" : "page"}`}
+          cameraKey={ephemeral ? undefined : `pathlab:notebook-paper:${accountId}:${activeBook.id}:${compact ? "window" : "page"}`}
           arrival={arrival} onArrived={onArrived} onMove={(id, point) => onMove(activeBook.id, id, point)}
           onOpen={onOpen} onRemove={onRemove} />}
       </div>

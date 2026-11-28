@@ -1,19 +1,24 @@
 "use client";
 
+import type { ReactNode } from "react";
 import type { Experience, ExperienceGroup } from "@/lib/experiences";
 import { safeLink } from "@/lib/client/safe-link";
 import { Icon } from "@/components/ui/icons";
 import { BackButton, PersonCard, Portrait, draftPersonKey, type DraftPerson } from "@/components/experiences/experience-cards";
 import type { NotebookCardAttributes } from "@/lib/client/notebook-source";
 import type { NotebookTarget } from "@/lib/notebook";
+import type { ExperiencePage } from "@/lib/client/experience-view";
 
-export function GroupPage({ group, items, draftPeople, headingRef, onBack, onRead, idPrefix, notebookCard }: {
+export function GroupPage({ group, items, draftPeople, headingRef, onBack, onRead, idPrefix, notebookCard,
+  navigationDisabled, highlighted }: {
   group: ExperienceGroup; items: Experience[]; draftPeople?: DraftPerson[]; headingRef: React.RefObject<HTMLHeadingElement | null>;
   onBack: () => void; onRead: (id: string) => void; idPrefix?: string;
   notebookCard?: (target: NotebookTarget, nativeButton?: boolean) => NotebookCardAttributes | undefined;
+  navigationDisabled?: (page: ExperiencePage) => boolean; highlighted?: ExperiencePage;
 }) {
   return <div className="people-desk group-page">
-    <nav className="group-page-nav"><BackButton onBack={onBack}>返回类别卡片</BackButton></nav>
+    <nav className="group-page-nav"><BackButton onBack={onBack} disabled={navigationDisabled?.("overview")}
+      highlighted={highlighted === "overview"}>返回类别卡片</BackButton></nav>
     <header className="people-heading" {...notebookCard?.(`path:${group.id}`)}><h1 tabIndex={-1} ref={headingRef}>{group.title}</h1></header>
     <div className="people-shelf-label">
       <span>{items.length} 位当事人</span>
@@ -22,6 +27,7 @@ export function GroupPage({ group, items, draftPeople, headingRef, onBack, onRea
     <div className="postcard-grid">
       {[
         ...items.map((item) => <PersonCard key={item.id} item={item} idPrefix={idPrefix}
+          navigationDisabled={navigationDisabled?.(`person:${item.id}`)} highlighted={highlighted === `person:${item.id}`}
           notebookCard={notebookCard?.(`person:${item.id}`, true)} onOpen={() => onRead(item.id)} />),
         ...(draftPeople ?? []).map((item) => <PersonCard key={draftPersonKey(item)} item={item} />),
       ]}
@@ -29,14 +35,16 @@ export function GroupPage({ group, items, draftPeople, headingRef, onBack, onRea
   </div>;
 }
 
-export function ExperienceDetail({ item, onBack, headingRef, notebookCard }: {
+export function ExperienceDetail({ item, onBack, headingRef, notebookCard, saveAction, backDisabled, highlightBack }: {
   item: Experience; onBack: () => void; headingRef: React.RefObject<HTMLHeadingElement | null>;
   notebookCard?: NotebookCardAttributes;
+  saveAction?: ReactNode; backDisabled?: boolean; highlightBack?: boolean;
 }) {
   // 与搜索预览一致过滤非 http(s)/带凭证的链接；离线本机记录可被改写。
   const sourceHref = safeLink(item.source.url);
   return <article className="experience-letter" data-notebook-quote={notebookCard?.["data-notebook-card"]}>
-    <nav className="letter-nav"><BackButton onBack={onBack}>返回人物卡片</BackButton>
+    <nav className="letter-nav"><BackButton onBack={onBack} disabled={backDisabled} highlighted={highlightBack}>返回人物卡片</BackButton>
+      {saveAction}
       {sourceHref ? <a href={sourceHref} target="_blank" rel="noreferrer">知乎原文 <Icon name="external" size={13} /></a>
         : <span>知乎原文链接不可用</span>}</nav>
     <header className="letter-heading" {...notebookCard}>

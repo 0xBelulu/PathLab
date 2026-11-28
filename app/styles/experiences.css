@@ -416,7 +416,7 @@
   .people-heading h1 { font-size: 32px; }
   .people-shelf-label { margin-top: 26px; }
   .experience-letter { width: calc(100% - 24px); margin: 12px auto 30px; padding: 18px 23px 32px; }
-  .letter-nav { margin-bottom: 29px; }
+  .letter-nav { margin-bottom: 29px; flex-wrap: wrap; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

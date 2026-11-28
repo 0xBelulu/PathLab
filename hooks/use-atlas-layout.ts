@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   applyAtlasChange, applyAtlasChanges, atlasFolderTitleLimit, defaultAtlasFolderTitle, fallbackUnpackPlacements,
   resolveAtlasLayout, type AtlasChange, type AtlasFolder, type AtlasOffset, type AtlasSnapshot,
@@ -53,16 +53,17 @@ function latestTimestamp(layout: LocalAtlasLayout) {
   return Math.max(Date.now(), max + 1);
 }
 
-export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, connected: boolean, places: readonly T[]) {
+export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, connected: boolean, places: readonly T[], {
+  memory, suspended,
+}: { memory?: RefObject<LocalAtlasLayout>; suspended?: RefObject<boolean> } = {}) {
   const legacyKey = `pathlab:atlas-positions:${accountId}`;
   const migratedKey = `pathlab:atlas-positions-migrated:${accountId}`;
-  const [state, setState] = useState<LocalAtlasLayout>(emptyAtlasLayout);
-  const current = useRef<LocalAtlasLayout>(emptyAtlasLayout);
+  const [state, setState] = useState(() => memory?.current ?? emptyAtlasLayout);
+  const current = useRef(state);
   const localWrites = useRef(Promise.resolve());
   const inFlight = useRef<Promise<void> | undefined>(undefined);
   const retry = useRef(false);
   const memoryOnly = useRef(false);
-  const hydrated = useRef(false);
   const placesRef = useRef(places);
   placesRef.current = places;
 
@@ -100,6 +101,7 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
   }, [accountId]);
 
   const refresh = useCallback(async () => {
+    if (memory || suspended?.current) return;
     if (inFlight.current) {
       retry.current = true;
       return inFlight.current;
@@ -109,7 +111,7 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
         retry.current = false;
         try {
           const local = await persist((cached) => {
-            hydrated.current = true;
+            if (suspended?.current) return cached;
             if (cached.version >= 0 || cached.pending.length || isLegacyMigrated(migratedKey)) return cached;
             const legacy = readLegacyOffsets(legacyKey);
             if (!legacy.size) return cached;
@@ -123,10 +125,11 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
             }
             return pending.length ? { ...cached, pending } : cached;
           }, false);
-          if (!connected) return;
+          if (!connected || suspended?.current) return;
 
           const acknowledged = new Set<string>();
           for (const change of local.pending) {
+            if (suspended?.current) return;
             try {
               await api("/api/atlas", change, "POST", accountId);
             } catch (problem) {
@@ -135,13 +138,16 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
             acknowledged.add(change.id);
           }
 
+          if (suspended?.current) return;
           let snapshot = await api<AtlasSnapshot>("/api/atlas", undefined, "GET", accountId);
+          if (suspended?.current) return;
           if (snapshot.version === 0 && !snapshot.folders.length && !snapshot.placements.length && !isLegacyMigrated(migratedKey)) {
             const legacy = readLegacyOffsets(legacyKey);
             const byId = new Map(placesRef.current.map((place) => [place.id, place]));
             const now = Date.now();
             let seeded = false;
             for (const [key, offset] of legacy) {
+              if (suspended?.current) return;
               const conversationId = key.slice(6);
               const place = byId.get(conversationId);
               if (!place) continue;
@@ -153,6 +159,7 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
                 seeded = true;
               } catch { /* 单条缺失不影响其余迁移。 */ }
             }
+            if (suspended?.current) return;
             markLegacyMigrated(migratedKey);
             if (seeded) snapshot = await api<AtlasSnapshot>("/api/atlas", undefined, "GET", accountId);
           } else if (snapshot.version > 0 || snapshot.folders.length || snapshot.placements.length) {
@@ -166,17 +173,18 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
         } catch {
           // 离线或临时错误时继续展示本机布局，等待下次触发再同步。
         }
-      } while (retry.current);
+      } while (retry.current && !suspended?.current);
     };
     const task = run().finally(() => { inFlight.current = undefined; });
     inFlight.current = task;
     await task;
-  }, [accountId, connected, legacyKey, migratedKey, persist]);
+  }, [accountId, connected, legacyKey, memory, migratedKey, persist, suspended]);
 
   const latestRefresh = useRef(refresh);
   latestRefresh.current = refresh;
 
   useEffect(() => {
+    if (memory) return;
     let active = true;
     function sync() {
       if (document.visibilityState === "hidden") return;
@@ -192,9 +200,18 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
       window.removeEventListener("focus", sync);
       document.removeEventListener("visibilitychange", sync);
     };
-  }, [refresh]);
+  }, [memory, refresh]);
 
   const enqueue = useCallback((build: (snapshot: AtlasSnapshot, timestamp: number) => AtlasChange | undefined) => {
+    if (memory) {
+      const change = build(current.current, latestTimestamp(current.current));
+      if (!change) return;
+      const next = { ...applyAtlasChange(current.current, change), pending: [] };
+      memory.current = next;
+      current.current = next;
+      setState(next);
+      return;
+    }
     void persist((cached) => {
       const effective = applyAtlasChanges(cached, cached.pending);
       const change = build(effective, latestTimestamp(cached));
@@ -202,7 +219,7 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
       return { ...cached, pending: compactPending(cached.pending, change) };
     });
     if (connected) void latestRefresh.current();
-  }, [connected, persist]);
+  }, [connected, memory, persist]);
 
   function movePlace(conversationId: string, anchorSlot: number, offset: AtlasOffset) {
     enqueue((_snapshot, updatedAt) => ({

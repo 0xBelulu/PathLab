@@ -16,15 +16,15 @@ import type { NotebookEntry } from "@/lib/notebook";
 
 /** 对话轮次流：用户消息 / 画布提交、研究过程折叠、问题卡与恢复按钮。 */
 export function ConversationTurns({
-  turns, latest, playbackView, visibleStreaming, activeModel, liveDrafts, isThinking, pending, preparingTool,
-  experiences, answeredInConversation, canStage, debugMode, readOnly, connected, quotaNotice, busy, stopping,
+  turns, latest, playbackView = false, visibleStreaming, activeModel, liveDrafts, isThinking, pending, preparingTool,
+  experiences, answeredInConversation, canStage, debugMode = false, readOnly = false, connected = true, quotaNotice, busy, stopping,
   resumableRunId, questionDraftFor, updateQuestionDraft, stagedQuestionAnswerFor, stageCanvasAction,
   removeStagedItem, onResume, notebookEnabled, notebookJump, onNotebookSourceMissing,
   canRevert, onRevert,
 }: {
   turns: Turn[];
   latest?: Turn;
-  playbackView: boolean;
+  playbackView?: boolean;
   visibleStreaming: boolean;
   activeModel?: ModelCall;
   liveDrafts?: ModelCall["drafts"];
@@ -34,19 +34,19 @@ export function ConversationTurns({
   experiences?: ExperienceCollection;
   answeredInConversation: ReadonlySet<string>;
   canStage: boolean;
-  debugMode: boolean;
-  readOnly: boolean;
-  connected: boolean;
-  quotaNotice: string;
+  debugMode?: boolean;
+  readOnly?: boolean;
+  connected?: boolean;
+  quotaNotice?: string;
   busy: boolean;
-  stopping: boolean;
+  stopping?: boolean;
   resumableRunId?: string;
   questionDraftFor: (question: CanvasQuestion) => QuestionDraft;
   updateQuestionDraft: (question: CanvasQuestion, draft: QuestionDraft) => void;
   stagedQuestionAnswerFor: (question: CanvasQuestion) => NonNullable<QuestionAnswer> | undefined;
   stageCanvasAction: (action: CanvasAction) => void;
   removeStagedItem: (id: string) => void;
-  onResume: () => void;
+  onResume?: () => void;
   notebookEnabled?: boolean;
   notebookJump?: NotebookEntry;
   onNotebookSourceMissing?: () => void;
@@ -121,7 +121,7 @@ export function ConversationTurns({
             )}
             {turn.status === "stopped" && <p className="muted" role="status">本轮已停止，已保存的进度仍可查看。</p>}
             {turn.error && <p className="call-error" role="alert">{turn.error.message}</p>}
-            {turn === latest && resumableRunId && !debugMode && !readOnly && ended && <div>
+            {turn === latest && resumableRunId && onResume && !debugMode && !readOnly && ended && <div>
               <button className="secondary" type="button" onClick={onResume} disabled={!connected || Boolean(quotaNotice) || busy || stopping}>继续</button>
             </div>}
           </div>

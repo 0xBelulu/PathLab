@@ -1,7 +1,8 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref, type RefObject } from "react";
 import { atlasPlacePosition, type AtlasFolder } from "@/lib/atlas";
 import { newExplorationTitle } from "@/lib/experiences";
 import type { ConversationPreview, ConversationSummary } from "@/lib/probe-events";
+import type { LocalAtlasLayout } from "@/lib/client/local-history";
 import { useAtlasCanvas, type AtlasMergeTarget } from "@/hooks/use-atlas-canvas";
 import { useAtlasLayout } from "@/hooks/use-atlas-layout";
 import { CanvasZoom } from "@/components/ui/canvas-zoom";
@@ -10,7 +11,6 @@ import { AtlasPlaceDetail } from "@/components/atlas/atlas-place-detail";
 import { AtlasPreview, atlasPreviewConfirmId, positions, useAtlasPreview } from "@/components/atlas/atlas-preview";
 import { Icon } from "@/components/ui/icons";
 import { KanshanGreeting } from "@/components/ui/kanshan";
-import { TutorialNote } from "@/components/ui/tutorial-note";
 
 const topics = [
   "人一定要找到自己热爱的事情吗？",
@@ -55,8 +55,8 @@ function AtlasSurveying() {
 }
 
 export function ExplorationAtlas({
-  items, accountId, headingRef, manageRef, managing, loading, opening, error, offline,
-  onManage, onLoadDetail, onOpen, onShare, onRename, onDelete, onTopic, tutorial,
+  items, accountId, headingRef, manageRef, managing, loading, opening, error, offline, memoryLayout, suspended,
+  onManage, onLoadDetail, onOpen, onShare, onRename, onDelete, onTopic,
 }: {
   items: ConversationSummary[];
   accountId: string;
@@ -70,11 +70,12 @@ export function ExplorationAtlas({
   onManage: () => void;
   onLoadDetail: (id: string) => Promise<ConversationPreview>;
   onOpen: (id: string) => void;
-  onShare: (id: string) => void;
+  onShare?: (id: string) => void;
   onRename: (id: string, title: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
-  onTopic: (question: string) => void;
-  tutorial?: { id: string; done?: boolean; onInspect: () => void; onComplete: () => void; onClose: () => void; onRefresh: () => void };
+  onTopic?: (question: string) => void;
+  memoryLayout?: RefObject<LocalAtlasLayout>;
+  suspended?: RefObject<boolean>;
 }) {
   const [selected, setSelected] = useState<Selection>();
   const [selectedTopic, setSelectedTopic] = useState<string>();
@@ -93,7 +94,8 @@ export function ExplorationAtlas({
   const places = useMemo(() => items
     .filter((item): item is Place => item.atlas !== undefined)
     .sort((a, b) => a.atlas.slot - b.atlas.slot), [items]);
-  const layout = useAtlasLayout(accountId, !offline, places);
+  const ephemeral = Boolean(memoryLayout);
+  const layout = useAtlasLayout(accountId, !offline, places, { memory: memoryLayout, suspended });
 
   const wasLoading = useRef(loading);
   useEffect(() => {
@@ -141,7 +143,7 @@ export function ExplorationAtlas({
   }
 
   const { offsetStyle, dragGhostRef, reveal: revealOnCanvas, resetView, viewportProps, fitPlaces, scale, zoom } = useAtlasCanvas({
-    accountId,
+    accountId, ephemeral,
     places: placePositionsMap,
     folders: foldersMap,
     onMovePlace: layout.movePlace,
@@ -187,29 +189,6 @@ export function ExplorationAtlas({
 
   const hasPlaces = places.length > 0;
   const surveying = loading && !hasPlaces;
-  const tutorialPlace = tutorial && places.find(({ id }) => id === tutorial.id);
-  const tutorialFolder = tutorialPlace && layout.inFolder.get(tutorialPlace.id);
-  const tutorialTargetKey = tutorialFolder ? `folder:${tutorialFolder.id}` : tutorialPlace ? `place:${tutorialPlace.id}` : undefined;
-  const tutorialPlaceOpen = Boolean(tutorialPlace && (activePlaceId === tutorialPlace.id || activeFolderItemId === tutorialPlace.id));
-  const tutorialPlacePos = tutorialFolder
-    ? positions[tutorialFolder.anchorSlot % positions.length]
-    : tutorialPlace ? positions[tutorialPlace.atlas.slot % positions.length] : undefined;
-  const avoidLowerLeft = Boolean(tutorialPlacePos && tutorialPlacePos.x < 45 && tutorialPlacePos.y >= 65);
-  const inspectTutorial = useEffectEvent(() => tutorial?.onInspect());
-
-  useEffect(() => {
-    if (tutorial && !tutorial.done && tutorialPlaceOpen) inspectTutorial();
-  }, [Boolean(tutorial), tutorial?.done, tutorialPlaceOpen]);
-
-  function locateTutorialPlace() {
-    if (!tutorialTargetKey) return;
-    const label = placeLabels.current.get(tutorialTargetKey);
-    if (!label) return;
-    label.focus({ preventScroll: true });
-    revealOnCanvas(label);
-    // Scroll the page to the viewport without shifting the map's own camera.
-    viewportProps.ref.current?.scrollIntoView({ block: "nearest" });
-  }
 
   useLayoutEffect(() => {
     if (activeKey === undefined) return;
@@ -399,8 +378,8 @@ export function ExplorationAtlas({
       {opening && <p className="atlas-notice" role="status"><span className="ink-loader" aria-hidden="true" />正在打开画布…</p>}
       {offline && !loading && items.some(({ atlas }) => !atlas) &&
         <p className="atlas-notice" role="status">部分记录将在联网同步后显示在地图上。已缓存的画布可从「管理记录」打开。</p>}
-      <div className="atlas-layout">
-        <section className="atlas-topics" aria-labelledby="atlas-topics-title">
+      <div className="atlas-layout" data-no-topics={!onTopic || undefined}>
+        {onTopic && <section className="atlas-topics" aria-labelledby="atlas-topics-title">
           <h2 id="atlas-topics-title">下一站</h2>
           {nextTopics.length > 0 ? <>
             <p>从一个感兴趣的问题出发。</p>
@@ -427,7 +406,7 @@ export function ExplorationAtlas({
             </button>}
           </> : <p>这组精选问题都探索过了。</p>}
           <KanshanGreeting pose="atlas" active={reveal === "playing"} />
-        </section>
+        </section>}
         <section className="atlas-map" aria-label="已走过的地方" aria-busy={opening || loading}>
           <div className="atlas-canvas-tools">
             <p id="atlas-canvas-help">拖动空白处平移，滚轮或双指捏合缩放，把便签拖到一起可叠成文件夹。<span className="visually-hidden">
@@ -461,7 +440,9 @@ export function ExplorationAtlas({
                   style={{ "--atlas-narrow-height": `${narrowHeight}px` } as CSSProperties}>
                   {index === 0 && !surveying && <span className="atlas-compass" aria-hidden="true"><Icon name="compass" size={46} /></span>}
                   {index === 0 && surveying && <AtlasSurveying />}
-                  {!hasPlaces && previews.length === 0 && !loading && <p className="atlas-empty">选一个问题，留下你的第一个地点。</p>}
+                  {!hasPlaces && previews.length === 0 && !loading && <p className="atlas-empty">
+                    {ephemeral ? "完成一轮观摩后，这里会出现一张临时便签。" : "选一个问题，留下你的第一个地点。"}
+                  </p>}
                   {region.standalone.map(({ item, anchorSlot, offset }) => {
                     const { id, title, atlas: { slot, question }, status } = item;
                     const label = title && title !== newExplorationTitle ? title : question;
@@ -471,7 +452,6 @@ export function ExplorationAtlas({
                     const panelId = `atlas-place-detail-${slot}`;
                     const { style: placement, ...position } = atlasPlacePosition(anchorSlot);
                     return <div key={id} className="atlas-place" {...position} data-tone={slot % 5} data-canvas-item={canvasId}
-                      data-tutorial-place={tutorial && !tutorial.done && tutorialTargetKey === canvasId && !expanded || undefined}
                       style={{ ...placement, ...offsetStyle(offset),
                         "--atlas-place-delay": `${Math.min(placeOrder.get(id) ?? 0, 8) * 90}ms` } as CSSProperties}
                       data-expanded={expanded || editing || undefined} data-renaming={editing || undefined}>
@@ -511,7 +491,7 @@ export function ExplorationAtlas({
                       </button>}
                       <span className="atlas-merge-hint" aria-hidden="true">合并为新文件夹</span>
                       {(expanded || editing) && <AtlasPlaceDetail panelId={panelId} item={item} question={question} accountId={accountId}
-                        offline={offline} opening={opening}
+                        offline={offline} opening={opening} ephemeral={ephemeral}
                         renaming={editing} renameBusy={renameWorking} renameReady={Boolean(renaming?.draft.trim())}
                         onLoad={onLoadDetail} onOpen={onOpen} onShare={onShare}
                         onStartRename={() => startRenamePlace(item)} onFinishRename={() => void commitRename()}
@@ -527,7 +507,6 @@ export function ExplorationAtlas({
                     const { style: placement, ...position } = atlasPlacePosition(folder.anchorSlot);
                     const minOrder = folderItems.reduce((min, child) => Math.min(min, placeOrder.get(child.id) ?? 0), 8);
                     return <div key={folder.id} className="atlas-place" {...position} data-folder="" data-canvas-item={canvasId}
-                      data-tutorial-place={tutorial && !tutorial.done && tutorialTargetKey === canvasId && !expanded || undefined}
                       style={{ ...placement, ...offsetStyle(folder.offset),
                         "--atlas-place-delay": `${Math.min(minOrder, 8) * 90}ms` } as CSSProperties}
                       data-expanded={expanded || editingFolder || undefined} data-renaming={editingFolder || undefined}>
@@ -614,6 +593,7 @@ export function ExplorationAtlas({
                           layout.dissolveFolder(folder.id);
                         }}
                         onLoadDetail={onLoadDetail}
+                        ephemeral={ephemeral}
                         onOpen={onOpen}
                         onShare={onShare}
                         onStartRenameChild={(item) => startRenameFolderChild(folder.id, item)}
@@ -622,7 +602,7 @@ export function ExplorationAtlas({
                       />}
                     </div>;
                   })}
-                  {region.previews.map((item) => <AtlasPreview key={item.key} item={item} offline={offline} opening={opening}
+                  {onTopic && region.previews.map((item) => <AtlasPreview key={item.key} item={item} offline={offline} opening={opening}
                     canvasId={`preview:${item.topic}`} offsetStyle={offsetStyle(undefined, `preview:${item.topic}`)}
                     onStart={() => onTopic(item.topic)} onCancel={cancelTopic}
                     labelRef={(node) => {
@@ -642,25 +622,5 @@ export function ExplorationAtlas({
         </section>
       </div>
     </div>
-    {tutorial && !managing && (tutorial.done
-      ? <TutorialNote placement="map" tone="done" title="新手引导已完成" collapsible={false} avoidLeft={avoidLowerLeft} onClose={tutorial.onClose}
-        actions={<button className="tutorial-action" type="button" onClick={tutorial.onClose}>开始自由探索</button>}>
-        <p>这就是探索在地图上的档案卡。点「打开画布」随时回去继续，或拖动便签自由整理。</p>
-      </TutorialNote>
-      : <TutorialNote placement="map" step={3} avoidLeft={avoidLowerLeft}
-        title={tutorialPlace ? "你的探索已经落在地图上" : loading ? "正在地图上标记位置" : "探索便签同步中"}
-        onClose={tutorial.onClose}
-        actions={<>
-          {tutorialPlace
-            ? <button className="tutorial-action secondary-tone" type="button" disabled={opening} onClick={locateTutorialPlace}>定位便签</button>
-            : !loading && <button className="tutorial-action secondary-tone" type="button" onClick={tutorial.onRefresh}>重新同步</button>}
-          <button className="tutorial-action" type="button" onClick={tutorial.onComplete}>完成引导</button>
-        </>}>
-        <p>{tutorialPlace
-          ? "每次探索都会变成地图上的便签。点开高亮的便签看一眼预览，或逛逛右侧的「下一站」。"
-          : loading
-            ? "正在把刚才的探索放进地图里，请稍等…"
-            : "刚才的探索还没同步到地图上，可以稍等或手动刷新一次。"}</p>
-      </TutorialNote>)}
   </main>;
 }

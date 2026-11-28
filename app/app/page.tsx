@@ -17,7 +17,7 @@ import "@/app/styles/shares.css";
 import "@/app/styles/kanshan.css";
 import "@/app/styles/motion.css";
 import "@/app/styles/notebook.css";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { SessionView } from "@/lib/account";
 import { AccessForm, EntryShowcase, type Login } from "@/components/auth/auth";
 import { api, ApiRequestError } from "@/lib/client/client-api";
@@ -31,6 +31,8 @@ export default function WorkbenchPage() {
   const [checkingConnection, setCheckingConnection] = useState(false);
   const [connectionError, setConnectionError] = useState("");
   const [sessionExpired, setSessionExpired] = useState(false);
+  const tutorialActive = useRef(false);
+  const onTutorialChange = useCallback((active: boolean) => { tutorialActive.current = active; }, []);
   const reconnect = useRef<() => void>(() => {});
   const [cacheError, setCacheError] = useState("");
   const generation = useRef(0);
@@ -44,7 +46,7 @@ export default function WorkbenchPage() {
     setConnectionError("");
     setSessionExpired(false);
     setCacheError("");
-    void rememberSession(data).catch(() => setCacheError("当前浏览器无法保存本地历史。"));
+    if (!tutorialActive.current) void rememberSession(data).catch(() => setCacheError("当前浏览器无法保存本地历史。"));
   }
 
   function signOutRequest() {
@@ -71,7 +73,7 @@ export default function WorkbenchPage() {
     let failures = 0;
     let inFlight: number | undefined;
     async function verify(reloadLocal = false) {
-      if (loggingIn.current || (!reloadLocal && inFlight === generation.current)) return;
+      if (loggingIn.current || (!reloadLocal && (tutorialActive.current || inFlight === generation.current))) return;
       clearTimeout(retryTimer);
       const attempt = ++generation.current;
       inFlight = attempt;
@@ -153,7 +155,7 @@ export default function WorkbenchPage() {
   if (session) return <Workbench key={session.account.id} accountId={session.account.id}
     accountName={session.account.name} modelCatalog={session.modelCatalog} zhihuReady={session.zhihuReady}
     connected={connected} checkingConnection={checkingConnection} connectionError={connectionError} sessionExpired={sessionExpired}
-    onReconnect={() => reconnect.current()} cacheError={cacheError} onLogout={signOut} />;
+    onReconnect={() => reconnect.current()} cacheError={cacheError} onLogout={signOut} onTutorialChange={onTutorialChange} />;
 
   return <WorkbenchEntry booting={booting} login={async (credentials) => {
     loggingIn.current = true;

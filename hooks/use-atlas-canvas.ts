@@ -73,6 +73,7 @@ function findMergeTarget(
 
 export function useAtlasCanvas({
   accountId,
+  ephemeral,
   places,
   folders,
   onMovePlace,
@@ -82,6 +83,7 @@ export function useAtlasCanvas({
   onExtractToMerge,
 }: {
   accountId: string;
+  ephemeral?: boolean;
   places: Map<string, { anchorSlot: number; offset: Offset }>;
   folders: Map<string, AtlasFolder>;
   onMovePlace: (conversationId: string, anchorSlot: number, offset: Offset) => void;
@@ -100,7 +102,7 @@ export function useAtlasCanvas({
   actionsRef.current = { onMovePlace, onMoveFolder, onMerge, onExtractToMap, onExtractToMerge };
 
   const canvas = useCanvasViewport({
-    storageKey: `pathlab:atlas-view:${accountId}`,
+    storageKey: ephemeral ? undefined : `pathlab:atlas-view:${accountId}`,
     resolvePointer(target, pointerType, clientPoint) {
       if (target.closest(".atlas-pan-surface")) return { kind: "pan" };
 

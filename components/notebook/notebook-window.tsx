@@ -37,7 +37,7 @@ function readFrame(key: string): Frame | undefined {
   } catch { /* 本机存储不可用时按默认位置打开。 */ }
 }
 
-export function NotebookWindow({ accountId, canvasRef, closing, onClosed, ...panel }: Omit<ComponentProps<typeof NotebookPanel>, "compact" | "moveHandle"> & {
+export function NotebookWindow({ accountId, ephemeral, canvasRef, closing, onClosed, ...panel }: Omit<ComponentProps<typeof NotebookPanel>, "compact" | "moveHandle"> & {
   canvasRef: RefObject<HTMLDivElement | null>; closing?: boolean; onClosed?: () => void;
 }) {
   const instance = useRef<HTMLDivElement>(null);
@@ -80,7 +80,7 @@ export function NotebookWindow({ accountId, canvasRef, closing, onClosed, ...pan
   useLayoutEffect(() => {
     const area = instance.current?.parentElement;
     if (!area) return;
-    preferred.current = readFrame(storageKey);
+    if (!ephemeral) preferred.current = readFrame(storageKey);
     const place = () => {
       if (!area.clientWidth || !area.clientHeight) return;
       const narrow = window.matchMedia(narrowScreen).matches;
@@ -96,10 +96,11 @@ export function NotebookWindow({ accountId, canvasRef, closing, onClosed, ...pan
     const observer = new ResizeObserver(place);
     observer.observe(area);
     return () => observer.disconnect();
-  }, [canvasRef, storageKey]);
+  }, [canvasRef, ephemeral, storageKey]);
 
   function remember(placed: Frame) {
     preferred.current = placed;
+    if (ephemeral) return;
     try { localStorage.setItem(storageKey, JSON.stringify(placed)); } catch { /* 当前窗口仍可移动和缩放。 */ }
   }
 
@@ -136,7 +137,7 @@ export function NotebookWindow({ accountId, canvasRef, closing, onClosed, ...pan
       if (closing) onClosed?.();
       else setSettled(true);
     }}>
-    <NotebookPanel {...panel} accountId={accountId} compact moveHandle={<button type="button" className="icon-button notebook-window-grip"
+    <NotebookPanel {...panel} accountId={accountId} ephemeral={ephemeral} compact moveHandle={<button type="button" className="icon-button notebook-window-grip"
       title="拖动手记窗口，也可用方向键移动" aria-label="移动手记窗口" onKeyDown={(event) => keyboard(event, "move")}>
       <Icon name="grip" size={14} />
     </button>} />

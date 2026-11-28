@@ -35,7 +35,7 @@ export type InlineDetailRename = {
 };
 
 export function AtlasPlaceDetail({
-  panelId, item, question, accountId, offline, opening, renaming, renameBusy, renameReady,
+  panelId, item, question, accountId, offline, opening, renaming, renameBusy, renameReady, ephemeral,
   folderContext, inlineRename,
   onLoad, onOpen, onShare, onStartRename, onFinishRename, onDelete,
 }: {
@@ -52,7 +52,8 @@ export function AtlasPlaceDetail({
   inlineRename?: InlineDetailRename;
   onLoad: (id: string) => Promise<ConversationPreview>;
   onOpen: (id: string) => void;
-  onShare: (id: string) => void;
+  onShare?: (id: string) => void;
+  ephemeral?: boolean;
   onStartRename: () => void;
   onFinishRename: () => void;
   onDelete: (id: string) => Promise<void>;
@@ -72,7 +73,7 @@ export function AtlasPlaceDetail({
     setLoading(true);
     setLoadNotice("");
     void (async () => {
-      const cached = await localConversation(accountId, id).catch(() => undefined);
+      const cached = ephemeral ? undefined : await localConversation(accountId, id).catch(() => undefined);
       if (closed) return;
       if (cached) setDetail((current) => !current || current.revision <= cached.revision
         ? { revision: cached.revision, experiences: cached.experiences, turnCount: cached.turns.length } : current);
@@ -98,7 +99,7 @@ export function AtlasPlaceDetail({
       }
     })();
     return () => { closed = true; };
-  }, [accountId, id, revision, offline]);
+  }, [accountId, id, revision, offline, ephemeral]);
 
   const collection = detail?.experiences;
   const counts = collection ? [
@@ -172,7 +173,7 @@ export function AtlasPlaceDetail({
     </div>
     <div className="atlas-detail-controls">
       {confirmingDelete ? <form className="history-edit atlas-detail-edit" onSubmit={remove}>
-        <p>删除「{title}」及其画布内容？同步删除后，公开分享也会失效。</p>
+        <p>删除「{title}」及其画布内容？{!ephemeral && "同步删除后，公开分享也会失效。"}</p>
         {editError && <p className="error" role="alert">{editError}</p>}
         <div className="history-actions">
           <button className="secondary" type="button" disabled={working} autoFocus onClick={cancelDelete}>取消</button>
@@ -186,10 +187,10 @@ export function AtlasPlaceDetail({
           onClick={onFinishRename}>
           <Icon name="check" />完成
         </button> : <>
-          <button type="button" className="paper-action" aria-haspopup="dialog" disabled={opening || offline}
+          {onShare && <button type="button" className="paper-action" aria-haspopup="dialog" disabled={opening || offline}
             title={offline ? "联网后可分享探索" : undefined} onClick={() => onShare(id)}>
             <Icon name="share" />分享探索
-          </button>
+          </button>}
           <button type="button" className="paper-action" disabled={opening || offline || status === "running"} onClick={onStartRename}>
             <Icon name="edit" />重命名
           </button>

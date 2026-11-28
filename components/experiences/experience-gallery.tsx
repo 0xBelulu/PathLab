@@ -6,8 +6,9 @@ import { type Experience, type ExperienceBlockRef,
 import type { SharedCanvasContent } from "@/lib/canvas-shares";
 import type { CanvasQuestion, QuestionDraft } from "@/lib/canvas-interactions";
 import type { CanvasDraft } from "@/lib/client/call-utils";
+import { experiencePage, type ExperiencePage, type ExperienceView } from "@/lib/client/experience-view";
 import { CanvasContinuationCard, CanvasExperimentCard, CanvasQuestionCard, type CanvasInteractionProps } from "@/components/canvas/canvas-interactions";
-import { CanvasThoughtCard } from "@/components/canvas/canvas-thought";
+import { CanvasThoughtCard, type ThoughtCardGuide } from "@/components/canvas/canvas-thought";
 import { Reveal } from "@/components/ui/disclosure";
 import { Icon } from "@/components/ui/icons";
 import { KanshanGreeting, WorkingKanshan } from "@/components/ui/kanshan";
@@ -49,7 +50,7 @@ function canvasDrafts(collection: SharedCanvasContent, paths: ExperienceDraftPat
 
 export function ExperienceGallery({
   title, collection, draftPaths, draftFallbacks, draftedTitles, snapshot, paused, activity, finished, failed, canStage, activeInteraction, interactionError, submitting,
-  questionDraft, onQuestionDraft, stagedActionFor, onStage, onUnstage, onViewChange, shared, overviewAction, notebook,
+  questionDraft, onQuestionDraft, stagedActionFor, onStage, onUnstage, navigation, shared, overviewAction, notebook, thoughtGuide,
 }: {
   title: string; collection: SharedCanvasContent; activity?: string; finished: boolean; failed: boolean; canStage?: boolean;
   shared?: boolean; overviewAction?: ReactNode;
@@ -61,15 +62,22 @@ export function ExperienceGallery({
   questionDraft?: (question: CanvasQuestion) => QuestionDraft;
   onQuestionDraft?: (question: CanvasQuestion, draft: QuestionDraft) => void;
   stagedActionFor?: (card: Pick<CanvasQuestion, "id" | "version">) => CanvasInteractionProps["stagedAction"];
-  onViewChange?: (view: "overview" | "group" | "detail") => void;
+  thoughtGuide?: ThoughtCardGuide & { id: string };
+  navigation?: {
+    view: ExperienceView;
+    allowed?: ExperiencePage | false;
+    highlighted?: ExperiencePage;
+    onChange: (view: ExperienceView, source: "control" | "notebook") => void;
+  };
   notebook?: {
     picking: boolean; saved: ReadonlySet<NotebookTarget>;
+    onSave?: (target: NotebookTarget) => void;
     onSelect: (target: NotebookTarget, origin: DOMRect) => void;
     jump?: NotebookEntry; onJumpMissing: () => void;
   };
 }) {
-  const [groupId, setGroupId] = useState<string>();
-  const [personId, setPersonId] = useState<string>();
+  const [localView, setLocalView] = useState<ExperienceView>({});
+  const { groupId, personId } = navigation?.view ?? localView;
   const [queryOpen, setQueryOpen] = useState(false);
   const galleryId = useId();
   const queryId = galleryId + "-query";
@@ -96,15 +104,10 @@ export function ExperienceGallery({
   const group = groups.find(({ id }) => id === groupId);
   const person = collection.items.find((item) => item.id === personId && item.groupId === group?.id);
   const page = person ? "person-" + person.id : group ? "category-" + group.id : "categories";
-  const viewKind = person ? "detail" : group ? "group" : "overview";
   const lastPage = useRef(page);
   const lastJump = useRef<NotebookEntry | undefined>(undefined);
   const jump = notebook?.jump;
   const onJumpMissing = notebook?.onJumpMissing;
-
-  useEffect(() => {
-    onViewChange?.(viewKind);
-  }, [viewKind, onViewChange]);
 
   useLayoutEffect(() => {
     if (lastPage.current === page) return;
@@ -122,13 +125,11 @@ export function ExperienceGallery({
     if (jump.target.startsWith("person:")) {
       const item = collection.items.find(({ id }) => id === jump.target.slice(7));
       if (item && (item.id !== personId || item.groupId !== groupId)) {
-        setGroupId(item.groupId);
-        setPersonId(item.id);
+        changeView({ groupId: item.groupId, personId: item.id }, "notebook");
         return;
       }
     } else if (groupId || personId) {
-      setGroupId(undefined);
-      setPersonId(undefined);
+      changeView({}, "notebook");
       return;
     }
     lastJump.current = jump;
@@ -136,7 +137,16 @@ export function ExperienceGallery({
     const source = scrollRef.current?.querySelector<HTMLElement>(`[${attribute}="${CSS.escape(jump.target)}"]:not([hidden] *)`);
     if (source) revealNotebookSource(source, jump.kind === "quote" ? jump.text : undefined);
     else onJumpMissing?.();
-  }, [collection.items, groupId, jump, onJumpMissing, personId]);
+  }, [collection.items, groupId, jump, navigation?.onChange, onJumpMissing, personId]);
+
+  function changeView(view: ExperienceView, source: "control" | "notebook" = "control") {
+    if (navigation) navigation.onChange(view, source);
+    else setLocalView(view);
+  }
+
+  function navigationDisabled(page: ExperiencePage) {
+    return navigation?.allowed !== undefined && navigation.allowed !== page;
+  }
 
   function notebookCard(target: NotebookTarget, nativeButton = false): NotebookCardAttributes | undefined {
     if (!notebook) return;
@@ -173,11 +183,13 @@ export function ExperienceGallery({
     blocks.set(ref, <GroupCard key={drawnTitle === category.title ? draftKey(drawnTitle) : ref} group={category} position={index} snapshot={snapshot} idPrefix={idPrefix}
       draftPeople={drafts.byGroup.get(category.id)} notebookCard={notebookCard(ref, true)}
       items={itemsByGroup.get(category.id) ?? emptyItems}
+      navigationDisabled={!notebook?.picking && navigationDisabled(ref)}
+      highlighted={page === "categories" && navigation?.highlighted === ref}
       onOpen={() => {
+        if (navigationDisabled(ref)) return;
         rememberPosition();
         positions.current.delete("category-" + category.id);
-        setPersonId(undefined);
-        setGroupId(category.id);
+        changeView({ groupId: category.id });
       }} />);
   });
   for (const experiment of experiments) {
@@ -188,7 +200,7 @@ export function ExperienceGallery({
   for (const thought of thoughts) {
     const ref = `thought:${thought.id}` as const;
     blocks.set(ref, <CanvasThoughtCard key={ref + "/" + thought.version} thought={thought}
-      {...interactionProps(thought)} notebookCard={notebookCard(ref)} />);
+      {...interactionProps(thought)} notebookCard={notebookCard(ref)} guide={thoughtGuide?.id === thought.id ? thoughtGuide : undefined} />);
   }
   for (const continuation of continuations) {
     const ref = `continuation:${continuation.id}` as const;
@@ -291,18 +303,28 @@ export function ExperienceGallery({
       event.stopPropagation();
       notebook.onSelect(card.dataset.notebookCard as NotebookTarget, card.getBoundingClientRect());
     }}>
-    {person ? <ExperienceDetail item={person} headingRef={headingRef} notebookCard={notebookCard(`person:${person.id}`)} onBack={() => {
+    {person ? <ExperienceDetail item={person} headingRef={headingRef} notebookCard={notebookCard(`person:${person.id}`)}
+      backDisabled={navigationDisabled(`path:${person.groupId}`)} highlightBack={navigation?.highlighted === `path:${person.groupId}`}
+      saveAction={notebook?.onSave && !notebook.picking && <button type="button" className="paper-action"
+        disabled={notebook.saved.has(`person:${person.id}`)} onClick={() => notebook.onSave?.(`person:${person.id}`)}>
+        <Icon name="notebook" size={14} />
+        {notebook.saved.has(`person:${person.id}`) ? "已加入手记" : "收进手记"}
+      </button>} onBack={() => {
+      if (navigationDisabled(`path:${person.groupId}`)) return;
       returnFocus.current = "person-" + person.id;
-      setPersonId(undefined);
+      changeView({ groupId: person.groupId });
     }} /> : group ? <GroupPage group={group} items={itemsByGroup.get(group.id) ?? emptyItems} idPrefix={idPrefix}
       draftPeople={drafts.byGroup.get(group.id)} notebookCard={notebookCard}
+      navigationDisabled={notebook?.picking ? undefined : navigationDisabled} highlighted={navigation?.highlighted}
       headingRef={headingRef} onBack={() => {
+        if (navigationDisabled("overview")) return;
         returnFocus.current = "category-" + group.id;
-        setGroupId(undefined);
+        changeView({});
       }} onRead={(id) => {
+        if (navigationDisabled(`person:${id}`)) return;
         rememberPosition();
         positions.current.delete("person-" + id);
-        setPersonId(id);
+        changeView({ groupId: group.id, personId: id });
       }} /> : null}
     <div className="people-desk" hidden={page !== "categories"}>
       <header className="people-heading">

@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { DailyQuota } from "@/lib/daily-quota";
 import { api } from "@/lib/client/client-api";
 
-export function useDailyQuota(accountId: string, connected: boolean) {
+export function useDailyQuota(accountId: string, connected: boolean, suspended?: RefObject<boolean>) {
+  const paused = Boolean(suspended?.current);
   const [quota, setQuota] = useState<DailyQuota>();
   const request = useRef<AbortController | null>(null);
   const lastFetchedAt = useRef(0);
   const refreshQuota = useCallback(() => {
-    if (!connected) return;
+    if (!connected || suspended?.current) return;
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
@@ -15,9 +16,10 @@ export function useDailyQuota(accountId: string, connected: boolean) {
     void api<DailyQuota>("/api/quota", undefined, "GET", accountId, { signal: controller.signal }).then((data) => {
       if (!controller.signal.aborted) setQuota(data);
     }).catch(() => {});
-  }, [accountId, connected]);
+  }, [accountId, connected, suspended]);
 
   useEffect(() => {
+    if (paused) return;
     const refreshVisible = () => {
       if (document.visibilityState === "visible" && Date.now() - lastFetchedAt.current >= 15_000) refreshQuota();
     };
@@ -31,10 +33,10 @@ export function useDailyQuota(accountId: string, connected: boolean) {
       document.removeEventListener("visibilitychange", refreshVisible);
       window.removeEventListener("focus", refreshVisible);
     };
-  }, [refreshQuota]);
+  }, [paused, refreshQuota]);
 
   useEffect(() => {
-    if (!connected || !quota) return;
+    if (paused || !connected || !quota) return;
     const delay = quota.resetAt - Date.now();
     if (delay <= 0) return;
     const timer = window.setTimeout(() => {
@@ -46,7 +48,7 @@ export function useDailyQuota(accountId: string, connected: boolean) {
       window.clearTimeout(timer);
       window.clearTimeout(retry);
     };
-  }, [connected, quota, refreshQuota]);
+  }, [connected, paused, quota, refreshQuota]);
 
   return { quota: connected && quota && quota.resetAt > Date.now() ? quota : undefined, refreshQuota };
 }

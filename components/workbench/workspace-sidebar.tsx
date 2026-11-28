@@ -31,9 +31,10 @@ function clampWidth(width: number, { min, max }: SidebarSize) {
   return Math.min(max, Math.max(min, width));
 }
 
-export function WorkspaceSidebar({ isSidebar, hidden, children }: {
+export function WorkspaceSidebar({ isSidebar, hidden, ephemeral, children }: {
   isSidebar: boolean;
   hidden: boolean;
+  ephemeral?: boolean;
   children: ReactNode;
 }) {
   const sidebar = useRef<HTMLDivElement>(null);
@@ -42,7 +43,7 @@ export function WorkspaceSidebar({ isSidebar, hidden, children }: {
   const [size, setSize] = useState<SidebarSize>();
   const [dragging, setDragging] = useState(false);
 
-  useLayoutEffect(() => { setWidth(preferredSidebarWidth()); }, []);
+  useLayoutEffect(() => { if (!ephemeral) setWidth(preferredSidebarWidth()); }, [ephemeral]);
 
   useLayoutEffect(() => {
     const element = sidebar.current;
@@ -93,7 +94,7 @@ export function WorkspaceSidebar({ isSidebar, hidden, children }: {
     if (active?.pointerId !== event.pointerId) return;
     drag.current = null;
     setDragging(false);
-    if (active.width !== undefined) rememberSidebarWidth(active.width);
+    if (!ephemeral && active.width !== undefined) rememberSidebarWidth(active.width);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -111,7 +112,7 @@ export function WorkspaceSidebar({ isSidebar, hidden, children }: {
     const adjusted = clampWidth(next, geometry);
     if (adjusted === geometry.width) return;
     setWidth(adjusted);
-    rememberSidebarWidth(adjusted);
+    if (!ephemeral) rememberSidebarWidth(adjusted);
   }
 
   const collapsed = isSidebar && hidden;

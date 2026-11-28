@@ -181,6 +181,7 @@ export function createDebugSession(message: string, modelName: string, turnId: n
 
 export function playDebugProbe(
   frames: readonly DebugFrame[], signal: AbortSignal, onEvent: (event: ProbeEvent) => void,
+  { keepFrameSpacing = false } = {},
 ): Promise<"finished" | "aborted"> {
   const now = () => typeof performance === "undefined" ? Date.now() : performance.now();
   return new Promise((resolve) => {
@@ -208,7 +209,8 @@ export function playDebugProbe(
         return;
       }
       const frame = frames[index];
-      const wait = Math.max(0, frame.at - (now() - startedAt));
+      const clock = keepFrameSpacing ? frames[index - 1]?.at ?? 0 : now() - startedAt;
+      const wait = Math.max(0, frame.at - clock);
       timer = setTimeout(() => {
         if (signal.aborted) return;
         onEvent(frame.event);

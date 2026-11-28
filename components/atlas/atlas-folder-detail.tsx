@@ -5,7 +5,7 @@ import { Icon } from "@/components/ui/icons";
 import { AtlasPlaceDetail, type InlineDetailRename } from "@/components/atlas/atlas-place-detail";
 
 export function AtlasFolderDetail({
-  panelId, folder, items, activeItemId, accountId, offline, opening,
+  panelId, folder, items, activeItemId, accountId, offline, opening, ephemeral,
   renamingFolder, renameFolderReady, renamingChildId, childRename, renameBusy, renameReady,
   onSelectItem, onBackToFolder, onEjectItem, onStartRenameFolder, onFinishRenameFolder, onDissolveFolder,
   onLoadDetail, onOpen, onShare, onStartRenameChild, onFinishRenameChild, onDeleteChild,
@@ -31,7 +31,8 @@ export function AtlasFolderDetail({
   onDissolveFolder: () => void;
   onLoadDetail: (id: string) => Promise<ConversationPreview>;
   onOpen: (id: string) => void;
-  onShare: (id: string) => void;
+  onShare?: (id: string) => void;
+  ephemeral?: boolean;
   onStartRenameChild: (item: ConversationSummary) => void;
   onFinishRenameChild: () => void;
   onDeleteChild: (id: string) => Promise<void>;
@@ -43,6 +44,7 @@ export function AtlasFolderDetail({
       item={activeItem}
       question={activeItem.atlas.question}
       accountId={accountId}
+      ephemeral={ephemeral}
       offline={offline}
       opening={opening}
       renaming={renamingChildId === activeItem.id}

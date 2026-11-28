@@ -19,7 +19,7 @@
     "check": "npm run typecheck && npm test",
     "test:server": "node --test scripts/server-utils.test.mjs",
     "test:routes": "node --test scripts/routes.test.mjs",
-    "test:agent": "node --test scripts/replay.test.mjs scripts/probe-handoff.test.mjs scripts/experiences.test.mjs scripts/zhihu-search.test.mjs scripts/context-inspector.test.mjs scripts/model-stream.test.mjs scripts/stream-timeout.test.mjs scripts/offline-ui.test.mjs scripts/session-connection.test.mjs scripts/server-utils.test.mjs scripts/routes.test.mjs scripts/atlas.test.mjs scripts/ui-floating.test.mjs",
+    "test:agent": "node --test scripts/replay.test.mjs scripts/probe-handoff.test.mjs scripts/experiences.test.mjs scripts/zhihu-search.test.mjs scripts/context-inspector.test.mjs scripts/model-stream.test.mjs scripts/stream-timeout.test.mjs scripts/offline-ui.test.mjs scripts/session-connection.test.mjs scripts/server-utils.test.mjs scripts/routes.test.mjs scripts/atlas.test.mjs scripts/ui-floating.test.mjs scripts/tutorial.test.mjs",
     "coverage": "c8 npm test",
     "typecheck": "tsc --noEmit"
   },

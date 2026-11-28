@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type MutableRefObject, type RefObject } from "react";
 import type { ConversationSummary } from "@/lib/probe-events";
 import { api, ApiRequestError } from "@/lib/client/client-api";
 import {
@@ -15,6 +15,7 @@ export type HistorySync = {
   setLocalError: (message: string) => void;
   deletionNotice: string;
   historyLoading: boolean;
+  historyReady: boolean;
   deletedConversations: MutableRefObject<Set<string>>;
   refreshHistory: () => Promise<void>;
   renameConversation: (id: string, title: string) => Promise<void>;
@@ -28,10 +29,11 @@ export type HistorySync = {
  * 联网后补发。deletedConversations 供所有会话同步路径共用。
  */
 export function useHistorySync({
-  accountId, connected, isCurrentConversation, onStartOver, onReconcile, onRename, onClearPendingModel,
+  accountId, connected, suspended, isCurrentConversation, onStartOver, onReconcile, onRename, onClearPendingModel,
 }: {
   accountId: string;
   connected: boolean;
+  suspended?: RefObject<boolean>;
   isCurrentConversation: (id: string) => boolean;
   onStartOver: () => void;
   onReconcile: (id: string) => Promise<unknown>;
@@ -43,6 +45,7 @@ export function useHistorySync({
   const [localError, setLocalError] = useState("");
   const [deletionNotice, setDeletionNotice] = useState("");
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyReady, setHistoryReady] = useState(false);
   const deletedConversations = useRef(new Set<string>());
   const queuedDeletions = useRef(new Set<string>());
   const deletionSync = useRef<Promise<void> | null>(null);
@@ -53,12 +56,13 @@ export function useHistorySync({
   }
 
   const flushDeletions = useCallback(async () => {
-    if (!connected) return;
+    if (!connected || suspended?.current) return;
     if (deletionSync.current) return deletionSync.current;
     const sync = async () => {
       const cached = await localManifest(accountId).catch(() => undefined);
       for (const id of cached?.pendingDeletes ?? []) queuedDeletions.current.add(id);
       for (const id of queuedDeletions.current) {
+        if (suspended?.current) return;
         try {
           await accountApi("/api/conversations", { id }, "DELETE");
         } catch (error) {
@@ -76,9 +80,10 @@ export function useHistorySync({
     const task = sync().finally(() => { deletionSync.current = null; });
     deletionSync.current = task;
     return task;
-  }, [accountId, connected]);
+  }, [accountId, connected, suspended]);
 
   const refreshHistory = useCallback(async () => {
+    if (suspended?.current) return;
     const request = ++historyRequest.current;
     setHistoryLoading(true);
     setHistoryError("");
@@ -86,14 +91,22 @@ export function useHistorySync({
       const cached = await localManifest(accountId).catch(() => undefined);
       for (const id of cached?.removed ?? []) deletedConversations.current.add(id);
       if (cached && request === historyRequest.current) setHistoryItems(cached.conversations.filter(({ id }) => !deletedConversations.current.has(id)));
-      if (!connected) return;
+      if (!connected) {
+        if (request === historyRequest.current) setHistoryReady(false);
+        return;
+      }
+      if (suspended?.current) return;
       await flushDeletions();
+      if (suspended?.current) return;
       const data = await accountApi<HistoryManifest>("/api/conversations");
       const manifest = await saveManifest(accountId, data).catch(() => {
         setLocalError("无法保存到本机，联网后仍可查看。");
         return data;
       });
-      if (request === historyRequest.current) setHistoryItems(manifest.conversations.filter(({ id }) => !deletedConversations.current.has(id)));
+      if (request === historyRequest.current) {
+        setHistoryItems(manifest.conversations.filter(({ id }) => !deletedConversations.current.has(id)));
+        setHistoryReady(true);
+      }
     } catch (error) {
       if (request === historyRequest.current) {
         setHistoryError("同步失败，正在显示本机已保存的历史。");
@@ -101,7 +114,7 @@ export function useHistorySync({
     } finally {
       if (request === historyRequest.current) setHistoryLoading(false);
     }
-  }, [accountId, connected, flushDeletions]);
+  }, [accountId, connected, flushDeletions, suspended]);
 
   const renameConversation = useCallback(async (id: string, newTitle: string) => {
     if (isDebugConversation(id)) return;
@@ -132,6 +145,6 @@ export function useHistorySync({
 
   useEffect(() => () => { ++historyRequest.current; }, []);
 
-  return { historyItems, historyError, localError, setLocalError, deletionNotice, historyLoading, deletedConversations,
+  return { historyItems, historyError, localError, setLocalError, deletionNotice, historyLoading, historyReady, deletedConversations,
     refreshHistory, renameConversation, deleteConversation, clearHistoryError, invalidateHistory };
 }

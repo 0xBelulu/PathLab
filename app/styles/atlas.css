@@ -47,6 +47,10 @@
   align-items: start;
   gap: clamp(18px, 2.5cqw, 29px);
 }
+.atlas-layout[data-no-topics] {
+  grid-template-areas: "map";
+  grid-template-columns: minmax(0, 1fr);
+}
 
 .atlas-map {
   grid-area: map;

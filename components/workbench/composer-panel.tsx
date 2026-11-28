@@ -20,13 +20,56 @@ const stagedKindLabels: Record<CanvasItemSubmission["type"], string> = {
   continuation: "继续",
 };
 
+export function ComposerStaging({ items, unavailableItems, error, busy, onRemove }: {
+  items: StagedCanvasItem[]; unavailableItems: ReadonlySet<string>; error?: string; busy: boolean;
+  onRemove: (id: string) => void;
+}) {
+  return <section className="composer-staged-preview" aria-label="本次发送">
+    <div className="composer-staged-heading">
+      <h2>本次随同发送</h2>
+      <span role="status" className={items.length > 1 ? undefined : "visually-hidden"}>
+        {items.length}{items.every(({ preview }) => preview.type === "question") ? " 条回答" : " 项"}
+      </span>
+    </div>
+    <ul className="composer-staged-list">
+      {items.map(({ preview }) => {
+        const title = canvasItemTitle(preview);
+        return <li className="composer-staged-row" key={preview.id}>
+          <div className="composer-staged-item-heading">
+            <div className="composer-staged-item-title">
+              <h3>{title}</h3>
+              <span className="composer-staged-kind">{stagedKindLabels[preview.type]}</span>
+            </div>
+            <button type="button" className="composer-staged-remove" aria-label={`移除 · ${title}`} disabled={busy}
+              onClick={() => onRemove(preview.id)}>移除</button>
+          </div>
+          <div className="composer-staged-copy">
+            <CanvasItemDetails item={preview} />
+            {unavailableItems.has(preview.id) && <p className="call-error">卡片已变化，请移除这项内容或重新暂存。</p>}
+          </div>
+        </li>;
+      })}
+    </ul>
+    {error && <p className="call-error composer-staged-error" role="alert">{error}</p>}
+  </section>;
+}
+
+export function ComposerSendButton({ disabled, highlightSend, description, title }: {
+  disabled: boolean; highlightSend?: boolean; description?: string; title: string;
+}) {
+  return <button className="primary send-button" type="submit" disabled={disabled} aria-label="发送消息"
+    data-tutorial-highlight={highlightSend ? "accent" : undefined} aria-describedby={description} title={title}>
+    <Icon name="send" size={19} />
+  </button>;
+}
+
 export function ComposerPanel({
   inResearch, atlasOpen, opening, readOnly, busy, hasCanvas, pending, connected, checkingConnection,
   connectionError, sessionExpired, loadError, hasConversation, recovering, canSend, canStop, visibleStopping,
   sendBlockedReason, composerNotice, preferencesReady, zhihuReady, letterEntering, modelCatalog, model,
   reasoningOptions, reasoningLevel, invalidReasoning, selection, selectionLocked, draft, stagedItems, unavailableItems, canvasSendError, modelUsage,
   lastContext, inputRef, onDraftChange, onSubmit, onStop, onLetterSettled, onReconcile, onResume, onResend, onChangeSelection,
-  onOpenAgentStatus, onShowCurrentCanvas, onLogout, onReconnect, onRemoveItem, tutorialReasoning, tutorialHighlight, onTutorialReasoningInteract,
+  onOpenAgentStatus, onShowCurrentCanvas, onLogout, onReconnect, onRemoveItem,
 }: {
   inResearch: boolean;
   atlasOpen: boolean;
@@ -77,9 +120,6 @@ export function ComposerPanel({
   onLogout: () => void;
   onReconnect: () => void;
   onRemoveItem: (id: string) => void;
-  tutorialReasoning?: boolean;
-  tutorialHighlight?: { reasoning?: boolean; send?: boolean; example?: boolean };
-  onTutorialReasoningInteract?: () => void;
 }) {
   const [exampleIndex, setExampleIndex] = useState(0);
   const hasStaged = !readOnly && inResearch && stagedItems.length > 0;
@@ -112,37 +152,11 @@ export function ComposerPanel({
           <div className="home-envelope-flap" />
           <div className="home-envelope-pocket" />
         </div>}
-        {hasStaged && <section className="composer-staged-preview" aria-label="本次发送">
-          <div className="composer-staged-heading">
-            <h2>本次随同发送</h2>
-            <span role="status" className={stagedItems.length > 1 ? undefined : "visually-hidden"}>
-              {stagedItems.length}{stagedItems.every(({ preview }) => preview.type === "question") ? " 条回答" : " 项"}
-            </span>
-          </div>
-          <ul className="composer-staged-list">
-            {stagedItems.map(({ preview }) => {
-              const title = canvasItemTitle(preview);
-              return <li className="composer-staged-row" key={preview.id}>
-                <div className="composer-staged-item-heading">
-                  <div className="composer-staged-item-title">
-                    <h3>{title}</h3>
-                    <span className="composer-staged-kind">{stagedKindLabels[preview.type]}</span>
-                  </div>
-                  <button type="button" className="composer-staged-remove" aria-label={`移除 · ${title}`} disabled={busy}
-                    onClick={() => {
-                      onRemoveItem(preview.id);
-                      inputRef.current?.focus({ preventScroll: true });
-                    }}>移除</button>
-                </div>
-                <div className="composer-staged-copy">
-                  <CanvasItemDetails item={preview} />
-                  {unavailableItems.has(preview.id) && <p className="call-error">卡片已变化，请移除这项内容或重新暂存。</p>}
-                </div>
-              </li>;
-            })}
-          </ul>
-          {canvasSendError && <p className="call-error composer-staged-error" role="alert">{canvasSendError}</p>}
-        </section>}
+        {hasStaged && <ComposerStaging items={stagedItems} unavailableItems={unavailableItems} busy={busy}
+          error={canvasSendError} onRemove={(id) => {
+            onRemoveItem(id);
+            inputRef.current?.focus({ preventScroll: true });
+          }} />}
         <form className={modelCatalog.models.length ? "composer with-model" : "composer"} onSubmit={onSubmit}
           onAnimationEnd={letterEntering ? (event) => {
             if (event.target === event.currentTarget) onLetterSettled();
@@ -165,24 +179,17 @@ export function ComposerPanel({
                 if (next) onChangeSelection(preferredForModel(next));
               }} />
             {reasoningOptions && <ReasoningPicker key={reasoningOptions.id} options={reasoningOptions}
-              value={reasoningLevel} disabled={selectionLocked} tutorial={tutorialReasoning}
-              tutorialHighlight={tutorialHighlight?.reasoning} onTutorialInteract={onTutorialReasoningInteract}
-              onChange={(level) => {
-                onTutorialReasoningInteract?.();
-                onChangeSelection({ modelId: reasoningOptions.id, reasoningLevel: level });
-              }} />}
+              value={reasoningLevel} disabled={selectionLocked}
+              onChange={(level) => onChangeSelection({ modelId: reasoningOptions.id, reasoningLevel: level })} />}
             {model && !reasoningOptions && invalidReasoning && <button className="secondary" type="button" disabled={selectionLocked}
               onClick={() => onChangeSelection(configuredSelection(model))}>使用当前配置</button>}
           </div>}
           {inResearch && canStop ? <button className="send-button stop-button" type="button" onClick={onStop}
             disabled={visibleStopping || readOnly} aria-label={visibleStopping ? "正在停止" : "停止本轮"} title={visibleStopping ? "正在停止" : "停止本轮"}>
             <Icon name="stop" size={18} />
-          </button> : <button className="primary send-button" type="submit" disabled={busy || !canSend || !hasContent || unavailable} aria-label="发送消息"
-            data-tutorial-highlight={tutorialHighlight?.send ? "accent" : undefined}
-            aria-describedby={sendBlockedReason ? "message-send-status" : undefined}
-            title={sendBlockedReason || (unavailable ? "请先处理已变化的卡片" : !hasContent ? "请输入消息" : "发送消息")}>
-            <Icon name="send" size={19} />
-          </button>}
+          </button> : <ComposerSendButton disabled={busy || !canSend || !hasContent || unavailable}
+            description={sendBlockedReason ? "message-send-status" : undefined}
+            title={sendBlockedReason || (unavailable ? "请先处理已变化的卡片" : !hasContent ? "请输入消息" : "发送消息")} />}
         </form>
       </div>}
       {!readOnly && !(!inResearch && opening) && <div className="composer-hint">
@@ -201,7 +208,7 @@ export function ComposerPanel({
           : <button className="secondary" type="button" disabled={checkingConnection} onClick={onReconnect}>{checkingConnection ? "正在连接…" : "重新连接"}</button>)}
       </div>}
       {!inResearch && !opening && <>
-        <div className="example-bar" data-tutorial-highlight={tutorialHighlight?.example ? "sage" : undefined}>
+        <div className="example-bar">
           <button className="example-button" type="button"
             onClick={() => { onDraftChange(examples[exampleIndex].draft); inputRef.current?.focus(); }}>
             <span className="example-label">试试一个例子</span>

@@ -48,11 +48,13 @@ function pinchGeometry(points: Map<number, CanvasPoint>) {
   };
 }
 
-function writeView(key: string, view: CanvasView) {
+function writeView(key: string | undefined, view: CanvasView) {
+  if (!key) return;
   try { localStorage.setItem(key, JSON.stringify(view)); } catch { /* 当前页面仍可操作画布。 */ }
 }
 
-function readView(key: string, center: CanvasPoint, baseScale: number) {
+function readView(key: string | undefined, center: CanvasPoint, baseScale: number) {
+  if (!key) return { ...initialCanvasView, scale: baseScale };
   try { return readCanvasView(localStorage.getItem(key), center, baseScale); } catch { return { ...initialCanvasView, scale: baseScale }; }
 }
 
@@ -63,7 +65,7 @@ function capture(node: HTMLElement, id: number) {
 export function useCanvasViewport({
   storageKey, resolvePointer, remember = true, zoomEnabled = true, baseScale = 1,
 }: {
-  storageKey: string;
+  storageKey?: string;
   resolvePointer: (target: Element, pointerType: string, clientPoint: CanvasPoint) => PointerAction | undefined;
   remember?: boolean;
   zoomEnabled?: boolean;

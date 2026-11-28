@@ -207,7 +207,7 @@ function TurnStepper({ turns, index, onSelect }: {
   );
 }
 
-export function AgentStatus({ turns, modelUsage }: { turns: TraceTurn[]; modelUsage: UsageSummary }) {
+export function AgentStatus({ turns, modelUsage, sampledUsage }: { turns: TraceTurn[]; modelUsage: UsageSummary; sampledUsage?: boolean }) {
   const [selected, setSelected] = useState<"initial" | number | null>(null);
   const latest = Math.max(0, turns.length - 1);
   const found = typeof selected === "number" ? turns.findIndex((item) => item.id === selected) : -1;
@@ -241,7 +241,8 @@ export function AgentStatus({ turns, modelUsage }: { turns: TraceTurn[]; modelUs
     <div className="agent-status-scroll">
       {turns.length > 0 && <section className="agent-context" aria-labelledby="dialog-usage-heading">
         <div className="agent-context-heading">
-          <h3 id="dialog-usage-heading">用量汇总</h3>
+          <h3 id="dialog-usage-heading">{sampledUsage ? "示例采样用量" : "用量汇总"}</h3>
+          {sampledUsage && <span className="context-meta">本次观摩用量为零</span>}
           {missing && <span className="context-meta">部分用量或费用缺失</span>}
         </div>
         <UsageNumbers usage={modelUsage} />
