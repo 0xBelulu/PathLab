@@ -48,10 +48,10 @@ export const experimentEditSchema = {
           type: "object", additionalProperties: false, required: ["label", "value"], properties: { label: string, value: number },
         } },
       },
-      description: "给用户少量熟悉的条件，用明确的单位和初始值。range 填 min 和 max，只有需要固定档位时才填 step，省略则连续滑动。choice 填 options，initial 为某个选项的数值。",
+      description: "给用户少量熟悉的条件，用明确的单位和初始值。range 填 min、max 和符合日常颗粒度的 step（如小时用 0.5 或 1、分钟用 5 或 10、金额用 10 或 100），让 min、max、initial 按 step 对齐；只有确实需要任意小数时才传 \"any\"。choice 填 options，initial 为某个选项的数值。",
     } },
     outputs: { type: "array", minItems: 1, maxItems: maxControls,
-      description: "每个结果回答一个不同的问题。同一个比例选一种好读的表示方式，每个结果用清楚的名称和单位。", items: {
+      description: "每个结果回答一个不同的问题。同一个比例选一种好读的表示方式，每个结果用清楚的名称和单位；百分比输出优先用 0–100 数值搭配「%」单位，避免出现过细的小数。", items: {
       type: "object", additionalProperties: false, required: ["id", "label", "operation", "values"],
       properties: {
         id: string, label: string, unit: string,

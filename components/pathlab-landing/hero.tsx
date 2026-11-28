@@ -11,7 +11,7 @@ const starts = [
 ] as const;
 
 const title = ['让一个问题，', '长出更多可能。'] as const;
-const intro = '带一个还没想清的问题来，从知乎的真实亲历出发。';
+const intro = '让 AI 搭档去知乎找真实亲历，把线索摊上探索画布。';
 
 function TopoMap() {
   return (
@@ -53,7 +53,7 @@ export default function Hero({ workspaceHref }: { workspaceHref?: string }) {
         </div>
         <div className={`${styles.copy} ${motion.copy}`}>
           <div className={motion.copyText}>
-            <div className={styles.eyebrow}><span />路径实验室</div>
+            <div className={styles.eyebrow}><span />路径实验室 · AI 探索工作台</div>
             <h1 id="pathlab-hero-title" className={styles.title}><span>{title[0]}</span><span>{title[1]}</span></h1>
             <p className={styles.intro}>{intro}</p>
             <p className={styles.marginNote}>先不急着找答案。</p>

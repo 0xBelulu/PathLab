@@ -177,9 +177,14 @@ export function evaluateExperiment(experiment: CanvasExperiment, inputs: Record<
   });
 }
 
-const experimentNumber = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 4 });
+const wholeExperimentNumber = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 });
+const smallExperimentNumber = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
+const tinyExperimentNumber = new Intl.NumberFormat("zh-CN", { maximumSignificantDigits: 2 });
 export function formatExperimentValue(value: number, unit?: string) {
-  return [experimentNumber.format(value), unit].filter(Boolean).join(" ");
+  const abs = Math.abs(value);
+  const formatter = abs >= 1 ? wholeExperimentNumber
+    : abs === 0 || abs >= 0.01 ? smallExperimentNumber : tinyExperimentNumber;
+  return [formatter.format(value), unit].filter(Boolean).join(" ");
 }
 
 export function experimentSubmission(experiment: CanvasExperiment, values: Record<string, number>): Extract<CanvasItemSubmission, { type: "experiment" }> {

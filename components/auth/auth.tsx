@@ -255,12 +255,12 @@ export function EntryShowcase() {
               </div>
               <div className="entry-sample-copy">
                 <div className="entry-sample-person">
-                  <strong>林澈</strong>
-                  <span>研发六年 · 婉拒管理岗</span>
+                  <strong>周行</strong>
+                  <span>独居第 3 年 · 晚饭后放下手机</span>
                 </div>
                 <div className="entry-sample-tags">
-                  <span>拒绝晋升线</span>
-                  <span>留住晚间生活</span>
+                  <span>手机放客厅</span>
+                  <span>睡前看书</span>
                 </div>
               </div>
             </div>

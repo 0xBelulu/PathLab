@@ -222,3 +222,51 @@
   .share-dialog-footer > .share-link { flex-basis: 100%; }
   .share-card { padding: 13px 14px; }
 }
+
+.qa-dialog-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  gap: 18px;
+  padding: 16px clamp(16px, 3vw, 22px) 22px;
+}
+.qa-section { display: grid; gap: 9px; }
+.qa-section-title {
+  margin: 0;
+  padding-inline: 2px;
+  color: var(--sage);
+  font-size: .74rem;
+  font-weight: 640;
+  letter-spacing: .1em;
+}
+.qa-list {
+  display: grid;
+  gap: 9px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.qa-card {
+  display: grid;
+  gap: 5px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: linear-gradient(165deg, var(--paper-raised), #fbf7ee);
+  box-shadow: var(--shadow-xs);
+}
+.qa-card h4 {
+  margin: 0;
+  color: var(--ink);
+  font-size: .88rem;
+  font-weight: 620;
+  line-height: 1.45;
+}
+.qa-card p {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: .81rem;
+  line-height: 1.65;
+}

@@ -4,14 +4,14 @@ import JourneyWork from './journey-work';
 import JourneyCanvas from './journey-canvas';
 import s from './journey.module.css';
 
-const chosen = '不想一直往上爬，可以吗？';
+const chosen = '每天很忙，怎么找回节奏？';
 const starters = [
   ['学习', '线代题会算，可总觉得没学懂，怎么补？'],
   ['生活', chosen],
   ['关系', '朋友慢慢走散了，要挽回吗？'],
   ['选择', '换个城市，会不会更像自己？'],
   ['以后', '没什么大目标，也能过得很好吗？'],
-  ['当下', '每天都很忙，为什么还是觉得没进展？'],
+  ['当下', '喜欢的事总半途而废，怎么坚持下来？'],
 ] as const;
 
 function Envelope() {
@@ -37,13 +37,13 @@ function Envelope() {
 
 function AtlasFinish() {
   return (
-    <div className={s.mapFrame} role="img" aria-label="探索地图示意，标有不想一直往上爬、换个城市、重新联系老朋友等探索站" data-paper>
+    <div className={s.mapFrame} role="img" aria-label="探索地图示意，标有每天很忙，怎么找回节奏？、换个城市、重新联系老朋友等探索站" data-paper>
       <span data-paper-sheen aria-hidden="true" />
       <span className={s.ringsSage} aria-hidden="true" />
       <span className={s.ringsMist} aria-hidden="true" />
       <span className={`${s.place} ${s.placeLavender}`} aria-hidden="true">
         <i className={s.placeMarker} />
-        <span className={s.placeCard}>喜欢的事，一定要变成工作吗</span>
+        <span className={s.placeCard}>喜欢的爱好，一定要坚持打卡吗</span>
       </span>
       <span className={`${s.place} ${s.placeSage}`} aria-hidden="true">
         <i className={s.placeMarker} />
@@ -59,7 +59,7 @@ function AtlasFinish() {
       </span>
       <span className={`${s.place} ${s.placeOchre}`} aria-hidden="true">
         <i className={s.placeMarker} />
-        <span className={s.placeCard}>把喜欢的事留给自己</span>
+        <span className={s.placeCard}>一个人住以后怎么照顾自己</span>
       </span>
       <span className={s.mapCompass} aria-hidden="true">
         <Icon name="compass" size={38} />
@@ -98,7 +98,7 @@ export default function Journey() {
           <div className={s.copy}>
             <p className={s.eyebrow}>和小山一起探索</p>
             <h2 id="pathlab-demo-title">不是等一个答案。<br />是把问题摊开看。</h2>
-            <p>小山去知乎找带出处的亲历，停下来问你关键条件，也能一起搭个小实验——线索全都留在画布上。</p>
+            <p>AI 搭档小山去知乎找带出处的亲历，停下来问你关键条件，也能一起搭个小实验——线索全都留在画布上。</p>
           </div>
         </section>
 

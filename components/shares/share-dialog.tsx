@@ -11,8 +11,8 @@ import { copyText } from "@/lib/client/clipboard";
 const sharesApi = "/api/shares";
 const shareTime = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
 
-export function ShareDialog({ title, subtitle, wide, onClose, children }: {
-  title: string; subtitle?: string; wide?: boolean; onClose: () => void; children: ReactNode;
+export function ShareDialog({ title, subtitle, wide, closeLabel = "关闭分享面板", onClose, children }: {
+  title: string; subtitle?: string; wide?: boolean; closeLabel?: string; onClose: () => void; children: ReactNode;
 }) {
   const heading = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -36,7 +36,7 @@ export function ShareDialog({ title, subtitle, wide, onClose, children }: {
         <h2 id={heading}>{title}</h2>
         {subtitle && <p className="share-dialog-subtitle panel-heading-subtitle">{subtitle}</p>}
       </div>
-      <button className="icon-button panel-close" type="button" autoFocus aria-label="关闭分享面板" title="关闭" onClick={close}>
+      <button className="icon-button panel-close" type="button" autoFocus aria-label={closeLabel} title="关闭" onClick={close}>
         <Icon name="close" size={18} />
       </button>
     </header>

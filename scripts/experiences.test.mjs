@@ -578,3 +578,37 @@ test("conversation question keeps options behind a collapsed head and shows a sa
   assert.doesNotMatch(answered, /type="radio"/);
 });
 
+test("experiment value formatting keeps intuitive decimal precision", () => {
+  const { formatExperimentValue } = require("../lib/canvas-interactions.ts");
+  assert.equal(formatExperimentValue(14, "小时"), "14 小时");
+  assert.equal(formatExperimentValue(2.3333, "小时"), "2.3 小时");
+  assert.equal(formatExperimentValue(14.2857, "%"), "14.3 %");
+  assert.equal(formatExperimentValue(600_000), "600,000");
+  assert.equal(formatExperimentValue(0.6667), "0.67");
+  assert.equal(formatExperimentValue(-0.6667), "-0.67");
+  assert.equal(formatExperimentValue(0.00456), "0.0046");
+  assert.equal(formatExperimentValue(0, "分钟"), "0 分钟");
+});
+
+test("More menu exposes Q&A and privacy dialog with quota and data boundaries", () => {
+  const { WorkspaceTabs } = require("../components/workbench/workspace-tabs.tsx");
+  const { QaDialog } = require("../components/workbench/help-dialog.tsx");
+  const tabsMarkup = renderToStaticMarkup(React.createElement(WorkspaceTabs, {
+    active: "start",
+    startRef: () => {},
+    notebookRef: () => {},
+    onNotebook() {},
+    onSelect() {},
+    onTutorial() {},
+    onManageShares() {},
+    onOpenHelp() {},
+  }));
+  assert.match(tabsMarkup, /常见问题与隐私/);
+  const qaMarkup = renderToStaticMarkup(React.createElement(QaDialog, { onClose() {} }));
+  assert.match(qaMarkup, /常见问题与隐私/);
+  assert.match(qaMarkup, /不会向你收费/);
+  assert.match(qaMarkup, /独立的免费每日额度/);
+  assert.match(qaMarkup, /Cloudflare D1/);
+  assert.match(qaMarkup, /IndexedDB/);
+});
+

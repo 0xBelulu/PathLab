@@ -5,22 +5,22 @@ const stories = [
     key: 'sage',
     avatar: '/avatars/line-glasses.png',
     name: '林澈',
-    role: '研发六年 · 婉拒管理岗',
-    tags: ['拒绝晋升线', '留住晚间生活'],
+    role: '大三备考 · 戒掉熬夜刷题',
+    tags: ['晚间散步', '少做两套题'],
   },
   {
     key: 'apricot',
     avatar: '/avatars/line-bob.png',
     name: '周行',
-    role: '转行做设计第 2 年',
-    tags: ['重排收入预期', '先留过渡垫'],
+    role: '独居第 3 年 · 晚饭后放下手机',
+    tags: ['手机放客厅', '睡前看书'],
   },
   {
     key: 'blue',
     avatar: 'neutral',
     name: '阿隅',
-    role: '自由接案第 3 年',
-    tags: ['节奏可控', '独处成本'],
+    role: '小城生活第 2 年 · 取消周末满排',
+    tags: ['周日留白', '推掉勉强局'],
   },
 ] as const;
 
@@ -65,10 +65,10 @@ export default function JourneyCanvas({ question }: { question: string }) {
           </div>
           <div className={s.thought}>
             <div className={s.thoughtMasthead}>THOUGHT · 换个角度想</div>
-            <p>把「不想做什么」和「想保留什么」分开看，常常能绕开非此即彼的二选一。</p>
+            <p>把「非做不可的事」和「想留给自己的小事」分开，节奏往往不是硬挤出来的，而是先划出一块边界。</p>
             <div className={s.branches} aria-hidden="true">
-              <span className={s.branchChip}><i /> 想保留的日常节奏</span>
-              <span className={`${s.branchChip} ${s.branchAlt}`}><i /> 不想付出的代价</span>
+              <span className={s.branchChip}><i /> 留给自己的固定空档</span>
+              <span className={`${s.branchChip} ${s.branchAlt}`}><i /> 先停掉一件消耗的事</span>
             </div>
           </div>
           <h4 className={s.storiesTitle} id="canvas-experiences">他们的经历</h4>

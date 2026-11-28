@@ -46,7 +46,7 @@
   position: absolute;
   z-index: 2;
   inset: calc(100% + 7px) auto auto 0;
-  min-width: 142px;
+  min-width: 162px;
   padding: 5px;
   border: 1px solid var(--line);
   border-radius: var(--radius-md);

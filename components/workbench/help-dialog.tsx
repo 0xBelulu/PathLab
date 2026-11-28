@@ -1,0 +1,90 @@
+"use client";
+
+import { ShareDialog } from "@/components/shares/share-dialog";
+
+type QaItem = {
+  question: string;
+  answer: string;
+};
+
+type QaSection = {
+  title: string;
+  items: readonly QaItem[];
+};
+
+const qaSections: readonly QaSection[] = [
+  {
+    title: "费用与额度",
+    items: [
+      {
+        question: "输入框下面的「约 ¥0.xx」是什么意思？会向我收费吗？",
+        answer: "不会向你收费。PathLab 公开体验版免费使用，「约 ¥0.xx」只是按模型官方公开定价估算的本次推理算力成本（由项目方承担），方便你直观了解每次探索的资源消耗。",
+      },
+      {
+        question: "右上角的「额度 %」是什么？用完了怎么办？",
+        answer: "每个登录账号每天都有一份独立的免费每日额度（默认对应 ¥3 的 DeepSeek Flash 模型预算），每天北京时间 00:00 自动重置为 100%。额度用完后，当前账号会暂停发起新探索或继续请求，次日零点恢复；已保存的画布、对话、手记和地图随时可以查看。",
+      },
+    ],
+  },
+  {
+    title: "隐私与数据去向",
+    items: [
+      {
+        question: "我写的内容保存在哪里？其他人能看到吗？",
+        answer: "你的探索记录、对话和「手记」按当前账号隔离保存在云端数据库（Cloudflare D1）和本机浏览器缓存（IndexedDB）中，默认仅你本人登录后可见。只要不主动点击「分享探索」生成链接，其他人无法查看。",
+      },
+      {
+        question: "我的输入会传给哪些外部服务？管理后台会看到对话吗？",
+        answer: "发起探索时，当前探索上下文会发送给所选大模型接口（如 DeepSeek API）用于推理回复，AI 提炼的搜索关键词（不包含你的账号或个人身份信息）会发往知乎开放平台接口检索公开内容。管理后台只统计调用次数、Token 汇总与不含对话正文的断连排障元数据，不查看具体对话内容。为安全起见，请勿在对话中输入密码、身份证号或联系方式等敏感信息。",
+      },
+      {
+        question: "如何管理公开分享或删除探索记录？",
+        answer: "主动点击「分享探索」才会生成免登录的只读快照链接；「手记」始终为个人私有，不会包含在分享页里。你可以在「更多 → 分享管理」随时撤销链接；在「管理记录」或地图中删除一条探索时，本机记录、云端记录及对应的公开链接会一并清除。",
+      },
+    ],
+  },
+  {
+    title: "探索与使用",
+    items: [
+      {
+        question: "小山是谁？人物卡片上的昵称和头像代表原作者吗？",
+        answer: "小山（基于刘看山形象）是 PathLab 的 AI 探索搭档，负责去知乎检索真实经历、筛除广告与空泛建议并整理成画布。卡片上的短昵称（如「阿舟」）是为了阅读方便生成的代称，头像是预先绘制的插画；点进详情页即可查看知乎原作者署名与原文链接，内容以来源实际交代的为准，未提及的后续会如实留白。",
+      },
+      {
+        question: "画布上的勾选、小实验和「暂存」怎么配合使用？",
+        answer: "勾选 Thought 里的方向、作答问题或试调小实验滑块，都会先停留在本地，不会立即发出。点击「暂存…」后，内容会收进输入框上方的「本次发送」清单，你可以一次暂存多项，再附上一两句话一并发送开启下一轮。",
+      },
+      {
+        question: "为什么一轮探索通常需要一两分钟？断网时还能打开吗？",
+        answer: "小山会围绕你的处境多路检索知乎、逐篇细读原文并核对事实边界，再把卡片整理到画布上；过程中可以在右侧「探索对话」查看实时进展。已在本机打开过的探索与「手记」会缓存在浏览器中，离线时仍可浏览或标记删除，联网后自动同步。",
+      },
+    ],
+  },
+];
+
+export function QaDialog({ onClose }: { onClose: () => void }) {
+  return (
+    <ShareDialog
+      title="常见问题与隐私"
+      subtitle="计费口径、每日额度、隐私边界与使用说明"
+      closeLabel="关闭常见问题"
+      onClose={onClose}
+    >
+      <div className="qa-dialog-content">
+        {qaSections.map((section) => (
+          <section key={section.title} className="qa-section">
+            <h3 className="qa-section-title">{section.title}</h3>
+            <ul className="qa-list">
+              {section.items.map((item) => (
+                <li key={item.question} className="qa-card">
+                  <h4>{item.question}</h4>
+                  <p>{item.answer}</p>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </ShareDialog>
+  );
+}

@@ -4,28 +4,28 @@ const rows = [
   {
     icon: 'think',
     verb: '思考',
-    arg: '把「向上爬」拆成工作内容、收入预期与日常节奏',
-    meta: '耗时 3 秒',
+    arg: '把「没节奏」拆成作息空档、精力消耗与想保留的小事',
+    meta: '已拆解',
     settled: false,
   },
   {
     icon: 'search',
     verb: '知乎站内搜索',
-    arg: '婉拒管理岗 专心做技术 后来怎么样了 亲身经历',
+    arg: '每天很忙 精力被消耗 怎么调整生活节奏 亲身经历',
     meta: '8 条结果',
     settled: false,
   },
   {
     icon: 'search',
     verb: '知乎站内搜索',
-    arg: '不想一直向上爬 转行或自由职业 生活变化 经历',
+    arg: '晚上只留半小时给自己 戒掉睡前刷手机 经验',
     meta: '6 条结果',
     settled: false,
   },
   {
     icon: 'read',
     verb: '阅读亲历',
-    arg: '从检索结果里细读 3 位答主的真实处境与代价',
+    arg: '从检索结果里细读 3 位答主的真实做法与取舍',
     meta: '3 篇',
     settled: false,
   },
@@ -88,7 +88,7 @@ export default function JourneyWork({ question }: { question: string }) {
       <div className={styles.sheet} data-paper>
         <span data-paper-sheen aria-hidden="true" />
         <div className={styles.sheetHead}>
-          <span>已工作 18 秒</span>
+          <span>小山的探索记录</span>
         </div>
 
         <ol className={styles.rowList}>

@@ -7,9 +7,9 @@ export default function MeetKanshan() {
       <div className={`${chapter.rail} ${chapter.body} ${styles.spread}`} data-depth-field>
         <div className={styles.entrance}>
           <div className={styles.copy}>
-            <p className={styles.label}>搭档与画布</p>
-            <h2 id="meet-title">带来小山与 <span lang="en">PathLab</span></h2>
-            <p>小山陪你找线索，<span lang="en">PathLab</span> 把亲历、新问题和想试的事摊在同一张画布上。</p>
+            <p className={styles.label}>AI 搭档与画布</p>
+            <h2 id="meet-title">带来 AI 小山与 <span lang="en">PathLab</span></h2>
+            <p>小山（刘看山）是你的 AI 探索搭档，去知乎翻找带出处的真实亲历；<span lang="en">PathLab</span> 把线索、新问题和可试的小实验摊在同一张画布上。</p>
           </div>
           <figure className={styles.figure}>
             <div className={styles.spot}>
@@ -46,7 +46,7 @@ export default function MeetKanshan() {
               </svg>
               <div className={styles.mascot} data-meet-actor="mascot" data-depth-layer="transform">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/pathlab/meet-kanshan.webp" alt="小山举着一张线索纸，走向一块画着分岔路径的探索画布。" width={720} height={720} loading="lazy" decoding="async" />
+                <img src="/pathlab/meet-kanshan.webp" alt="AI 搭档小山（刘看山）举着一张线索纸，走向一块画着分岔路径的探索画布。" width={720} height={720} loading="lazy" decoding="async" />
                 <span className={styles.mascotName} aria-hidden="true">小山</span>
               </div>
             </div>

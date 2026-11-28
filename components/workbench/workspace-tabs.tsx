@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type Ref } from "react";
 import { Icon } from "@/components/ui/icons";
 import { useSlidingIndicator } from "@/hooks/use-sliding-indicator";
 
-export function WorkspaceTabs({ active, startRef, guideMap, notebook, notebookRef, onNotebook, onSelect, onTutorial, onManageShares }: {
+export function WorkspaceTabs({ active, startRef, guideMap, notebook, notebookRef, onNotebook, onSelect, onTutorial, onManageShares, onOpenHelp }: {
   active?: "start" | "map";
   startRef: Ref<HTMLButtonElement>;
   guideMap?: boolean;
@@ -12,6 +12,7 @@ export function WorkspaceTabs({ active, startRef, guideMap, notebook, notebookRe
   onSelect: (section: "start" | "map") => void;
   onTutorial: () => void;
   onManageShares: () => void;
+  onOpenHelp?: () => void;
 }) {
   const navRef = useRef<HTMLElement>(null);
   const indicatorRef = useRef<HTMLSpanElement>(null);
@@ -71,6 +72,13 @@ export function WorkspaceTabs({ active, startRef, guideMap, notebook, notebookRe
           <button className="toolbar-button" type="button" onClick={() => { setMoreOpen(false); onTutorial(); }}>
             <Icon name="compass" />新手教程
           </button>
+          {onOpenHelp && <button className="toolbar-button" type="button" aria-haspopup="dialog" onClick={() => {
+            moreButton.current?.focus();
+            setMoreOpen(false);
+            onOpenHelp();
+          }}>
+            <Icon name="question" />常见问题与隐私
+          </button>}
         </div>
       </div>
     </nav>

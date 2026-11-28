@@ -16,6 +16,7 @@ import { ExplorationAtlas } from "@/components/atlas/exploration-atlas";
 import { WorkspaceTabs } from "@/components/workbench/workspace-tabs";
 import { SidebarViewTabs } from "@/components/workbench/sidebar-view-tabs";
 import { CanvasShareDialog, CanvasShareManager } from "@/components/shares/share-dialog";
+import { QaDialog } from "@/components/workbench/help-dialog";
 import { useReplay, type SidebarView } from "@/hooks/use-replay";
 import { useHistorySync } from "@/hooks/use-history-sync";
 import { applyReplayStep, experienceActivity, reduceChat, visibleDraftPaths } from "@/lib/client/chat-state";
@@ -66,6 +67,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyClosing, setHistoryClosing] = useState(false);
   const [sharePanel, setSharePanel] = useState<{ type: "manage" } | { type: "publish"; id: string }>();
+  const [helpOpen, setHelpOpen] = useState(false);
   const [section, setSection] = useState<"start" | "map" | "canvas">("start");
   const [canvasView, setCanvasView] = useState<"overview" | "group" | "detail">("overview");
   const [notebookView, setNotebookView] = useState<"floating" | "full">();
@@ -737,6 +739,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               if (next === "start") showStart(); else showTutorialMap();
             }}
             onManageShares={() => setSharePanel({ type: "manage" })}
+            onOpenHelp={() => setHelpOpen(true)}
             onTutorial={() => beginTutorial()} />
         </div>
         <div className="top-actions">
@@ -938,6 +941,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
         accountId={accountId} conversationId={sharePanel.id} onClose={() => setSharePanel(undefined)} />}
       {sharePanel?.type === "manage" && <CanvasShareManager accountId={accountId}
         connected={connected} onClose={() => setSharePanel(undefined)} />}
+      {helpOpen && <QaDialog onClose={() => setHelpOpen(false)} />}
       {debugMode && !atlasOpen && <DebugPanel slow={motionSlow} onSlow={() => setMotionSlow((slow) => !slow)} onRestart={restartDebug} />}
     </div>
   );
