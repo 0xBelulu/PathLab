@@ -24,7 +24,6 @@
   background: transparent;
 }
 .replay-widget button:hover:not(:disabled) { color: var(--ink); background: var(--paper-sunken); }
-.replay-widget button:active:not(:disabled) { transform: none; }
 .replay-widget button:focus-visible { outline-color: var(--sage); }
 .replay-widget .replay-pill, .replay-player {
   border: 1px solid var(--line);

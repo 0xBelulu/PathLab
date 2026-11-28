@@ -127,8 +127,8 @@ img, svg { max-width: 100%; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 input:focus-visible, textarea:focus-visible, select:focus-visible { outline: none; }
 
-/* Base button styles also apply to inline choices. Filled actions opt in with .primary or their own palette. */
-button {
+/* 基础按钮只提供默认排版（零优先级），类样式可直接覆盖；按压位移只属于明确的操作按钮。 */
+:where(button) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -151,7 +151,7 @@ button {
 }
 .primary { background: var(--accent); color: #fff; }
 .primary:hover:not(:disabled) { background: var(--accent-deep); }
-button:active:not(:disabled) { transform: translateY(1px); }
+.primary:active:not(:disabled) { transform: translateY(1px); }
 button:disabled { opacity: .45; cursor: not-allowed; }
 
 /* 入口箭头：鼠标悬停或键盘聚焦时向右轻推，让各处入口保持同一种方向提示。 */

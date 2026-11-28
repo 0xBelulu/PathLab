@@ -127,7 +127,6 @@
     transparent 82%
   );
 }
-.notebook-window-resize:active:not(:disabled) { transform: none; }
 .notebook-panel {
   display: flex;
   flex: 1;
@@ -688,7 +687,6 @@
 }
 .notebook-selection { padding: 7px 13px; min-height: 36px; white-space: nowrap; translate: -50% -100%; }
 .notebook-selection[data-below="true"] { translate: -50% 0; }
-.notebook-selection:active:not(:disabled) { transform: none; }
 .notebook-notice {
   bottom: max(16px, env(safe-area-inset-bottom));
   left: 50%;

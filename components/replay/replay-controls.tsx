@@ -1,30 +1,28 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { Icon } from "@/components/ui/icons";
+import { arrowDelta, clampAxis, snapAxis } from "@/lib/client/floating-placement";
+import { useDragGesture } from "@/hooks/use-drag-gesture";
 import type { PlaybackStatus, replayPlayer } from "@/lib/client/replay-player";
 
 type Point = { x: number; y: number };
 type Placement = Point & { anchor: "left" | "right" };
-const followZone = 160;
-const keyboardMoves: Record<string, Point> = {
-  ArrowUp: { x: 0, y: -16 }, ArrowDown: { x: 0, y: 16 },
-  ArrowLeft: { x: -16, y: 0 }, ArrowRight: { x: 16, y: 0 },
-};
 
 function placed(container: HTMLElement, left: number, top: number, width: number): Placement {
-  return container.clientWidth - (left + width) <= followZone
-    ? { anchor: "right", x: container.clientWidth - width - left, y: top }
-    : { anchor: "left", x: left, y: top };
+  const horizontal = snapAxis(left, width, container.clientWidth);
+  return {
+    anchor: horizontal.anchor === "end" ? "right" : "left",
+    x: horizontal.value,
+    y: top,
+  };
 }
 
 function clampPlacement(panel: HTMLElement, placement: Placement): Placement {
   const container = panel.parentElement!;
-  const clamp = (value: number, space: number) => {
-    const margin = Math.min(12, Math.max(0, space / 2));
-    return Math.max(margin, Math.min(value, space - margin));
+  return {
+    ...placement,
+    x: clampAxis(placement.x, panel.offsetWidth, container.clientWidth),
+    y: clampAxis(placement.y, panel.offsetHeight, container.clientHeight),
   };
-  return { ...placement,
-    x: clamp(placement.x, container.clientWidth - panel.offsetWidth),
-    y: clamp(placement.y, container.clientHeight - panel.offsetHeight) };
 }
 
 function timeLabel(ms: number, tenths: boolean) {
@@ -39,13 +37,25 @@ export function ReplayControls({ session, entryRef, playButtonRef, loading, disa
   loading: boolean; disabled: boolean; error: string; onOpen: () => void; onExit: () => void;
 }) {
   const widget = useRef<HTMLElement>(null);
-  const drag = useRef<{ id: number; start: Point; origin: Point; moved: boolean }>(undefined);
   const scrub = useRef<{ id: number; at: number; resume: boolean }>(undefined);
   const [collapsed, setCollapsed] = useState(false);
   const [offset, setOffset] = useState<Placement>();
   const [position, setPosition] = useState(0);
   const { player, status } = session ?? {};
   const expanded = Boolean(player && !collapsed);
+
+  const { dragProps } = useDragGesture<{ left: number; top: number }>({
+    begin() {
+      const panel = widget.current;
+      if (!panel) return undefined;
+      return { left: panel.offsetLeft, top: panel.offsetTop };
+    },
+    move(origin, delta) {
+      const panel = widget.current;
+      if (!panel?.parentElement) return;
+      setOffset(clampPlacement(panel, placed(panel.parentElement, origin.left + delta.x, origin.top + delta.y, panel.offsetWidth)));
+    },
+  });
 
   useEffect(() => {
     if (!expanded || !player) return;
@@ -108,44 +118,13 @@ export function ReplayControls({ session, entryRef, playButtonRef, loading, disa
     else if (!disabled && !loading) onOpen();
   }
 
-  function endDrag(event: PointerEvent<HTMLButtonElement>) {
-    if (drag.current?.id === event.pointerId) drag.current = undefined;
+  function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    const delta = arrowDelta(event.key);
+    const panel = widget.current;
+    if (!delta || !panel?.parentElement) return;
+    event.preventDefault();
+    setOffset(clampPlacement(panel, placed(panel.parentElement, panel.offsetLeft + delta.x, panel.offsetTop + delta.y, panel.offsetWidth)));
   }
-
-  const handle = {
-    onPointerDown(event: PointerEvent<HTMLButtonElement>) {
-      if (event.button !== 0 || drag.current || !widget.current) return;
-      drag.current = { id: event.pointerId, start: { x: event.clientX, y: event.clientY },
-        origin: { x: widget.current.offsetLeft, y: widget.current.offsetTop }, moved: false };
-      event.currentTarget.setPointerCapture(event.pointerId);
-    },
-    onPointerMove(event: PointerEvent<HTMLButtonElement>) {
-      const grip = drag.current;
-      if (grip?.id !== event.pointerId || !widget.current) return;
-      const dx = event.clientX - grip.start.x;
-      const dy = event.clientY - grip.start.y;
-      if (!grip.moved && dx * dx + dy * dy < 25) return;
-      grip.moved = true;
-      const panel = widget.current;
-      setOffset(clampPlacement(panel,
-        placed(panel.parentElement!, grip.origin.x + dx, grip.origin.y + dy, panel.offsetWidth)));
-    },
-    onPointerUp(event: PointerEvent<HTMLButtonElement>) {
-      const grip = drag.current;
-      endDrag(event);
-      if (!expanded && event.button === 0 && grip?.id === event.pointerId && !grip.moved) open();
-    },
-    onPointerCancel: endDrag,
-    onLostPointerCapture: endDrag,
-    onKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
-      const move = keyboardMoves[event.key];
-      if (!move || !widget.current) return;
-      event.preventDefault();
-      const panel = widget.current;
-      setOffset(clampPlacement(panel,
-        placed(panel.parentElement!, panel.offsetLeft + move.x, panel.offsetTop + move.y, panel.offsetWidth)));
-    },
-  };
 
   const duration = player?.duration ?? 0;
   const playLabel = status === "playing" ? "暂停" : status === "finished" ? "重新播放" : "继续播放";
@@ -157,7 +136,8 @@ export function ReplayControls({ session, entryRef, playButtonRef, loading, disa
       : { right: offset.x, left: "auto", top: offset.y })}>
     {expanded && player ? <div className="replay-player">
       <div className="replay-heading">
-        <button className="replay-handle" type="button" aria-label="移动回放控件" title="拖动或使用方向键移动回放控件" {...handle}>
+        <button className="replay-handle" type="button" aria-label="移动回放控件" title="拖动或使用方向键移动回放控件"
+          {...dragProps()} onKeyDown={handleKeyDown}>
           <Icon name="grip" size={13} />任务回放
         </button>
         <button className="replay-icon" type="button" aria-label="收起回放控件" title="收起回放控件" onClick={() => toggleCollapsed(true)}>
@@ -201,7 +181,8 @@ export function ReplayControls({ session, entryRef, playButtonRef, loading, disa
       </div>
     </div> : <button className="replay-pill" type="button" ref={entryRef} aria-busy={loading}
       aria-disabled={!player && (disabled || loading)} aria-label={player ? "展开回放控件" : undefined}
-      title="点击打开，拖动移动" {...handle} onClick={(event) => { if (event.detail === 0) open(); }}>
+      title="点击打开，拖动移动" {...dragProps(() => open())} onKeyDown={handleKeyDown}
+      onClick={(event) => { if (event.detail === 0) open(); }}>
       <Icon name="grip" size={13} />{loading ? "加载回放…" : "任务回放"}
       <Icon name={player ? "chevron" : "play"} size={13} />
     </button>}

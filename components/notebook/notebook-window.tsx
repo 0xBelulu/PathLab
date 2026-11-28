@@ -1,20 +1,18 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
 import { Icon } from "@/components/ui/icons";
+import { arrowDelta } from "@/lib/client/floating-placement";
+import { useDragGesture } from "@/hooks/use-drag-gesture";
 import { NotebookPanel } from "./notebook-panel";
 
 type Frame = { x: number; y: number; width: number; height: number };
 type Action = "move" | "resize";
-type Gesture = { placed?: Frame; cleanup: () => void };
 
 const edge = 12;
 const minWidth = 306;
 const minHeight = 220;
 const narrowScreen = "(max-width: 850px)";
-const arrows: Record<string, [number, number]> = {
-  ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
-};
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
@@ -44,11 +42,40 @@ export function NotebookWindow({ accountId, canvasRef, closing, onClosed, ...pan
 }) {
   const instance = useRef<HTMLDivElement>(null);
   const preferred = useRef<Frame | undefined>(undefined);
-  const gesture = useRef<Gesture | undefined>(undefined);
+  const gestureFrame = useRef<Frame | undefined>(undefined);
   const [frame, setFrame] = useState<Frame>();
   const [action, setAction] = useState<Action>();
   const [settled, setSettled] = useState(false);
   const storageKey = `pathlab:notebook-window:${accountId}`;
+
+  const { dragProps } = useDragGesture<{ mode: Action; origin: Frame; area: HTMLElement; placed?: Frame }>({
+    onStart: () => setSettled(true),
+    begin(event) {
+      if (!frame || closing || !(event.target instanceof Element)) return undefined;
+      if (panel.picking && window.matchMedia(narrowScreen).matches) return undefined;
+      const area = instance.current?.parentElement;
+      if (!area) return undefined;
+      const target = event.target;
+      let mode: Action;
+      if (target.closest(".notebook-window-resize")) mode = "resize";
+      else if (target.closest(".notebook-heading") && (!target.closest("button, input, form, .notebook-book-menu") || target.closest(".notebook-window-grip"))) mode = "move";
+      else return undefined;
+      event.preventDefault();
+      setAction(mode);
+      return { mode, origin: frame, area };
+    },
+    move(session, delta) {
+      const next = adjust(session.origin, session.mode, delta.x, delta.y, session.area);
+      session.placed = next;
+      gestureFrame.current = next;
+      setFrame(next);
+    },
+    finish(session) {
+      if (session.placed) remember(session.placed);
+      gestureFrame.current = undefined;
+      setAction(undefined);
+    },
+  });
 
   useLayoutEffect(() => {
     const area = instance.current?.parentElement;
@@ -61,18 +88,14 @@ export function NotebookWindow({ accountId, canvasRef, closing, onClosed, ...pan
       const height = Math.min(narrow ? 310 : 440, area.clientHeight - 2 * edge);
       const canvasRight = canvasRef.current?.offsetWidth ?? area.clientWidth;
       const initial = { x: canvasRight - width - 24, y: narrow ? area.clientHeight - height - edge : 72, width, height };
-      const next = fit(gesture.current?.placed ?? preferred.current ?? initial, area);
+      const next = fit(gestureFrame.current ?? preferred.current ?? initial, area);
       setFrame((current) => current && current.x === next.x && current.y === next.y &&
         current.width === next.width && current.height === next.height ? current : next);
     };
     place();
     const observer = new ResizeObserver(place);
     observer.observe(area);
-    return () => {
-      observer.disconnect();
-      gesture.current?.cleanup();
-      gesture.current = undefined;
-    };
+    return () => observer.disconnect();
   }, [canvasRef, storageKey]);
 
   function remember(placed: Frame) {
@@ -90,67 +113,12 @@ export function NotebookWindow({ accountId, canvasRef, closing, onClosed, ...pan
     }, area);
   }
 
-  function begin(event: ReactPointerEvent<HTMLDivElement>) {
-    if (!frame || gesture.current || closing || event.button !== 0 || !event.isPrimary || !(event.target instanceof Element) ||
-        (panel.picking && window.matchMedia(narrowScreen).matches)) return;
-    const element = event.currentTarget;
-    const area = element.parentElement;
-    if (!area) return;
-    const target = event.target;
-    let mode: Action;
-    if (target.closest(".notebook-window-resize")) mode = "resize";
-    else if (target.closest(".notebook-heading") && (!target.closest("button, input, form, .notebook-book-menu") || target.closest(".notebook-window-grip"))) mode = "move";
-    else return;
-    event.preventDefault();
-    const { pointerId, clientX, clientY } = event;
-    const origin = frame;
-    const active: Gesture = { cleanup };
-    gesture.current = active;
-
-    const move = (pointer: PointerEvent) => {
-      if (pointer.pointerId !== pointerId) return;
-      if (pointer.pointerType === "mouse" && pointer.buttons === 0) {
-        finish(pointer);
-        return;
-      }
-      const next = adjust(origin, mode, pointer.clientX - clientX, pointer.clientY - clientY, area);
-      active.placed = next;
-      setFrame(next);
-    };
-
-    function finish(pointer?: Event) {
-      if (pointer instanceof PointerEvent && pointer.pointerId !== pointerId) return;
-      cleanup();
-      if (active.placed) remember(active.placed);
-      gesture.current = undefined;
-      setAction(undefined);
-    }
-
-    function cleanup() {
-      window.removeEventListener("pointermove", move, true);
-      window.removeEventListener("pointerup", finish, true);
-      window.removeEventListener("pointercancel", finish, true);
-      window.removeEventListener("blur", finish);
-      if (element.hasPointerCapture(pointerId)) element.releasePointerCapture(pointerId);
-    }
-
-    // 调大窗口时指针会先经过原来的边界，仍需接住后续移动和松手事件。
-    window.addEventListener("pointermove", move, true);
-    window.addEventListener("pointerup", finish, true);
-    window.addEventListener("pointercancel", finish, true);
-    window.addEventListener("blur", finish);
-    element.setPointerCapture(pointerId);
-    setSettled(true);
-    setAction(mode);
-  }
-
   function keyboard(event: KeyboardEvent<HTMLButtonElement>, mode: Action) {
-    const delta = arrows[event.key];
+    const delta = arrowDelta(event.key, { step: 12, shiftStep: 36, shiftKey: event.shiftKey });
     const area = instance.current?.parentElement;
     if (!delta || !area || !frame) return;
     event.preventDefault();
-    const step = event.shiftKey ? 36 : 12;
-    const next = adjust(frame, mode, delta[0] * step, delta[1] * step, area);
+    const next = adjust(frame, mode, delta.x, delta.y, area);
     setFrame(next);
     remember(next);
   }
@@ -162,7 +130,7 @@ export function NotebookWindow({ accountId, canvasRef, closing, onClosed, ...pan
 
   return <div className="notebook-window" data-window-action={closing ? undefined : action}
     data-settled={settled || undefined} data-closing={closing || undefined}
-    style={style} ref={instance} onPointerDown={begin}
+    style={style} ref={instance} {...dragProps()}
     onAnimationEnd={(event) => {
       if (event.target !== event.currentTarget) return;
       if (closing) onClosed?.();

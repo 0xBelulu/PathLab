@@ -135,6 +135,8 @@
   gap: 8px;
 }
 .tutorial-handle {
+  display: inline-flex;
+  align-items: center;
   flex: 1;
   min-width: 0;
   justify-content: flex-start;
@@ -150,8 +152,6 @@
   user-select: none;
 }
 .tutorial-handle:hover:not(:disabled) { background: rgb(78 96 74 / .07); }
-.tutorial-pill-expand:active:not(:disabled),
-.tutorial-handle:active:not(:disabled) { transform: none; }
 .tutorial-badge {
   display: inline-flex;
   align-items: center;
@@ -367,6 +367,11 @@
     bottom: max(12px, env(safe-area-inset-bottom));
     width: auto;
   }
+  /* 窄屏卡片固定在底部，不再提供拖拽把手。 */
+  .tutorial-handle { cursor: default; touch-action: auto; }
+  .tutorial-handle:hover:not(:disabled) { background: transparent; }
+  .tutorial-pill-expand { cursor: pointer; touch-action: manipulation; }
+  .tutorial-grip { display: none; }
   .tutorial-card.is-collapsed[data-placement="map"] {
     left: 12px;
     right: auto;

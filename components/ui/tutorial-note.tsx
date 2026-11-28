@@ -1,20 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type AnimationEvent, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type AnimationEvent, type CSSProperties, type ReactNode } from "react";
 import { Icon } from "@/components/ui/icons";
+import { arrowDelta, clampAxis, snapAxis, type Point } from "@/lib/client/floating-placement";
+import { useDragGesture } from "@/hooks/use-drag-gesture";
 
 export type TutorialPlacement = "start" | "canvas" | "map";
 
-type Point = { x: number; y: number };
 type CardPlacement = Point & { anchorX: "left" | "right"; anchorY: "top" | "bottom"; topOffset: number };
-
-const followZone = 160;
-const keyboardMoves: Record<string, Point> = {
-  ArrowUp: { x: 0, y: -16 },
-  ArrowDown: { x: 0, y: 16 },
-  ArrowLeft: { x: -16, y: 0 },
-  ArrowRight: { x: 16, y: 0 },
-};
 
 function cardBounds(card: HTMLElement) {
   const fixed = getComputedStyle(card).position === "fixed";
@@ -41,28 +34,24 @@ function cardBounds(card: HTMLElement) {
 }
 
 function placed(width: number, height: number, topOffset: number, localLeft: number, localTop: number, cardW: number, cardH: number): CardPlacement {
-  const anchorX = width - (localLeft + cardW) <= followZone ? "right" : "left";
-  const anchorY = height - (localTop + cardH) <= followZone ? "bottom" : "top";
+  const horizontal = snapAxis(localLeft, cardW, width);
+  const vertical = snapAxis(localTop, cardH, height);
   return {
-    anchorX,
-    anchorY,
+    anchorX: horizontal.anchor === "end" ? "right" : "left",
+    anchorY: vertical.anchor === "end" ? "bottom" : "top",
     topOffset,
-    x: anchorX === "right" ? width - cardW - localLeft : localLeft,
-    y: anchorY === "bottom" ? height - cardH - localTop : localTop,
+    x: horizontal.value,
+    y: vertical.value,
   };
 }
 
 function clampPlacement(card: HTMLElement, placement: CardPlacement): CardPlacement {
   const bounds = cardBounds(card);
-  const marginX = Math.min(12, Math.max(0, (bounds.width - card.offsetWidth) / 2));
-  const marginY = Math.min(12, Math.max(0, (bounds.height - card.offsetHeight) / 2));
-  const maxX = Math.max(marginX, bounds.width - card.offsetWidth - marginX);
-  const maxY = Math.max(marginY, bounds.height - card.offsetHeight - marginY);
   return {
     ...placement,
     topOffset: bounds.top,
-    x: Math.max(marginX, Math.min(placement.x, maxX)),
-    y: Math.max(marginY, Math.min(placement.y, maxY)),
+    x: clampAxis(placement.x, card.offsetWidth, bounds.width),
+    y: clampAxis(placement.y, card.offsetHeight, bounds.height),
   };
 }
 
@@ -96,22 +85,53 @@ export function TutorialNote({
   avoidLeft?: boolean;
 }) {
   const cardRef = useRef<HTMLElement>(null);
-  const drag = useRef<{ id: number; start: Point; localLeft: number; localTop: number; moved: boolean } | undefined>(undefined);
   const [collapsed, setCollapsed] = useState(false);
-  const [dragging, setDragging] = useState(false);
   const [settled, setSettled] = useState(false);
   const [offset, setOffset] = useState<CardPlacement>();
+  const [narrow, setNarrow] = useState(false);
+  const draggable = !narrow;
+
+  const { dragProps, dragging, cancelDrag } = useDragGesture<{ localLeft: number; localTop: number }>({
+    onStart: () => setSettled(true),
+    begin() {
+      if (!draggable) return undefined;
+      const card = cardRef.current;
+      if (!card) return undefined;
+      const bounds = cardBounds(card);
+      return { localLeft: bounds.localLeft, localTop: bounds.localTop };
+    },
+    move(origin, delta) {
+      const card = cardRef.current;
+      if (!card) return;
+      const bounds = cardBounds(card);
+      setOffset(clampPlacement(card, placed(bounds.width, bounds.height, bounds.top,
+        origin.localLeft + delta.x, origin.localTop + delta.y, card.offsetWidth, card.offsetHeight)));
+    },
+  });
 
   useEffect(() => {
     setCollapsed(false);
   }, [step, tone]);
 
   useEffect(() => {
-    drag.current = undefined;
-    setDragging(false);
     setSettled(false);
     setOffset(undefined);
-  }, [placement]);
+    cancelDrag();
+  }, [placement, cancelDrag]);
+
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 850px)");
+    const sync = () => setNarrow(query.matches);
+    sync();
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
+
+  useEffect(() => {
+    if (!narrow) return;
+    setOffset(undefined);
+    cancelDrag();
+  }, [narrow, cancelDrag]);
 
   useEffect(() => {
     const card = cardRef.current;
@@ -133,12 +153,6 @@ export function TutorialNote({
     };
   }, [collapsed, placement]);
 
-  function endDrag(event: PointerEvent<HTMLButtonElement>) {
-    if (drag.current?.id !== event.pointerId) return;
-    drag.current = undefined;
-    setDragging(false);
-  }
-
   function moveBy(dx: number, dy: number, localLeft: number, localTop: number) {
     const card = cardRef.current;
     if (!card) return;
@@ -146,59 +160,21 @@ export function TutorialNote({
     setOffset(clampPlacement(card, placed(bounds.width, bounds.height, bounds.top, localLeft + dx, localTop + dy, card.offsetWidth, card.offsetHeight)));
   }
 
-  function handleProps(onTap?: () => void) {
-    return {
-      onPointerDown(event: PointerEvent<HTMLButtonElement>) {
-        if (event.button !== 0 || drag.current || !cardRef.current) return;
-        setSettled(true);
-        const bounds = cardBounds(cardRef.current);
-        drag.current = {
-          id: event.pointerId,
-          start: { x: event.clientX, y: event.clientY },
-          localLeft: bounds.localLeft,
-          localTop: bounds.localTop,
-          moved: false,
-        };
-        event.currentTarget.setPointerCapture(event.pointerId);
-      },
-      onPointerMove(event: PointerEvent<HTMLButtonElement>) {
-        const grip = drag.current;
-        if (grip?.id !== event.pointerId || !cardRef.current) return;
-        const dx = event.clientX - grip.start.x;
-        const dy = event.clientY - grip.start.y;
-        if (!grip.moved && dx * dx + dy * dy < 25) return;
-        if (!grip.moved) {
-          grip.moved = true;
-          setDragging(true);
-        }
-        moveBy(dx, dy, grip.localLeft, grip.localTop);
-      },
-      onPointerUp(event: PointerEvent<HTMLButtonElement>) {
-        const grip = drag.current;
-        endDrag(event);
-        if (onTap && event.button === 0 && grip?.id === event.pointerId && !grip.moved) onTap();
-      },
-      onPointerCancel: endDrag,
-      onLostPointerCapture: endDrag,
-      onKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
-        const move = keyboardMoves[event.key];
-        if (!move || !cardRef.current) return;
-        event.preventDefault();
-        setSettled(true);
-        const bounds = cardBounds(cardRef.current);
-        moveBy(move.x, move.y, bounds.localLeft, bounds.localTop);
-      },
-    };
-  }
-
   const badgeText = badge ?? (step ? `第 ${step} 步 · 共 3 步` : tone === "done" ? "已完成" : "新手引导");
   const iconName = tone === "done" ? "check" : "compass";
-  const offsetStyle: CSSProperties | undefined = offset && {
+  const offsetStyle: CSSProperties | undefined = draggable && offset ? {
     left: offset.anchorX === "left" ? offset.x : "auto",
     right: offset.anchorX === "right" ? offset.x : "auto",
     top: offset.anchorY === "top" ? offset.topOffset + offset.y : "auto",
     bottom: offset.anchorY === "bottom" ? offset.y : "auto",
-  };
+  } : undefined;
+  const handleContent = <>
+    <Icon name="grip" size={13} className="tutorial-grip" />
+    <span className="tutorial-badge">
+      <Icon name={iconName} size={14} />
+      <span>{badgeText}</span>
+    </span>
+  </>;
 
   return (
     <aside
@@ -218,13 +194,14 @@ export function TutorialNote({
       {collapsed ? (
         <>
           <button type="button" className="tutorial-pill-expand"
-            aria-label={`展开新手引导：${title}（可拖动位置）`} title="点击展开，拖动移动位置"
-            {...handleProps(() => {
+            aria-label={draggable ? `展开新手引导：${title}（可拖动位置）` : `展开新手引导：${title}`}
+            title={draggable ? "点击展开，拖动移动位置" : "点击展开"}
+            {...dragProps(() => {
               setSettled(true);
               setCollapsed(false);
             })}
             onClick={(event) => {
-              if (event.detail === 0) {
+              if (event.detail === 0 || !draggable) {
                 setSettled(true);
                 setCollapsed(false);
               }
@@ -244,14 +221,21 @@ export function TutorialNote({
       ) : (
         <>
           <div className="tutorial-card-head">
-            <button type="button" className="tutorial-handle" aria-label="移动新手引导卡片" title="拖动或使用方向键移动卡片"
-              {...handleProps()}>
-              <Icon name="grip" size={13} className="tutorial-grip" />
-              <span className="tutorial-badge">
-                <Icon name={iconName} size={14} />
-                <span>{badgeText}</span>
-              </span>
-            </button>
+            {draggable ? (
+              <button type="button" className="tutorial-handle" aria-label="移动新手引导卡片" title="拖动或使用方向键移动卡片"
+                {...dragProps()}
+                onKeyDown={(event) => {
+                  const delta = arrowDelta(event.key);
+                  const card = cardRef.current;
+                  if (!delta || !card) return;
+                  event.preventDefault();
+                  setSettled(true);
+                  const bounds = cardBounds(card);
+                  moveBy(delta.x, delta.y, bounds.localLeft, bounds.localTop);
+                }}>
+                {handleContent}
+              </button>
+            ) : <div className="tutorial-handle">{handleContent}</div>}
             <div className="tutorial-head-controls">
               {collapsible && (
                 <button className="icon-button tutorial-minimize" type="button" aria-label="收起新手引导" title="收起"

@@ -1413,23 +1413,6 @@ details[open] > summary > .expand-icon,
   .wordmark-cn, .header-divider { display: none; }
 }
 @media (max-width: 850px) {
-  .tutorial-card[data-placement="canvas"] { z-index: 2; }
-  .tutorial-card:not(.is-collapsed) {
-    left: 12px;
-    right: 12px;
-    bottom: max(12px, env(safe-area-inset-bottom));
-    width: auto;
-  }
-  .tutorial-card.is-collapsed[data-placement="map"] {
-    left: 12px;
-    right: auto;
-    bottom: max(12px, env(safe-area-inset-bottom));
-  }
-  .tutorial-card.is-collapsed:not([data-placement="map"]) {
-    right: 12px;
-    left: auto;
-    bottom: max(12px, env(safe-area-inset-bottom));
-  }
   .workbench-main { flex-direction: column; }
   .experience-workbench .workbench-main:has(.workspace-sidebar:not([data-collapsed="true"])) .experience-pane { --replay-top: 68px; }
   .workspace-sidebar {
@@ -1459,9 +1442,6 @@ details[open] > summary > .expand-icon,
 @media (max-width: 620px) {
   .new-chat span { display: none; }
   .new-chat { width: 34px; padding: 0; }
-  .tutorial-card { padding: 14px 15px 15px; }
-  .tutorial-title { font-size: 1.06rem; }
-  .tutorial-body { font-size: .9rem; }
   .workspace-nav { flex: none; }
   .workspace-nav .wordmark { font-size: 1.34rem; }
   .workspace-sections .toolbar-button { min-width: 44px; }

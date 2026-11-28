@@ -114,7 +114,6 @@
   box-shadow: 1px 2.5px 0 -1px #bfb5a290, 0 9px 16px -11px #4e433b7a;
 }
 .canvas-heading-tools > .canvas-share-button:active:not(:disabled) {
-  transform: translateY(0);
   background: #eaeedf;
   box-shadow: none;
 }

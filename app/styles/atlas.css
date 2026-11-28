@@ -622,7 +622,6 @@
   cursor: grab;
   user-select: none;
 }
-.atlas-folder-item-open:active:not(:disabled) { transform: none; }
 .atlas-folder-item-dot {
   flex: none;
   width: 7px;
