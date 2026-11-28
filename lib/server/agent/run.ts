@@ -368,7 +368,9 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
       if (!modelCalls) {
         for (const { function: call } of latest.tool_calls) chars += call.arguments.length;
       }
-      if (modelCalls >= limits.modelCalls || largeSlice()) return handoff();
+      // 画布写入和下一次完整模型请求各用一片，避免同一次调用同时承担两份序列化开销。
+      if (modelCalls >= limits.modelCalls || largeSlice() ||
+          latest.tool_calls.some(({ function: call }) => call.name === toolNames.editExperiences)) return handoff();
       continue;
     }
     const pendingId = run.pendingModelId;

@@ -94,6 +94,7 @@ test("probe validates resumes before charging their separate rate bucket and cla
 
   const newTurn = await probe.POST(jsonRequest({ message: "新问题", operationId: "op-1" }));
   assert.equal(newTurn.status, 200);
+  assert.equal((await readNdjson(newTurn))[0].operationId, "op-1");
   const next = await probe.POST(jsonRequest(payload));
   assert.equal(next.status, 200);
   const [start] = await readNdjson(next);

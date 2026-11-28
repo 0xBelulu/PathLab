@@ -713,7 +713,7 @@ async function main() {
     const expire = (id) => d1(dir, state, `UPDATE conversations SET lease_until = 1 WHERE id = '${id}'`);
     await verifyRecovery({ origin, cookie: await signIn(origin, recovery), calls, post, request, readEvents, readProbeStream, multi, restart, expire,
       shortenLease: (id) => d1(dir, state,
-        `UPDATE conversations SET lease_until = (CAST(strftime('%s','now') AS INTEGER) + 22) * 1000 WHERE id = '${id}'`),
+        `UPDATE conversations SET lease_until = (CAST(strftime('%s','now') AS INTEGER) + 12) * 1000 WHERE id = '${id}'`),
       leaseRemaining: async (id) => (await d1First(state,
         `SELECT lease_until FROM conversations WHERE id = '${id}'`))?.lease_until,
     });

@@ -36,7 +36,7 @@ import { replaceActiveConversation } from "@/lib/client/conversation-url";
 import type { Tutorial } from "@/lib/client/tutorial";
 import { useCanvasStaging } from "@/hooks/use-canvas-staging";
 import { useConversationSync } from "@/hooks/use-conversation-sync";
-import { useProbeRunner, type LocalRun } from "@/hooks/use-probe-runner";
+import { useProbeRunner, type LocalRun, type RetryProbeSubmission } from "@/hooks/use-probe-runner";
 import { ConversationTurns } from "@/components/workbench/conversation-turns";
 import { CanvasTutorialNote, StartTutorialNote } from "@/components/workbench/tutorial-notes";
 import { NotebookPanel } from "@/components/notebook/notebook-panel";
@@ -108,6 +108,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const [answerSubmitting, setAnswerSubmitting] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [remoteRunning, setRemoteRunning] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  const [retrySubmission, setRetrySubmission] = useState<RetryProbeSubmission>();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarView, setSidebarView] = useState<SidebarView>("conversation");
   const agentStatusOpen = sidebarView === "agent";
@@ -130,8 +132,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const sending = useRef(false);
   const sendVersion = useRef(0);
   const localRun = useRef<LocalRun | null>(null);
-  const pendingAutoResume = useRef(false);
-  const autoResumedRunId = useRef<string | undefined>(undefined);
+  const recoveryPlan = useRef<LocalRun["recovery"] | undefined>(undefined);
   const debugRun = useRef<DebugSession | null>(null);
   const lastDebugMessage = useRef("");
   const follow = useRef(true);
@@ -139,7 +140,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   replayUi.current = { open: sidebarOpen, view: sidebarView };
   const busyRef = useRef(false);
   const chatIdRef = useRef<string | undefined>(undefined);
-  const resumeStreamRef = useRef<(turnCount: number, conversationId: string, runId: string) => void>(() => {});
+  const resumeStreamRef = useRef<(turnCount: number, conversationId: string, runId: string, remainingAttempts: number) => void>(() => {});
   const cancelRequestsRef = useRef<() => void>(() => {});
 
   const history = useHistorySync({
@@ -262,23 +263,23 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const sync = useConversationSync({
     accountId, connected, quotaNotice,
     localRun, sending, viewId, viewRevision, detailRequest, nextTurn, pendingAtlasDetail,
-    pendingAutoResume, autoResumedRunId, deletedConversations,
+    recoveryPlan, deletedConversations,
     pendingCanvasSend: staging.pendingCanvasSend,
     liveConversationId: liveChat.conversationId, remoteRunning,
-    dispatch, setLocalError, setLoadError, setRemoteRunning, setStopping, setOpening, setAtlasError, setSection,
-    refreshHistory, clearHistoryError, invalidateHistory,
+    dispatch, setLocalError, setLoadError, setRemoteRunning, setRecovering, setRetrySubmission, setStopping, setOpening, setAtlasError, setSection,
+    refreshHistory, clearHistoryError, invalidateHistory, recheckConnection: onReconnect,
     restore, startOver, showCurrentCanvas, showAtlas, closeAtlas,
     exitReplay: () => playback.exit(false),
     focusMain: () => window.requestAnimationFrame(() => workspaceMain.current?.focus()),
     confirmCanvasSend: staging.confirmCanvasSend,
-    resumeStream: (turnCount, conversationId, runId) => resumeStreamRef.current(turnCount, conversationId, runId),
+    resumeStream: (...args) => resumeStreamRef.current(...args),
     cancelCurrentRequests: () => cancelRequestsRef.current(),
   });
   const runner = useProbeRunner({
-    accountId, connected, quotaNotice, selection,
+    accountId, selection,
     localRun, sending, sendVersion, detailRequest, nextTurn, viewId, deletedConversations,
-    pendingAutoResume, autoResumedRunId, debugRun,
-    dispatch, setStreaming, setAnswerSubmitting, setStopping, setRemoteRunning,
+    recoveryPlan, debugRun,
+    dispatch, setStreaming, setAnswerSubmitting, setStopping, setRemoteRunning, setRecovering, setRetrySubmission,
     setLoadError, setAnswerError, setSidebarOpen, setTutorial, setCanvasDraft,
     refreshHistory, refreshQuota,
     pendingCanvasSend: staging.pendingCanvasSend,
@@ -291,8 +292,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     chat, stopState: { stopping },
     hasReplaySession: () => Boolean(playback.session.current),
   });
-  resumeStreamRef.current = (turnCount, conversationId, runId) => {
-    void runner.streamTurn(turnCount, { conversationId, resume: { runId } }, false, true);
+  resumeStreamRef.current = (turnCount, conversationId, runId, remainingAttempts) => {
+    void runner.streamTurn(turnCount, { conversationId, resume: { runId } }, false, remainingAttempts);
   };
   cancelRequestsRef.current = runner.cancelCurrentRequests;
 
@@ -542,6 +543,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     debug?.controller.abort();
     playback.exit(false);
     runner.cancelCurrentRequests();
+    setRetrySubmission(undefined);
     ++detailRequest.current;
     viewId.current = conversationId;
     viewRevision.current = -1;
@@ -872,7 +874,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
             inResearch={inResearch} atlasOpen={atlasOpen} opening={opening} readOnly={readOnly}
             busy={busy} hasCanvas={hasCanvas} canvasHasCards={liveCanvasHasCards} pending={pending} connected={connected}
             checkingConnection={checkingConnection} connectionError={connectionError} sessionExpired={sessionExpired}
-            loadError={loadError} hasConversation={Boolean(chat.conversationId)}
+            loadError={loadError} hasConversation={Boolean(chat.conversationId)} recovering={recovering}
             canSend={canSend} canStop={canStop} visibleStopping={visibleStopping} sendBlockedReason={sendBlockedReason}
             composerNotice={composerNotice} preferencesReady={preferencesReady} zhihuReady={zhihuReady}
             letterEntering={letterEntering} modelCatalog={modelCatalog} model={model} reasoningOptions={reasoningOptions}
@@ -884,7 +886,13 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
             inputRef={inputRef}
             onDraftChange={setDraft} onSubmit={submit} onStop={() => { void runner.stopRun(); }}
             onLetterSettled={() => setLetterEntering(false)}
-            onReconcile={() => { void reconcile(chat.conversationId!); }}
+            onReconcile={() => { if (chat.conversationId) sync.retryProgress(chat.conversationId); }}
+            onResume={!recovering && !quotaNotice && chat.resumableRunId ? resumeTurn : undefined}
+            onResend={!quotaNotice && retrySubmission ? () => {
+              if (busy || sending.current || playback.session.current) return;
+              follow.current = true;
+              runner.resendSubmission(retrySubmission);
+            } : undefined}
             onChangeSelection={changeSelection}
             onOpenAgentStatus={() => {
               openAgentStatus();

@@ -8,14 +8,16 @@ import type { Action, Chat } from "@/lib/client/chat-state";
 import type { DebugSession } from "@/lib/client/debug-probe";
 import type { ModelSelection } from "@/lib/model-options";
 import type { Tutorial } from "@/lib/client/tutorial";
+import type { PendingCanvasSend } from "@/hooks/use-canvas-staging";
 import { clearPendingModel } from "@/lib/client/model-preferences";
 import { replaceActiveConversation } from "@/lib/client/conversation-url";
-import { api, ProbeRequestError, probeRecovery, readProbeTurn } from "@/lib/client/client-api";
+import { api, ProbeRequestError, probeRecovery, readProbeTurn, shouldRecoverProbeError, type ProbeRecoveryPlan } from "@/lib/client/client-api";
 import { playDebugProbe } from "@/lib/client/debug-probe";
 
 export type LocalRun = {
   controller: AbortController;
   conversationId: string;
+  recovery: RunRecovery;
   runId?: string;
   stopRequested?: boolean;
   stopTask?: Promise<void>;
@@ -28,15 +30,25 @@ export type StreamTurnPayload = {
   canvasAction?: CanvasAction | CanvasActionBatch;
 } & Record<string, unknown>;
 
+export type RetryProbeSubmission = {
+  turnId: number;
+  priorTurnCount: number;
+  payload: StreamTurnPayload;
+  operationId: string;
+  canvasSend?: PendingCanvasSend;
+};
+
+type RunRecovery = ProbeRecoveryPlan & { submission?: RetryProbeSubmission; duplicate?: boolean };
+
 /**
  * 探针执行器：负责流式读取、切片手递手、停止运行与调试回放。
  * UI 状态由调用方注入，这里仅保留运行控制与恢复状态机需要的引用。
  */
 export function useProbeRunner({
-  accountId, connected, quotaNotice, selection,
+  accountId, selection,
   localRun, sending, sendVersion, detailRequest, nextTurn, viewId, deletedConversations,
-  pendingAutoResume, autoResumedRunId, debugRun,
-  dispatch, setStreaming, setAnswerSubmitting, setStopping, setRemoteRunning,
+  recoveryPlan, debugRun,
+  dispatch, setStreaming, setAnswerSubmitting, setStopping, setRemoteRunning, setRecovering, setRetrySubmission,
   setLoadError, setAnswerError, setSidebarOpen, setTutorial, setCanvasDraft,
   refreshHistory, refreshQuota,
   pendingCanvasSend, confirmCanvasSend, cancelPendingSend,
@@ -45,8 +57,6 @@ export function useProbeRunner({
   chat, stopState, hasReplaySession,
 }: {
   accountId: string;
-  connected: boolean;
-  quotaNotice: string;
   selection?: ModelSelection;
   localRun: MutableRefObject<LocalRun | null>;
   sending: MutableRefObject<boolean>;
@@ -55,14 +65,15 @@ export function useProbeRunner({
   nextTurn: MutableRefObject<number>;
   viewId: MutableRefObject<string | undefined>;
   deletedConversations: MutableRefObject<Set<string>>;
-  pendingAutoResume: MutableRefObject<boolean>;
-  autoResumedRunId: MutableRefObject<string | undefined>;
+  recoveryPlan: MutableRefObject<RunRecovery | undefined>;
   debugRun: MutableRefObject<DebugSession | null>;
   dispatch: Dispatch<Action>;
   setStreaming: (streaming: boolean) => void;
   setAnswerSubmitting: (submitting: boolean) => void;
   setStopping: (stopping: boolean) => void;
   setRemoteRunning: (running: boolean) => void;
+  setRecovering: (recovering: boolean) => void;
+  setRetrySubmission: (submission: RetryProbeSubmission | undefined) => void;
   setLoadError: (message: string) => void;
   setAnswerError: (message: string) => void;
   setSidebarOpen: (open: boolean) => void;
@@ -70,7 +81,7 @@ export function useProbeRunner({
   setCanvasDraft: Dispatch<SetStateAction<string>>;
   refreshHistory: () => Promise<void>;
   refreshQuota: () => void;
-  pendingCanvasSend: MutableRefObject<{ conversationId: string; operationId: string; draft: string; items: StagedCanvasItem[] } | undefined>;
+  pendingCanvasSend: MutableRefObject<PendingCanvasSend | undefined>;
   confirmCanvasSend: (operationId?: string) => void;
   cancelPendingSend: (operationId: string) => void;
   draft: string;
@@ -86,15 +97,24 @@ export function useProbeRunner({
     return api<T>(path, body, method, accountId, options);
   }
 
-  async function streamTurn(id: number, payload: StreamTurnPayload, answering: boolean, autoRecovery = false) {
+  async function streamTurn(id: number, payload: StreamTurnPayload, answering: boolean, remainingAttempts = 3, retry?: RetryProbeSubmission) {
     const viewAttempt = detailRequest.current;
-    const operationId = crypto.randomUUID();
+    const operationId = retry?.operationId ?? crypto.randomUUID();
     const target = payload.conversationId ?? operationId;
+    const priorTurnCount = retry?.priorTurnCount ?? (payload.conversationId
+      ? chat.turns.length - Number(!answering && chat.turns.some((turn) => turn.id === id && turn.status === "running")) : 0);
     const sendingCanvas = payload.canvasAction?.type === "submit_canvas";
-    if (sendingCanvas) pendingCanvasSend.current = { conversationId: target, operationId, draft, items: stagedItems };
-    const request: LocalRun = { controller: new AbortController(), conversationId: target };
+    const canvasSend = sendingCanvas ? { draft, items: stagedItems, ...retry?.canvasSend, conversationId: target, operationId } : undefined;
+    if (canvasSend) pendingCanvasSend.current = canvasSend;
+    const request: LocalRun = { controller: new AbortController(), conversationId: target,
+      recovery: { conversationId: target, operationId, runId: payload.resume?.runId, remainingAttempts,
+        ...(!payload.resume && { submission: { turnId: id, priorTurnCount, payload, operationId, canvasSend } }) } };
     localRun.current = request;
     sending.current = true;
+    recoveryPlan.current = undefined;
+    setRecovering(false);
+    setRetrySubmission(undefined);
+    setLoadError("");
     setStreaming(true);
     setAnswerSubmitting(answering);
     let started = false;
@@ -107,6 +127,8 @@ export function useProbeRunner({
         if (update.type === "run.start") {
           request.conversationId = update.conversationId;
           request.runId = update.runId;
+          request.recovery.runId = update.runId ?? request.recovery.runId;
+          request.recovery.submission = undefined;
           if (request.stopRequested && update.runId) stopLocalSlice(request, update.runId);
           if (!started) {
             started = true;
@@ -125,7 +147,7 @@ export function useProbeRunner({
             void refreshHistory();
           }
         }
-        if (update.type === "run.error") setSidebarOpen(true);
+        if (update.type === "run.error" && !shouldRecoverProbeError(update.error.code)) setSidebarOpen(true);
         dispatch({ type: "event", id: turnId, event: update });
       }, {
         accountId,
@@ -144,6 +166,9 @@ export function useProbeRunner({
           }).catch(() => {});
         },
       });
+      if (end.type === "run.error" && shouldRecoverProbeError(end.error.code)) {
+        throw new ProbeRequestError(end.error.code, end.error.message);
+      }
       if (end.type === "run.handoff" && localRun.current === request) {
         await request.stopTask;
         if (localRun.current === request) {
@@ -161,7 +186,7 @@ export function useProbeRunner({
         const rejectedDraft = payload.message;
         setCanvasDraft((current) => current || rejectedDraft);
       }
-      const recovery = probeRecovery(error, started, Boolean(payload.resume) || started);
+      const recovery = probeRecovery(error, started, Boolean(payload.resume) || started || Boolean(retry));
       recovering = !request.stopRequested && Boolean(recovery);
       if (sendingCanvas && !recovering && error instanceof ProbeRequestError) {
         cancelPendingSend(operationId);
@@ -169,12 +194,15 @@ export function useProbeRunner({
       }
       if (request.stopRequested && (started || !answering)) dispatch({ type: "event", id: turnId, event: { type: "run.stopped" } });
       if (recovering) {
-        pendingAutoResume.current = !autoRecovery && started && !quotaNotice && connected;
+        request.recovery.duplicate = error instanceof ProbeRequestError && error.code === "operation_duplicate";
+        recoveryPlan.current = request.recovery;
         viewId.current = target;
         replaceActiveConversation(target);
         dispatch({ type: "recover", conversationId: target });
         setRemoteRunning(true);
-        setLoadError(recovery === "sync" ? "正在同步本轮进度…" : "连接中断，正在找回已保存的进度…");
+        setRecovering(true);
+        setSidebarOpen(true);
+        setLoadError("连接中断，正在检查能否继续本轮…");
       } else if (!request.stopRequested && payload.resume) setLoadError(message);
       else if (!request.stopRequested && answering) setAnswerError(message);
       else if (!request.stopRequested) {
@@ -202,6 +230,16 @@ export function useProbeRunner({
       }
       void refreshHistory();
     }
+  }
+
+  function resendSubmission(submission: RetryProbeSubmission) {
+    const { payload, turnId } = submission;
+    let id = turnId;
+    if (payload.message && !chat.turns.some((turn) => turn.id === turnId && turn.status === "running" && turn.message === payload.message)) {
+      id = ++nextTurn.current;
+      dispatch({ type: "submit", id, message: payload.message });
+    }
+    void streamTurn(id, payload, Boolean(payload.canvasAction), undefined, submission);
   }
 
   async function streamDebugTurn(session: DebugSession) {
@@ -245,10 +283,12 @@ export function useProbeRunner({
     const request = localRun.current;
     const conversationId = request?.conversationId ?? chat.conversationId;
     if (!conversationId) return;
+    recoveryPlan.current = undefined;
+    setRecovering(false);
+    setRetrySubmission(undefined);
     setStopping(true);
     setLoadError("");
     if (request) {
-      pendingAutoResume.current = false;
       request.stopRequested = true;
       // 新一片尚未确认时，收到 run.start 后会停止它自己的租约。
       if (request.runId) stopLocalSlice(request, request.runId);
@@ -275,7 +315,8 @@ export function useProbeRunner({
 
   function cancelCurrentRequests() {
     ++sendVersion.current;
-    pendingAutoResume.current = false;
+    recoveryPlan.current = undefined;
+    setRecovering(false);
     const request = localRun.current;
     localRun.current = null;
     request?.controller.abort();
@@ -285,5 +326,5 @@ export function useProbeRunner({
     setStopping(false);
   }
 
-  return { streamTurn, streamDebugTurn, stopLocalSlice, stopRun, cancelCurrentRequests };
+  return { streamTurn, resendSubmission, streamDebugTurn, stopLocalSlice, stopRun, cancelCurrentRequests };
 }

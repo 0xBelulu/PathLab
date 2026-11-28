@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import type { ConversationDetail, ConversationPreview, ConversationStatus } from "@/lib/probe-events";
 import type { Action } from "@/lib/client/chat-state";
-import type { LocalRun } from "@/hooks/use-probe-runner";
+import type { LocalRun, RetryProbeSubmission } from "@/hooks/use-probe-runner";
 import type { PendingCanvasSend } from "@/hooks/use-canvas-staging";
-import { api, ApiRequestError, conversationPath } from "@/lib/client/client-api";
+import { api, ApiRequestError, conversationPath, recoveryRunId } from "@/lib/client/client-api";
 import { localConversation, saveLocalConversation } from "@/lib/client/local-history";
 import { isDebugConversation } from "@/lib/client/debug-probe";
 import { replaceActiveConversation } from "@/lib/client/conversation-url";
@@ -17,8 +17,8 @@ export type ReconcileResult =
   | { outcome: "missing"; error: ApiRequestError; status: number }
   | { outcome: "error"; error: unknown; status: number | undefined };
 
-const progressRetryDelaysMs = [1_500, 3_000, 6_000, 10_000, 15_000];
-const runningPollDelaysMs = [2_500, 3_500, 5_000, 7_000];
+const progressRetryDelaysMs = [1_000, 2_000, 4_000, 6_000];
+const runningPollDelaysMs = [1_500, 2_500, 4_000];
 
 /**
  * 会话同步：本机优先加载、服务端对照、聚焦刷新、运行中轮询与断线恢复。
@@ -27,10 +27,10 @@ const runningPollDelaysMs = [2_500, 3_500, 5_000, 7_000];
 export function useConversationSync({
   accountId, connected, quotaNotice,
   localRun, sending, viewId, viewRevision, detailRequest, nextTurn, pendingAtlasDetail,
-  pendingAutoResume, autoResumedRunId, deletedConversations, pendingCanvasSend,
+  recoveryPlan, deletedConversations, pendingCanvasSend,
   liveConversationId, remoteRunning,
-  dispatch, setLocalError, setLoadError, setRemoteRunning, setStopping, setOpening, setAtlasError, setSection,
-  refreshHistory, clearHistoryError, invalidateHistory,
+  dispatch, setLocalError, setLoadError, setRemoteRunning, setRecovering, setRetrySubmission, setStopping, setOpening, setAtlasError, setSection,
+  refreshHistory, clearHistoryError, invalidateHistory, recheckConnection,
   restore, startOver, showCurrentCanvas, showAtlas, closeAtlas, exitReplay, focusMain,
   confirmCanvasSend, resumeStream, cancelCurrentRequests,
 }: {
@@ -44,8 +44,7 @@ export function useConversationSync({
   detailRequest: MutableRefObject<number>;
   nextTurn: MutableRefObject<number>;
   pendingAtlasDetail: MutableRefObject<number | undefined>;
-  pendingAutoResume: MutableRefObject<boolean>;
-  autoResumedRunId: MutableRefObject<string | undefined>;
+  recoveryPlan: MutableRefObject<LocalRun["recovery"] | undefined>;
   deletedConversations: MutableRefObject<Set<string>>;
   pendingCanvasSend: MutableRefObject<PendingCanvasSend | undefined>;
   liveConversationId?: string;
@@ -54,6 +53,8 @@ export function useConversationSync({
   setLocalError: (message: string) => void;
   setLoadError: (message: string) => void;
   setRemoteRunning: (running: boolean) => void;
+  setRecovering: (recovering: boolean) => void;
+  setRetrySubmission: (submission: RetryProbeSubmission | undefined) => void;
   setStopping: (stopping: boolean) => void;
   setOpening: (opening: boolean) => void;
   setAtlasError: (message: string) => void;
@@ -61,6 +62,7 @@ export function useConversationSync({
   refreshHistory: () => Promise<void>;
   clearHistoryError: () => void;
   invalidateHistory: () => void;
+  recheckConnection: () => void;
   restore: (conversation: ConversationDetail) => void;
   startOver: (conversationId?: string) => void;
   showCurrentCanvas: () => void;
@@ -69,17 +71,19 @@ export function useConversationSync({
   exitReplay: () => void;
   focusMain: () => void;
   confirmCanvasSend: (operationId?: string) => void;
-  resumeStream: (turnCount: number, conversationId: string, runId: string) => void;
+  resumeStream: (turnCount: number, conversationId: string, runId: string, remainingAttempts: number) => void;
   cancelCurrentRequests: () => void;
 }) {
   const lastFocusSyncAt = useRef(0);
+  const [progressCheck, setProgressCheck] = useState(0);
 
   function accountApi<T>(path: string, body?: object, method?: string, options?: { signal?: AbortSignal; timeoutMs?: number }) {
     return api<T>(path, body, method, accountId, options);
   }
 
-  async function downloadConversation(id: string) {
-    const { conversation } = await accountApi<{ conversation: ConversationDetail }>(conversationPath(id));
+  async function downloadConversation(id: string, signal?: AbortSignal) {
+    const { conversation } = await accountApi<{ conversation: ConversationDetail }>(conversationPath(id), undefined, "GET", { signal });
+    signal?.throwIfAborted();
     if (deletedConversations.current.has(id)) throw new ApiRequestError(404, "conversation_missing", "这条对话已删除。");
     await saveLocalConversation(accountId, conversation)
       .catch(() => setLocalError("无法保存到本机，联网后仍可查看。"));
@@ -91,17 +95,17 @@ export function useConversationSync({
     return conversation;
   }
 
-  async function reconcile(id: string, silent = false): Promise<ReconcileResult> {
+  async function reconcile(id: string, silent = false, signal?: AbortSignal): Promise<ReconcileResult> {
     if (!connected || isDebugConversation(id)) return { outcome: "stale" };
     const attempt = detailRequest.current;
     try {
-      const conversation = await downloadConversation(id);
-      if (attempt !== detailRequest.current || viewId.current !== id || sending.current) return { outcome: "stale" };
-      setLoadError("");
-      applyDetail(conversation);
+      const conversation = await downloadConversation(id, signal);
+      if (signal?.aborted || attempt !== detailRequest.current || viewId.current !== id || sending.current) return { outcome: "stale" };
+      if (!silent) setLoadError("");
+      applyDetail(conversation, !silent);
       return { outcome: "applied", conversation };
     } catch (error) {
-      if (attempt !== detailRequest.current || viewId.current !== id || sending.current) return { outcome: "stale" };
+      if (signal?.aborted || attempt !== detailRequest.current || viewId.current !== id || sending.current) return { outcome: "stale" };
       if (error instanceof ApiRequestError && error.status === 404) return { outcome: "missing", error, status: 404 };
       if (!silent) {
         setLoadError(error instanceof Error ? error.message : "同步失败，请重试。");
@@ -110,7 +114,7 @@ export function useConversationSync({
     }
   }
 
-  function applyDetail(conversation: ConversationDetail) {
+  function applyDetail(conversation: ConversationDetail, updateRunning = true) {
     if (isDebugConversation(conversation.id) || deletedConversations.current.has(conversation.id) ||
         viewId.current !== conversation.id || conversation.revision < viewRevision.current) return;
     viewRevision.current = conversation.revision;
@@ -121,20 +125,37 @@ export function useConversationSync({
     }
     dispatch({ type: "restore", detail: conversation });
     nextTurn.current = conversation.turns.length;
-    setRemoteRunning(connected && conversation.status === "running");
+    if (updateRunning) setRemoteRunning(connected && conversation.status === "running");
   }
 
-  function dropMissingConversation(message: string) {
-    setLoadError(message);
+  function retryProgress(id: string) {
+    if (!connected || sending.current || viewId.current !== id) return;
+    setRetrySubmission(undefined);
+    setRecovering(Boolean(recoveryPlan.current));
+    setLoadError("正在检查本轮进度…");
+    setRemoteRunning(true);
+    setProgressCheck((check) => check + 1);
+  }
+
+  function offerResend(plan: LocalRun["recovery"], conversation?: ConversationDetail) {
+    const submission = plan.submission;
+    if (!submission) return false;
+    if (conversation?.turns.some(({ events }) => events.some((event) =>
+      event.type === "run.start" && event.operationId === plan.operationId))) return false;
     setRemoteRunning(false);
     setStopping(false);
-    pendingAutoResume.current = false;
-    viewId.current = undefined;
-    dispatch({ type: "recover" });
-    replaceActiveConversation();
-    dispatch({ type: "event", id: nextTurn.current, event: { type: "run.error", error: {
-      code: "request_unconfirmed", message: "消息尚未确认送达，请重试。",
-    } } });
+    setRecovering(false);
+    if (!conversation) {
+      viewId.current = undefined;
+      dispatch({ type: "recover" });
+      replaceActiveConversation();
+    }
+    // 旧操作已被去重且这一轮没有落库，才换一个操作 ID。原请求的迟到副本仍会被去重。
+    setRetrySubmission(plan.duplicate && conversation?.turns.length === submission.priorTurnCount ? {
+      ...submission, operationId: crypto.randomUUID(), payload: { ...submission.payload, conversationId: conversation.id },
+    } : submission);
+    setLoadError("消息尚未确认送达，可以重新发送。");
+    return true;
   }
 
   async function openConversation(id: string, entry: ConversationEntry, onOpened?: () => void) {
@@ -208,7 +229,10 @@ export function useConversationSync({
 
   useEffect(() => {
     const id = new URL(window.location.href).searchParams.get("conversation");
-    if (id && !sending.current && (viewId.current !== id || (connected && liveConversationId !== id))) {
+    if (id && connected && !sending.current && recoveryPlan.current?.conversationId === id && viewId.current === id) {
+      setOpening(false);
+      retryProgress(id);
+    } else if (id && !sending.current && (viewId.current !== id || (connected && liveConversationId !== id))) {
       void openConversation(id, "link");
     } else {
       setOpening(false);
@@ -222,14 +246,20 @@ export function useConversationSync({
 
   useEffect(() => {
     if (connected) return;
-    const id = localRun.current?.conversationId;
+    const request = localRun.current;
+    const plan = request && !request.stopRequested ? request.recovery : recoveryPlan.current;
+    const id = request?.conversationId;
     cancelCurrentRequests();
+    recoveryPlan.current = plan;
+    setRecovering(Boolean(plan));
     setRemoteRunning(false);
     if (id) {
       viewId.current = id;
       dispatch({ type: "recover", conversationId: id });
       replaceActiveConversation(id);
-      setLoadError("当前离线，联网后可同步已保存的进度。仍可新建或删除对话。");
+    }
+    if (id || (plan && viewId.current === plan.conversationId)) {
+      setLoadError("当前离线，联网后会自动检查本轮进度。仍可新建或删除对话。");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected]);
@@ -237,101 +267,84 @@ export function useConversationSync({
   useEffect(() => {
     if (!connected || !remoteRunning || !liveConversationId) return;
     const id = liveConversationId;
-    let ignore = false;
+    const controller = new AbortController();
+    const signal = controller.signal;
     let timer: ReturnType<typeof setTimeout>;
     let failures = 0;
     let polls = 0;
+    const isCurrent = () => !signal.aborted && viewId.current === id && !sending.current;
 
     async function update() {
       try {
-        const { conversation: status } = await accountApi<{ conversation: ConversationStatus }>(conversationPath(id) + "&status=1");
-        if (ignore || viewId.current !== id) return;
-        failures = 0;
-        if (status.status === "running") {
-          if (status.revision > viewRevision.current) {
-            const synced = await reconcile(id, true);
-            if (ignore || viewId.current !== id || synced.outcome === "stale") return;
+        const { conversation: status } = await accountApi<{ conversation: ConversationStatus }>(
+          conversationPath(id) + "&status=1", undefined, "GET", { signal, timeoutMs: 5_000 });
+        if (!isCurrent()) return;
+        if (status.status === "ready" || status.revision > viewRevision.current) {
+          const result = await reconcile(id, true, signal);
+          if (!isCurrent() || result.outcome === "stale") return;
+          if (result.outcome !== "applied") throw result.error;
+          if (result.conversation.status === "ready") {
+            setRemoteRunning(false);
+            setStopping(false);
+            setRecovering(false);
+            void refreshHistory();
+            const plan = recoveryPlan.current;
+            const resumeId = plan && recoveryRunId(result.conversation, plan);
+            if (plan && !resumeId && offerResend(plan, result.conversation)) return;
+            recoveryPlan.current = undefined;
+            setRetrySubmission(undefined);
+            if (plan && resumeId && plan.remainingAttempts > 0 && !quotaNotice) {
+              resumeStream(result.conversation.turns.length, id, resumeId, plan.remainingAttempts - 1);
+            } else if (resumeId && !quotaNotice) {
+              setLoadError("自动恢复未完成，可从已保存的进度继续本轮。");
+            } else {
+              setLoadError("");
+            }
+            return;
           }
-          const delayMs = runningPollDelaysMs[Math.min(polls++, runningPollDelaysMs.length - 1)];
-          timer = setTimeout(update, delayMs);
-          return;
         }
+        failures = 0;
+        const plan = recoveryPlan.current;
+        setLoadError(plan?.remainingAttempts
+          ? "上一段运行尚未结束，正在等待自动恢复…"
+          : plan ? "正在检查上一段运行的进度…" : "");
+        const delayMs = runningPollDelaysMs[Math.min(polls++, runningPollDelaysMs.length - 1)];
+        timer = setTimeout(update, delayMs);
       } catch (error) {
-        if (ignore || viewId.current !== id) return;
+        if (!isCurrent()) return;
         if (error instanceof ApiRequestError && error.status === 404) {
-          dropMissingConversation(error.message || "这条探索记录已删除。");
-          return;
+          const plan = recoveryPlan.current;
+          if (!plan) {
+            startOver();
+            setLoadError(error.message || "这条探索记录已删除，可以新建探索。");
+            return;
+          }
+          if (plan.submission && !plan.submission.payload.conversationId && !plan.duplicate && offerResend(plan)) return;
         }
         if (error instanceof ApiRequestError && [401, 403].includes(error.status)) {
-          setLoadError(error.message || "登录状态已变化，请重新打开工作台。");
+          setLoadError("登录状态已变化，正在检查连接…");
           setRemoteRunning(false);
           setStopping(false);
-          pendingAutoResume.current = false;
+          setRetrySubmission(undefined);
+          recheckConnection();
           return;
         }
         const retryDelay = progressRetryDelaysMs[failures++];
         if (retryDelay === undefined) {
           setRemoteRunning(false);
           setStopping(false);
-          pendingAutoResume.current = false;
-          setLoadError("同步进度失败，运行状态暂未确认。可以重新同步或删除对话。");
+          setLoadError("暂时无法确认本轮进度，可以重新同步。");
         } else {
-          setLoadError("连接中断，正在找回已保存的进度…");
+          setLoadError("暂时无法读取进度，正在重试…");
           timer = setTimeout(update, retryDelay);
         }
-        return;
-      }
-
-      const result = await reconcile(id, true);
-      if (ignore || viewId.current !== id || result.outcome === "stale") return;
-      if (result.outcome === "applied") {
-        failures = 0;
-        if (result.conversation.status === "running") {
-          const delayMs = runningPollDelaysMs[Math.min(polls++, runningPollDelaysMs.length - 1)];
-          timer = setTimeout(update, delayMs);
-        } else {
-          setRemoteRunning(false);
-          setStopping(false);
-          void refreshHistory();
-          const resumeId = result.conversation.resumableRunId;
-          if (pendingAutoResume.current && resumeId && autoResumedRunId.current !== resumeId && !quotaNotice && !sending.current) {
-            pendingAutoResume.current = false;
-            autoResumedRunId.current = resumeId;
-            setLoadError("正在自动恢复连接…");
-            resumeStream(Math.max(1, result.conversation.turns.length), id, resumeId);
-          } else {
-            pendingAutoResume.current = false;
-          }
-        }
-        return;
-      }
-      if (result.outcome === "missing") {
-        dropMissingConversation(result.error instanceof Error ? result.error.message : "这条探索记录已删除。");
-        return;
-      }
-      if (result.status !== undefined && [401, 403].includes(result.status)) {
-        setLoadError(result.error instanceof Error ? result.error.message : "登录状态已变化，请重新打开工作台。");
-        setRemoteRunning(false);
-        setStopping(false);
-        pendingAutoResume.current = false;
-        return;
-      }
-      const retryDelay = progressRetryDelaysMs[failures++];
-      if (retryDelay === undefined) {
-        setRemoteRunning(false);
-        setStopping(false);
-        pendingAutoResume.current = false;
-        setLoadError("同步进度失败，运行状态暂未确认。可以重新同步或删除对话。");
-      } else {
-        setLoadError("连接中断，正在找回已保存的进度…");
-        timer = setTimeout(update, retryDelay);
       }
     }
 
-    timer = setTimeout(update, 1300);
-    return () => { ignore = true; clearTimeout(timer); };
+    timer = setTimeout(update, 0);
+    return () => { controller.abort(); clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connected, remoteRunning, liveConversationId]);
+  }, [connected, remoteRunning, liveConversationId, progressCheck, quotaNotice]);
 
   useEffect(() => {
     function refreshOnFocus() {
@@ -340,12 +353,15 @@ export function useConversationSync({
       lastFocusSyncAt.current = now;
       void refreshHistory();
       const id = viewId.current;
-      if (id && !sending.current && !remoteRunning) void reconcile(id);
+      if (id && !sending.current && !remoteRunning) {
+        if (recoveryPlan.current?.conversationId === id) retryProgress(id);
+        else void reconcile(id);
+      }
     }
     if (connected) window.addEventListener("focus", refreshOnFocus);
     return () => window.removeEventListener("focus", refreshOnFocus);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected, remoteRunning]);
 
-  return { downloadConversation, downloadPreview, reconcile, applyDetail, openConversation };
+  return { downloadConversation, downloadPreview, reconcile, applyDetail, openConversation, retryProgress };
 }

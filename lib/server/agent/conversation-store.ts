@@ -11,7 +11,7 @@ import { assertIdle, conversationDetail, type ActiveRun, type Conversation } fro
 
 type ListedRow = Row & { atlas_slot: number | null; original_question: string | null };
 
-const leaseMs = 60_000;
+const leaseMs = 30_000;
 const columns = "id, title, updated_at, revision, active_run, lease_until, waiting";
 // 旧版导图/预演记录没有 experiences 状态段；列表直接过滤，打开时再给出明确报错。
 const currentFilter = `EXISTS (SELECT 1 FROM conversation_parts WHERE conversation_id = conversations.id

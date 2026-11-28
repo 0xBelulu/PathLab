@@ -7,8 +7,8 @@ import { summarize, type ActiveRun, type Conversation } from "./conversations";
 import type { recordProbe } from "./probe-recording";
 import { runProbe } from "./run";
 
-const leaseVerifySkipMs = 10_000;
-const leaseHeartbeatMs = 15_000;
+const leaseVerifySkipMs = 6_000;
+const leaseHeartbeatMs = 8_000;
 const connectionHeartbeatMs = 10_000;
 const disconnectStopMs = 24_000;
 

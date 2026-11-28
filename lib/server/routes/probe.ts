@@ -50,8 +50,7 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
     resumeModel: { model: settings.model, endpoint: settings.endpoint.href, profileId: settings.profileId },
   };
   conversation.modelSelection = { modelId: settings.id, reasoningLevel: reasoning?.id ?? null };
-  const startDetails = submission && { message: submission.message, canvasSubmission: submission.canvasSubmission,
-    ...((submission.canvasSubmission.type === "questions" || submission.canvasSubmission.type === "batch") && { operationId }) };
+  const startDetails = { operationId, ...(submission && { message: submission.message, canvasSubmission: submission.canvasSubmission }) };
   return { conversation, run, settings, archive, startDetails, newTurn: true };
 }
 

@@ -1,4 +1,4 @@
-import type { ProbeEvent } from "@/lib/probe-events";
+import type { ConversationDetail, ProbeEvent } from "@/lib/probe-events";
 
 export class ApiRequestError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) {
@@ -74,8 +74,28 @@ export function isRunTerminal(event: ProbeEvent) {
 export function probeRecovery(error: unknown, started: boolean, resuming: boolean) {
   if (resuming && error instanceof ProbeRequestError &&
       ["conversation_busy", "resume_unavailable", "conversation_missing"].includes(error.code)) return "sync";
-  if (started || !(error instanceof ProbeRequestError) || error.code.startsWith("stream_") ||
-      error.code === "operation_duplicate") return "interrupted";
+  if (started || !(error instanceof ProbeRequestError) || error.code === "internal_error" || error.code.startsWith("stream_") ||
+      ["operation_duplicate", "session_required", "session_changed"].includes(error.code)) return "interrupted";
+}
+
+export type ProbeRecoveryPlan = {
+  conversationId: string;
+  operationId: string;
+  runId?: string;
+  remainingAttempts: number;
+};
+
+export function recoveryRunId(conversation: ConversationDetail, plan: ProbeRecoveryPlan) {
+  if (conversation.id !== plan.conversationId || conversation.status !== "ready" || !conversation.resumableRunId) return;
+  const events = conversation.turns.at(-1)?.events;
+  if (events?.at(-1)?.type !== "run.stopped" && events?.some((event) => event.type === "run.start" &&
+      ((plan.runId !== undefined && event.runId === plan.runId) || event.operationId === plan.operationId))) {
+    return conversation.resumableRunId;
+  }
+}
+
+export function shouldRecoverProbeError(code: string) {
+  return ["run_interrupted", "save_failed", "upstream_timeout", "upstream_unreachable", "upstream_response"].includes(code);
 }
 
 export type ProbeInterruptInfo = {

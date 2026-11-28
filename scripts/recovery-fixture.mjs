@@ -138,11 +138,11 @@ export async function verifyRecovery({ origin, cookie, calls, post, request, rea
       assert.equal(current.resumableRunId, undefined);
       assert.equal((await post(origin, "/api/probe", { conversationId: fragment.conversationId, resume: { runId: fragment.runId } }, cookie)).status, 409);
       await shortenLease(fragment.conversationId);
-      // 直接观察租约被延长，给一次 15 秒的心跳及 D1 查询留出时间。
+      // 直接观察租约被延长，给一次 8 秒的心跳及 D1 查询留出时间。
       let renewed = false;
       for (let retry = 0; retry < 200 && !renewed; retry++) {
         await delay(100);
-        renewed = (await leaseRemaining(fragment.conversationId)) > Date.now() + 30_000;
+        renewed = (await leaseRemaining(fragment.conversationId)) > Date.now() + 20_000;
       }
       assert.ok(renewed,
         "The running worker must renew an expiring lease even without visible output or a connected browser");
@@ -202,7 +202,7 @@ export async function verifyResume({ origin, cookie, otherCookie, calls, resumeS
     assert.equal(saved.resumableRunId, undefined);
     assert.equal(await submittedCount(id), 1);
     const replay = await (await request(origin, `/api/conversations?id=${id}&replay=1`, cookie)).json();
-    assert.deepEqual(replay.runs.map(({ turnIndex }) => turnIndex), [0, 0, 0]);
+    assert.deepEqual(replay.runs.map(({ turnIndex }) => turnIndex), [0, 0, 0, 0]);
     assert.deepEqual(replay.runs.at(-1).frames[0].body.resume, { runId: start.runId });
     assert.equal((await post(origin, "/api/probe", payload(start), cookie)).status, 409);
     console.log("PASS  同轮恢复原样重发断开的模型请求、完整推理保留、双标签去重、回放与提问计数");

@@ -22,10 +22,10 @@ const stagedKindLabels: Record<CanvasItemSubmission["type"], string> = {
 
 export function ComposerPanel({
   inResearch, atlasOpen, opening, readOnly, busy, hasCanvas, canvasHasCards, pending, connected, checkingConnection,
-  connectionError, sessionExpired, loadError, hasConversation, canSend, canStop, visibleStopping,
+  connectionError, sessionExpired, loadError, hasConversation, recovering, canSend, canStop, visibleStopping,
   sendBlockedReason, composerNotice, preferencesReady, zhihuReady, letterEntering, modelCatalog, model,
   reasoningOptions, reasoningLevel, invalidReasoning, selection, selectionLocked, draft, stagedItems, unavailableItems, canvasSendError, modelUsage,
-  lastContext, inputRef, onDraftChange, onSubmit, onStop, onLetterSettled, onReconcile, onChangeSelection,
+  lastContext, inputRef, onDraftChange, onSubmit, onStop, onLetterSettled, onReconcile, onResume, onResend, onChangeSelection,
   onOpenAgentStatus, onShowCurrentCanvas, onLogout, onReconnect, onRemoveItem, tutorialReasoning, tutorialHighlight, onTutorialReasoningInteract,
 }: {
   inResearch: boolean;
@@ -42,6 +42,7 @@ export function ComposerPanel({
   sessionExpired: boolean;
   loadError: string;
   hasConversation: boolean;
+  recovering: boolean;
   canSend: boolean;
   canStop: boolean;
   visibleStopping?: boolean;
@@ -69,6 +70,8 @@ export function ComposerPanel({
   onStop: () => void;
   onLetterSettled: () => void;
   onReconcile: () => void;
+  onResume?: () => void;
+  onResend?: () => void;
   onChangeSelection: (selection: ModelSelection) => void;
   onOpenAgentStatus: () => void;
   onShowCurrentCanvas: () => void;
@@ -83,12 +86,21 @@ export function ComposerPanel({
   const hasStaged = !readOnly && inResearch && stagedItems.length > 0;
   const hasContent = hasStaged || Boolean(draft.trim());
   const unavailable = hasStaged && unavailableItems.size > 0;
+  const showProgressAction = inResearch && !readOnly && Boolean(loadError) && (hasConversation || onResend) && (recovering || !busy);
+  const progressAction = !connected
+    ? { label: sessionExpired ? "重新登录" : checkingConnection ? "正在连接…" : "重新连接",
+      click: sessionExpired ? onLogout : onReconnect, disabled: checkingConnection && !sessionExpired }
+    : !busy && onResend ? { label: "重新发送", click: onResend }
+      : !busy && onResume ? { label: "继续本轮", click: onResume }
+        : { label: "重新同步进度", click: onReconcile };
   return (
     <section className="compose-area" aria-label="发送消息">
       {opening && !inResearch && <p className="load-notice muted" role="status"><span className="ink-loader" aria-hidden="true" />正在打开探索记录…</p>}
-      {!readOnly && loadError && (inResearch || !hasCanvas) && <p className="load-notice call-error" role="alert">{loadError}</p>}
-      {inResearch && !readOnly && loadError && hasConversation && !busy && <button className="secondary" type="button" disabled={!connected}
-        onClick={onReconcile}>重新同步进度</button>}
+      {!readOnly && loadError && (inResearch || !hasCanvas) && <p className="load-notice call-error" role={recovering ? "status" : "alert"}>{loadError}</p>}
+      {showProgressAction &&
+        <button className="secondary" type="button" disabled={progressAction.disabled} onClick={progressAction.click}>
+          {progressAction.label}
+        </button>}
       {!inResearch && !opening && <div className="empty-intro">
         <h1>最近，有什么事想弄明白？</h1>
         <p className="empty-sub">写下一个问题，看看别人是怎么走过来的。</p>
@@ -185,7 +197,7 @@ export function ComposerPanel({
       </div>}
       {composerNotice && <div className="composer-status">
         <p id="message-send-status" role="status">{composerNotice}</p>
-        {(!connected || connectionError) && (sessionExpired
+        {(!connected || connectionError) && (!showProgressAction || connected) && (sessionExpired
           ? <button className="secondary" type="button" onClick={onLogout}>重新登录</button>
           : <button className="secondary" type="button" disabled={checkingConnection} onClick={onReconnect}>{checkingConnection ? "正在连接…" : "重新连接"}</button>)}
       </div>}

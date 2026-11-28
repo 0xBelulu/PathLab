@@ -151,6 +151,16 @@ test("large resumed tool arguments can fill a slice before another model call", 
   assert.equal(result.checkpoint.messages.at(-1).role, "tool");
 });
 
+test("even a small canvas edit gets its own slice before the next model request", async () => {
+  const { checkpoint } = await runSlice([callsTool("edit_experiences")]);
+  const result = await runSlice([], { checkpoint });
+  assert.equal(result.calls, 0);
+  assert.equal(result.terminal.type, "run.handoff");
+  assert.equal(result.checkpoint.handoffs, 2);
+  assert.equal(result.checkpoint.toolBatch, undefined);
+  assert.deepEqual(result.events.map(({ type }) => type), ["run.start", "tool.start", "tool.finish", "run.handoff"]);
+});
+
 test("a light probe and a large final answer complete in one request", async () => {
   const result = await runSlice([callsTool("read_experiences"), { content: "回答".repeat(12_000) }]);
   assert.equal(result.calls, 2);
@@ -171,6 +181,20 @@ const plannedHandoff = (runId, elapsedMs = 10) => ({ type: "run.handoff", runId,
 const sliceStart = (runId, previous) => ({ type: "run.start", conversationId: "chat", runId,
   ...(previous && { resume: { runId: previous, handoff: true } }) });
 const wire = (...events) => new Response(events.map((event) => JSON.stringify(event) + "\n").join(""));
+
+test("automatic recovery recognizes its saved submission before acknowledgment and skips other turns and stops", () => {
+  const { recoveryRunId } = require("../lib/client/client-api.ts");
+  const accepted = { ...sliceStart("first"), operationId: "submitted-id" };
+  const resumed = sliceStart("later", "first");
+  const failure = { type: "run.error", error: { code: "run_interrupted" } };
+  const plan = { conversationId: "chat", operationId: "submitted-id", remainingAttempts: 2 };
+  const detail = { id: "chat", status: "ready", resumableRunId: "later", turns: [{ events: [accepted, resumed, failure] }] };
+  assert.equal(recoveryRunId(detail, plan), "later");
+  assert.equal(recoveryRunId(detail, { ...plan, operationId: "unknown", runId: "later" }), "later");
+  assert.equal(recoveryRunId({ ...detail, status: "running" }, plan), undefined);
+  assert.equal(recoveryRunId({ ...detail, turns: [...detail.turns, { events: [sliceStart("other"), failure] }] }, plan), undefined);
+  assert.equal(recoveryRunId({ ...detail, turns: [{ events: [accepted, resumed, { type: "run.stopped" }] }] }, plan), undefined);
+});
 
 test("the workbench probe keeps one running turn across repeated planned handoffs", async () => {
   const slices = [
