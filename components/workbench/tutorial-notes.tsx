@@ -222,7 +222,7 @@ function tutorialAtlasCopy({ progress, place, companion, practice, failed }: Ext
       ]];
     case "rename":
       return ["给文件夹起个名字", [
-        `点开「${progress.title}」，再点「重命名」。输入你喜欢的名字，比如「我的探索」，点「完成」保存。`,
+        `点开「${progress.title}」，再点「重命名」。在详情卡片里输入你喜欢的名字，比如「我的探索」，点「完成」保存。`,
       ]];
     case "add":
       return ["再收进一条探索", [

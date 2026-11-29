@@ -7,6 +7,7 @@ const {
   applyAtlasChange, applyAtlasChanges, defaultAtlasFolderTitle, resolveAtlasLayout,
 } = require("../lib/atlas.ts");
 const { AtlasFolderDetail } = require("../components/atlas/atlas-folder-detail.tsx");
+const { AtlasPlaceDetail } = require("../components/atlas/atlas-place-detail.tsx");
 const { ExplorationAtlas } = require("../components/atlas/exploration-atlas.tsx");
 
 const places = [
@@ -127,6 +128,49 @@ test("AtlasFolderDetail renders both folder child list and nested exploration de
   assert.ok(detailMarkup.includes("返回「新文件夹」"));
   assert.ok(detailMarkup.includes("要不要给普通生活找个大目标"));
   assert.ok(detailMarkup.includes("打开画布"));
+
+  const renameMarkup = renderToStaticMarkup(React.createElement(AtlasFolderDetail, {
+    ...baseProps,
+    renamingFolder: true,
+    folderRename: { draft: "我的探索", error: "", onChange() {}, onCancel() {} },
+  }));
+  assert.ok(renameMarkup.includes("文件夹名称"));
+  assert.ok(renameMarkup.includes('value="我的探索"'));
+  assert.ok(!renameMarkup.includes("新文件夹"));
+});
+
+test("AtlasPlaceDetail shows the exploration name and edits it in place", () => {
+  const item = places[0];
+  const baseProps = {
+    panelId: "place-panel",
+    item,
+    question: item.atlas.question,
+    accountId: "acct",
+    offline: true,
+    opening: false,
+    renaming: false,
+    renameBusy: false,
+    renameReady: true,
+    onLoad: async () => ({ revision: 1, turnCount: 1 }),
+    onOpen() {},
+    onStartRename() {},
+    onFinishRename() {},
+  };
+
+  const named = renderToStaticMarkup(React.createElement(AtlasPlaceDetail, baseProps));
+  assert.match(named, /探索名称/);
+  assert.match(named, /<h2 id="place-panel-title">大目标<\/h2>/);
+  assert.match(named, /原始问题/);
+  assert.match(named, /要不要给普通生活找个大目标/);
+
+  const renaming = renderToStaticMarkup(React.createElement(AtlasPlaceDetail, {
+    ...baseProps,
+    renaming: true,
+    inlineRename: { draft: "新目标", error: "", onChange() {}, onCancel() {} },
+  }));
+  assert.match(renaming, /探索名称/);
+  assert.match(renaming, /value="新目标"/);
+  assert.doesNotMatch(renaming, /<h2/);
 });
 
 test("the atlas keeps the topic panel visible when its actions are unavailable", () => {

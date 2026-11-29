@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
-import type { ExperienceBlockRef, ExperienceCollection } from "@/lib/experiences";
+import { newExplorationTitle, type ExperienceBlockRef, type ExperienceCollection } from "@/lib/experiences";
 import type { ConversationPreview, ConversationSummary } from "@/lib/probe-events";
 import { Icon } from "@/components/ui/icons";
 import { localConversation } from "@/lib/client/local-history";
@@ -59,6 +59,7 @@ export function AtlasPlaceDetail({
   onDelete?: (id: string) => Promise<void>;
 }) {
   const { id, revision, title, updatedAt, status } = item;
+  const customTitle = title && title !== newExplorationTitle ? title : "";
   const [detail, setDetail] = useState<ConversationPreview>();
   const [loading, setLoading] = useState(true);
   const [loadNotice, setLoadNotice] = useState("");
@@ -141,11 +142,11 @@ export function AtlasPlaceDetail({
       </button>
     </div>}
     <div className="atlas-detail-copy">
-      {renaming && inlineRename && <form className="atlas-detail-inline-rename" onSubmit={(event) => {
+      {renaming && inlineRename ? <form className="atlas-detail-inline-rename" onSubmit={(event) => {
         event.preventDefault();
         onFinishRename();
       }}>
-        <label className="atlas-detail-label" htmlFor={`${panelId}-rename`}>探索名称</label>
+        <label className="atlas-detail-label" id={panelId + "-title"} htmlFor={`${panelId}-rename`}>探索名称</label>
         <input id={`${panelId}-rename`} type="text" value={inlineRename.draft} maxLength={100}
           disabled={renameBusy} autoFocus
           onChange={(event) => inlineRename.onChange(event.target.value)}
@@ -156,9 +157,14 @@ export function AtlasPlaceDetail({
             }
           }} />
         {inlineRename.error && <p className="atlas-detail-rename-error" role="alert">{inlineRename.error}</p>}
-      </form>}
-      <p className="atlas-detail-label">原始问题</p>
-      <h2 id={panelId + "-title"}>{question}</h2>
+      </form> : <>
+        <p className="atlas-detail-label">{customTitle ? "探索名称" : "原始问题"}</p>
+        <h2 id={panelId + "-title"}>{customTitle || question}</h2>
+      </>}
+      {question && (renaming || (customTitle && customTitle !== question)) && <>
+        <p className="atlas-detail-label atlas-detail-origin">原始问题</p>
+        <p className="atlas-detail-question">{question}</p>
+      </>}
       <p className="atlas-detail-time"><Icon name="clock" size={14} />
         最近更新 <time dateTime={new Date(updatedAt).toISOString()}>{updatedTime.format(updatedAt)}</time>
       </p>

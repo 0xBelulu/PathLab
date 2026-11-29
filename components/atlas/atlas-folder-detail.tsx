@@ -6,7 +6,7 @@ import { AtlasPlaceDetail, type InlineDetailRename } from "@/components/atlas/at
 
 export function AtlasFolderDetail({
   panelId, folder, items, activeItemId, accountId, offline, opening, ephemeral, guide,
-  renamingFolder, renameFolderReady, renamingChildId, childRename, renameBusy, renameReady,
+  renamingFolder, folderRename, renameFolderReady, renamingChildId, childRename, renameBusy, renameReady,
   onSelectItem, onBackToFolder, onEjectItem, onStartRenameFolder, onFinishRenameFolder, onDissolveFolder,
   onLoadDetail, onOpen, onShare, onStartRenameChild, onFinishRenameChild, onDeleteChild,
 }: {
@@ -19,6 +19,7 @@ export function AtlasFolderDetail({
   opening: boolean;
   guide?: { action?: "rename" | "extract"; itemId?: string };
   renamingFolder: boolean;
+  folderRename?: InlineDetailRename;
   renameFolderReady: boolean;
   renamingChildId?: string;
   childRename?: InlineDetailRename;
@@ -66,7 +67,22 @@ export function AtlasFolderDetail({
     aria-labelledby={`${panelId}-title`} data-canvas-ui data-folder-id={folder.id}>
     <div className="atlas-detail-copy">
       <p className="atlas-detail-label">文件夹 · {items.length} 条探索</p>
-      <h2 id={`${panelId}-title`}>{folder.title}</h2>
+      {renamingFolder && folderRename ? <form className="atlas-detail-inline-rename" onSubmit={(event) => {
+        event.preventDefault();
+        onFinishRenameFolder();
+      }}>
+        <label className="atlas-detail-label" id={`${panelId}-title`} htmlFor={`${panelId}-rename`}>文件夹名称</label>
+        <input id={`${panelId}-rename`} type="text" value={folderRename.draft} maxLength={100} autoFocus
+          data-tutorial-highlight={guide?.action === "rename" ? "target" : undefined}
+          onChange={(event) => folderRename.onChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              folderRename.onCancel();
+            }
+          }} />
+        {folderRename.error && <p className="atlas-detail-rename-error" role="alert">{folderRename.error}</p>}
+      </form> : <h2 id={`${panelId}-title`}>{folder.title}</h2>}
       <ul className="atlas-folder-list">
         {items.map((child) => {
           const label = child.title && child.title !== newExplorationTitle ? child.title : child.atlas.question;

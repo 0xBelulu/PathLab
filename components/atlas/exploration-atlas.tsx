@@ -97,7 +97,6 @@ export function ExplorationAtlas({
   const selectedTrigger = useRef<HTMLButtonElement>(null);
   const topicTrigger = useRef<HTMLButtonElement>(null);
   const previewLabels = useRef(new Map<number, HTMLButtonElement>());
-  const renameField = useRef<HTMLTextAreaElement>(null);
   const placeLabels = useRef(new Map<string, HTMLButtonElement>());
 
   const places = useMemo(() => items
@@ -245,26 +244,18 @@ export function ExplorationAtlas({
     };
   }, []);
 
-  // 重命名时点其他地方即取消，只有卡片上的输入框和详情里的「完成」按钮除外。
+  // 重命名时点其他地方即取消，只有详情里的输入框和「完成」按钮除外。
   useEffect(() => {
     if (!renaming || renameWorking) return;
     function cancelOnOutside(event: MouseEvent) {
       if (!(event.target instanceof Element)) return;
-      if (event.target.closest(".atlas-place-rename, .atlas-detail-rename-done, .atlas-detail-inline-rename")) return;
+      if (event.target.closest(".atlas-detail-rename-done, .atlas-detail-inline-rename")) return;
       setRenaming(undefined);
       setRenameError("");
     }
     document.addEventListener("click", cancelOnOutside);
     return () => document.removeEventListener("click", cancelOnOutside);
   }, [renaming?.kind, renaming?.id, renameWorking]);
-
-  // 输入框随标题换行增高，重命名时整段名字都可见，而不是省略尾部。
-  useEffect(() => {
-    const node = renameField.current;
-    if (!node) return;
-    node.style.height = "auto";
-    node.style.height = `${node.scrollHeight}px`;
-  }, [renaming]);
 
   function cancelTopic() {
     setSelectedTopic(undefined);
@@ -435,7 +426,7 @@ export function ExplorationAtlas({
               if (!(event.target instanceof HTMLElement) || !event.target.matches(":focus-visible")) return;
               const card = event.target.closest<HTMLElement>(".atlas-place");
               if (!card) return;
-              const label = card.querySelector<HTMLElement>(".atlas-place-label, .atlas-place-rename");
+              const label = card.querySelector<HTMLElement>(".atlas-place-label");
               if (label) revealOnCanvas(label, card.querySelector<HTMLElement>(".atlas-place-detail") ?? undefined);
             }}>
             <div className="atlas-pan-surface" aria-hidden="true"><div className="atlas-terrain-detail" /></div>
@@ -468,26 +459,7 @@ export function ExplorationAtlas({
                       style={{ ...placement, ...offsetStyle(offset),
                         "--atlas-place-delay": `${Math.min(placeOrder.get(id) ?? 0, 8) * 90}ms` } as CSSProperties}
                       data-expanded={expanded || editing || undefined} data-renaming={editing || undefined}>
-                      {editing ? <form className="atlas-place-rename"
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          void commitRename();
-                        }}>
-                        <span className="atlas-marker" aria-hidden="true" />
-                        <textarea ref={renameField} rows={1} aria-label="探索名称" value={renaming.draft} maxLength={100}
-                          disabled={renameWorking} autoFocus
-                          onChange={(event) => setRenaming({ kind: "place", id, draft: event.target.value })}
-                          onKeyDown={(event) => {
-                            if (event.key === "Escape") {
-                              event.stopPropagation();
-                              cancelRename();
-                            } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                              event.preventDefault();
-                              void commitRename();
-                            }
-                          }} />
-                        {renameError && <p role="alert">{renameError}</p>}
-                      </form> : <button type="button" className="atlas-place-label"
+                      <button type="button" className="atlas-place-label"
                         ref={(node) => {
                           if (node) placeLabels.current.set(canvasId, node);
                           else placeLabels.current.delete(canvasId);
@@ -502,11 +474,17 @@ export function ExplorationAtlas({
                         <span className="atlas-marker" aria-hidden="true"><i className="atlas-marker-ping" /></span>
                         <span className="atlas-place-text">{label}</span>
                         {status === "running" && <span className="atlas-place-status">探索中</span>}
-                      </button>}
+                      </button>
                       <span className="atlas-merge-hint" aria-hidden="true">合并为新文件夹</span>
                       {(expanded || editing) && <AtlasPlaceDetail panelId={panelId} item={item} question={question} accountId={accountId}
                         offline={offline} opening={opening} ephemeral={ephemeral}
                         renaming={editing} renameBusy={renameWorking} renameReady={Boolean(renaming?.draft.trim())}
+                        inlineRename={editing && renaming?.kind === "place" ? {
+                          draft: renaming.draft,
+                          error: renameError,
+                          onChange: (draft) => setRenaming({ kind: "place", id, draft }),
+                          onCancel: cancelRename,
+                        } : undefined}
                         onLoad={onLoadDetail} onOpen={onOpen} onShare={onShare}
                         onStartRename={() => startRenamePlace(item)} onFinishRename={() => void commitRename()}
                         onDelete={guide ? undefined : deleteConversationFromAtlas} />}
@@ -530,26 +508,7 @@ export function ExplorationAtlas({
                           <span key={child.id} className="atlas-folder-sheet" data-tone={child.atlas.slot % 5} data-layer={layerIndex + 1} />
                         ))}
                       </span>
-                      {editingFolder ? <form className="atlas-place-rename"
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          void commitRename();
-                        }}>
-                        <span className="atlas-marker" aria-hidden="true" />
-                        <textarea ref={renameField} rows={1} aria-label="文件夹名称" value={renaming.draft} maxLength={100}
-                          data-tutorial-highlight={folderGuide?.action === "rename" ? "target" : undefined}
-                          autoFocus
-                          onChange={(event) => setRenaming({ kind: "folder", id: folder.id, draft: event.target.value })}
-                          onKeyDown={(event) => {
-                            if (event.key === "Escape") {
-                              event.stopPropagation();
-                              cancelRename();
-                            } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                              event.preventDefault();
-                              void commitRename();
-                            }
-                          }} />
-                      </form> : <button type="button" className="atlas-place-label"
+                      <button type="button" className="atlas-place-label"
                         ref={(node) => {
                           if (node) placeLabels.current.set(canvasId, node);
                           else placeLabels.current.delete(canvasId);
@@ -570,7 +529,7 @@ export function ExplorationAtlas({
                           </span>
                         </span>
                         <span className="atlas-place-text">{folder.title}</span>
-                      </button>}
+                      </button>
                       <span className="atlas-merge-hint" aria-hidden="true">放进「{folder.title}」</span>
                       {(expanded || editingFolder) && <AtlasFolderDetail
                         panelId={panelId}
@@ -582,6 +541,12 @@ export function ExplorationAtlas({
                         opening={opening}
                         guide={guide ? folderGuide ?? {} : undefined}
                         renamingFolder={editingFolder}
+                        folderRename={editingFolder && renaming?.kind === "folder" ? {
+                          draft: renaming.draft,
+                          error: renameError,
+                          onChange: (draft) => setRenaming({ kind: "folder", id: folder.id, draft }),
+                          onCancel: cancelRename,
+                        } : undefined}
                         renameFolderReady={Boolean(renaming?.draft.trim()) &&
                           (folderGuide?.action !== "rename" || renaming?.draft.trim() !== folder.title)}
                         renamingChildId={editingChildId}

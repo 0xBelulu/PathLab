@@ -332,7 +332,7 @@ export function useAtlasCanvas({
     const originY = bounds.top + area.clientTop + canvas.view.y;
     const { scale } = canvas.view;
     const pieces: CanvasRect[] = [];
-    for (const label of area.querySelectorAll<HTMLElement>('[data-canvas-item^="place:"] > :is(.atlas-place-label, .atlas-place-rename), [data-canvas-item^="folder:"] > :is(.atlas-place-label, .atlas-place-rename)')) {
+    for (const label of area.querySelectorAll<HTMLElement>('[data-canvas-item^="place:"] > .atlas-place-label, [data-canvas-item^="folder:"] > .atlas-place-label')) {
       const { left, top, right, bottom } = rectWithMarker(label);
       pieces.push({ left: (left - originX) / scale, top: (top - originY) / scale,
         right: (right - originX) / scale, bottom: (bottom - originY) / scale });
