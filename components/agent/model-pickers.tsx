@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ModelOptions } from "@/lib/model-options";
 import { Icon } from "@/components/ui/icons";
+import { usePopover } from "@/hooks/use-popover";
+import { useSliderGesture } from "@/hooks/use-slider-gesture";
 
 export function ModelPicker({ models, value, disabled, onChange }: {
   models: ModelOptions[];
@@ -10,8 +12,7 @@ export function ModelPicker({ models, value, disabled, onChange }: {
   disabled: boolean;
   onChange: (id: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
+  const { open, setOpen, trigger, containerProps } = usePopover();
   const menu = useRef<HTMLDivElement>(null);
   const current = models.find(({ id }) => id === value);
   const label = current?.name ?? (value ? "原模型已不可用" : "选择模型");
@@ -29,17 +30,10 @@ export function ModelPicker({ models, value, disabled, onChange }: {
     if (id !== value) onChange(id);
   }
 
-  return <div className="model-picker-wrap" onBlur={(event) => {
-    if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-  }} onKeyDown={(event) => {
-    if (event.key !== "Escape" || !open) return;
-    event.stopPropagation();
-    trigger.current?.focus();
-    setOpen(false);
-  }}>
+  return <div className="model-picker-wrap" {...containerProps}>
     <button type="button" ref={trigger} className="model-picker" aria-label="选择模型" aria-haspopup="listbox"
       aria-expanded={open} aria-controls="model-picker-menu" disabled={disabled}
-      onClick={() => setOpen((currentOpen) => !currentOpen)} onKeyDown={(event) => {
+      onClick={() => setOpen(!open)} onKeyDown={(event) => {
         if (open || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
         event.preventDefault();
         setOpen(true);
@@ -77,98 +71,28 @@ export function ReasoningPicker({ options, value, disabled, onChange, open: cont
   highlightTrigger?: boolean;
   highlightLevel?: string;
 }) {
-  const [localOpen, setLocalOpen] = useState(false);
-  const open = controlledOpen ?? localOpen;
-  const setOpen = onOpenChange ?? setLocalOpen;
-  const [dragRatio, setDragRatio] = useState<number>();
-  const [dragging, setDragging] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const slider = useRef<HTMLDivElement>(null);
-  const pointerOrigin = useRef<{ x: number; y: number; moved: boolean } | undefined>(undefined);
-  // 拖动期间缓存滑条宽度，避免每个 pointermove 都强制同步布局。
-  const sliderRect = useRef<{ left: number; width: number } | undefined>(undefined);
-  const previewFrame = useRef<number | undefined>(undefined);
-  const pendingRatio = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    if (!open) {
-      cancelPreview();
-      sliderRect.current = undefined;
-      pointerOrigin.current = undefined;
-      setDragRatio(undefined);
-      setDragging(false);
-    }
-  }, [open]);
-  useEffect(() => () => cancelPreview(), []);
+  const { open, setOpen, trigger, containerProps } = usePopover({ open: controlledOpen, onOpenChange });
   const levels = options.reasoningLevels;
   const selected = levels.findIndex(({ id }) => id === value);
   const defaultIndex = levels.findIndex(({ id }) => id === options.defaultReasoningLevel);
   const index = selected >= 0 ? selected : Math.max(0, defaultIndex);
   const label = selected >= 0 ? levels[selected].label : "档位已不可用";
   const steps = Math.max(1, levels.length - 1);
-  const ratio = dragRatio ?? index / steps;
-  const previewIndex = Math.round(ratio * steps);
-  const previewLevel = levels[Math.min(levels.length - 1, previewIndex)];
-  const displayLabel = dragRatio !== undefined ? previewLevel?.label ?? label : label;
-
-  function ratioAt(clientX: number) {
-    const rect = sliderRect.current ?? slider.current?.getBoundingClientRect();
-    if (!rect || rect.width <= 28) return 0;
-    return Math.min(1, Math.max(0, (clientX - rect.left - 14) / (rect.width - 28)));
-  }
-
-  function flushPreview() {
-    previewFrame.current = undefined;
-    const next = pendingRatio.current;
-    pendingRatio.current = undefined;
-    if (next !== undefined) setDragRatio(next);
-  }
-
-  // 触摸事件可高于刷新率：把预览状态合并到每帧最多一次。
-  function schedulePreview(next: number) {
-    pendingRatio.current = next;
-    if (previewFrame.current !== undefined) return;
-    if (typeof requestAnimationFrame !== "function") {
-      flushPreview();
-      return;
-    }
-    previewFrame.current = requestAnimationFrame(flushPreview);
-  }
-
-  function cancelPreview() {
-    if (previewFrame.current !== undefined && typeof cancelAnimationFrame === "function") {
-      cancelAnimationFrame(previewFrame.current);
-    }
-    previewFrame.current = undefined;
-    pendingRatio.current = undefined;
-  }
-
-  function clearDrag() {
-    cancelPreview();
-    sliderRect.current = undefined;
-    pointerOrigin.current = undefined;
-    setDragging(false);
-    setDragRatio(undefined);
-  }
-
-  function release(event: ReactPointerEvent<HTMLDivElement>) {
-    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-    if (!disabled && event.type === "pointerup" && pointerOrigin.current) {
-      const level = levels[Math.round(ratioAt(event.clientX) * steps)];
+  const { sliderProps, trackRef, ratio, previewIndex, previewing } = useSliderGesture({
+    steps,
+    index,
+    disabled,
+    active: open && !disabled,
+    onChange: (next) => {
+      const level = levels[next];
       if (level && level.id !== value) onChange(level.id);
-    }
-    event.currentTarget.releasePointerCapture(event.pointerId);
-    clearDrag();
-  }
+    },
+  });
+  const previewLevel = levels[Math.min(levels.length - 1, previewIndex)];
+  const displayLabel = previewing ? previewLevel?.label ?? label : label;
 
   return (
-    <div className="reasoning-picker" onBlur={(event) => {
-      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-    }} onKeyDown={(event) => {
-      if (event.key !== "Escape" || !open) return;
-      event.stopPropagation();
-      trigger.current?.focus();
-      setOpen(false);
-    }}>
+    <div className="reasoning-picker" {...containerProps}>
       <button type="button" ref={trigger} className="reasoning-trigger" aria-expanded={open}
         aria-controls="reasoning-popover" disabled={disabled} onClick={() => setOpen(!open)}
         data-tutorial-highlight={highlightTrigger ? "target" : undefined}>
@@ -180,43 +104,11 @@ export function ReasoningPicker({ options, value, disabled, onChange, open: cont
             {displayLabel}
           </strong></div>
         </div>
-        {levels.length > 1 && <div id="reasoning-slider" ref={slider} className="reasoning-slider"
-          style={{ "--reasoning-ratio": ratio } as CSSProperties}
+        {levels.length > 1 && <div id="reasoning-slider" className="reasoning-slider" {...sliderProps}
           role="slider" tabIndex={disabled ? -1 : 0} aria-label="思考强度档位" aria-orientation="horizontal"
           aria-valuemin={0} aria-valuemax={levels.length - 1} aria-valuenow={previewIndex}
-          aria-valuetext={previewLevel?.label ?? label} data-dragging={dragging}
-          onPointerDown={(event) => {
-            if (disabled) return;
-            const rect = event.currentTarget.getBoundingClientRect();
-            sliderRect.current = { left: rect.left, width: rect.width };
-            event.currentTarget.setPointerCapture(event.pointerId);
-            pointerOrigin.current = { x: event.clientX, y: event.clientY, moved: false };
-            setDragging(false);
-            schedulePreview(ratioAt(event.clientX));
-          }}
-          onPointerMove={(event) => {
-            if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-            const origin = pointerOrigin.current;
-            if (!origin) return;
-            if (!origin.moved && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 4) {
-              origin.moved = true;
-              setDragging(true);
-            }
-            if (origin.moved) schedulePreview(ratioAt(event.clientX));
-          }}
-          onPointerUp={release} onPointerCancel={release}
-          onLostPointerCapture={clearDrag}
-          onKeyDown={(event) => {
-            if (disabled || pointerOrigin.current) return;
-            const next = event.key === "Home" ? 0 : event.key === "End" ? levels.length - 1
-              : event.key === "ArrowRight" || event.key === "ArrowUp" ? Math.min(levels.length - 1, index + 1)
-                : event.key === "ArrowLeft" || event.key === "ArrowDown" ? Math.max(0, index - 1) : undefined;
-            if (next === undefined) return;
-            event.preventDefault();
-            const level = levels[next];
-            if (level) onChange(level.id);
-          }}>
-          <div className="reasoning-track" aria-hidden="true">
+          aria-valuetext={previewLevel?.label ?? label}>
+          <div className="reasoning-track" ref={trackRef} aria-hidden="true">
             <span className="reasoning-track-fill" />
             {levels.map((level, tick) => {
               const highlighted = level.id === highlightLevel;

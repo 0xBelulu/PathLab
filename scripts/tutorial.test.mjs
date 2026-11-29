@@ -325,7 +325,9 @@ function buttonWithText(tree, text) {
 }
 
 test("the tutorial slider commits clicks and drags on pointerup and supports keyboard steps", () => {
-  const harness = hookHarness("../components/agent/model-pickers.tsx");
+  const harness = hookHarness("../components/agent/model-pickers.tsx", {
+    hooks: ["../hooks/use-popover.ts", "../hooks/use-slider-gesture.ts"],
+  });
   let value = "off";
   let pointer;
   const commits = [];
@@ -343,6 +345,9 @@ test("the tutorial slider commits clicks and drags on pointerup and supports key
     }));
     const slider = propsWhere(tree, (node) => node.props.role === "slider", "slider");
     slider.ref.current = element;
+    // 滑条按轨道宽度换算比例；轨道两端各内缩 14px。
+    const track = findElement(tree, (node) => node.props.className === "reasoning-track");
+    track.props.ref.current = { getBoundingClientRect: () => ({ left: 14, width: 180 }) };
     return slider;
   }
   const valueKey = () => findElement(tree, (node) => node.props.className === "reasoning-value")?.key;

@@ -80,6 +80,8 @@ export function useCanvasViewport({
   const trackpad = useRef<{ origin: CanvasView; center: CanvasPoint }>(undefined);
   const suppressClick = useRef(false);
   const frame = useRef(0);
+  const moveFrame = useRef(0);
+  const pendingPointer = useRef<{ pointerId: number; clientX: number; clientY: number } | undefined>(undefined);
   const motion = useRef<CanvasMotion & { kind: MotionKind }>(undefined);
   const wheelSave = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -189,6 +191,7 @@ export function useCanvasViewport({
   function finishGesture(cancelled: boolean, event?: PointerEvent) {
     const active = gesture.current;
     if (!active) return;
+    cancelPendingMove();
     gesture.current = undefined;
     for (const id of active.points.keys()) {
       if (active.node.hasPointerCapture(id)) active.node.releasePointerCapture(id);
@@ -223,6 +226,7 @@ export function useCanvasViewport({
       if (!action || !zoomEnabled || event.pointerType !== "touch" || event.isPrimary || active.mode === "release" ||
           active.points.size !== 1 || active.points.has(event.pointerId)) return;
       if (active.mode === "drag" && active.action.kind === "item") active.action.finish(true);
+      cancelPendingMove();
       active.points.set(event.pointerId, viewportPoint(node, event));
       active.mode = "pinch";
       active.pinch = { view: camera.current, ...pinchGeometry(active.points) };
@@ -243,7 +247,7 @@ export function useCanvasViewport({
     }
   }
 
-  function advance(active: Gesture, event: PointerEvent) {
+  function advance(active: Gesture, event: { pointerId: number; clientX: number; clientY: number }) {
     const point = viewportPoint(active.node, event);
     active.points.set(event.pointerId, point);
     if (active.mode === "pinch" && active.pinch) {
@@ -264,11 +268,41 @@ export function useCanvasViewport({
     else active.action.move({ x: dx / active.origin.scale, y: dy / active.origin.scale });
   }
 
+  function cancelPendingMove() {
+    if (moveFrame.current) cancelAnimationFrame(moveFrame.current);
+    moveFrame.current = 0;
+    pendingPointer.current = undefined;
+  }
+
+  // 指针事件可高于刷新率：拖动/平移每帧最多更新一次，减少布局读取与 React 渲染。
+  function queueAdvance(active: Gesture, event: PointerEvent) {
+    pendingPointer.current = { pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY };
+    if (moveFrame.current) return;
+    moveFrame.current = requestAnimationFrame(() => {
+      moveFrame.current = 0;
+      const pointer = pendingPointer.current;
+      pendingPointer.current = undefined;
+      const current = gesture.current;
+      if (!current || !pointer) return;
+      advance(current, pointer);
+    });
+  }
+
+  function flushAdvance(event?: { pointerId: number; clientX: number; clientY: number }) {
+    if (moveFrame.current) cancelAnimationFrame(moveFrame.current);
+    moveFrame.current = 0;
+    const pointer = event ?? pendingPointer.current;
+    pendingPointer.current = undefined;
+    const active = gesture.current;
+    if (active && pointer) advance(active, pointer);
+  }
+
   const movePointer = useEffectEvent((event: PointerEvent) => {
     const active = gesture.current;
     if (!active?.points.has(event.pointerId)) return;
     if (event.pointerType === "mouse" && event.buttons === 0) finishGesture(true);
-    else advance(active, event);
+    else if (active.mode === "pinch") advance(active, event);
+    else queueAdvance(active, event);
   });
 
   const endPointer = useEffectEvent((event: PointerEvent) => {
@@ -278,7 +312,7 @@ export function useCanvasViewport({
       finishGesture(true);
       return;
     }
-    if (active.mode !== "release") advance(active, event);
+    flushAdvance(event);
     if (active.mode === "pinch") {
       // 抬起一指后等待另一指离开，避免捏合变成拖动或点击。
       active.points.delete(event.pointerId);
@@ -380,6 +414,7 @@ export function useCanvasViewport({
       resize.disconnect();
       flushWheelSave();
       stopFrames();
+      cancelPendingMove();
       if (gesture.current || trackpad.current) cancelInput(new Event("blur"));
     };
   }, [restore, stopFrames, flushWheelSave]);

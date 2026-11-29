@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type AnimationEvent, type CSSProperties, type ReactNode, type Ref } from "react";
 import { Icon } from "@/components/ui/icons";
 import { arrowDelta, clampAxis, snapAxis, type Point } from "@/lib/client/floating-placement";
-import { useDragGesture } from "@/hooks/use-drag-gesture";
+import { useDragGesture, useDragTransform } from "@/hooks/use-drag-gesture";
 
 type CardPlacement = Point & { anchorX: "left" | "right"; anchorY: "top" | "bottom"; topOffset: number };
 
@@ -82,7 +82,7 @@ export function TutorialNote({
   headingRef?: Ref<HTMLHeadingElement>;
   docked?: boolean;
 }) {
-  const cardRef = useRef<HTMLElement>(null);
+  const { ref: cardRef, preview, commit: commitTransform, clear: clearTransform } = useDragTransform<HTMLElement>();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [settled, setSettled] = useState(false);
   const [offset, setOffset] = useState<CardPlacement>();
@@ -90,7 +90,6 @@ export function TutorialNote({
   const [narrow, setNarrow] = useState(false);
   const [dockHeight, setDockHeight] = useState<number>();
   const draggable = !narrow;
-  const pendingTransform = useRef(false);
 
   const { dragProps, dragging, cancelDrag } = useDragGesture<NoteDrag>({
     onStart: () => setSettled(true),
@@ -107,23 +106,23 @@ export function TutorialNote({
       };
     },
     move(origin, delta) {
-      // 拖动期间只写一次 transform：不读布局，也不触发 React 渲染。
+      // 拖动期间只写一次合成器位移：不读布局，也不触发 React 渲染。
       const x = clampAxis(origin.left + delta.x, origin.width, origin.bounds.width);
       const y = clampAxis(origin.top + delta.y, origin.height, origin.bounds.height);
       origin.nextLeft = x;
       origin.nextTop = y;
       origin.moved = true;
-      origin.card.style.transform = `translate3d(${x - origin.left}px, ${y - origin.top}px, 0)`;
+      preview(x - origin.left, y - origin.top);
     },
-    finish(origin) {
+    finish(origin, cancelled) {
       if (!origin.moved) return;
-      if (cardRef.current !== origin.card) {
-        origin.card.style.transform = "";
+      if (cancelled || cardRef.current !== origin.card) {
+        clearTransform();
         return;
       }
-      pendingTransform.current = true;
       setOffset(placed(origin.bounds.width, origin.bounds.height, origin.bounds.top,
         origin.nextLeft, origin.nextTop, origin.width, origin.height));
+      commitTransform();
     },
   });
 
@@ -139,16 +138,8 @@ export function TutorialNote({
     if (draggable) return;
     setOffset(undefined);
     cancelDrag();
-    if (cardRef.current) cardRef.current.style.transform = "";
-    pendingTransform.current = false;
-  }, [draggable, cancelDrag]);
-
-  // 松手后先由 React 写入新的 left/top，再清掉拖动期的临时 transform，避免闪跳。
-  useLayoutEffect(() => {
-    if (!pendingTransform.current) return;
-    pendingTransform.current = false;
-    if (cardRef.current) cardRef.current.style.transform = "";
-  });
+    clearTransform();
+  }, [draggable, cancelDrag, clearTransform]);
 
   useLayoutEffect(() => {
     const card = cardRef.current;

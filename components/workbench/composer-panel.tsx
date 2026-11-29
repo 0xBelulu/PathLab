@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent, type RefObject } from "react";
+import { useState, type FormEvent, type RefObject } from "react";
 import type { ModelCatalog, ModelOptions, ModelSelection } from "@/lib/model-options";
 import { configuredSelection } from "@/lib/model-options";
 import { preferredForModel } from "@/lib/client/model-preferences";
@@ -8,6 +8,7 @@ import { formatCost, formatK, type UsageSummary } from "@/lib/client/usage-stats
 import { Icon } from "@/components/ui/icons";
 import { KanshanGreeting } from "@/components/ui/kanshan";
 import { ModelPicker, ReasoningPicker } from "@/components/agent/model-pickers";
+import { ComposerLetter, ComposerTextarea } from "@/components/workbench/composer-shell";
 import { examples } from "@/lib/client/examples";
 import { canvasItemTitle, type CanvasItemSubmission } from "@/lib/canvas-interactions";
 import type { StagedCanvasItem } from "@/lib/client/canvas-submissions";
@@ -122,8 +123,6 @@ export function ComposerPanel({
   onRemoveItem: (id: string) => void;
 }) {
   const [exampleIndex, setExampleIndex] = useState(0);
-  const [reasoningOpen, setReasoningOpen] = useState(false);
-  useEffect(() => { setReasoningOpen(false); }, [inResearch]);
   const hasStaged = !readOnly && inResearch && stagedItems.length > 0;
   const hasContent = hasStaged || Boolean(draft.trim());
   const unavailable = hasStaged && unavailableItems.size > 0;
@@ -134,7 +133,11 @@ export function ComposerPanel({
     : !busy && onResend ? { label: "重新发送", click: onResend }
       : !busy && onResume ? { label: "继续本轮", click: onResume }
         : { label: "重新同步进度", click: onReconcile };
-  return (
+  return <>
+    {!inResearch && !opening && <div className="empty-intro">
+      <h1>最近，有什么事想弄明白？</h1>
+      <p className="empty-sub">写下一个问题，看看别人是怎么走过来的。</p>
+    </div>}
     <section className="compose-area" aria-label="发送消息">
       {opening && !inResearch && <p className="load-notice muted" role="status"><span className="ink-loader" aria-hidden="true" />正在打开探索记录…</p>}
       {!readOnly && loadError && (inResearch || !hasCanvas) && <p className="load-notice call-error" role={recovering ? "status" : "alert"}>{loadError}</p>}
@@ -142,39 +145,23 @@ export function ComposerPanel({
         <button className="secondary" type="button" disabled={progressAction.disabled} onClick={progressAction.click}>
           {progressAction.label}
         </button>}
-      {!inResearch && !opening && <div className="empty-intro">
-        <h1>最近，有什么事想弄明白？</h1>
-        <p className="empty-sub">写下一个问题，看看别人是怎么走过来的。</p>
-      </div>}
-      {(inResearch || !opening) && <div className={inResearch ? "composer-dock" : "home-letter"}
-        data-letter-entering={!inResearch && letterEntering ? "true" : undefined}
-        onFocusCapture={letterEntering ? onLetterSettled : undefined}
-        onPointerDownCapture={letterEntering ? onLetterSettled : undefined}>
-        {!inResearch && <div className="home-envelope" aria-hidden="true">
-          <div className="home-envelope-flap" />
-          <div className="home-envelope-pocket" />
-        </div>}
-        {hasStaged && <ComposerStaging items={stagedItems} unavailableItems={unavailableItems} busy={busy}
+      {(inResearch || !opening) && <ComposerLetter
+        inResearch={inResearch}
+        entering={letterEntering}
+        onSettled={onLetterSettled}
+        greeting={(paused) => <KanshanGreeting pose="home" active={!atlasOpen} paused={paused} />}
+        formClassName={modelCatalog.models.length ? "composer with-model" : "composer"}
+        onSubmit={onSubmit}
+        staged={hasStaged ? <ComposerStaging items={stagedItems} unavailableItems={unavailableItems} busy={busy}
           error={canvasSendError} onRemove={(id) => {
             onRemoveItem(id);
             inputRef.current?.focus({ preventScroll: true });
-          }} />}
-        <form className={modelCatalog.models.length ? "composer with-model" : "composer"} onSubmit={onSubmit}
-          onAnimationEnd={letterEntering ? (event) => {
-            if (event.target === event.currentTarget) onLetterSettled();
-          } : undefined}>
-          {!inResearch && <KanshanGreeting pose="home" active={!atlasOpen} paused={reasoningOpen} />}
-          <label className="visually-hidden" htmlFor="idea-message">你的消息</label>
-          <textarea id="idea-message" ref={inputRef} value={readOnly ? "" : draft} maxLength={2000} rows={2} required={!hasStaged} disabled={opening || readOnly}
-            onChange={(event) => onDraftChange(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
-                event.preventDefault();
-                event.currentTarget.form?.requestSubmit();
-              }
-            }}
-            placeholder={hasStaged ? "补充一句（选填）" : inResearch ? "接着说，或换个话题…" : "写下你正在想的事…"} />
-          {modelCatalog.models.length > 0 && <div className="composer-options" data-preferences-ready={preferencesReady}>
+          }} /> : undefined}
+        input={<ComposerTextarea value={readOnly ? "" : draft} inputRef={inputRef} disabled={opening || readOnly}
+          required={!hasStaged} onChange={onDraftChange}
+          placeholder={hasStaged ? "补充一句（选填）" : inResearch ? "接着说，或换个话题…" : "写下你正在想的事…"} />}
+        options={(open, setOpen) => modelCatalog.models.length > 0 ? (
+          <div className="composer-options" data-preferences-ready={preferencesReady}>
             <ModelPicker models={modelCatalog.models} value={selection?.modelId} disabled={selectionLocked}
               onChange={(id) => {
                 const next = modelCatalog.models.find((model) => model.id === id);
@@ -182,19 +169,19 @@ export function ComposerPanel({
               }} />
             {reasoningOptions && <ReasoningPicker key={reasoningOptions.id} options={reasoningOptions}
               value={reasoningLevel} disabled={selectionLocked}
-              open={reasoningOpen} onOpenChange={setReasoningOpen}
+              open={open} onOpenChange={setOpen}
               onChange={(level) => onChangeSelection({ modelId: reasoningOptions.id, reasoningLevel: level })} />}
             {model && !reasoningOptions && invalidReasoning && <button className="secondary" type="button" disabled={selectionLocked}
               onClick={() => onChangeSelection(configuredSelection(model))}>使用当前配置</button>}
-          </div>}
-          {inResearch && canStop ? <button className="send-button stop-button" type="button" onClick={onStop}
-            disabled={visibleStopping || readOnly} aria-label={visibleStopping ? "正在停止" : "停止本轮"} title={visibleStopping ? "正在停止" : "停止本轮"}>
-            <Icon name="stop" size={18} />
-          </button> : <ComposerSendButton disabled={busy || !canSend || !hasContent || unavailable}
-            description={sendBlockedReason ? "message-send-status" : undefined}
-            title={sendBlockedReason || (unavailable ? "请先处理已变化的卡片" : !hasContent ? "请输入消息" : "发送消息")} />}
-        </form>
-      </div>}
+          </div>
+        ) : undefined}
+        action={inResearch && canStop ? <button className="send-button stop-button" type="button" onClick={onStop}
+          disabled={visibleStopping || readOnly} aria-label={visibleStopping ? "正在停止" : "停止本轮"} title={visibleStopping ? "正在停止" : "停止本轮"}>
+          <Icon name="stop" size={18} />
+        </button> : <ComposerSendButton disabled={busy || !canSend || !hasContent || unavailable}
+          description={sendBlockedReason ? "message-send-status" : undefined}
+          title={sendBlockedReason || (unavailable ? "请先处理已变化的卡片" : !hasContent ? "请输入消息" : "发送消息")} />}
+      />}
       {!readOnly && !(!inResearch && opening) && <div className="composer-hint">
         <span className="keyboard-hint">Enter 发送 · Shift + Enter 换行</span>
         {inResearch && <button className="composer-usage" type="button" aria-controls="agent-status-panel"
@@ -235,5 +222,5 @@ export function ComposerPanel({
       </p>}
       {!readOnly && model && Boolean(modelCatalog.warnings?.length) && <p className="muted setup-hint">{modelCatalog.warnings?.join(" ")}</p>}
     </section>
-  );
+  </>;
 }

@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
 import { Icon } from "@/components/ui/icons";
 import { arrowDelta } from "@/lib/client/floating-placement";
-import { useDragGesture } from "@/hooks/use-drag-gesture";
+import { useDragGesture, useDragTransform } from "@/hooks/use-drag-gesture";
 import { NotebookPanel } from "./notebook-panel";
 
 type Frame = { x: number; y: number; width: number; height: number };
@@ -40,7 +40,7 @@ function readFrame(key: string): Frame | undefined {
 export function NotebookWindow({ accountId, ephemeral, canvasRef, closing, onClosed, ...panel }: Omit<ComponentProps<typeof NotebookPanel>, "compact" | "moveHandle"> & {
   canvasRef: RefObject<HTMLDivElement | null>; closing?: boolean; onClosed?: () => void;
 }) {
-  const instance = useRef<HTMLDivElement>(null);
+  const { ref: instance, preview, commit: commitTransform, clear: clearTransform } = useDragTransform<HTMLDivElement>();
   const preferred = useRef<Frame | undefined>(undefined);
   const gestureFrame = useRef<Frame | undefined>(undefined);
   const [frame, setFrame] = useState<Frame>();
@@ -68,10 +68,21 @@ export function NotebookWindow({ accountId, ephemeral, canvasRef, closing, onClo
       const next = adjust(session.origin, session.mode, delta.x, delta.y, session.area);
       session.placed = next;
       gestureFrame.current = next;
-      setFrame(next);
+      // 移动只写合成器位移；缩放才需要逐帧改 CSS 变量（已由手势 hook 合帧）。
+      if (session.mode === "move") preview(next.x - session.origin.x, next.y - session.origin.y);
+      else setFrame(next);
     },
-    finish(session) {
-      if (session.placed) remember(session.placed);
+    finish(session, cancelled) {
+      if (session.mode === "move") {
+        if (cancelled || !session.placed) clearTransform();
+        else {
+          setFrame(session.placed);
+          commitTransform();
+        }
+      } else if (cancelled) {
+        setFrame(session.origin);
+      }
+      if (session.placed && !cancelled) remember(session.placed);
       gestureFrame.current = undefined;
       setAction(undefined);
     },

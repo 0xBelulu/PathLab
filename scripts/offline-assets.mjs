@@ -16,7 +16,7 @@ const pages = { "/": "index.html", "/app": "app.html" };
 const [buildAssets, landingAssets] = await Promise.all([assetPaths("_next/static"), assetPaths("pathlab")]);
 const portraits = (await readdir(new URL("avatars/", root))).filter((file) => /\.(png|svg)$/.test(file)).sort();
 const publicAssets = ["/kanshan/idle.png", "/kanshan/working.png", "/kanshan/finished.webp", "/kanshan/atlas.webp", "/kanshan/atlas-idle.gif",
-  ...landingAssets, ...portraits.map((file) => "/avatars/" + file)];
+  "/textures/paper-fiber.png", ...landingAssets, ...portraits.map((file) => "/avatars/" + file)];
 const assets = [...Object.keys(pages), "/icon.svg", ...buildAssets, ...publicAssets];
 const revision = createHash("sha256").update(JSON.stringify(assets));
 const contents = await Promise.all([

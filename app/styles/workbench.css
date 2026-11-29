@@ -414,8 +414,10 @@
 }
 .conversation-scroll { flex: 1; min-height: 0; overflow: auto; }
 
-.is-empty { justify-content: safe center; overflow-y: auto; }
+.is-empty { justify-content: safe center; overflow: hidden; }
 .conversation.is-empty {
+  --envelope-flap-rise: clamp(50px, 7.6vw, 95px);
+  --envelope-inset: clamp(6px, 1.2vw, 13px);
   background:
     radial-gradient(120% 78% at 50% 8%, rgb(255 253 247 / .62), rgb(255 253 247 / 0) 60%),
     radial-gradient(80% 62% at 4% 104%, rgb(156 114 44 / .065), rgb(156 114 44 / 0) 70%),
@@ -431,14 +433,22 @@
   padding: 10px clamp(18px, 5vw, 56px) max(16px, env(safe-area-inset-bottom));
 }
 .is-empty .compose-area {
-  --envelope-flap-rise: clamp(50px, 7.6vw, 95px);
-  --envelope-inset: clamp(6px, 1.2vw, 13px);
   flex: none;
-  padding-block: 22px max(clamp(40px, 11vh, 110px), env(safe-area-inset-bottom));
+  padding-block: 0 max(clamp(40px, 11vh, 110px), env(safe-area-inset-bottom));
 }
 .empty-intro {
+  flex: 0 1 auto;
+  width: min(100%, 940px);
+  min-height: 0;
   margin: 0 auto calc(var(--envelope-flap-rise) + clamp(30px, 4.8dvh, 46px));
+  padding: 22px clamp(18px, 5vw, 56px) 0;
+  overflow-y: auto;
   text-align: center;
+}
+/* 视口极矮时（例如手机横屏 + 键盘）退回整块滚动，避免输入区被裁掉。 */
+@media (max-height: 560px) {
+  .conversation.is-empty { overflow-y: auto; }
+  .is-empty .empty-intro { flex: none; overflow: visible; }
 }
 .empty-intro h1 {
   color: #343e35;
@@ -1164,9 +1174,9 @@ details[open] > summary > .expand-icon,
   background: var(--paper-raised);
   box-shadow: var(--shadow-md);
   animation: fade-up var(--dur-2) var(--ease-out);
-  /* 拖动 thumb 时只重绘弹层自身，避免带动下方纸张纹理/滚动容器整块重绘。 */
-  will-change: transform;
 }
+/* 拖动 thumb 时只重绘弹层自身，避免带动下方纸张纹理/滚动容器整块重绘。 */
+.reasoning-popover:has(.reasoning-slider[data-dragging="true"]) { will-change: transform; }
 @media (min-height: 550px) {
   .is-empty .reasoning-popover { top: calc(100% + 10px); bottom: auto; }
 }
@@ -1232,9 +1242,10 @@ details[open] > summary > .expand-icon,
   pointer-events: none;
   /* 用独立 translate 位移，避免与 hover/拖动时的 scale 冲突，也不产生布局。 */
   translate: calc((100cqw - 28px) * var(--reasoning-ratio, 0)) 0;
-  will-change: transform;
   transition: translate var(--dur-3) var(--ease-rail), transform var(--dur-2) var(--ease-spring), box-shadow var(--dur-2) var(--ease-out);
 }
+/* 只在真正交互时提升 thumb，静止时不占用常驻合成层。 */
+.reasoning-slider:is(:hover, :focus-visible, [data-dragging="true"]) .reasoning-thumb { will-change: transform; }
 .reasoning-slider:hover .reasoning-thumb { transform: scale(1.06); }
 .reasoning-slider[data-dragging="true"] .reasoning-thumb {
   transform: scale(1.14);

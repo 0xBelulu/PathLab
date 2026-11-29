@@ -283,7 +283,8 @@
   left: calc(var(--atlas-x) + var(--atlas-offset-x, 0%));
   top: calc(var(--atlas-y) + var(--atlas-offset-y, 0px));
   width: min(20%, 218px);
-  translate: -50% -50%;
+  /* 拖动只改变 --atlas-drag-*，由合成器完成位移；松手后再写入真实坐标。 */
+  translate: calc(-50% + var(--atlas-drag-x, 0px)) calc(-50% + var(--atlas-drag-y, 0px));
 }
 .atlas-place[data-tone="1"] { --place-rim: #9eafb4; --place-ink: #5a737d; --place-paper: #f1f7f7; }
 .atlas-place[data-tone="2"] { --place-rim: #c2a394; --place-ink: #936150; --place-paper: #fbf1eb; }
@@ -293,7 +294,7 @@
 .atlas-place[data-folder] { --place-rim: #b4a483; --place-ink: #6a583d; --place-paper: #fcf8ec; }
 .atlas-place[data-expanded] { z-index: 2; }
 .atlas-place[data-renaming] { z-index: 3; }
-.atlas-place[data-dragging] { z-index: 4; }
+.atlas-place[data-dragging] { z-index: 4; will-change: transform; }
 .atlas-place[data-merge-target] { z-index: 5; }
 .atlas-place-label, .atlas-place-detail { pointer-events: auto; }
 .atlas-place-label {

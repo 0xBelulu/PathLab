@@ -5,6 +5,7 @@ import { ReasoningPicker } from "@/components/agent/model-pickers";
 import { Icon } from "@/components/ui/icons";
 import { KanshanGreeting } from "@/components/ui/kanshan";
 import { ComposerSendButton, ComposerStaging } from "@/components/workbench/composer-panel";
+import { ComposerLetter, ComposerTextarea } from "@/components/workbench/composer-shell";
 import type { TutorialCue } from "@/components/workbench/tutorial-notes";
 import type { StagedCanvasItem } from "@/lib/client/canvas-submissions";
 import { tutorialModel, tutorialReasoningTarget } from "@/lib/client/tutorial-lesson";
@@ -28,49 +29,53 @@ export function TutorialComposer({
   staged: StagedCanvasItem[]; unavailableItems: ReadonlySet<string>; busy: boolean; onRemove: (id: string) => void;
 }) {
   const prompt = tutorialTracks.find(({ id }) => id === home?.id)?.prompt ?? "";
-  const homeForm = !inResearch && home;
+  const homeForm = !inResearch && home ? home : undefined;
   const homePlaceholder = cue === "intro" ? "先点教程便签上的「开始教程」"
     : cue === "tutorial-entry" ? "点便签上的「我知道了」后即可选择示例" : "点击下方任一示例，问题会自动填入这里";
-  return <section className="compose-area" aria-label="发送消息">
+  return <>
     {!inResearch && <div className="empty-intro">
       <h1>最近，有什么事想弄明白？</h1>
       <p className="empty-sub">{home ? "挑一个示例，在本地沙盒里走一遍「提问 → 定方向 → 读经历」，不消耗正式额度。" : "从顶栏「继续引导」回到刚才的教程步骤。"}</p>
     </div>}
-    <div className={inResearch ? "composer-dock" : "home-letter"}>
-      {!inResearch && <div className="home-envelope" aria-hidden="true">
-        <div className="home-envelope-flap" /><div className="home-envelope-pocket" />
-      </div>}
-      {inResearch && staged.length > 0 && <ComposerStaging items={staged} unavailableItems={unavailableItems} busy={busy} onRemove={onRemove} />}
-      <form className={homeForm ? "composer with-model" : "composer"} onSubmit={onSubmit}>
-        {!inResearch && <KanshanGreeting pose="home" active paused={Boolean(home?.reasoningOpen)} />}
-        <label className="visually-hidden" htmlFor="idea-message">你的消息</label>
-        <textarea id="idea-message" rows={2} readOnly value={inResearch ? "" : prompt}
+    <section className="compose-area" aria-label="发送消息">
+      <ComposerLetter
+        inResearch={inResearch}
+        reasoningOpen={homeForm?.reasoningOpen}
+        onReasoningOpenChange={homeForm?.onReasoningOpen}
+        greeting={(paused) => <KanshanGreeting pose="home" active paused={paused} />}
+        formClassName={homeForm ? "composer with-model" : "composer"}
+        onSubmit={onSubmit}
+        staged={inResearch && staged.length > 0 ? <ComposerStaging items={staged} unavailableItems={unavailableItems}
+          busy={busy} onRemove={onRemove} /> : undefined}
+        input={<ComposerTextarea readOnly value={inResearch ? "" : prompt}
           placeholder={staged.length ? "想法已暂存（正式探索时还能在这里补充说明）"
             : cue === "workspace-split" ? "认清左右分工后，点教程便签上的「开始探索」"
-            : inResearch ? "先在画布选一个方向…" : homePlaceholder} />
-        {homeForm && <div className="composer-options">
-          {cue === "model"
-            ? <button type="button" className="tutorial-model" data-tutorial-highlight="target"
-                onClick={() => homeForm.onAcknowledgeModel?.()}>
-                {tutorialModel.name}
-              </button>
-            : <span className="tutorial-model">{tutorialModel.name}</span>}
-          <ReasoningPicker options={tutorialModel} value={homeForm.level} disabled={!homeForm.reasoningEnabled}
-            open={homeForm.reasoningOpen} onOpenChange={homeForm.onReasoningOpen} onChange={homeForm.onLevel}
-            highlightTrigger={cue === "reasoning-trigger"}
-            highlightLevel={cue === "reasoning-slider" ? tutorialReasoningTarget : undefined} />
-        </div>}
-        <ComposerSendButton disabled={!canSend} highlightSend={cue === "first-send" || cue === "send-second"}
-          title={canSend ? "发送消息" : cue === "workspace-split" ? "点教程便签上的「开始探索」" : inResearch ? "先在画布暂存想法" : "按教程便签完成发送前准备"} />
-      </form>
-    </div>
-    {homeForm && <div className="tutorial-tracks" role="group" aria-label="选择演示问题"
-      data-tutorial-highlight={cue === "examples" ? "target" : undefined}>
-      {tutorialTracks.map(({ id, prompt, description }) => <button key={id} type="button" className="tutorial-track"
-        disabled={!homeForm.canChoose} aria-pressed={id === homeForm.id} onClick={() => homeForm.onChoose(id)}>
-        <span><strong>{prompt}</strong><small>{description}</small></span>
-        <Icon name={id === homeForm.id ? "check" : "arrow"} size={16} className="arrow-nudge" />
-      </button>)}
-    </div>}
-  </section>;
+            : inResearch ? "先在画布选一个方向…" : homePlaceholder} />}
+        options={homeForm ? (open, setOpen) => (
+          <div className="composer-options">
+            {cue === "model"
+              ? <button type="button" className="tutorial-model" data-tutorial-highlight="target"
+                  onClick={() => homeForm.onAcknowledgeModel?.()}>
+                  {tutorialModel.name}
+                </button>
+              : <span className="tutorial-model">{tutorialModel.name}</span>}
+            <ReasoningPicker options={tutorialModel} value={homeForm.level} disabled={!homeForm.reasoningEnabled}
+              open={open} onOpenChange={setOpen} onChange={homeForm.onLevel}
+              highlightTrigger={cue === "reasoning-trigger"}
+              highlightLevel={cue === "reasoning-slider" ? tutorialReasoningTarget : undefined} />
+          </div>
+        ) : undefined}
+        action={<ComposerSendButton disabled={!canSend} highlightSend={cue === "first-send" || cue === "send-second"}
+          title={canSend ? "发送消息" : cue === "workspace-split" ? "点教程便签上的「开始探索」" : inResearch ? "先在画布暂存想法" : "按教程便签完成发送前准备"} />}
+      />
+      {homeForm && <div className="tutorial-tracks" role="group" aria-label="选择演示问题"
+        data-tutorial-highlight={cue === "examples" ? "target" : undefined}>
+        {tutorialTracks.map(({ id, prompt, description }) => <button key={id} type="button" className="tutorial-track"
+          disabled={!homeForm.canChoose} aria-pressed={id === homeForm.id} onClick={() => homeForm.onChoose(id)}>
+          <span><strong>{prompt}</strong><small>{description}</small></span>
+          <Icon name={id === homeForm.id ? "check" : "arrow"} size={16} className="arrow-nudge" />
+        </button>)}
+      </div>}
+    </section>
+  </>;
 }

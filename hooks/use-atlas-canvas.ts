@@ -11,6 +11,21 @@ function writeOffset(card: HTMLElement, offset: Offset) {
   card.style.setProperty("--atlas-offset-y", `${offset.y}px`);
 }
 
+function writeDrag(card: HTMLElement, offset: Offset, from: Offset, width: number) {
+  card.style.setProperty("--atlas-drag-x", `${(offset.x - from.x) * width / 100}px`);
+  card.style.setProperty("--atlas-drag-y", `${offset.y - from.y}px`);
+}
+
+function clearDrag(card: HTMLElement) {
+  card.style.removeProperty("--atlas-drag-x");
+  card.style.removeProperty("--atlas-drag-y");
+}
+
+function commitDrag(card: HTMLElement, offset: Offset) {
+  writeOffset(card, offset);
+  clearDrag(card);
+}
+
 function addOffset(offset: Offset, delta: CanvasPoint, width: number): Offset {
   return { x: offset.x + delta.x * 100 / Math.max(1, width), y: offset.y + delta.y };
 }
@@ -126,6 +141,10 @@ export function useAtlasCanvas({
         const tone = folderRow.dataset.tone ?? "0";
         const area = viewport.current;
         if (!folderId || !conversationId || !area) return;
+        // 拖动期间画布和详情弹层不会移动，几何一次读齐即可。
+        const areaRect = area.getBoundingClientRect();
+        const popover = area.querySelector<HTMLElement>(".atlas-folder-detail");
+        const popoverRect = popover?.getBoundingClientRect();
         let activeTarget: { target: AtlasMergeTarget; node: HTMLElement } | undefined;
         let lastClient = clientPoint;
 
@@ -140,14 +159,13 @@ export function useAtlasCanvas({
         return {
           kind: "item",
           move(delta) {
-            const areaNode = viewport.current;
-            const ghost = dragGhostRef.current;
-            if (!areaNode || !ghost) return;
             const scale = canvas.camera.current.scale || 1;
             const cx = clientPoint.x + delta.x * scale;
             const cy = clientPoint.y + delta.y * scale;
             lastClient = { x: cx, y: cy };
-            const areaRect = areaNode.getBoundingClientRect();
+            const areaNode = viewport.current;
+            const ghost = dragGhostRef.current;
+            if (!areaNode || !ghost) return;
             const vx = cx - areaRect.left - areaNode.clientLeft;
             const vy = cy - areaRect.top - areaNode.clientTop;
             const worldX = (vx - canvas.camera.current.x) / scale;
@@ -162,8 +180,7 @@ export function useAtlasCanvas({
             ghost.style.setProperty("--atlas-ghost-x", `${worldX}px`);
             ghost.style.setProperty("--atlas-ghost-y", `${worldY}px`);
 
-            const popover = areaNode.querySelector<HTMLElement>(".atlas-folder-detail");
-            const insidePopover = Boolean(popover && pointInRect(lastClient, popover.getBoundingClientRect(), 0));
+            const insidePopover = Boolean(popoverRect && pointInRect(lastClient, popoverRect, 0));
             if (popover) {
               if (insidePopover) delete popover.dataset.dragLeaving;
               else popover.dataset.dragLeaving = "";
@@ -183,17 +200,14 @@ export function useAtlasCanvas({
             }
           },
           finish(cancelled) {
-            const areaNode = viewport.current;
+            const areaNode = viewport.current ?? area;
             const ghost = dragGhostRef.current;
-            const popover = areaNode?.querySelector<HTMLElement>(".atlas-folder-detail");
-            const popoverRect = popover?.getBoundingClientRect();
             if (popover) delete popover.dataset.dragLeaving;
             const merged = activeTarget?.target;
             clearHighlight();
             if (ghost) ghost.hidden = true;
-            if (cancelled || !areaNode) return;
+            if (cancelled) return;
 
-            const areaRect = areaNode.getBoundingClientRect();
             if (!pointInRect(lastClient, areaRect, 0)) return;
             if (popoverRect && pointInRect(lastClient, popoverRect, 0)) return;
             const sourceFolderNode = areaNode.querySelector<HTMLElement>(`[data-canvas-item="folder:${folderId}"]`);
@@ -236,6 +250,9 @@ export function useAtlasCanvas({
       const width = card.closest(".atlas-world")?.clientWidth ?? 1;
       const moveBounds = isPlace && keepPlaceInView && viewport.current
         ? { label: rectWithMarker(label), view: viewport.current.getBoundingClientRect() } : undefined;
+      // 合并目标判断需要卡片中心；拖动期间卡片只做 translate，中心可由起点加位移得到。
+      const labelBox = moveBounds?.label ?? label.getBoundingClientRect();
+      const startCenter = { x: (labelBox.left + labelBox.right) / 2, y: (labelBox.top + labelBox.bottom) / 2 };
       let next = before;
       let activeTarget: { target: AtlasMergeTarget; node: HTMLElement } | undefined;
 
@@ -254,12 +271,13 @@ export function useAtlasCanvas({
           const movement = moveBounds ? keepDragInView(delta, scale, moveBounds.label, moveBounds.view) : delta;
           next = addOffset(before, movement, width);
           card.dataset.dragging = "";
-          writeOffset(card, next);
+          // 只写合成器位移；松手时才提交真实的百分比坐标。
+          writeDrag(card, next, before, width);
           if (!isPlace || moveBounds) return;
           const areaNode = viewport.current;
           if (!areaNode) return;
           const pointer = { x: clientPoint.x + delta.x * scale, y: clientPoint.y + delta.y * scale };
-          const draggedCenter = rectCenter(label.getBoundingClientRect());
+          const draggedCenter = { x: startCenter.x + movement.x * scale, y: startCenter.y + movement.y * scale };
           const nextTarget = findMergeTarget(areaNode, pointer, draggedCenter, id,
             (target) => actionsRef.current.canMerge?.(entityId, target) !== false);
           if (nextTarget?.node !== activeTarget?.node) {
@@ -277,12 +295,16 @@ export function useAtlasCanvas({
           clearMergeHighlight();
           if (cancelled) {
             writeOffset(card, before);
+            clearDrag(card);
             return;
           }
           if (isPlace && merged) {
-            if (!actionsRef.current.onMerge(entityId, merged)) writeOffset(card, before);
+            actionsRef.current.onMerge(entityId, merged);
+            writeOffset(card, before);
+            clearDrag(card);
             return;
           }
+          commitDrag(card, next);
           if (isPlace && placeInfo) {
             actionsRef.current.onMovePlace(entityId, placeInfo.anchorSlot, next);
           } else if (isFolder && folderInfo) {

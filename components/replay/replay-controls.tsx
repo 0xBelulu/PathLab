@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { Icon } from "@/components/ui/icons";
 import { arrowDelta, clampAxis, snapAxis } from "@/lib/client/floating-placement";
-import { useDragGesture } from "@/hooks/use-drag-gesture";
+import { useDragGesture, useDragTransform } from "@/hooks/use-drag-gesture";
 import type { PlaybackStatus, replayPlayer } from "@/lib/client/replay-player";
 
 type Point = { x: number; y: number };
@@ -36,7 +36,7 @@ export function ReplayControls({ session, entryRef, playButtonRef, loading, disa
   entryRef: RefObject<HTMLButtonElement | null>; playButtonRef: RefObject<HTMLButtonElement | null>;
   loading: boolean; disabled: boolean; error: string; onOpen: () => void; onExit: () => void;
 }) {
-  const widget = useRef<HTMLElement>(null);
+  const { ref: widget, preview, commit: commitTransform, clear: clearTransform } = useDragTransform<HTMLElement>();
   const scrub = useRef<{ id: number; at: number; resume: boolean }>(undefined);
   const [collapsed, setCollapsed] = useState(false);
   const [offset, setOffset] = useState<Placement>();
@@ -44,16 +44,30 @@ export function ReplayControls({ session, entryRef, playButtonRef, loading, disa
   const { player, status } = session ?? {};
   const expanded = Boolean(player && !collapsed);
 
-  const { dragProps } = useDragGesture<{ left: number; top: number }>({
+  const { dragProps } = useDragGesture<{
+    left: number; top: number; width: number; height: number; container: HTMLElement; nextX: number; nextY: number;
+  }>({
     begin() {
       const panel = widget.current;
-      if (!panel) return undefined;
-      return { left: panel.offsetLeft, top: panel.offsetTop };
+      const container = panel?.parentElement;
+      if (!panel || !container) return undefined;
+      return {
+        left: panel.offsetLeft, top: panel.offsetTop, width: panel.offsetWidth, height: panel.offsetHeight,
+        container, nextX: panel.offsetLeft, nextY: panel.offsetTop,
+      };
     },
     move(origin, delta) {
-      const panel = widget.current;
-      if (!panel?.parentElement) return;
-      setOffset(clampPlacement(panel, placed(panel.parentElement, origin.left + delta.x, origin.top + delta.y, panel.offsetWidth)));
+      origin.nextX = clampAxis(origin.left + delta.x, origin.width, origin.container.clientWidth);
+      origin.nextY = clampAxis(origin.top + delta.y, origin.height, origin.container.clientHeight);
+      preview(origin.nextX - origin.left, origin.nextY - origin.top);
+    },
+    finish(origin, cancelled) {
+      if (cancelled || (origin.nextX === origin.left && origin.nextY === origin.top)) {
+        clearTransform();
+        return;
+      }
+      setOffset(placed(origin.container, origin.nextX, origin.nextY, origin.width));
+      commitTransform();
     },
   });
 

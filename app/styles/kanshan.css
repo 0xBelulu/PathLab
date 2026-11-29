@@ -3,8 +3,10 @@
   display: block;
   aspect-ratio: 1;
   pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
   /* 看山常驻动图逐帧更新时自成一层，不牵连所在输入纸/画布的纹理重绘。 */
-  will-change: transform;
+  .kanshan { will-change: transform; }
 }
 .kanshan img { display: block; inline-size: 100%; block-size: auto; }
 
