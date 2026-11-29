@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent, type RefObject } from "react";
+import { useEffect, useState, type FormEvent, type RefObject } from "react";
 import type { ModelCatalog, ModelOptions, ModelSelection } from "@/lib/model-options";
 import { configuredSelection } from "@/lib/model-options";
 import { preferredForModel } from "@/lib/client/model-preferences";
@@ -122,6 +122,8 @@ export function ComposerPanel({
   onRemoveItem: (id: string) => void;
 }) {
   const [exampleIndex, setExampleIndex] = useState(0);
+  const [reasoningOpen, setReasoningOpen] = useState(false);
+  useEffect(() => { setReasoningOpen(false); }, [inResearch]);
   const hasStaged = !readOnly && inResearch && stagedItems.length > 0;
   const hasContent = hasStaged || Boolean(draft.trim());
   const unavailable = hasStaged && unavailableItems.size > 0;
@@ -161,7 +163,7 @@ export function ComposerPanel({
           onAnimationEnd={letterEntering ? (event) => {
             if (event.target === event.currentTarget) onLetterSettled();
           } : undefined}>
-          {!inResearch && <KanshanGreeting pose="home" active={!atlasOpen} />}
+          {!inResearch && <KanshanGreeting pose="home" active={!atlasOpen} paused={reasoningOpen} />}
           <label className="visually-hidden" htmlFor="idea-message">你的消息</label>
           <textarea id="idea-message" ref={inputRef} value={readOnly ? "" : draft} maxLength={2000} rows={2} required={!hasStaged} disabled={opening || readOnly}
             onChange={(event) => onDraftChange(event.target.value)}
@@ -180,6 +182,7 @@ export function ComposerPanel({
               }} />
             {reasoningOptions && <ReasoningPicker key={reasoningOptions.id} options={reasoningOptions}
               value={reasoningLevel} disabled={selectionLocked}
+              open={reasoningOpen} onOpenChange={setReasoningOpen}
               onChange={(level) => onChangeSelection({ modelId: reasoningOptions.id, reasoningLevel: level })} />}
             {model && !reasoningOptions && invalidReasoning && <button className="secondary" type="button" disabled={selectionLocked}
               onClick={() => onChangeSelection(configuredSelection(model))}>使用当前配置</button>}

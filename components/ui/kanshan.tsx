@@ -28,7 +28,9 @@ function useKanshanMotion() {
   return allowed;
 }
 
-export function KanshanGreeting({ pose, active, style }: { pose: KanshanPose; active: boolean; style?: CSSProperties }) {
+export function KanshanGreeting({ pose, active, style, paused }: {
+  pose: KanshanPose; active: boolean; style?: CSSProperties; paused?: boolean;
+}) {
   const { className, still, idle, wave, duration } = poses[pose];
   const [greeting, setGreeting] = useState<"idle" | "loading" | "playing">("idle");
   const [animationFailed, setAnimationFailed] = useState(false);
@@ -64,13 +66,16 @@ export function KanshanGreeting({ pose, active, style }: { pose: KanshanPose; ac
     return () => window.clearTimeout(timer);
   }, [canAnimate, greeting, hovered, welcome]);
 
-  const waving = canAnimate && greeting === "playing";
+  const waving = canAnimate && !paused && greeting === "playing";
   return <span className={`kanshan ${className}`} style={style} aria-hidden="true" data-greeting={waving || undefined}>
-    <picture>
-      {idle && !animationFailed && <source media="(prefers-reduced-motion: no-preference)" srcSet={`/kanshan/${idle}`} />}
-      <img src={`/kanshan/${still}`} alt="" width={320} height={320} onError={() => setAnimationFailed(true)} />
-    </picture>
-    {canAnimate && greeting !== "idle" && <KanshanClip file={wave} className="kanshan-greeting"
+    {/* 暂停时换回静态图，彻底停掉 GIF 主线程解码，避免拖动其它控件时被逐帧解码抢占。 */}
+    {paused
+      ? <img src={`/kanshan/${still}`} alt="" width={320} height={320} onError={() => setAnimationFailed(true)} />
+      : <picture>
+        {idle && !animationFailed && <source media="(prefers-reduced-motion: no-preference)" srcSet={`/kanshan/${idle}`} />}
+        <img src={`/kanshan/${still}`} alt="" width={320} height={320} onError={() => setAnimationFailed(true)} />
+      </picture>}
+    {canAnimate && !paused && greeting !== "idle" && <KanshanClip file={wave} className="kanshan-greeting"
       visible={waving} assets={greetingAssets} onSettled={settle} />}
     <span className="kanshan-hover" onPointerEnter={(event) => {
       if (!canAnimate || event.pointerType !== "mouse") return;

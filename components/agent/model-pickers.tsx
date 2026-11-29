@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import type { ModelOptions } from "@/lib/model-options";
 import { Icon } from "@/components/ui/icons";
 
@@ -67,14 +67,13 @@ export function ModelPicker({ models, value, disabled, onChange }: {
 }
 
 export function ReasoningPicker({ options, value, disabled, onChange, open: controlledOpen, onOpenChange,
-  commitOnRelease = false, highlightTrigger, highlightLevel }: {
+  highlightTrigger, highlightLevel }: {
   options: ModelOptions;
   value: string | null;
   disabled: boolean;
   onChange: (value: string) => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  commitOnRelease?: boolean;
   highlightTrigger?: boolean;
   highlightLevel?: string;
 }) {
@@ -86,13 +85,20 @@ export function ReasoningPicker({ options, value, disabled, onChange, open: cont
   const trigger = useRef<HTMLButtonElement>(null);
   const slider = useRef<HTMLDivElement>(null);
   const pointerOrigin = useRef<{ x: number; y: number; moved: boolean } | undefined>(undefined);
+  // 拖动期间缓存滑条宽度，避免每个 pointermove 都强制同步布局。
+  const sliderRect = useRef<{ left: number; width: number } | undefined>(undefined);
+  const previewFrame = useRef<number | undefined>(undefined);
+  const pendingRatio = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (!open) {
+      cancelPreview();
+      sliderRect.current = undefined;
       pointerOrigin.current = undefined;
       setDragRatio(undefined);
       setDragging(false);
     }
   }, [open]);
+  useEffect(() => () => cancelPreview(), []);
   const levels = options.reasoningLevels;
   const selected = levels.findIndex(({ id }) => id === value);
   const defaultIndex = levels.findIndex(({ id }) => id === options.defaultReasoningLevel);
@@ -102,21 +108,43 @@ export function ReasoningPicker({ options, value, disabled, onChange, open: cont
   const ratio = dragRatio ?? index / steps;
   const previewIndex = Math.round(ratio * steps);
   const previewLevel = levels[Math.min(levels.length - 1, previewIndex)];
-  const displayLabel = commitOnRelease && dragRatio !== undefined ? previewLevel?.label ?? label : label;
+  const displayLabel = dragRatio !== undefined ? previewLevel?.label ?? label : label;
 
   function ratioAt(clientX: number) {
-    const rect = slider.current?.getBoundingClientRect();
+    const rect = sliderRect.current ?? slider.current?.getBoundingClientRect();
     if (!rect || rect.width <= 28) return 0;
     return Math.min(1, Math.max(0, (clientX - rect.left - 14) / (rect.width - 28)));
   }
 
-  function preview(next: number) {
-    setDragRatio(next);
-    const level = levels[Math.round(next * steps)];
-    if (!commitOnRelease && level && level.id !== value) onChange(level.id);
+  function flushPreview() {
+    previewFrame.current = undefined;
+    const next = pendingRatio.current;
+    pendingRatio.current = undefined;
+    if (next !== undefined) setDragRatio(next);
+  }
+
+  // 触摸事件可高于刷新率：把预览状态合并到每帧最多一次。
+  function schedulePreview(next: number) {
+    pendingRatio.current = next;
+    if (previewFrame.current !== undefined) return;
+    if (typeof requestAnimationFrame !== "function") {
+      flushPreview();
+      return;
+    }
+    previewFrame.current = requestAnimationFrame(flushPreview);
+  }
+
+  function cancelPreview() {
+    if (previewFrame.current !== undefined && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(previewFrame.current);
+    }
+    previewFrame.current = undefined;
+    pendingRatio.current = undefined;
   }
 
   function clearDrag() {
+    cancelPreview();
+    sliderRect.current = undefined;
     pointerOrigin.current = undefined;
     setDragging(false);
     setDragRatio(undefined);
@@ -124,9 +152,9 @@ export function ReasoningPicker({ options, value, disabled, onChange, open: cont
 
   function release(event: ReactPointerEvent<HTMLDivElement>) {
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-    if (commitOnRelease && !disabled && event.type === "pointerup" && pointerOrigin.current) {
+    if (!disabled && event.type === "pointerup" && pointerOrigin.current) {
       const level = levels[Math.round(ratioAt(event.clientX) * steps)];
-      if (level) onChange(level.id);
+      if (level && level.id !== value) onChange(level.id);
     }
     event.currentTarget.releasePointerCapture(event.pointerId);
     clearDrag();
@@ -152,16 +180,19 @@ export function ReasoningPicker({ options, value, disabled, onChange, open: cont
             {displayLabel}
           </strong></div>
         </div>
-        {levels.length > 1 && <div id="reasoning-slider" ref={slider} className="reasoning-slider" role="slider"
-          tabIndex={disabled ? -1 : 0} aria-label="思考强度档位" aria-orientation="horizontal"
+        {levels.length > 1 && <div id="reasoning-slider" ref={slider} className="reasoning-slider"
+          style={{ "--reasoning-ratio": ratio } as CSSProperties}
+          role="slider" tabIndex={disabled ? -1 : 0} aria-label="思考强度档位" aria-orientation="horizontal"
           aria-valuemin={0} aria-valuemax={levels.length - 1} aria-valuenow={previewIndex}
           aria-valuetext={previewLevel?.label ?? label} data-dragging={dragging}
           onPointerDown={(event) => {
             if (disabled) return;
+            const rect = event.currentTarget.getBoundingClientRect();
+            sliderRect.current = { left: rect.left, width: rect.width };
             event.currentTarget.setPointerCapture(event.pointerId);
             pointerOrigin.current = { x: event.clientX, y: event.clientY, moved: false };
             setDragging(false);
-            preview(ratioAt(event.clientX));
+            schedulePreview(ratioAt(event.clientX));
           }}
           onPointerMove={(event) => {
             if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
@@ -171,7 +202,7 @@ export function ReasoningPicker({ options, value, disabled, onChange, open: cont
               origin.moved = true;
               setDragging(true);
             }
-            if (origin.moved) preview(ratioAt(event.clientX));
+            if (origin.moved) schedulePreview(ratioAt(event.clientX));
           }}
           onPointerUp={release} onPointerCancel={release}
           onLostPointerCapture={clearDrag}
@@ -186,7 +217,7 @@ export function ReasoningPicker({ options, value, disabled, onChange, open: cont
             if (level) onChange(level.id);
           }}>
           <div className="reasoning-track" aria-hidden="true">
-            <span className="reasoning-track-fill" style={{ width: `${ratio * 100}%` }} />
+            <span className="reasoning-track-fill" />
             {levels.map((level, tick) => {
               const highlighted = level.id === highlightLevel;
               if (!highlighted && (tick === 0 || tick === levels.length - 1)) return null;
@@ -196,8 +227,7 @@ export function ReasoningPicker({ options, value, disabled, onChange, open: cont
               </span>;
             })}
           </div>
-          <span className="reasoning-thumb" aria-hidden="true"
-            style={{ left: `calc((100% - 28px) * ${ratio})` }} />
+          <span className="reasoning-thumb" aria-hidden="true" />
         </div>}
       </div>
     </div>

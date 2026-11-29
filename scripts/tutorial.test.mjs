@@ -338,7 +338,7 @@ test("the tutorial slider commits clicks and drags on pointerup and supports key
   let tree;
   function render() {
     tree = harness.render(() => harness.exports.ReasoningPicker({
-      options: tutorialModel, value, open: true, highlightLevel: "high", commitOnRelease: true,
+      options: tutorialModel, value, open: true, highlightLevel: "high",
       onChange(level) { commits.push(level); value = level; },
     }));
     const slider = propsWhere(tree, (node) => node.props.role === "slider", "slider");

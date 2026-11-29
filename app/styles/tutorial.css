@@ -71,6 +71,7 @@
   --note-tilt: 0deg;
   transition: none;
   cursor: grabbing;
+  will-change: transform;
   box-shadow:
     0 1px 0 rgb(255 255 255 / .82) inset,
     1px 4px 0 -1px #c8bead80,

@@ -7,6 +7,18 @@ import { useDragGesture } from "@/hooks/use-drag-gesture";
 
 type CardPlacement = Point & { anchorX: "left" | "right"; anchorY: "top" | "bottom"; topOffset: number };
 
+type NoteDrag = {
+  card: HTMLElement;
+  bounds: ReturnType<typeof cardBounds>;
+  width: number;
+  height: number;
+  left: number;
+  top: number;
+  nextLeft: number;
+  nextTop: number;
+  moved: boolean;
+};
+
 function cardBounds(card: HTMLElement) {
   const fixed = getComputedStyle(card).position === "fixed";
   if (fixed) {
@@ -78,18 +90,40 @@ export function TutorialNote({
   const [narrow, setNarrow] = useState(false);
   const [dockHeight, setDockHeight] = useState<number>();
   const draggable = !narrow;
+  const pendingTransform = useRef(false);
 
-  const { dragProps, dragging, cancelDrag } = useDragGesture<{ localLeft: number; localTop: number }>({
+  const { dragProps, dragging, cancelDrag } = useDragGesture<NoteDrag>({
     onStart: () => setSettled(true),
     begin({ currentTarget, target, pointerType }) {
       if (!draggable || !(target instanceof Element) ||
         target.closest("button, a[href], input, select, textarea, label, summary, [contenteditable]")) return;
       if (pointerType === "touch" && scrollable && scrollRef.current?.contains(target)) return;
-      const { localLeft, localTop } = cardBounds(currentTarget);
-      return { localLeft, localTop };
+      const bounds = cardBounds(currentTarget);
+      return {
+        card: currentTarget, bounds,
+        width: currentTarget.offsetWidth, height: currentTarget.offsetHeight,
+        left: bounds.localLeft, top: bounds.localTop,
+        nextLeft: bounds.localLeft, nextTop: bounds.localTop, moved: false,
+      };
     },
     move(origin, delta) {
-      moveBy(delta.x, delta.y, origin.localLeft, origin.localTop);
+      // 拖动期间只写一次 transform：不读布局，也不触发 React 渲染。
+      const x = clampAxis(origin.left + delta.x, origin.width, origin.bounds.width);
+      const y = clampAxis(origin.top + delta.y, origin.height, origin.bounds.height);
+      origin.nextLeft = x;
+      origin.nextTop = y;
+      origin.moved = true;
+      origin.card.style.transform = `translate3d(${x - origin.left}px, ${y - origin.top}px, 0)`;
+    },
+    finish(origin) {
+      if (!origin.moved) return;
+      if (cardRef.current !== origin.card) {
+        origin.card.style.transform = "";
+        return;
+      }
+      pendingTransform.current = true;
+      setOffset(placed(origin.bounds.width, origin.bounds.height, origin.bounds.top,
+        origin.nextLeft, origin.nextTop, origin.width, origin.height));
     },
   });
 
@@ -105,7 +139,16 @@ export function TutorialNote({
     if (draggable) return;
     setOffset(undefined);
     cancelDrag();
+    if (cardRef.current) cardRef.current.style.transform = "";
+    pendingTransform.current = false;
   }, [draggable, cancelDrag]);
+
+  // 松手后先由 React 写入新的 left/top，再清掉拖动期的临时 transform，避免闪跳。
+  useLayoutEffect(() => {
+    if (!pendingTransform.current) return;
+    pendingTransform.current = false;
+    if (cardRef.current) cardRef.current.style.transform = "";
+  });
 
   useLayoutEffect(() => {
     const card = cardRef.current;

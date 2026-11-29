@@ -467,6 +467,10 @@
   border-color: #9f7562;
   box-shadow: 0 0 0 2px rgb(159 117 98 / .13), var(--shadow-md);
 }
+/* 弹层向下展开时会压到信封口与示例条：把输入纸提到口袋之上，避免纹理层参与逐帧合成。 */
+.home-letter:has(.reasoning-trigger[aria-expanded="true"], .model-picker[aria-expanded="true"]) > .composer {
+  z-index: 2;
+}
 .home-letter textarea { min-height: clamp(57px, 10dvh, 94px); }
 .home-letter textarea::placeholder { color: #827a6e; }
 .home-envelope { position: absolute; inset: 0; pointer-events: none; }
@@ -1160,6 +1164,8 @@ details[open] > summary > .expand-icon,
   background: var(--paper-raised);
   box-shadow: var(--shadow-md);
   animation: fade-up var(--dur-2) var(--ease-out);
+  /* 拖动 thumb 时只重绘弹层自身，避免带动下方纸张纹理/滚动容器整块重绘。 */
+  will-change: transform;
 }
 @media (min-height: 550px) {
   .is-empty .reasoning-popover { top: calc(100% + 10px); bottom: auto; }
@@ -1180,6 +1186,10 @@ details[open] > summary > .expand-icon,
   cursor: pointer;
   touch-action: none;
   user-select: none;
+  /* thumb/fill 逐帧变化只影响滑条自身，不向滚动容器传播布局失效。 */
+  contain: layout;
+  /* 让 thumb/fill 用 cqw 与比例变量定位，拖动时只发生合成器变换。 */
+  container-type: inline-size;
 }
 .reasoning-slider:focus-visible { outline: none; }
 .reasoning-track {
@@ -1198,16 +1208,18 @@ details[open] > summary > .expand-icon,
 .reasoning-slider[data-dragging="true"] .reasoning-track { height: 20px; }
 .reasoning-track-fill {
   position: absolute;
-  inset: 0 auto 0 0;
-  width: 0;
+  inset: 0;
   border-radius: inherit;
   background: linear-gradient(180deg, #c93a41, var(--accent) 68%);
   box-shadow: 0 2px 8px -3px rgb(179 34 42 / .5);
-  transition: width var(--dur-3) var(--ease-rail);
+  /* 不缩放形状：只裁掉右侧被 thumb 盖住的部分，左侧圆头与外发光保持原样。 */
+  clip-path: inset(-6px calc((1 - var(--reasoning-ratio, 0)) * 100% + 6px) -6px -6px);
+  transition: clip-path var(--dur-3) var(--ease-rail);
 }
 .reasoning-thumb {
   position: absolute;
   top: var(--reasoning-rail-top);
+  left: 0;
   width: 28px;
   height: 28px;
   margin-top: -14px;
@@ -1218,7 +1230,10 @@ details[open] > summary > .expand-icon,
     0 4px 10px -2px rgb(45 38 28 / .32),
     inset 0 -2px 3px rgb(45 38 28 / .05);
   pointer-events: none;
-  transition: left var(--dur-3) var(--ease-rail), transform var(--dur-2) var(--ease-spring), box-shadow var(--dur-2) var(--ease-out);
+  /* 用独立 translate 位移，避免与 hover/拖动时的 scale 冲突，也不产生布局。 */
+  translate: calc((100cqw - 28px) * var(--reasoning-ratio, 0)) 0;
+  will-change: transform;
+  transition: translate var(--dur-3) var(--ease-rail), transform var(--dur-2) var(--ease-spring), box-shadow var(--dur-2) var(--ease-out);
 }
 .reasoning-slider:hover .reasoning-thumb { transform: scale(1.06); }
 .reasoning-slider[data-dragging="true"] .reasoning-thumb {

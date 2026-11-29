@@ -42,7 +42,7 @@ export function TutorialComposer({
       </div>}
       {inResearch && staged.length > 0 && <ComposerStaging items={staged} unavailableItems={unavailableItems} busy={busy} onRemove={onRemove} />}
       <form className={homeForm ? "composer with-model" : "composer"} onSubmit={onSubmit}>
-        {!inResearch && <KanshanGreeting pose="home" active />}
+        {!inResearch && <KanshanGreeting pose="home" active paused={Boolean(home?.reasoningOpen)} />}
         <label className="visually-hidden" htmlFor="idea-message">你的消息</label>
         <textarea id="idea-message" rows={2} readOnly value={inResearch ? "" : prompt}
           placeholder={staged.length ? "想法已暂存（正式探索时还能在这里补充说明）"
@@ -57,7 +57,7 @@ export function TutorialComposer({
             : <span className="tutorial-model">{tutorialModel.name}</span>}
           <ReasoningPicker options={tutorialModel} value={homeForm.level} disabled={!homeForm.reasoningEnabled}
             open={homeForm.reasoningOpen} onOpenChange={homeForm.onReasoningOpen} onChange={homeForm.onLevel}
-            commitOnRelease highlightTrigger={cue === "reasoning-trigger"}
+            highlightTrigger={cue === "reasoning-trigger"}
             highlightLevel={cue === "reasoning-slider" ? tutorialReasoningTarget : undefined} />
         </div>}
         <ComposerSendButton disabled={!canSend} highlightSend={cue === "first-send" || cue === "send-second"}
