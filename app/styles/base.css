@@ -8,6 +8,8 @@
   --scrim-mid: rgb(var(--scrim-ink) / .26);
   --scrim-soft: rgb(var(--scrim-ink) / .12);
   --scrim-faint: rgb(var(--scrim-ink) / .07);
+  --paper-note-ink: #354132;
+  --paper-note-accent: #4e604a;
 }
 
 /* 暖纸浮层：HistoryPanel 抽屉与 ShareDialog 弹窗共用的底纹、内高光和暖棕阴影。 */
@@ -20,6 +22,72 @@
     0 1px 0 rgb(255 255 255 / .65) inset,
     0 18px 36px -26px rgb(45 38 28 / .32),
     0 44px 88px -44px rgb(45 38 28 / .48);
+}
+
+/* 教程与小屏提示共用纸面和排版。 */
+.tutorial-card,
+.viewport-notice {
+  border: 1px solid #d7c9ab;
+  border-radius: 3px;
+  background:
+    var(--paper-fiber) 0 0 / 320px 320px,
+    linear-gradient(175deg, #fcf8ea, #f8f0d9);
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / .75) inset,
+    1px 3px 0 -1px #c8bead8c,
+    0 15px 30px -15px rgb(66 54 38 / .34);
+  color: var(--ink-soft);
+}
+.tutorial-title,
+.viewport-notice h2 {
+  color: var(--paper-note-ink);
+  font: 600 1.12rem/1.38 var(--font-serif-cn);
+  letter-spacing: -.015em;
+}
+.tutorial-body,
+.viewport-notice p {
+  margin-top: 5px;
+  color: var(--ink-soft);
+  font-size: .92rem;
+  line-height: 1.62;
+}
+.tutorial-action,
+.viewport-notice button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 15px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: var(--paper-note-accent);
+  color: #fffdf8;
+  font-size: .88rem;
+  font-weight: 600;
+  box-shadow: 0 4px 12px -7px rgb(47 64 44 / .48);
+}
+.tutorial-action:hover:not(:disabled),
+.viewport-notice button:hover:not(:disabled) {
+  background: #3a4b37;
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px -8px rgb(47 64 44 / .58);
+}
+
+.viewport-notice {
+  position: fixed;
+  z-index: 4;
+  top: max(90px, calc(env(safe-area-inset-top) + 12px));
+  inset-inline-end: max(12px, env(safe-area-inset-right));
+  width: min(340px, calc(100% - 24px));
+  padding: 13px 16px 14px;
+  rotate: -.55deg;
+  pointer-events: none;
+}
+.viewport-notice button {
+  min-height: 44px;
+  margin-top: 10px;
+  pointer-events: auto;
 }
 
 /* 暖色磨砂遮罩：抽屉从一侧淡出，原生 dialog 从中心压暗，模糊参数保持一致。 */

@@ -16,6 +16,7 @@ import "@/app/styles/kanshan.css";
 import "@/app/styles/motion.css";
 import "@/app/styles/notebook.css";
 import "@/app/styles/about.css";
+import { ViewportNotice } from "@/components/ui/viewport-notice";
 import WorkbenchPage from "@/components/workbench/workbench-page";
 import changelog from "@/data/changelog.json";
 
@@ -28,5 +29,8 @@ const userChangelog = changelog
   }));
 
 export default function Page() {
-  return <WorkbenchPage changelog={userChangelog} />;
+  return <>
+    <WorkbenchPage changelog={userChangelog} />
+    <ViewportNotice />
+  </>;
 }
