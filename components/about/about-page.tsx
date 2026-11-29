@@ -411,7 +411,7 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
         { height: `${nextHeight}px` },
       ],
       {
-        duration: 440,
+        duration: 340,
         easing: "cubic-bezier(.22, .86, .34, 1)",
       },
     );

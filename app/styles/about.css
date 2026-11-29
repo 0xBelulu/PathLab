@@ -447,7 +447,7 @@
   transform-origin: center;
   transition:
     opacity var(--dur-2) var(--ease-out),
-    transform 360ms cubic-bezier(.22, .85, .36, 1);
+    transform 280ms cubic-bezier(.22, .85, .36, 1);
 }
 .about-journal-tab:hover:not([aria-selected="true"]) {
   border-color: var(--line-strong);
@@ -516,7 +516,7 @@
   padding: 20px clamp(18px, 3vw, 28px) 22px clamp(28px, 3.8vw, 38px);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .about-release-card { animation: about-page-turn 380ms cubic-bezier(.2, .62, .36, 1); }
+  .about-release-card { animation: about-page-turn 300ms cubic-bezier(.2, .62, .36, 1); }
 }
 .about-release-card:focus { outline: none; }
 
@@ -921,61 +921,61 @@
 
   /* 首屏开篇：容器迅速显纸，随后由缓入稳地错峰摊开（红章保持静止） */
   .workbench-about[data-reveal="playing"] .about-eyebrow {
-    animation: fade-in 460ms var(--about-text-ease) 140ms backwards;
+    animation: fade-in 360ms var(--about-text-ease) 110ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-eyebrow span {
     transform-origin: left center;
-    animation: about-rule-draw 520ms var(--ease-in-out) 120ms backwards;
+    animation: about-rule-draw 400ms var(--ease-in-out) 90ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-intro h1 {
-    animation: about-rise 620ms var(--about-text-ease) 200ms backwards;
+    animation: about-rise 480ms var(--about-text-ease) 150ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-intro .about-opening {
-    animation: about-rise 580ms var(--about-text-ease) 320ms backwards;
+    animation: about-rise 440ms var(--about-text-ease) 240ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-lead {
-    animation: about-rise 580ms var(--about-text-ease) 420ms backwards;
+    animation: about-rise 440ms var(--about-text-ease) 320ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-jump-link {
-    animation: about-rise 520ms var(--about-text-ease) calc(520ms + var(--jump-index, 0) * 100ms) backwards;
+    animation: about-rise 400ms var(--about-text-ease) calc(390ms + var(--jump-index, 0) * 75ms) backwards;
   }
   .workbench-about[data-reveal="playing"] .about-jump-link:nth-child(2) { --jump-index: 1; }
   .workbench-about[data-reveal="playing"] .about-jump-link:nth-child(3) { --jump-index: 2; }
 
   .workbench-about[data-reveal="playing"] .about-contour-lines {
-    animation: fade-in 760ms var(--about-text-ease) 140ms backwards;
+    animation: fade-in 580ms var(--about-text-ease) 100ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-contour-start {
     --dot-opacity: 1;
     transform-box: fill-box;
     transform-origin: center;
-    animation: about-dot-pop 440ms var(--ease-spring) 340ms backwards;
+    animation: about-dot-pop 340ms var(--ease-spring) 250ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-contour-route {
-    animation: about-clip-sweep 1050ms var(--ease-in-out) 360ms backwards;
+    animation: about-clip-sweep 780ms var(--ease-in-out) 270ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-contour-end {
     --dot-opacity: 1;
     transform-box: fill-box;
     transform-origin: center;
-    animation: about-dot-pop 400ms var(--ease-spring) 1340ms backwards;
+    animation: about-dot-pop 320ms var(--ease-spring) 990ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-contour-ring {
     transform-box: fill-box;
     transform-origin: center;
-    animation: about-ring-settle 820ms var(--about-text-ease) 1380ms backwards;
+    animation: about-ring-settle 620ms var(--about-text-ease) 1020ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-cover-back.is-sage {
-    animation: about-deck-sage 860ms var(--about-card-ease) 280ms backwards;
+    animation: about-deck-sage 660ms var(--about-card-ease) 210ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-cover-back.is-apricot {
-    animation: about-deck-apricot 860ms var(--about-card-ease) 380ms backwards;
+    animation: about-deck-apricot 660ms var(--about-card-ease) 290ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-cover-card {
-    animation: about-paper-settle 880ms var(--about-card-ease) 220ms backwards;
+    animation: about-paper-settle 680ms var(--about-card-ease) 160ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-tape.is-hero {
-    animation: about-tape-stick 440ms var(--about-text-ease) 960ms backwards;
+    animation: about-tape-stick 340ms var(--about-text-ease) 720ms backwards;
   }
 
   /* 滚入分段：首次进入视口前静候，入屏一次显形后定格 */
@@ -993,38 +993,38 @@
     transform-origin: center;
   }
   .workbench-about[data-reveal="playing"] .about-trail[data-section-reveal="visible"] .about-trail-dot.is-start {
-    animation: about-dot-pop 380ms var(--ease-spring) 60ms backwards;
+    animation: about-dot-pop 280ms var(--ease-spring) 40ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-trail[data-section-reveal="visible"] .about-trail-path {
-    animation: about-clip-sweep 960ms var(--ease-in-out) 140ms backwards;
+    animation: about-clip-sweep 720ms var(--ease-in-out) 100ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-trail[data-section-reveal="visible"] .about-trail-dot.is-mid {
     --dot-opacity: .68;
-    animation: about-dot-pop 440ms var(--ease-spring) 560ms backwards;
+    animation: about-dot-pop 340ms var(--ease-spring) 420ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-trail[data-section-reveal="visible"] .about-trail-dot.is-end {
-    animation: about-dot-pop 380ms var(--ease-spring) 1040ms backwards;
+    animation: about-dot-pop 290ms var(--ease-spring) 770ms backwards;
   }
 
   .workbench-about[data-reveal="playing"] [data-section-reveal="visible"] .about-section-head {
-    animation: about-rise 560ms var(--about-text-ease) 90ms backwards;
+    animation: about-rise 430ms var(--about-text-ease) 70ms backwards;
   }
   .workbench-about[data-reveal="playing"] [data-section-reveal="visible"] .about-kicker-rule {
     transform-origin: left center;
-    animation: about-rule-draw 480ms var(--ease-in-out) 40ms backwards;
+    animation: about-rule-draw 360ms var(--ease-in-out) 30ms backwards;
   }
 
   .workbench-about[data-reveal="playing"] .about-principles[data-section-reveal="visible"] .about-principle-card {
-    animation: about-paper-settle 800ms var(--about-card-ease) calc(180ms + var(--card-index, 0) * 160ms) backwards;
+    animation: about-paper-settle 620ms var(--about-card-ease) calc(140ms + var(--card-index, 0) * 120ms) backwards;
   }
   .about-principle-card:nth-child(2) { --card-index: 1; }
   .about-principle-card:nth-child(3) { --card-index: 2; }
 
   .workbench-about[data-reveal="playing"] .about-updates[data-section-reveal="visible"] .about-journal-rail {
-    animation: about-rise 560ms var(--about-text-ease) 160ms backwards;
+    animation: about-rise 440ms var(--about-text-ease) 120ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-updates[data-section-reveal="visible"] :is(.about-journal-detail, .about-release-blank) {
-    animation: about-rise 600ms var(--about-text-ease) 280ms backwards;
+    animation: about-rise 460ms var(--about-text-ease) 210ms backwards;
   }
 
   .about-polaroid:nth-child(4n + 2) { --card-index: 1; }
@@ -1032,10 +1032,10 @@
   .about-polaroid:nth-child(4n) { --card-index: 3; }
 
   .workbench-about[data-reveal="playing"] .about-album[data-section-reveal="visible"] .about-polaroid {
-    animation: about-paper-settle 780ms var(--about-card-ease) calc(140ms + var(--card-index, 0) * 150ms) backwards;
+    animation: about-paper-settle 600ms var(--about-card-ease) calc(110ms + var(--card-index, 0) * 115ms) backwards;
   }
   .workbench-about[data-reveal="playing"] .about-album[data-section-reveal="visible"] .about-tape.is-polaroid {
-    animation: about-tape-stick 400ms var(--about-text-ease) calc(540ms + var(--card-index, 0) * 150ms) backwards;
+    animation: about-tape-stick 310ms var(--about-text-ease) calc(410ms + var(--card-index, 0) * 115ms) backwards;
   }
 }
 
