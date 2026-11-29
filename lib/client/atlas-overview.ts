@@ -1,13 +1,13 @@
 import { fitCanvas, initialCanvasView, type CanvasRect, type CanvasSize } from "@/lib/client/canvas-viewport";
 
-export function atlasOverviewView(pieces: readonly CanvasRect[], area: CanvasSize, latest?: CanvasRect, fromOrigin = true) {
+export function atlasOverviewView(pieces: readonly CanvasRect[], area: CanvasSize, latest?: CanvasRect) {
   function contains(piece: CanvasRect, { x, y, scale }: typeof initialCanvasView) {
     const padding = 8;
     return x + piece.left * scale >= padding && x + piece.right * scale <= area.width - padding &&
       y + piece.top * scale >= padding && y + piece.bottom * scale <= area.height - padding;
   }
 
-  if (fromOrigin && pieces.every((piece) => contains(piece, initialCanvasView))) return initialCanvasView;
+  if (pieces.every((piece) => contains(piece, initialCanvasView))) return initialCanvasView;
   const view = fitCanvas(pieces, area) ?? initialCanvasView;
   if (!latest || contains(latest, view)) return view;
 

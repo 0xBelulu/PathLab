@@ -212,7 +212,7 @@ test("AtlasPlaceDetail shows the exploration name and edits it in place", () => 
   assert.doesNotMatch(renaming, /<h2/);
 });
 
-test("the atlas keeps the topic panel visible when its actions are unavailable", () => {
+test("the atlas renders one overview control, read-only topics, and sparse slots", () => {
   const props = {
     items: places,
     accountId: "acct",
@@ -236,6 +236,8 @@ test("the atlas keeps the topic panel visible when its actions are unavailable",
 
   assert.match(readOnly, /我的探索地图/);
   assert.match(readOnly, /atlas-drag-ghost/);
+  assert.equal([...interactive.matchAll(/回到起点/g)].length, 1);
+  assert.doesNotMatch(interactive, /放全/);
   assert.match(topicPanel(readOnly), /data-read-only="true".*下一站.*换一换/s);
   assert.equal([...topicPanel(readOnly).matchAll(/<button[^>]*disabled=""/g)].length, 3);
   assert.doesNotMatch(topicPanel(interactive), /data-read-only|disabled=""/);

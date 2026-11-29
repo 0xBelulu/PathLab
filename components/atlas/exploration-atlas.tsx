@@ -156,7 +156,7 @@ export function ExplorationAtlas({
   const latestPlace = places.at(-1);
   const latestFolder = latestPlace && layout.inFolder.get(latestPlace.id);
   const latestCanvasId = latestFolder ? `folder:${latestFolder.id}` : latestPlace && `place:${latestPlace.id}`;
-  const { offsetStyle, dragGhostRef, reveal: revealOnCanvas, resetView, viewportProps, fitPlaces, scale, zoom } = useAtlasCanvas({
+  const { offsetStyle, dragGhostRef, reveal: revealOnCanvas, resetView, viewportProps, scale, zoom } = useAtlasCanvas({
     ephemeral, latestCanvasId,
     places: placePositionsMap,
     folders: foldersMap,
@@ -422,7 +422,7 @@ export function ExplorationAtlas({
               聚焦画布后可用方向键平移，用加号和减号缩放。聚焦卡片后可按住 Shift 再用方向键移动卡片。
             </span></p>
             <div className="atlas-view-actions">
-              <CanvasZoom label="探索地图" scale={scale} zoom={zoom} fit={fitPlaces} canFit={hasPlaces} />
+              <CanvasZoom label="探索地图" scale={scale} zoom={zoom} />
               <button className="toolbar-button atlas-reset-view" type="button" onClick={resetView}><Icon name="compass" />回到起点</button>
             </div>
           </div>
