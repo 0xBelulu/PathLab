@@ -307,6 +307,7 @@ test("role sections pair only the same source person and retain stage-specific d
   ] } };
   const saved = callExperienceTool("edit_experiences", conversation, args);
   assert.equal(saved.warnings, undefined);
+  assert.equal(saved.layoutHint, undefined);
   const collection = conversation.experiences;
   const [early, later, general] = collection.groups;
   const [before, after, unpaired, common] = collection.items;
@@ -326,6 +327,13 @@ test("role sections pair only the same source person and retain stage-specific d
   }));
   const overview = render();
   assert.match(overview, /class="canvas-section-break" data-role="mirror">先看看和你处境相似的人/);
+  const divider = '<hr class="canvas-section-break"/>';
+  assert.ok(!overview.includes(divider), "titled sections already separate the rows");
+  const earlyRef = `path:${early.id}`, laterRef = `path:${later.id}`, generalRef = `path:${general.id}`;
+  const unsectioned = { ...collection, order: [earlyRef, generalRef, laterRef] };
+  assert.match(render({}, unsectioned), new RegExp(`category-${early.id}".*category-${general.id}".*${divider}.*category-${later.id}"`));
+  assert.equal(render({}, { ...unsectioned, order: [earlyRef, generalRef, { id: "break", section: "" }, laterRef] })
+    .split(divider).length, 2, "an existing divider is sufficient");
   assert.match(overview, /class="group-card-link">看看Ta经历过什么/);
   assert.match(overview, /class="group-card-link">Ta们是怎么走出来的/);
   assert.match(overview, /class="group-card-link">Ta走过的路/);
@@ -347,10 +355,14 @@ test("role sections pair only the same source person and retain stage-specific d
   const draft = render({}, empty, tracker.preview);
   assert.match(draft, /data-role="mirror"[^>]*data-draft-entry="true"/);
   assert.match(draft, /data-role="solution"[^>]*data-draft-entry="true"/);
+  assert.match(draft, new RegExp(`data-role="mirror".*${divider}.*data-role="solution"`));
   assert.equal(draft.match(/class="group-card-portrait"/g).length, 4);
   assert.equal(draft.match(/class="group-card-portrait" src="\/avatars\/line-bob\.png"/g).length, 3);
   const earlySaved = { ...empty, groups: [early], items: [before], order: [`path:${early.id}`] };
   assert.equal(render({}, earlySaved, tracker.preview).match(/class="group-card-portrait"/g).length, 4);
+  assert.match(render({}, earlySaved, tracker.preview), new RegExp(`data-role="mirror".*${divider}.*data-role="solution"`));
+  const laterSaved = { ...empty, groups: [later], items: [after], order: [laterRef] };
+  assert.match(render({}, laterSaved, tracker.preview), new RegExp(`data-role="solution".*${divider}.*data-role="mirror"`));
 
   const rejected = callExperienceTool("edit_experiences", conversation, {
     groups: [
@@ -373,6 +385,92 @@ test("role sections pair only the same source person and retain stage-specific d
   callExperienceTool("edit_experiences", conversation, { remove: [early.id] });
   assert.equal(conversation.experiences.order[0].section, "再看看从这里走出来的人是怎么做的");
   assert.doesNotMatch(render({ groupId: later.id, personId: after.id }), /letter-pair/);
+});
+
+test("two experience layers repair missing or mixed sections without blocking atomic writes", () => {
+  const conversation = createConversation("owner", crypto.randomUUID(), "学高数时卡住");
+  const { items: [{ ref: sourceRef }] } = registerSources(conversation.sources, { scope: "zhihu", hasMore: false, items: [{
+    id: "calculus", title: "高数补课的经过", summary: "阿禾一开始照抄例题，后来把错题按卡点归类。同学试过从作业找练习。",
+    url: "https://example.com/calculus",
+  }] });
+  const edit = (input) => callExperienceTool("edit_experiences", conversation, input);
+  const person = { sourceRef, nickname: "阿禾", title: "只会照抄例题", personLabel: "换题就卡住",
+    summary: "直到题目换一种问法，才发现自己只记住了步骤。", relevance: "同样卡在变式。",
+    sections: [{ heading: "当时", text: "试过多抄几遍例题。" }] };
+  const mirror = { role: "mirror", title: "换题就卡住", ref: "early", people: [person] };
+  const solution = { role: "solution", title: "从卡点找做法", ref: "later", people: [{ ...person, title: "把错题按卡点归类" }] };
+  const extraMirror = { role: "mirror", title: "作业和例题对不上", ref: "homework",
+    people: [{ ...person, personRef: "同学", nickname: "小松" }] };
+  const legacy = { title: "其他路线", people: [person] };
+  const defaultMirror = "先看看处境相似的人", defaultSolution = "再看看走出来的人是怎么做的";
+  const customMirror = "换个问法就卡住时", customSolution = "错题后来怎么改";
+  const labels = (order) => order.map((entry) => entry.section ?? entry);
+
+  const starter = edit({ groups: [legacy], questions: [{ question: "这周能留下多少时间？" }] });
+  assert.equal(starter.layoutHint, undefined);
+  const collection = conversation.experiences;
+  const original = structuredClone(collection);
+  const input = { groups: [solution, mirror, extraMirror] };
+  const preview = edit({ ...input, writeMode: "preview" });
+  assert.equal(preview.valid, true);
+  assert.match(preview.layoutHint, /自动.*分段/);
+  assert.equal(preview.warnings, undefined);
+  assert.deepEqual(collection, original);
+
+  const saved = edit({ ...input, writeMode: "atomic" });
+  const [later, early, homework] = collection.groups.slice(1).map(({ id }) => `path:${id}`);
+  assert.equal(saved.added.length, 3);
+  assert.equal(saved.warnings, undefined);
+  assert.match(saved.layoutHint, /layout\.place/);
+  assert.deepEqual(labels(saved.order), [...original.order, defaultMirror, early, homework, defaultSolution, later]);
+  assert.deepEqual(saved.order, collection.order);
+  assert.deepEqual(saved.changes.filter(({ kind }) => kind === "section").map(({ label }) => label), [defaultMirror, defaultSolution]);
+  assert.equal(saved.revision, original.revision + 1);
+
+  const [general, question] = original.order;
+  const [oldMirror, oldSolution] = collection.order.filter((entry) => typeof entry === "object");
+  const reordered = edit({
+    writeMode: "atomic",
+    remove: [oldMirror.id, oldSolution.id],
+    questions: [{ ref: "next", question: "下一步想试哪种练法？" }],
+    layout: { after: null, place: [question, { section: "换题前的前提" }, general, later,
+      "question:next", { section: customMirror }, homework, early] },
+  });
+  const nextQuestion = `question:${collection.questions[1].id}`;
+  assert.equal(reordered.warnings, undefined);
+  assert.match(reordered.layoutHint, /自动.*分段/);
+  assert.deepEqual(labels(reordered.order), [question, "换题前的前提", general, customMirror, homework, early, defaultSolution, later, nextQuestion]);
+
+  const repaired = edit({ writeMode: "atomic", layout: { after: early, place: [{ section: customSolution }, later] } });
+  assert.equal(repaired.layoutHint, undefined);
+  assert.deepEqual(labels(repaired.order), [question, "换题前的前提", general, customMirror, homework, early, customSolution, later, nextQuestion]);
+  assert.equal(repaired.order[3].id, reordered.order[3].id);
+
+  const stableOrder = structuredClone(collection.order);
+  assert.equal(edit({}).layoutHint, undefined);
+  assert.equal(collection.revision, repaired.revision);
+  assert.deepEqual(collection.order, stableOrder);
+  const invalid = edit({ writeMode: "atomic", layout: { place: ["path:missing", later] } });
+  assert.equal(invalid.outcome, "rejected");
+  assert.match(invalid.warnings[0], /path:missing/);
+  assert.deepEqual(collection.order, stableOrder);
+
+  for (const group of [mirror, solution, legacy]) {
+    const single = createConversation("owner", crypto.randomUUID(), "怎样调整练习？");
+    single.sources = conversation.sources;
+    const written = callExperienceTool("edit_experiences", single, { groups: [group] });
+    assert.equal(written.layoutHint, undefined);
+    assert.deepEqual(single.experiences.order, [`path:${single.experiences.groups[0].id}`]);
+  }
+  const blankHeading = createConversation("owner", crypto.randomUUID(), "怎样调整练习？");
+  blankHeading.sources = conversation.sources;
+  const withBlank = callExperienceTool("edit_experiences", blankHeading, {
+    groups: [mirror, solution], writeMode: "atomic",
+    layout: { after: null, place: [{ section: "" }, "path:early", { section: customSolution }, "path:later"] },
+  });
+  assert.equal(withBlank.warnings, undefined);
+  assert.match(withBlank.layoutHint, /自动.*分段/);
+  assert.deepEqual(labels(withBlank.order).filter((entry) => !entry.startsWith("path:")), [defaultMirror, customSolution]);
 });
 
 test("a drafting person hovers until the whole object closes and seeking shows the settled avatar", () => {

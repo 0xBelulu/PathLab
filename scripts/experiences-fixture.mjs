@@ -65,7 +65,7 @@ const testExperiment = {
 const timeQuestion = "哪段时间是你想留给自己的？";
 const priorityQuestion = "你最想保留什么安排？";
 const mirrorHeading = "先看看和你处境相似的人";
-const solutionHeading = "再看看从这里走出来的人是怎么做的";
+const fallbackSolutionHeading = "再看看走出来的人是怎么做的";
 const mixedFollowUp = "把这些前提合在一起看。";
 const stopPrompt = "测试经历主动停止";
 const continuationOffer = {
@@ -114,11 +114,13 @@ export function experiencesResponse(input, index, toolCall) {
   assert.equal(leafFields.question.type, "string");
   assert.ok(!Object.hasOwn(leafFields, "children"));
   assert.ok(fields.layout.properties.place && !Object.hasOwn(fields.layout.properties, "rows"));
+  assert.match(fields.layout.description, /务必在提交 groups 的同一次调用中传 layout\.place/);
   assert.match(input.messages[0].content, /默认在画布上给一个有用的探索入口/);
   assert.match(input.messages[0].content, /开放性的困惑或价值取舍，默认用 edit_experiences 的 thoughts/);
   assert.match(input.messages[0].content, /只有内容确实进入另一个主题或阶段时/);
   assert.match(input.messages[0].content, /交付亲历结果时要有 solution/);
   assert.match(input.messages[0].content, /开放取舍的亲历用 role: general/);
+  assert.match(input.messages[0].content, /优先把同一人同时写进两层/);
   const group = fields.groups.items;
   assert.deepEqual(group.properties.role.enum, ["mirror", "solution", "general"]);
   assert.equal(group.properties.role.default, "general");
@@ -261,10 +263,13 @@ export function experiencesResponse(input, index, toolCall) {
         { ...testExperiment, title: "无效配置", outputs: [{ ...testExperiment.outputs[0], values: ["missing"] }] }],
       layout: { after: `question:${questions[0].id}`,
         place: ["question:free_time", "question:priority", { section: mirrorHeading }, "path:two_cities",
-          { section: solutionHeading }, "path:new_routines", { section: "试排一周的时间" }, "experiment:week"] },
+          "path:new_routines", { section: "试排一周的时间" }, "experiment:week"] },
     })];
   } else if (last.tool_call_id === "canvas-experiment") {
-    assert.deepEqual(JSON.parse(last.content).changes.filter(({ kind }) => kind === "question" || kind === "experiment" || kind === "layout")
+    const result = JSON.parse(last.content);
+    assert.match(result.layoutHint, /自动.*分段/);
+    assert.equal(result.warnings.length, 2);
+    assert.deepEqual(result.changes.filter(({ kind }) => kind === "question" || kind === "experiment" || kind === "layout")
       .map(({ kind, status }) => [kind, status]),
       [["question", "success"], ["question", "success"], ["question", "skipped"], ["experiment", "success"], ["experiment", "skipped"], ["layout", "success"]]);
     content = "可以在画布上试排时间。有想法时，也可以在那里留下回答。";
@@ -809,7 +814,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.equal(mirrorPerson.gender, solutionPerson.gender);
   assert.deepEqual(initialCanvas.order.map((entry) => entry.section ?? entry), [
     `question:${early.id}`, `question:${late.id}`, `question:${priority.id}`, mirrorHeading, `path:${mirrorGroup.id}`,
-    solutionHeading, `path:${solutionGroup.id}`, "试排一周的时间", `experiment:${initialCanvas.experiments[0].id}`,
+    fallbackSolutionHeading, `path:${solutionGroup.id}`, "试排一周的时间", `experiment:${initialCanvas.experiments[0].id}`,
   ]);
   const finishedWrite = continued.find(({ type, output }) => type === "tool.finish" && output?.order);
   assert.deepEqual(finishedWrite.output.order, initialCanvas.order);

@@ -238,12 +238,22 @@ export function ExperienceGallery({
   const orderedBlocks: { ref?: ExperienceBlockRef; node: ReactNode; layout: "single" | "wide" | "section"; roleSection?: boolean }[] = [];
   const seen = new Set<ExperienceBlockRef>();
   let previous: "card" | "thought" | "section" | undefined;
-  function appendCard(ref: ExperienceBlockRef, node: ReactNode) {
+  let previousRole: "mirror" | "solution" | undefined;
+  function roleForBlock(ref: ExperienceBlockRef) {
+    return ref.startsWith("path:") ? groupById.get(ref.slice(5))?.role : undefined;
+  }
+  function appendCard(ref: ExperienceBlockRef, node: ReactNode, role = roleForBlock(ref)) {
     const kind = ref.startsWith("thought:") ? "thought" : "card";
-    if (previous && previous !== "section" && (previous === "thought" || kind === "thought")) {
-      orderedBlocks.push({ layout: "section", node: <hr key={"thought-section-before-" + ref} className="canvas-section-break" /> });
+    const wide = kind === "thought" || ref.startsWith("experiment:");
+    const thoughtBreak = previous && previous !== "section" && (previous === "thought" || kind === "thought");
+    // A narrow question or general path can share a row with either layer.
+    const roleBreak = previousRole && role === oppositeExperienceRole(previousRole);
+    if (thoughtBreak || roleBreak) {
+      orderedBlocks.push({ layout: "section", node: <hr key={"section-before-" + ref} className="canvas-section-break" /> });
     }
-    orderedBlocks.push({ ref, node, layout: kind === "thought" || ref.startsWith("experiment:") ? "wide" : "single" });
+    orderedBlocks.push({ ref, node, layout: wide ? "wide" : "single" });
+    if (wide) previousRole = undefined;
+    if (role === "mirror" || role === "solution") previousRole = role;
     previous = kind;
   }
   const order = collection.order ?? [];
@@ -257,11 +267,12 @@ export function ExperienceGallery({
       continue;
     }
     const next = order[index + 1];
-    const role = typeof next === "string" && next.startsWith("path:") ? groupById.get(next.slice(5))?.role : undefined;
+    const role = typeof next === "string" ? roleForBlock(next) : undefined;
     orderedBlocks.push({ layout: "section", roleSection: Boolean(entry.section && (role === "mirror" || role === "solution")), node: entry.section
       ? <h2 key={entry.id} className="canvas-section-break" data-role={role === "mirror" ? role : undefined}>{entry.section}</h2>
       : <hr key={entry.id} className="canvas-section-break" /> });
     previous = "section";
+    previousRole = undefined;
   }
   for (const [ref, node] of blocks) if (!seen.has(ref)) appendCard(ref, node);
   const fallbacks = draftFallbacks ?? [];
@@ -302,7 +313,7 @@ export function ExperienceGallery({
   Array.from(drafts.newGroups.values()).forEach((group, index) => {
     const position = group.role === "solution" ? solutionPosition++ : groups.length + index;
     appendCard(`path:${group.id}`, <GroupCard key={group.id} group={group} position={position}
-      snapshot={snapshot} items={emptyItems} draftPeople={drafts.byGroup.get(group.id)} />);
+      snapshot={snapshot} items={emptyItems} draftPeople={drafts.byGroup.get(group.id)} />, group.role);
   });
   for (const entry of fallbacksAfter) {
     appendCard(`${entry.kind}:fallback`, <CanvasDraftCard key={"fallback:" + entry.kind} kind={entry.kind} />);

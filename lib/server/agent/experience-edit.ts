@@ -6,7 +6,7 @@ import {
 import { ApiError, asRecord } from "../http";
 import { parseExperiment, saveCanvasQuestion } from "./canvas-interactions";
 import type { Conversation } from "./conversations";
-import { placeExperienceBlocks, syncExperienceOrder, validLayoutRef } from "./experience-layout";
+import { ensureExperienceRoleSections, placeExperienceBlocks, syncExperienceOrder, validLayoutRef } from "./experience-layout";
 import { saveCanvasThought } from "./thoughts";
 
 export const maxPeoplePerGroup = 3;
@@ -347,27 +347,33 @@ export function editExperiences(conversation: Conversation, collection: Experien
   }
   collection.groups = collection.groups.filter(({ id }) => occupiedGroups.has(id));
   order = syncExperienceOrder(collection, order);
+  const beforeLayout = order;
   if (input?.layout !== undefined) {
     try {
-      const placed = syncExperienceOrder(collection, placeExperienceBlocks(order, input.layout, collection.groups, layoutAliases, warnings));
-      if (placed.length !== order.length || placed.some((entry, index) => entry !== order[index])) {
-        const existing = new Set(order);
-        for (const entry of placed) {
-          if (typeof entry !== "string" && !existing.has(entry)) {
-            changes.push({ kind: "section", operation: "add", status: "success", id: entry.id, label: entry.section || "无标题分段" });
-          }
-        }
-        order = placed;
-        changes.push({ kind: "layout", operation: "update", status: "success", label: "画布编排", fields: ["order"] });
-      }
+      order = syncExperienceOrder(collection, placeExperienceBlocks(order, input.layout, collection.groups, layoutAliases, warnings));
     } catch (error) {
       skip({ kind: "layout", operation: "update", label: "画布编排" }, error);
     }
+  }
+  const sectionedOrder = ensureExperienceRoleSections(order, collection.groups);
+  const layoutHint = sectionedOrder !== order
+    ? "已自动为相似处境和破局走法整理分段。可用 layout.place 提供更贴合本话题的小标题。"
+    : undefined;
+  order = sectionedOrder;
+  if (order.length !== beforeLayout.length || order.some((entry, index) => entry !== beforeLayout[index])) {
+    const existing = new Set(beforeLayout);
+    for (const entry of order) {
+      if (typeof entry !== "string" && !existing.has(entry)) {
+        changes.push({ kind: "section", operation: "add", status: "success", id: entry.id, label: entry.section || "无标题分段" });
+      }
+    }
+    changes.push({ kind: "layout", operation: "update", status: "success", label: "画布编排", fields: ["order"] });
   }
   collection.order = order;
   if (changes.some(({ status, kind, operation, fields }) => status === "success" &&
       !((kind === "question" || kind === "thought") && operation === "update" && !fields?.length))) collection.revision += 1;
   return { revision: collection.revision, added, updated, removed, count: collection.items.length, groupCount: collection.groups.length, changes,
-    ...(input?.layout !== undefined && { order }),
+    ...((input?.layout !== undefined || layoutHint) && { order }),
+    ...(layoutHint && { layoutHint }),
     ...(warnings.length && { warnings }) };
 }

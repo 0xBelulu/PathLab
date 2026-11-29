@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ExperienceBlockRef, ExperienceCanvasEntry, ExperienceCollection, ExperienceGroup } from "@/lib/experiences";
+import type { ExperienceBlockRef, ExperienceCanvasEntry, ExperienceCanvasSection, ExperienceCollection, ExperienceGroup } from "@/lib/experiences";
 import { ApiError, asRecord } from "../http";
 
 const blockIdPattern = "[a-zA-Z0-9_-]{1,80}";
@@ -15,14 +15,14 @@ export const layoutRefSchema = {
 
 export const experienceLayoutSchema = {
   type: "object", required: ["place"], additionalProperties: false,
-  description: '卡片的先后会影响理解时，用 place 列出它们的阅读顺序，其他卡片保留相对顺序。比如先问排班，再放一周时间实验，同次给两张卡 ref "shift" 和 "week"，再传 place: ["question:shift", "experiment:week"]。省略 layout 时新卡按写入顺序追加。',
+  description: '画布同时存在 mirror 和 solution 时，务必在提交 groups 的同一次调用中传 layout.place。先用有标题的 section 起头放齐 mirror，再用另一个有标题的 section 起头放齐 solution。其他场景可按需用 place 调整阅读顺序，未列出的卡片保留相对顺序。如先问排班再放实验，可传 place: ["question:shift", "experiment:week"]。',
   properties: {
     place: { type: "array", minItems: 1, items: { anyOf: [
       { type: "string", pattern: blockRefPattern,
         description: "用 question:<id>、path:<id>、experiment:<id>、thought:<id> 或 continuation:<id> 引用卡片。id 可以是本次写入的 ref。" },
       { type: "object", required: ["section"], additionalProperties: false, properties: {
         section: { type: "string", maxLength: maxSectionTitleLength,
-          description: "为后续卡片另起一段。相似处境和破局走法并存时先排处境段，再排走法段；两类的有标题分段也可放在画布开头。留空字符串只在两张卡之间画分隔。" },
+          description: "为后续卡片另起一段。两层并存时，用两个贴题的非空标题分别起头，例如「先看看和你处境相似的人」「再看看从这里走出来的人是怎么做的」。有标题的处境或走法段可放在画布开头。留空字符串只在两张卡之间画分隔。" },
       } },
     ] } },
     after: { anyOf: [{ type: "string", pattern: blockRefPattern }, { type: "null" }],
@@ -68,6 +68,59 @@ export function syncExperienceOrder(collection: ExperienceCollection, entries: E
   ]);
   const order = entries.filter((entry) => typeof entry !== "string" || available.delete(entry));
   return [...pruneEmptySections(order, collection.groups), ...available];
+}
+
+export function ensureExperienceRoleSections(order: ExperienceCanvasEntry[], groups: ExperienceGroup[]) {
+  const roles = new Map<ExperienceBlockRef, "mirror" | "solution">();
+  for (const { id, role } of groups) {
+    if (role === "mirror" || role === "solution") roles.set(`path:${id}`, role);
+  }
+  const paths = {
+    mirror: [] as { ref: ExperienceBlockRef; index: number }[],
+    solution: [] as { ref: ExperienceBlockRef; index: number }[],
+  };
+  for (const [index, ref] of order.entries()) {
+    if (typeof ref !== "string") continue;
+    const role = roles.get(ref);
+    if (role) paths[role].push({ ref, index });
+  }
+  const { mirror, solution } = paths;
+  if (!mirror.length || !solution.length) return order;
+
+  const firstMirror = mirror[0].index, lastMirror = mirror[mirror.length - 1].index;
+  const firstSolution = solution[0].index, lastSolution = solution[solution.length - 1].index;
+  function hasTitledSection(first: number, last: number) {
+    const heading = order[first - 1];
+    return typeof heading === "object" && heading.section &&
+      order.slice(first, last).every((entry) => typeof entry === "string");
+  }
+  if (lastMirror < firstSolution && hasTitledSection(firstMirror, lastMirror) && hasTitledSection(firstSolution, lastSolution)) return order;
+
+  // Reuse headings that already introduce a layer, and keep the other entries in their relative order.
+  const headings: Partial<Record<"mirror" | "solution", ExperienceCanvasSection>> = {};
+  const before: ExperienceCanvasEntry[] = [], after: ExperienceCanvasEntry[] = [];
+  const start = Math.min(firstMirror, firstSolution);
+  for (const [index, entry] of order.entries()) {
+    if (typeof entry === "string") {
+      if (roles.has(entry)) continue;
+    } else {
+      const next = order[index + 1];
+      const role = typeof next === "string" ? roles.get(next) : undefined;
+      if (role) {
+        if (entry.section) headings[role] ??= entry;
+        continue;
+      }
+    }
+    (index < start ? before : after).push(entry);
+  }
+  return [
+    ...before,
+    headings.mirror ?? { id: randomUUID(), section: "先看看处境相似的人" },
+    ...mirror.map(({ ref }) => ref),
+    headings.solution ?? { id: randomUUID(), section: "再看看走出来的人是怎么做的" },
+    ...solution.map(({ ref }) => ref),
+    ...after,
+  ];
 }
 
 const layoutHelp = "请用 layout.place 按顺序列出卡片，例如 [\"question:care\", \"path:nearby\"]。";
@@ -135,7 +188,16 @@ export function placeExperienceBlocks(order: ExperienceCanvasEntry[], value: unk
   }
 
   if (!placed.length) return order;
-  const remaining = order.filter((entry) => typeof entry !== "string" || !moved.has(entry));
+  const hasBothRoles = groups.some(({ role }) => role === "mirror") && groups.some(({ role }) => role === "solution");
+  const retitledPaths = new Set(hasBothRoles ? placed.flatMap((entry, index) => {
+    const next = placed[index + 1];
+    return typeof entry === "object" && entry.section && typeof next === "string" && startsRoleSection(groups, next) ? [next] : [];
+  }) : []);
+  const remaining = order.filter((entry, index) => {
+    if (typeof entry === "string") return !moved.has(entry);
+    const next = order[index + 1];
+    return typeof next !== "string" || !retitledPaths.has(next);
+  });
   const after = input.after;
   const anchor = resolve(after);
   if (after != null && (!anchor || moved.has(anchor))) {
@@ -144,9 +206,9 @@ export function placeExperienceBlocks(order: ExperienceCanvasEntry[], value: unk
   const index = anchor ? remaining.indexOf(anchor) + 1 : after === null ? 0 : remaining.length;
   const next = [...remaining.slice(0, index), ...placed, ...remaining.slice(index)];
   return pruneEmptySections(next.filter((entry, position) => {
-    if (typeof entry === "string" || !sections.has(entry.id) ||
-        (typeof next[position + 1] === "string" &&
-          (typeof next[position - 1] === "string" || (position === 0 && entry.section && startsRoleSection(groups, next[1]))))) return true;
+    if (typeof entry === "string" || !sections.has(entry.id)) return true;
+    const leadingRoleSection = position === 0 && (entry.section || hasBothRoles) && startsRoleSection(groups, next[1]);
+    if (typeof next[position + 1] === "string" && (typeof next[position - 1] === "string" || leadingRoleSection)) return true;
     warnings.push("编排跳过分段。分段需要在两张卡之间，或带标题放在画布开头的相似处境或破局走法卡前。");
     return false;
   }), groups);
