@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref, type RefObject } from "react";
-import { atlasPlacePosition, type AtlasFolder } from "@/lib/atlas";
+import { atlasPlacePosition, type AtlasChange, type AtlasFolder, type AtlasMergeTarget } from "@/lib/atlas";
 import { newExplorationTitle } from "@/lib/experiences";
 import type { ConversationPreview, ConversationSummary } from "@/lib/probe-events";
 import type { LocalAtlasLayout } from "@/lib/client/local-history";
-import { useAtlasCanvas, type AtlasMergeTarget } from "@/hooks/use-atlas-canvas";
+import { useAtlasCanvas } from "@/hooks/use-atlas-canvas";
 import { useAtlasLayout } from "@/hooks/use-atlas-layout";
 import { CanvasZoom } from "@/components/ui/canvas-zoom";
 import { AtlasFolderDetail } from "@/components/atlas/atlas-folder-detail";
@@ -21,6 +21,14 @@ const topics = [
 ];
 
 type Place = ConversationSummary & { atlas: NonNullable<ConversationSummary["atlas"]> };
+
+type AtlasGuide = {
+  places?: readonly string[];
+  keepPlaceInView: boolean;
+  folder?: { id: string; action?: "rename" | "extract"; itemId?: string };
+  canMerge: (sourceId: string, target: AtlasMergeTarget) => boolean;
+  allowChange: (change: AtlasChange) => boolean;
+};
 
 type Selection =
   | { kind: "place"; id: string }
@@ -55,7 +63,7 @@ function AtlasSurveying() {
 }
 
 export function ExplorationAtlas({
-  items, accountId, headingRef, manageRef, managing, loading, opening, error, offline, memoryLayout, suspended,
+  items, accountId, headingRef, manageRef, managing, loading, opening, error, offline, memoryLayout, suspended, guide,
   onManage, onLoadDetail, onOpen, onShare, onRename, onDelete, onTopic,
 }: {
   items: ConversationSummary[];
@@ -76,6 +84,7 @@ export function ExplorationAtlas({
   onTopic?: (question: string) => void;
   memoryLayout?: RefObject<LocalAtlasLayout>;
   suspended?: RefObject<boolean>;
+  guide?: AtlasGuide;
 }) {
   const [selected, setSelected] = useState<Selection>();
   const [selectedTopic, setSelectedTopic] = useState<string>();
@@ -95,7 +104,7 @@ export function ExplorationAtlas({
     .filter((item): item is Place => item.atlas !== undefined)
     .sort((a, b) => a.atlas.slot - b.atlas.slot), [items]);
   const ephemeral = Boolean(memoryLayout);
-  const layout = useAtlasLayout(accountId, !offline, places, { memory: memoryLayout, suspended });
+  const layout = useAtlasLayout(accountId, !offline, places, { memory: memoryLayout, suspended, allowMemoryChange: guide?.allowChange });
 
   const wasLoading = useRef(loading);
   useEffect(() => {
@@ -115,24 +124,27 @@ export function ExplorationAtlas({
   ), [layout.folders]);
 
   function handleMerge(draggedConversationId: string, target: AtlasMergeTarget) {
+    const folderId = layout.mergeIntoTarget(draggedConversationId, target);
+    if (!folderId) return false;
     setSelectedTopic(undefined);
     setRenaming(undefined);
     setRenameError("");
-    const folderId = layout.mergeIntoTarget(draggedConversationId, target);
     setSelected((current) => {
       if (!current) return undefined;
       if (current.kind === "place" && (current.id === draggedConversationId || (target.kind === "place" && current.id === target.id))) {
-        return folderId ? { kind: "folder", id: folderId } : undefined;
+        return { kind: "folder", id: folderId };
       }
       if (current.kind === "folder" && target.kind === "folder" && current.id === target.id) return current;
       return undefined;
     });
+    return true;
   }
 
   function handleExtractToMap(folderId: string, conversationId: string, anchorSlot: number, offset: { x: number; y: number }) {
+    if (!layout.extractToMap(folderId, conversationId, { anchorSlot, offset })) return;
     setRenaming(undefined);
     setRenameError("");
-    layout.extractToMap(folderId, conversationId, { anchorSlot, offset });
+    if (guide?.folder?.action === "extract") setSelected(undefined);
   }
 
   function handleExtractToMerge(folderId: string, conversationId: string, target: AtlasMergeTarget) {
@@ -146,6 +158,8 @@ export function ExplorationAtlas({
     accountId, ephemeral,
     places: placePositionsMap,
     folders: foldersMap,
+    keepPlaceInView: guide?.keepPlaceInView,
+    canMerge: guide?.canMerge,
     onMovePlace: layout.movePlace,
     onMoveFolder: layout.moveFolder,
     onMerge: handleMerge,
@@ -167,7 +181,7 @@ export function ExplorationAtlas({
   const remainingTopics = topicOrder.filter((question) => !exploredQuestions.has(question));
   const nextTopics = remainingTopics.slice(0, 2);
   const lastSlot = places.at(-1)?.atlas.slot ?? -1;
-  const pendingTopic = selectedTopic && remainingTopics.includes(selectedTopic) ? selectedTopic : undefined;
+  const pendingTopic = onTopic && selectedTopic && remainingTopics.includes(selectedTopic) ? selectedTopic : undefined;
   const previewSlot = lastSlot + 1;
   // 临时地点在出现、换题和收起时都留在地图上，直到动画播完才撤走。
   const previews = useAtlasPreview(pendingTopic, previewSlot);
@@ -297,10 +311,12 @@ export function ExplorationAtlas({
     if (!title) return;
     if (renaming.kind === "folder") {
       const folderId = renaming.id;
-      layout.renameFolder(folderId, title);
+      if (guide?.folder?.action === "rename" && title === foldersMap.get(folderId)?.title) return;
+      if (!layout.renameFolder(folderId, title)) return;
       setRenaming(undefined);
       setRenameError("");
-      focusCanvasLabel(`folder:${folderId}`);
+      if (guide?.folder?.action === "rename") setSelected(undefined);
+      else focusCanvasLabel(`folder:${folderId}`);
       return;
     }
     const { id, kind } = renaming;
@@ -320,12 +336,9 @@ export function ExplorationAtlas({
   function ejectItemFromFolder(folder: AtlasFolder, conversationId: string) {
     const position = atlasPlacePosition(folder.anchorSlot);
     const side = position["data-side"];
-    layout.extractToMap(folder.id, conversationId, {
-      anchorSlot: folder.anchorSlot,
-      offset: {
-        x: folder.offset.x + (side === "left" ? -18 : 18),
-        y: folder.offset.y + 44,
-      },
+    handleExtractToMap(folder.id, conversationId, folder.anchorSlot, {
+      x: folder.offset.x + (side === "left" ? -18 : 18),
+      y: folder.offset.y + 44,
     });
   }
 
@@ -370,7 +383,7 @@ export function ExplorationAtlas({
         <h1 id="atlas-title" ref={headingRef} tabIndex={-1}>我的探索地图</h1>
         <button className="toolbar-button atlas-manage" type="button" ref={manageRef}
           aria-haspopup="dialog" aria-expanded={managing} aria-controls={managing ? "research-history" : undefined}
-          disabled={opening} onClick={() => { setSelectedTopic(undefined); onManage(); }}>
+          disabled={opening || Boolean(guide)} onClick={() => { setSelectedTopic(undefined); onManage(); }}>
           <Icon name="history" />管理记录
         </button>
       </header>
@@ -378,14 +391,14 @@ export function ExplorationAtlas({
       {opening && <p className="atlas-notice" role="status"><span className="ink-loader" aria-hidden="true" />正在打开画布…</p>}
       {offline && !loading && items.some(({ atlas }) => !atlas) &&
         <p className="atlas-notice" role="status">部分记录将在联网同步后显示在地图上。已缓存的画布可从「管理记录」打开。</p>}
-      <div className="atlas-layout" data-no-topics={!onTopic || undefined}>
-        {onTopic && <section className="atlas-topics" aria-labelledby="atlas-topics-title">
+      <div className="atlas-layout">
+        <section className="atlas-topics" aria-labelledby="atlas-topics-title" data-read-only={!onTopic || undefined}>
           <h2 id="atlas-topics-title">下一站</h2>
           {nextTopics.length > 0 ? <>
             <p>从一个感兴趣的问题出发。</p>
             <ul className="atlas-topic-list" id="atlas-topic-list" aria-live="polite">
               {nextTopics.map((question) => <li key={question}>
-                <button type="button" disabled={opening} aria-expanded={question === pendingTopic}
+                <button type="button" disabled={opening || !onTopic} aria-expanded={question === pendingTopic}
                   aria-controls={question === pendingTopic && activePreview ? atlasPreviewConfirmId(activePreview.key) : undefined}
                   onClick={(event) => {
                     topicTrigger.current = event.currentTarget;
@@ -397,7 +410,7 @@ export function ExplorationAtlas({
               </li>)}
             </ul>
             {remainingTopics.length > nextTopics.length && <button type="button" className="atlas-topic-shuffle"
-              aria-controls="atlas-topic-list" disabled={opening}
+              aria-controls="atlas-topic-list" disabled={opening || !onTopic}
               onClick={() => {
                 setSelectedTopic(undefined);
                 setTopicOrder([...topicOrder.filter((question) => !nextTopics.includes(question)), ...nextTopics]);
@@ -406,7 +419,7 @@ export function ExplorationAtlas({
             </button>}
           </> : <p>这组精选问题都探索过了。</p>}
           <KanshanGreeting pose="atlas" active={reveal === "playing"} />
-        </section>}
+        </section>
         <section className="atlas-map" aria-label="已走过的地方" aria-busy={opening || loading}>
           <div className="atlas-canvas-tools">
             <p id="atlas-canvas-help">拖动空白处平移，滚轮或双指捏合缩放，把便签拖到一起可叠成文件夹。<span className="visually-hidden">
@@ -440,7 +453,7 @@ export function ExplorationAtlas({
                   style={{ "--atlas-narrow-height": `${narrowHeight}px` } as CSSProperties}>
                   {index === 0 && !surveying && <span className="atlas-compass" aria-hidden="true"><Icon name="compass" size={46} /></span>}
                   {index === 0 && surveying && <AtlasSurveying />}
-                  {!hasPlaces && previews.length === 0 && !loading && <p className="atlas-empty">
+                  {!hasPlaces && previews.length === 0 && !loading && !error && <p className="atlas-empty">
                     {ephemeral ? "完成一轮演示后，这里会出现一张临时便签。" : "选一个问题，留下你的第一个地点。"}
                   </p>}
                   {region.standalone.map(({ item, anchorSlot, offset }) => {
@@ -481,6 +494,7 @@ export function ExplorationAtlas({
                           if (expanded) selectedTrigger.current = node;
                         }}
                         disabled={opening} title={label} aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
+                        data-tutorial-highlight={guide?.places?.includes(id) ? "target" : undefined}
                         onClick={() => {
                           setSelectedTopic(undefined);
                           setSelected(expanded ? undefined : { kind: "place", id });
@@ -495,13 +509,14 @@ export function ExplorationAtlas({
                         renaming={editing} renameBusy={renameWorking} renameReady={Boolean(renaming?.draft.trim())}
                         onLoad={onLoadDetail} onOpen={onOpen} onShare={onShare}
                         onStartRename={() => startRenamePlace(item)} onFinishRename={() => void commitRename()}
-                        onDelete={deleteConversationFromAtlas} />}
+                        onDelete={guide ? undefined : deleteConversationFromAtlas} />}
                     </div>;
                   })}
                   {region.folders.map(({ folder, items: folderItems }) => {
                     const expanded = activeFolderEntry?.folder.id === folder.id;
                     const editingFolder = renaming?.kind === "folder" && renaming.id === folder.id;
                     const editingChildId = renaming?.kind === "folderChild" && renaming.folderId === folder.id ? renaming.id : undefined;
+                    const folderGuide = guide?.folder?.id === folder.id ? guide.folder : undefined;
                     const canvasId = `folder:${folder.id}`;
                     const panelId = `atlas-folder-detail-${folder.id}`;
                     const { style: placement, ...position } = atlasPlacePosition(folder.anchorSlot);
@@ -522,6 +537,7 @@ export function ExplorationAtlas({
                         }}>
                         <span className="atlas-marker" aria-hidden="true" />
                         <textarea ref={renameField} rows={1} aria-label="文件夹名称" value={renaming.draft} maxLength={100}
+                          data-tutorial-highlight={folderGuide?.action === "rename" ? "target" : undefined}
                           autoFocus
                           onChange={(event) => setRenaming({ kind: "folder", id: folder.id, draft: event.target.value })}
                           onKeyDown={(event) => {
@@ -540,6 +556,7 @@ export function ExplorationAtlas({
                           if (expanded) selectedTrigger.current = node;
                         }}
                         disabled={opening} title={folder.title} aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
+                        data-tutorial-highlight={folderGuide && (!expanded || !folderGuide.action) ? "target" : undefined}
                         onClick={() => {
                           setSelectedTopic(undefined);
                           setSelected(expanded ? undefined : { kind: "folder", id: folder.id });
@@ -563,8 +580,10 @@ export function ExplorationAtlas({
                         accountId={accountId}
                         offline={offline}
                         opening={opening}
+                        guide={guide ? folderGuide ?? {} : undefined}
                         renamingFolder={editingFolder}
-                        renameFolderReady={Boolean(renaming?.draft.trim())}
+                        renameFolderReady={Boolean(renaming?.draft.trim()) &&
+                          (folderGuide?.action !== "rename" || renaming?.draft.trim() !== folder.title)}
                         renamingChildId={editingChildId}
                         childRename={renaming?.kind === "folderChild" ? {
                           draft: renaming.draft,
@@ -587,7 +606,7 @@ export function ExplorationAtlas({
                         onEjectItem={(conversationId) => ejectItemFromFolder(folder, conversationId)}
                         onStartRenameFolder={() => startRenameFolder(folder)}
                         onFinishRenameFolder={() => void commitRename()}
-                        onDissolveFolder={() => {
+                        onDissolveFolder={guide ? undefined : () => {
                           setRenaming(undefined);
                           setSelected(undefined);
                           layout.dissolveFolder(folder.id);
@@ -598,7 +617,7 @@ export function ExplorationAtlas({
                         onShare={onShare}
                         onStartRenameChild={(item) => startRenameFolderChild(folder.id, item)}
                         onFinishRenameChild={() => void commitRename()}
-                        onDeleteChild={deleteConversationFromAtlas}
+                        onDeleteChild={guide ? undefined : deleteConversationFromAtlas}
                       />}
                     </div>;
                   })}

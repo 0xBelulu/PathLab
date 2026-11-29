@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type AnimationEvent, type CSSProperties, type ReactNode, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type AnimationEvent, type CSSProperties, type ReactNode, type Ref } from "react";
 import { Icon } from "@/components/ui/icons";
 import { arrowDelta, clampAxis, snapAxis, type Point } from "@/lib/client/floating-placement";
 import { useDragGesture } from "@/hooks/use-drag-gesture";
@@ -60,6 +60,7 @@ export function TutorialNote({
   pageKey,
   chapter,
   headingRef,
+  docked,
 }: {
   title: string;
   children?: ReactNode;
@@ -67,6 +68,7 @@ export function TutorialNote({
   pageKey?: string | number;
   chapter?: string;
   headingRef?: Ref<HTMLHeadingElement>;
+  docked?: boolean;
 }) {
   const cardRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -74,6 +76,7 @@ export function TutorialNote({
   const [offset, setOffset] = useState<CardPlacement>();
   const [scrollable, setScrollable] = useState(false);
   const [narrow, setNarrow] = useState(false);
+  const [dockHeight, setDockHeight] = useState<number>();
   const draggable = !narrow;
 
   const { dragProps, dragging, cancelDrag } = useDragGesture<{ localLeft: number; localTop: number }>({
@@ -99,18 +102,19 @@ export function TutorialNote({
   }, []);
 
   useEffect(() => {
-    if (!narrow) return;
+    if (draggable) return;
     setOffset(undefined);
     cancelDrag();
-  }, [narrow, cancelDrag]);
+  }, [draggable, cancelDrag]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const card = cardRef.current;
     const scroll = scrollRef.current;
     const copy = scroll?.firstElementChild;
     if (!card || !scroll || !(copy instanceof HTMLElement)) return;
     scroll.scrollTop = 0;
     const sync = () => {
+      if (docked) setDockHeight(card.offsetHeight);
       setScrollable(copy.offsetHeight > scroll.clientHeight);
       setOffset((previous) => {
         if (!previous) return previous;
@@ -118,6 +122,7 @@ export function TutorialNote({
         return next.x === previous.x && next.y === previous.y && next.topOffset === previous.topOffset ? previous : next;
       });
     };
+    sync();
     const resize = new ResizeObserver(sync);
     resize.observe(card);
     resize.observe(scroll);
@@ -128,7 +133,7 @@ export function TutorialNote({
       resize.disconnect();
       window.removeEventListener("resize", sync);
     };
-  }, [pageKey]);
+  }, [docked, pageKey]);
 
   function moveBy(dx: number, dy: number, localLeft: number, localTop: number) {
     const card = cardRef.current;
@@ -143,10 +148,12 @@ export function TutorialNote({
     top: offset.anchorY === "top" ? offset.topOffset + offset.y : "auto",
     bottom: offset.anchorY === "bottom" ? offset.y : "auto",
   } : undefined;
-  return (
+  return <>
+    {docked && <div className="tutorial-card-space" style={{ height: dockHeight }} aria-hidden="true" />}
     <aside
       ref={cardRef}
       className="tutorial-card"
+      data-docked={docked || undefined}
       data-dragging={dragging || undefined}
       data-settled={settled || undefined}
       style={offsetStyle}
@@ -179,5 +186,5 @@ export function TutorialNote({
       </div>
       {actions && <div className="tutorial-actions">{actions}</div>}
     </aside>
-  );
+  </>;
 }

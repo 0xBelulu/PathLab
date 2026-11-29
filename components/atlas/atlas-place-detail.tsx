@@ -48,7 +48,7 @@ export function AtlasPlaceDetail({
   renaming: boolean;
   renameBusy: boolean;
   renameReady: boolean;
-  folderContext?: { title: string; onBack: () => void };
+  folderContext?: { title: string; onBack: () => void; highlighted?: boolean };
   inlineRename?: InlineDetailRename;
   onLoad: (id: string) => Promise<ConversationPreview>;
   onOpen: (id: string) => void;
@@ -56,7 +56,7 @@ export function AtlasPlaceDetail({
   ephemeral?: boolean;
   onStartRename: () => void;
   onFinishRename: () => void;
-  onDelete: (id: string) => Promise<void>;
+  onDelete?: (id: string) => Promise<void>;
 }) {
   const { id, revision, title, updatedAt, status } = item;
   const [detail, setDetail] = useState<ConversationPreview>();
@@ -119,7 +119,7 @@ export function AtlasPlaceDetail({
 
   async function remove(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (working) return;
+    if (working || !onDelete) return;
     setWorking(true);
     setEditError("");
     try {
@@ -134,7 +134,8 @@ export function AtlasPlaceDetail({
 
   return <section id={panelId} className="atlas-place-detail" aria-labelledby={panelId + "-title"} data-canvas-ui>
     {folderContext && <div className="atlas-folder-crumb">
-      <button type="button" className="atlas-folder-back" disabled={opening || working} onClick={folderContext.onBack}>
+      <button type="button" className="atlas-folder-back" disabled={opening || working}
+        data-tutorial-highlight={folderContext.highlighted ? "target" : undefined} onClick={folderContext.onBack}>
         <Icon name="chevron" size={14} className="atlas-folder-back-icon" />
         <span>返回「{folderContext.title}」</span>
       </button>
@@ -194,10 +195,10 @@ export function AtlasPlaceDetail({
           <button type="button" className="paper-action" disabled={opening || offline || status === "running"} onClick={onStartRename}>
             <Icon name="edit" />重命名
           </button>
-          <button type="button" className="paper-action atlas-detail-delete" disabled={opening}
+          {onDelete && <button type="button" className="paper-action atlas-detail-delete" disabled={opening}
             onClick={() => { setEditError(""); setConfirmingDelete(true); }}>
             <Icon name="trash" />删除
-          </button>
+          </button>}
         </>}
       </>}
     </div>

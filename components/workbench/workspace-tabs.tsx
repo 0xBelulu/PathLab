@@ -5,7 +5,7 @@ import { Icon } from "@/components/ui/icons";
 import { useSlidingIndicator } from "@/hooks/use-sliding-indicator";
 
 export function WorkspaceTabs({
-  active, startRef, notebook, notebookRef, onNotebook, onSelect, onTutorial, highlightTutorialEntry, onManageShares, onOpenHelp,
+  active, startRef, notebook, notebookRef, onNotebook, onSelect, onTutorial, highlightTutorialEntry, highlightMap, onManageShares, onOpenHelp,
 }: {
   active?: "start" | "map";
   startRef: Ref<HTMLButtonElement>;
@@ -13,6 +13,7 @@ export function WorkspaceTabs({
   onSelect: (section: "start" | "map") => void;
   onTutorial?: () => void;
   highlightTutorialEntry?: boolean;
+  highlightMap?: boolean;
   onManageShares?: () => void;
   onOpenHelp?: () => void;
 }) {
@@ -43,6 +44,7 @@ export function WorkspaceTabs({
       </button>
       <button className="toolbar-button" type="button"
         aria-current={active === "map" ? "page" : undefined} aria-controls={active === "map" ? "exploration-atlas" : undefined}
+        data-tutorial-highlight={highlightMap ? "target" : undefined}
         onClick={() => { if (active !== "map") onSelect("map"); }}>
         <Icon name="map" />地图
       </button>

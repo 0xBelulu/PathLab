@@ -3,13 +3,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   applyAtlasChange, applyAtlasChanges, atlasFolderTitleLimit, defaultAtlasFolderTitle, fallbackUnpackPlacements,
-  resolveAtlasLayout, type AtlasChange, type AtlasFolder, type AtlasOffset, type AtlasSnapshot,
+  resolveAtlasLayout, type AtlasChange, type AtlasFolder, type AtlasMergeTarget, type AtlasOffset, type AtlasSnapshot,
 } from "@/lib/atlas";
 import { api, ApiRequestError } from "@/lib/client/client-api";
 import { changeLocalAtlasLayout, emptyAtlasLayout, type LocalAtlasLayout } from "@/lib/client/local-history";
 
 type AtlasPlaceSeed = { id: string; atlas: { slot: number } };
-type MergeTarget = { kind: "place" | "folder"; id: string };
+
+function atlasId() {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  // 普通 HTTP 页面仍可用 getRandomValues 生成符合地图接口格式的 UUID。
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
 
 function readLegacyOffsets(storageKey: string): Map<string, AtlasOffset> {
   try {
@@ -54,8 +63,8 @@ function latestTimestamp(layout: LocalAtlasLayout) {
 }
 
 export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, connected: boolean, places: readonly T[], {
-  memory, suspended,
-}: { memory?: RefObject<LocalAtlasLayout>; suspended?: RefObject<boolean> } = {}) {
+  memory, suspended, allowMemoryChange,
+}: { memory?: RefObject<LocalAtlasLayout>; suspended?: RefObject<boolean>; allowMemoryChange?: (change: AtlasChange) => boolean } = {}) {
   const legacyKey = `pathlab:atlas-positions:${accountId}`;
   const migratedKey = `pathlab:atlas-positions-migrated:${accountId}`;
   const [state, setState] = useState(() => memory?.current ?? emptyAtlasLayout);
@@ -121,7 +130,7 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
             for (const [key, offset] of legacy) {
               const conversationId = key.slice(6);
               const place = byId.get(conversationId);
-              if (place) pending.push({ id: crypto.randomUUID(), action: "movePlace", conversationId, anchorSlot: place.atlas.slot, offset, updatedAt: now });
+              if (place) pending.push({ id: atlasId(), action: "movePlace", conversationId, anchorSlot: place.atlas.slot, offset, updatedAt: now });
             }
             return pending.length ? { ...cached, pending } : cached;
           }, false);
@@ -152,7 +161,7 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
               const place = byId.get(conversationId);
               if (!place) continue;
               const migration: AtlasChange = {
-                id: crypto.randomUUID(), action: "movePlace", conversationId, anchorSlot: place.atlas.slot, offset, updatedAt: now,
+                id: atlasId(), action: "movePlace", conversationId, anchorSlot: place.atlas.slot, offset, updatedAt: now,
               };
               try {
                 await api("/api/atlas", migration, "POST", accountId);
@@ -205,12 +214,14 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
   const enqueue = useCallback((build: (snapshot: AtlasSnapshot, timestamp: number) => AtlasChange | undefined) => {
     if (memory) {
       const change = build(current.current, latestTimestamp(current.current));
-      if (!change) return;
-      const next = { ...applyAtlasChange(current.current, change), pending: [] };
+      if (!change) return false;
+      const snapshot = applyAtlasChange(current.current, change);
+      if (snapshot === current.current || allowMemoryChange?.(change) === false) return false;
+      const next = { ...snapshot, pending: [] };
       memory.current = next;
       current.current = next;
       setState(next);
-      return;
+      return true;
     }
     void persist((cached) => {
       const effective = applyAtlasChanges(cached, cached.pending);
@@ -219,45 +230,46 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
       return { ...cached, pending: compactPending(cached.pending, change) };
     });
     if (connected) void latestRefresh.current();
-  }, [connected, memory, persist]);
+    return true;
+  }, [allowMemoryChange, connected, memory, persist]);
 
   function movePlace(conversationId: string, anchorSlot: number, offset: AtlasOffset) {
     enqueue((_snapshot, updatedAt) => ({
-      id: crypto.randomUUID(), action: "movePlace", conversationId, anchorSlot, offset, updatedAt,
+      id: atlasId(), action: "movePlace", conversationId, anchorSlot, offset, updatedAt,
     }));
   }
 
   function moveFolder(folderId: string, anchorSlot: number, offset: AtlasOffset) {
     enqueue((_snapshot, updatedAt) => ({
-      id: crypto.randomUUID(), action: "moveFolder", folderId, anchorSlot, offset, updatedAt,
+      id: atlasId(), action: "moveFolder", folderId, anchorSlot, offset, updatedAt,
     }));
   }
 
   function renameFolder(folderId: string, name: string) {
     const title = name.trim().slice(0, atlasFolderTitleLimit);
-    if (!title) return;
-    enqueue((_snapshot, updatedAt) => ({
-      id: crypto.randomUUID(), action: "renameFolder", folderId, title, updatedAt,
+    if (!title) return false;
+    return enqueue((_snapshot, updatedAt) => ({
+      id: atlasId(), action: "renameFolder", folderId, title, updatedAt,
     }));
   }
 
-  function mergeIntoTarget(draggedConversationId: string, target: MergeTarget): string | undefined {
+  function mergeIntoTarget(draggedConversationId: string, target: AtlasMergeTarget): string | undefined {
     const effective = applyAtlasChanges(current.current, current.current.pending);
     if (target.kind === "folder") {
       if (target.id === effective.folders.find((f) => f.items.includes(draggedConversationId))?.id) return;
-      enqueue((_snapshot, updatedAt) => ({
-        id: crypto.randomUUID(), action: "addToFolder", folderId: target.id, conversationId: draggedConversationId, updatedAt,
+      const accepted = enqueue((_snapshot, updatedAt) => ({
+        id: atlasId(), action: "addToFolder", folderId: target.id, conversationId: draggedConversationId, updatedAt,
       }));
-      return target.id;
+      return accepted ? target.id : undefined;
     }
     if (target.id === draggedConversationId) return;
-    const folderId = crypto.randomUUID();
+    const folderId = atlasId();
     const targetStandalone = resolvedRef.current.standalone.find(({ item }) => item.id === target.id);
     const fallbackPlace = placesRef.current.find(({ id }) => id === target.id);
     const anchorSlot = targetStandalone?.anchorSlot ?? fallbackPlace?.atlas.slot ?? 0;
     const offset = targetStandalone?.offset ?? { x: 0, y: 0 };
-    enqueue((_snapshot, updatedAt) => ({
-      id: crypto.randomUUID(),
+    const accepted = enqueue((_snapshot, updatedAt) => ({
+      id: atlasId(),
       action: "createFolder",
       folder: {
         id: folderId,
@@ -268,12 +280,12 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
         updatedAt,
       },
     }));
-    return folderId;
+    return accepted ? folderId : undefined;
   }
 
   function extractToMap(folderId: string, conversationId: string, placement: { anchorSlot: number; offset: AtlasOffset }) {
-    enqueue((_snapshot, updatedAt) => ({
-      id: crypto.randomUUID(), action: "removeFromFolder", folderId, conversationId, placement, updatedAt,
+    return enqueue((_snapshot, updatedAt) => ({
+      id: atlasId(), action: "removeFromFolder", folderId, conversationId, placement, updatedAt,
     }));
   }
 
@@ -282,7 +294,7 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
       const folder = snapshot.folders.find(({ id }) => id === folderId);
       if (!folder) return;
       return {
-        id: crypto.randomUUID(),
+        id: atlasId(),
         action: "dissolveFolder",
         folderId,
         placements: fallbackUnpackPlacements(folder),

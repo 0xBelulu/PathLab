@@ -3,7 +3,9 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { playDebugProbe } from "@/lib/client/debug-probe";
 import { runFirstSendTransition } from "@/lib/client/motion";
-import { emptyTutorial, loadTutorialTrack, reduceTutorial, type TutorialTrackId, type TutorialTrackScript } from "@/lib/client/tutorial";
+import {
+  emptyTutorial, loadTutorialTrack, reduceTutorial, tutorialCompanion, tutorialSecondMessage, type TutorialTrackId, type TutorialTrackScript,
+} from "@/lib/client/tutorial";
 import { tutorialLessonTargets } from "@/lib/client/tutorial-lesson";
 import { paceTutorialFrames } from "@/lib/client/tutorial-timing";
 
@@ -15,7 +17,7 @@ export function useTutorialPlayback() {
   const [sandbox, dispatch] = useReducer(reduceTutorial, emptyTutorial);
   const [sample, setSample] = useState<Sample>();
   const [error, setError] = useState("");
-  const task = useRef<{ id: TutorialTrackId; controller: AbortController; type: "load" | "open" | "play" } | undefined>(undefined);
+  const task = useRef<{ id: TutorialTrackId; controller: AbortController; type: "load" | "open" | "play" | "atlas" } | undefined>(undefined);
   const sending = useRef(false);
 
   function cancel(id?: TutorialTrackId) {
@@ -66,6 +68,24 @@ export function useTutorialPlayback() {
     }
   }
 
+  async function prepareAtlas(id: TutorialTrackId, onReady: () => void) {
+    if (task.current) return;
+    const request = { id, controller: new AbortController(), type: "atlas" as const };
+    task.current = request;
+    setError("");
+    try {
+      const otherId = tutorialCompanion(id);
+      const companion = sandbox.explorations[otherId]?.phase === "explore" ? undefined : await loadTutorialTrack(otherId);
+      if (request.controller.signal.aborted) return;
+      dispatch({ type: "seed-atlas", companion, at: Date.now() });
+      onReady();
+    } catch {
+      if (!request.controller.signal.aborted) setError("示例地图暂时无法打开，请再试一次。");
+    } finally {
+      if (task.current === request) task.current = undefined;
+    }
+  }
+
   async function play(script: TutorialTrackScript, turn: 1 | 2, onStart: () => void, options?: { skipTransition?: boolean }) {
     if (task.current) return;
     const { id } = script;
@@ -76,9 +96,8 @@ export function useTutorialPlayback() {
     const frames = turn === 1 ? script.turn0Frames : script.turn1Frames;
     const start = () => {
       if (signal.aborted) return;
-      const firstEvent = frames[0]?.event;
       if (turn === 1) dispatch({ type: "start", script });
-      else dispatch({ type: "second", id, message: firstEvent?.type === "run.start" ? firstEvent.message ?? "画布念头" : "画布念头" });
+      else dispatch({ type: "second", id, message: tutorialSecondMessage(script) });
       onStart();
     };
     try {
@@ -97,5 +116,5 @@ export function useTutorialPlayback() {
     }
   }
 
-  return { ...sandbox, dispatch, sample, error, load, openSplit, play, cancel, sending };
+  return { ...sandbox, dispatch, sample, error, load, openSplit, prepareAtlas, play, cancel, sending };
 }

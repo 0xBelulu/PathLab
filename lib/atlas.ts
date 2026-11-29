@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 
 export type AtlasOffset = { x: number; y: number };
+export type AtlasMergeTarget = { kind: "place" | "folder"; id: string };
 
 export type AtlasFolder = {
   id: string;

@@ -2,12 +2,14 @@
 
 import type { Ref } from "react";
 import { TutorialNote } from "@/components/ui/tutorial-note";
+import type { TutorialAtlasStep } from "@/lib/client/tutorial-atlas";
 import type { TutorialCardStep, TutorialThoughtStep } from "@/lib/client/tutorial-lesson";
 
 export type TutorialCue =
   | { kind: "intro" | "tutorial-entry" | "examples" | "model" | "reasoning-trigger" | "reasoning-slider" | "loading" | "first-send" | "workspace-split" | "watch-first" | "canvas-intro" | "watch-second" |
       "collapse-sidebar" | "expand-sidebar" | "conversation" | "return" | "summary" }
   | { kind: "results-intro"; groupCount: number; itemCount: number; experimentTitle?: string }
+  | { kind: "atlas"; progress: TutorialAtlasStep; place: string; companion: string; practice: string; failed: boolean }
   | TutorialThoughtStep
   | { kind: "card"; step: TutorialCardStep };
 
@@ -194,12 +196,45 @@ function tutorialCopy(cue: TutorialCue): readonly [string, readonly string[]] {
     }
     case "summary":
       return [
-        "前两节已完成",
+        "刚才的探索已经落在地图上",
         [
-          "你已经走完了「提问 → 定方向 → 读经历」的完整闭环。接下来可以在沙盒里随意逛逛：试试划词或点「收进手记」、打开顶栏「手记」和「地图」，或在对话里点「撤回至此」重选方向。",
-          "随时点右上角「退出演示」就能清掉临时演示数据，回到你的真实账号工作台。",
+          "刚才提交的方向和找到的经历都留在这张画布上。点顶栏高亮的「地图」，看看这条探索落在了哪里。",
         ],
       ];
+    case "atlas":
+      return tutorialAtlasCopy(cue);
+  }
+}
+
+function tutorialAtlasCopy({ progress, place, companion, practice, failed }: Extract<TutorialCue, { kind: "atlas" }>): readonly [string, readonly string[]] {
+  switch (progress.kind) {
+    case "setup":
+      return failed ? ["示例地图还没准备好", ["点「重试」，继续整理探索。"]]
+        : ["正在准备示例地图", ["刚才的探索会和另外两条示例一起出现在地图上。"]];
+    case "move":
+      return ["先挪一张探索便签", [
+        "地图上的每张便签都对应一张探索画布。",
+        `拖动任意一张便签，松手后就能继续。试试高亮的「${place}」，挪一小段或把它拖到地图边缘。`,
+      ]];
+    case "group":
+      return ["把两条探索叠成文件夹", [
+        `把「${place}」拖到「${companion}」上。看到「合并为新文件夹」时松手。`,
+      ]];
+    case "rename":
+      return ["给文件夹起个名字", [
+        `点开「${progress.title}」，再点「重命名」。输入你喜欢的名字，比如「我的探索」，点「完成」保存。`,
+      ]];
+    case "add":
+      return ["再收进一条探索", [
+        `把「${practice}」拖到「${progress.title}」上。看到收纳提示时松手，文件夹里就有三条探索了。`,
+      ]];
+    case "extract":
+      return ["把一条探索拖回地图", [
+        `点开「${progress.title}」。按住「${place}」左侧的拖动柄，把它拖到地图空白处。`,
+        "文件夹里还留着两条探索。",
+      ]];
+    case "complete":
+      return ["三节教程已完成", ["点击「退出教程」，回到正式工作台的「开始」页。"]];
   }
 }
 
@@ -240,19 +275,24 @@ export function TutorialSplitPane({ zone, question }: { zone: "canvas" | "agent"
   );
 }
 
-export function TutorialInstruction({ chapter, cue, error, headingRef, onAcknowledge }: {
-  chapter: 0 | 1 | 2; cue: TutorialCue; error?: string; headingRef?: Ref<HTMLHeadingElement>; onAcknowledge: () => void;
+export function TutorialInstruction({ chapter, cue, error, headingRef, docked, onAcknowledge }: {
+  chapter: 0 | 1 | 2 | 3; cue: TutorialCue; error?: string; headingRef?: Ref<HTMLHeadingElement>; docked?: boolean; onAcknowledge: () => void;
 }) {
   const [title, paragraphs] = tutorialCopy(cue);
+  const complete = cue.kind === "atlas" && cue.progress.kind === "complete";
   const acknowledge = cue.kind === "intro" || cue.kind === "tutorial-entry" || cue.kind === "model" ||
-    cue.kind === "workspace-split" || cue.kind === "canvas-intro" || cue.kind === "results-intro" || cue.kind === "summary";
-  const chapterLabel = chapter === 0 ? "开场" : chapter === 1 ? "第一节 · 发送" : "第二节 · 探索";
+    cue.kind === "workspace-split" || cue.kind === "canvas-intro" || cue.kind === "results-intro" || complete ||
+    (cue.kind === "atlas" && cue.failed);
+  const chapterLabel = ["开场", "第一节 · 发送", "第二节 · 探索", "第三节 · 整理地图"][chapter];
   const actionLabel = cue.kind === "intro" ? "开始教程"
     : cue.kind === "workspace-split" ? "开始探索"
     : cue.kind === "results-intro" ? "继续"
+    : complete ? "退出教程"
+    : cue.kind === "atlas" && cue.failed ? "重试"
     : "我知道了";
-  return <TutorialNote title={title} chapter={chapterLabel} headingRef={headingRef}
-    pageKey={cue.kind === "branch" ? cue.branch.id : cue.kind === "card" ? cue.step.action : cue.kind}
+  return <TutorialNote title={title} chapter={chapterLabel} headingRef={headingRef} docked={docked}
+    pageKey={cue.kind === "branch" ? cue.branch.id : cue.kind === "card" ? cue.step.action
+      : cue.kind === "atlas" ? cue.failed ? "atlas-retry" : cue.progress.kind : cue.kind}
     actions={acknowledge && <button type="button" className="tutorial-action" onClick={onAcknowledge}>{actionLabel}</button>}>
     {paragraphs.map((text, index) => <p key={index}>{text}</p>)}
     {error && <p className="call-error" role="alert">{error}</p>}

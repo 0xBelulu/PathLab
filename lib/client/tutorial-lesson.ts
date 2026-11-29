@@ -1,6 +1,8 @@
 import type { CanvasAction, ThoughtBranch } from "@/lib/canvas-interactions";
 import { experiencePage, type ExperiencePage, type ExperienceView } from "@/lib/client/experience-view";
 import type { TutorialTrackId, TutorialTrackScript } from "@/lib/client/tutorial";
+import { applyTutorialAtlasChange, type TutorialAtlasStep } from "@/lib/client/tutorial-atlas";
+import type { AtlasChange } from "@/lib/atlas";
 import { experienceName } from "@/lib/experiences";
 import type { ModelOptions } from "@/lib/model-options";
 
@@ -21,7 +23,8 @@ export type TutorialLesson =
   | { step: "examples" }
   | { step: "model"; id: TutorialTrackId }
   | { step: "reasoning" | "first-send"; id: TutorialTrackId; level: string }
-  | { step: "explore"; id: TutorialTrackId; splitRead: boolean; canvasRead: boolean; choices: string[]; resultsRead: boolean; cardIndex: number; summaryRead: boolean };
+  | { step: "explore"; id: TutorialTrackId; splitRead: boolean; canvasRead: boolean; choices: string[]; resultsRead: boolean; cardIndex: number }
+  | { step: "atlas"; id: TutorialTrackId; progress: TutorialAtlasStep };
 
 export const emptyTutorialLesson: TutorialLesson = { step: "intro" };
 
@@ -31,7 +34,9 @@ type LessonAction =
   | { type: "reasoning"; level: string }
   | { type: "branch"; id: string; branches: readonly ThoughtBranch[] }
   | { type: "navigate"; from: ExperienceView; to: ExperienceView; cards: readonly TutorialCardStep[] }
-  | { type: "ack-summary"; cardCount: number };
+  | { type: "begin-atlas"; cardCount: number }
+  | { type: "atlas-ready" }
+  | { type: "atlas-change"; change: AtlasChange };
 
 export function reduceTutorialLesson(state: TutorialLesson, action: LessonAction): TutorialLesson {
   switch (action.type) {
@@ -40,7 +45,7 @@ export function reduceTutorialLesson(state: TutorialLesson, action: LessonAction
     case "ack-entry":
       return state.step === "tutorial-entry" ? { step: "examples" } : state;
     case "example":
-      if (state.step === "intro" || state.step === "tutorial-entry" || (state.step === "explore" && !state.summaryRead)) return state;
+      if (state.step === "intro" || state.step === "tutorial-entry" || state.step === "explore" || state.step === "atlas") return state;
       return { step: "model", id: action.id };
     case "ack-model":
       return state.step === "model" ? { step: "reasoning", id: state.id, level: "off" } : state;
@@ -50,9 +55,9 @@ export function reduceTutorialLesson(state: TutorialLesson, action: LessonAction
       return { ...state, step: action.level === tutorialReasoningTarget ? "first-send" : "reasoning", level: action.level };
     case "launch":
       if (state.step !== "first-send" || action.id !== state.id) return state;
-      return { step: "explore", id: action.id, splitRead: false, canvasRead: false, choices: [], resultsRead: false, cardIndex: 0, summaryRead: false };
+      return { step: "explore", id: action.id, splitRead: false, canvasRead: false, choices: [], resultsRead: false, cardIndex: 0 };
     case "revisit":
-      return { step: "explore", id: action.id, splitRead: true, canvasRead: true, choices: [], resultsRead: true, cardIndex: 0, summaryRead: false };
+      return { step: "explore", id: action.id, splitRead: true, canvasRead: true, choices: [], resultsRead: true, cardIndex: 0 };
     case "ack-split":
       return state.step === "explore" && !state.splitRead ? { ...state, splitRead: true } : state;
     case "ack-canvas":
@@ -68,8 +73,16 @@ export function reduceTutorialLesson(state: TutorialLesson, action: LessonAction
       if (!card || experiencePage(action.from) !== experiencePage(card.from) || experiencePage(action.to) !== card.to) return state;
       return { ...state, cardIndex: state.cardIndex + 1 };
     }
-    case "ack-summary":
-      return state.step === "explore" && state.cardIndex === action.cardCount ? { ...state, summaryRead: true } : state;
+    case "begin-atlas":
+      return state.step === "explore" && state.cardIndex === action.cardCount
+        ? { step: "atlas", id: state.id, progress: { kind: "setup" } } : state;
+    case "atlas-ready":
+      return state.step === "atlas" && state.progress.kind === "setup" ? { ...state, progress: { kind: "move" } } : state;
+    case "atlas-change": {
+      if (state.step !== "atlas" || state.progress.kind === "setup" || state.progress.kind === "complete") return state;
+      const progress = applyTutorialAtlasChange(state.progress, state.id, action.change);
+      return progress && progress !== state.progress ? { ...state, progress } : state;
+    }
     case "reset":
       return { step: "examples" };
   }

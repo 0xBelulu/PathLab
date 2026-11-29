@@ -14,11 +14,13 @@ import { WorkspaceTabs } from "@/components/workbench/workspace-tabs";
 import { useCanvasStaging } from "@/hooks/use-canvas-staging";
 import type { SidebarView } from "@/hooks/use-replay";
 import { useTutorialPlayback } from "@/hooks/use-tutorial-playback";
+import type { AtlasChange } from "@/lib/atlas";
 import type { CanvasAction } from "@/lib/canvas-interactions";
 import type { Chat } from "@/lib/client/chat-state";
 import { experiencePage, type ExperienceView } from "@/lib/client/experience-view";
 import { emptyAtlasLayout } from "@/lib/client/local-history";
-import type { TutorialTrackId } from "@/lib/client/tutorial";
+import { tutorialCompanion, tutorialTimeId, type TutorialExplorationId, type TutorialTrackId } from "@/lib/client/tutorial";
+import { applyTutorialAtlasChange, tutorialAtlasTargets } from "@/lib/client/tutorial-atlas";
 import {
   emptyTutorialLesson, matchesTutorialThought, reduceTutorialLesson, tutorialLessonTargets, tutorialThoughtStep,
 } from "@/lib/client/tutorial-lesson";
@@ -35,9 +37,8 @@ export function TutorialWorkbench({ accountId, onExit }: {
   const replay = useTutorialPlayback();
   const { activeId, explorations, sample } = replay;
   const [lesson, advance] = useReducer(reduceTutorialLesson, emptyTutorialLesson);
-  const [completedOnce, setCompletedOnce] = useState(false);
   const [section, setSection] = useState<"start" | "map" | "canvas">("start");
-  const [views, setViews] = useState<Partial<Record<TutorialTrackId, ExperienceView>>>({});
+  const [views, setViews] = useState<Partial<Record<TutorialExplorationId, ExperienceView>>>({});
   const [reasoningOpen, setReasoningOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarView, setSidebarView] = useState<SidebarView>("conversation");
@@ -102,20 +103,32 @@ export function TutorialWorkbench({ accountId, onExit }: {
   const atCardStep = cardStep && experiencePage(galleryView) === experiencePage(cardStep.from);
   const onHome = section === "start" && !notebook.view && !historyOpen;
   const openingLesson = lesson.step === "intro" || lesson.step === "tutorial-entry";
-  const homeSample = "id" in lesson && lesson.step !== "explore" && sample?.id === lesson.id ? sample : undefined;
+  const atlasStep = lesson.step === "atlas" ? lesson.progress : undefined;
+  const tutorialAtlasOpen = atlasOpen && Boolean(atlasStep) && !notebook.full;
+  const atlasFinished = atlasStep?.kind === "complete";
+  const atlasPreparing = atlasStep?.kind === "setup";
+  const atlasError = atlasPreparing ? replay.error : "";
+  const homeSample = "id" in lesson && lesson.step !== "explore" && lesson.step !== "atlas" && sample?.id === lesson.id ? sample : undefined;
   const canChoose = onHome && !busy && (lesson.step === "examples" || homeSample?.status === "failed");
   const canAdjust = onHome && homeSample?.status !== "failed" && (lesson.step === "reasoning" || lesson.step === "first-send");
   const nearGuide = guidedCanvas && !notebook.view && !historyOpen && (!cardStep || atCardStep);
 
   let cue: TutorialCue | undefined;
-  if (lesson.step !== "explore") {
+  if (lesson.step === "atlas") {
+    cue = atlasFinished || (atlasOpen && !notebook.view && !historyOpen) ? {
+      kind: "atlas", progress: lesson.progress, failed: Boolean(atlasError),
+      place: explorations[lesson.id]?.summary?.title ?? "",
+      companion: explorations[tutorialCompanion(lesson.id)]?.summary?.title ?? "",
+      practice: explorations[tutorialTimeId]?.summary?.title ?? "",
+    } : { kind: "return" };
+  } else if (lesson.step !== "explore") {
     if (!onHome) cue = { kind: "return" };
     else if (openingLesson) cue = { kind: lesson.step };
     else if (canChoose) cue = { kind: "examples" };
     else if (lesson.step === "model") cue = { kind: "model" };
     else if (lesson.step === "reasoning") cue = { kind: reasoningOpen ? "reasoning-slider" : "reasoning-trigger" };
     else if (lesson.step === "first-send") cue = { kind: homeSample?.status === "ready" && !busy ? "first-send" : "loading" };
-  } else if (!lesson.summaryRead) {
+  } else {
     if (!nearGuide) cue = { kind: "return" };
     else if (phase === "orient_workspace") cue = { kind: "workspace-split" };
     else if (phase === "playing_turn0") cue = { kind: "watch-first" };
@@ -135,11 +148,15 @@ export function TutorialWorkbench({ accountId, onExit }: {
     } else if (phase === "explore") cue = { kind: "summary" };
   }
 
-  const cueKey = cue?.kind === "branch" ? cue.branch.id : cue?.kind === "card" ? cue.step.action : cue?.kind;
+  const cueKey = cue?.kind === "branch" ? cue.branch.id : cue?.kind === "card" ? cue.step.action
+    : cue?.kind === "atlas" ? cue.progress.kind : cue?.kind;
   const allowedPage = nearGuide
     ? cue?.kind === "card" ? cue.step.to : cardStep || phase !== "explore" ? false : undefined
     : undefined;
-  const canRevert = phase === "explore" && !busy && (lesson.step === "examples" || (lesson.step === "explore" && lesson.summaryRead));
+  const canRevert = phase === "explore" && !busy && lesson.step === "examples";
+  const atlasGuide = lesson.step === "atlas" && !atlasFinished ? {
+    ...tutorialAtlasTargets(lesson.progress, lesson.id), allowChange: practiceAtlasChange,
+  } : undefined;
 
   useEffect(() => {
     const query = window.matchMedia("(max-width: 850px)");
@@ -162,7 +179,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
     return () => window.cancelAnimationFrame(frame);
   }, [activeId, cueKey, historyOpen, narrow]);
 
-  function setCanvasView(id: TutorialTrackId, view: ExperienceView) {
+  function setCanvasView(id: TutorialExplorationId, view: ExperienceView) {
     setViews((current) => ({ ...current, [id]: view }));
   }
 
@@ -177,8 +194,8 @@ export function TutorialWorkbench({ accountId, onExit }: {
     if (cue?.kind === "intro") advance({ type: "begin" });
     if (cue?.kind === "tutorial-entry") advance({ type: "ack-entry" });
     if (cue?.kind === "model") advance({ type: "ack-model" });
-    if (cue?.kind === "workspace-split" && exploration?.phase === "orient_workspace") {
-      void replay.play(exploration.script, 1, () => {
+    if (cue?.kind === "workspace-split" && phase === "orient_workspace" && script) {
+      void replay.play(script, 1, () => {
         advance({ type: "ack-split" });
         setSidebarView("conversation");
         setSidebarOpen(true);
@@ -187,7 +204,10 @@ export function TutorialWorkbench({ accountId, onExit }: {
     }
     if (cue?.kind === "canvas-intro") advance({ type: "ack-canvas" });
     if (cue?.kind === "results-intro") advance({ type: "ack-results" });
-    if (cue?.kind === "summary" && targets) advance({ type: "ack-summary", cardCount: targets.cards.length });
+    if (cue?.kind === "atlas" && lesson.step === "atlas") {
+      if (cue.progress.kind === "complete") exit();
+      else if (cue.failed) prepareAtlas(lesson.id);
+    }
   }
 
   function showCanvas() {
@@ -197,6 +217,10 @@ export function TutorialWorkbench({ accountId, onExit }: {
   }
 
   function resume() {
+    if (lesson.step === "atlas") {
+      selectSection("map");
+      return;
+    }
     if (!guidedId) {
       selectSection("start");
       return;
@@ -233,7 +257,6 @@ export function TutorialWorkbench({ accountId, onExit }: {
       if (allowedPage !== undefined && to !== allowedPage) return;
       if (cue?.kind === "card" && targets) {
         advance({ type: "navigate", from: galleryView, to: view, cards: targets.cards });
-        if (cue.step.action === "back-to-groups") setCompletedOnce(true);
       }
     }
     setCanvasView(activeId, view);
@@ -262,10 +285,11 @@ export function TutorialWorkbench({ accountId, onExit }: {
   }
 
   function openExploration(id: string) {
-    const target = explorations[id as TutorialTrackId];
+    const key = id as TutorialExplorationId;
+    const target = explorations[key];
     if (!target?.summary) return false;
     if (id !== activeId) {
-      replay.dispatch({ type: "open", id: target.script.id });
+      replay.dispatch({ type: "open", id: key });
       setSidebarView("conversation");
       setSidebarOpen(!narrow);
       follow.current = true;
@@ -277,19 +301,21 @@ export function TutorialWorkbench({ accountId, onExit }: {
   }
 
   async function loadPreview(id: string): Promise<ConversationPreview> {
-    const target = explorations[id as TutorialTrackId];
+    const target = explorations[id as TutorialExplorationId];
     if (!target?.summary) throw new Error("这条示例已移除。");
     const saved = target.phase === "playing_turn1" ? target.firstTurn ?? target.chat : target.chat;
     return { revision: target.summary.revision, experiences: saved.experiences, turnCount: saved.turns.length };
   }
 
   async function rename(id: string, name: string) {
-    replay.dispatch({ type: "rename", id: id as TutorialTrackId, title: name, at: Date.now() });
+    replay.dispatch({ type: "rename", id: id as TutorialExplorationId, title: name, at: Date.now() });
   }
 
   async function remove(id: string) {
-    replay.cancel(id as TutorialTrackId);
-    replay.dispatch({ type: "delete", id: id as TutorialTrackId });
+    if (atlasGuide) return;
+    const key = id as TutorialExplorationId;
+    if (key !== tutorialTimeId) replay.cancel(key);
+    replay.dispatch({ type: "delete", id: key });
     if (id === guidedId) {
       staging.clearStaging();
       advance({ type: "reset" });
@@ -313,8 +339,24 @@ export function TutorialWorkbench({ accountId, onExit }: {
     setHistoryOpen(false);
     setReasoningOpen(false);
     setSection(next);
-    if (next === "start" && lesson.step === "explore" && lesson.summaryRead) advance({ type: "reset" });
+    if (next === "map" && cue?.kind === "summary" && lesson.step === "explore" && targets) {
+      memoryLayout.current = emptyAtlasLayout;
+      advance({ type: "begin-atlas", cardCount: targets.cards.length });
+      prepareAtlas(lesson.id);
+    }
     window.requestAnimationFrame(() => (next === "map" ? atlasHeading : startNav).current?.focus({ preventScroll: true }));
+  }
+
+  function prepareAtlas(id: TutorialTrackId) {
+    void replay.prepareAtlas(id, () => advance({ type: "atlas-ready" }));
+  }
+
+  function practiceAtlasChange(change: AtlasChange) {
+    if (lesson.step !== "atlas" || atlasFinished || atlasPreparing) return false;
+    const next = applyTutorialAtlasChange(lesson.progress, lesson.id, change);
+    if (!next) return false;
+    if (next !== lesson.progress) advance({ type: "atlas-change", change });
+    return true;
   }
 
   function collapseSidebar() {
@@ -324,7 +366,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
 
   function exit() {
     replay.cancel();
-    onExit(completedOnce ? "completed" : "dismissed");
+    onExit(atlasFinished ? "completed" : "dismissed");
   }
 
   const staged = guidedCanvas ? staging.stagedItems : [];
@@ -334,6 +376,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
   return <div ref={root}
     className={inResearch ? "workbench canvas-workbench experience-workbench tutorial-workbench" : "workbench tutorial-workbench"}
     data-tutorial-card-step={cue?.kind === "card" || undefined}
+    data-tutorial-atlas={tutorialAtlasOpen || undefined}
     onKeyDown={(event) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       if (historyOpen) setHistoryClosing(true);
@@ -349,20 +392,23 @@ export function TutorialWorkbench({ accountId, onExit }: {
         <span className="header-divider" aria-hidden="true" />
         <WorkspaceTabs active={notebook.full || inResearch ? undefined : atlasOpen ? "map" : "start"} startRef={startNav}
           notebook={notebook.view} notebookRef={notebook.tabRef} onNotebook={() => notebook.toggle(inResearch)} onSelect={selectSection}
-          onTutorial={openTutorial} highlightTutorialEntry={cue?.kind === "tutorial-entry"} onOpenHelp={() => setHelpOpen(true)} />
+          onTutorial={openTutorial} highlightTutorialEntry={cue?.kind === "tutorial-entry"} highlightMap={cue?.kind === "summary"}
+          onOpenHelp={() => setHelpOpen(true)} />
       </div>
       <div className="tutorial-header-actions">
         {cue?.kind === "return" && <button type="button" className="toolbar-button" onClick={resume}
           data-tutorial-highlight="target">继续引导</button>}
-        <button type="button" className="toolbar-button" onClick={exit}>退出演示</button>
+        {!atlasFinished && <button type="button" className="toolbar-button" onClick={exit}>退出演示</button>}
       </div>
     </header>
     <div className="workbench-layout">
       {historyOpen && <button type="button" className={historyClosing ? "drawer-scrim is-closing" : "drawer-scrim"}
         tabIndex={-1} aria-label="关闭记录管理" onClick={() => setHistoryClosing(true)} />}
       {notebook.fullPanel}
-      {atlasOpen && !notebook.full && <ExplorationAtlas items={historyItems} memoryLayout={memoryLayout} accountId={accountId}
-        headingRef={atlasHeading} manageRef={historyNav} managing={historyOpen} loading={false} opening={false} error="" offline={false}
+      {atlasOpen && !notebook.full && <ExplorationAtlas items={atlasPreparing ? [] : historyItems} memoryLayout={memoryLayout} accountId={accountId}
+        headingRef={atlasHeading} manageRef={historyNav} managing={historyOpen} loading={atlasPreparing && !atlasError}
+        opening={false} error={atlasError} offline={false}
+        guide={atlasGuide}
         onManage={() => { setHistoryClosing(false); setHistoryOpen(true); }}
         onLoadDetail={loadPreview} onOpen={openExploration} onRename={rename} onDelete={remove} />}
       <main className="workbench-main" ref={workspaceMain} id="workbench-main" tabIndex={-1}
@@ -397,7 +443,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
           }}>
           <TutorialComposer inResearch={inResearch} cue={cue?.kind} canSend={cue?.kind === "first-send" || cue?.kind === "send-second"}
             onSubmit={submit} busy={busy} staged={staged} unavailableItems={staging.unavailableItems} onRemove={staging.removeStagedItem}
-            home={lesson.step === "explore" ? undefined : {
+            home={lesson.step === "explore" || lesson.step === "atlas" ? undefined : {
               id: "id" in lesson ? lesson.id : undefined,
               level: "level" in lesson ? lesson.level : "off",
               canChoose, reasoningOpen, reasoningEnabled: canAdjust,
@@ -409,8 +455,9 @@ export function TutorialWorkbench({ accountId, onExit }: {
         </ConversationWorkspace>
       </main>
       {notebook.window}
-      {!historyOpen && cue && <TutorialInstruction chapter={openingLesson ? 0 : lesson.step === "explore" ? 2 : 1} cue={cue} headingRef={guideHeading}
-        onAcknowledge={acknowledge} error={homeSample?.status === "failed" ? replay.error : undefined} />}
+      {!historyOpen && cue && <TutorialInstruction chapter={openingLesson ? 0 : lesson.step === "explore" ? 2 : lesson.step === "atlas" ? 3 : 1}
+        cue={cue} headingRef={guideHeading} docked={tutorialAtlasOpen && cue.kind === "atlas"} onAcknowledge={acknowledge}
+        error={homeSample?.status === "failed" ? replay.error : undefined} />}
       {historyOpen && <HistoryPanel items={historyItems} activeId={activeId} loading={false} error="" disabled={false} readOnly={false}
         notice="本次演示的临时探索"
         closing={historyClosing} onClose={() => setHistoryClosing(true)} onClosed={() => {

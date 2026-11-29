@@ -127,8 +127,10 @@ test("AtlasFolderDetail renders both folder child list and nested exploration de
   assert.ok(detailMarkup.includes("返回「新文件夹」"));
   assert.ok(detailMarkup.includes("要不要给普通生活找个大目标"));
   assert.ok(detailMarkup.includes("打开画布"));
+});
 
-  const atlasMarkup = renderToStaticMarkup(React.createElement(ExplorationAtlas, {
+test("the atlas keeps the topic panel visible when its actions are unavailable", () => {
+  const props = {
     items: places,
     accountId: "acct",
     headingRef: { current: null },
@@ -144,8 +146,14 @@ test("AtlasFolderDetail renders both folder child list and nested exploration de
     onShare() {},
     onRename: async () => {},
     onDelete: async () => {},
-    onTopic() {},
-  }));
-  assert.ok(atlasMarkup.includes("我的探索地图"));
-  assert.ok(atlasMarkup.includes("atlas-drag-ghost"));
+  };
+  const readOnly = renderToStaticMarkup(React.createElement(ExplorationAtlas, props));
+  const interactive = renderToStaticMarkup(React.createElement(ExplorationAtlas, { ...props, onTopic() {} }));
+  const topicPanel = (markup) => markup.match(/<section class="atlas-topics"[^>]*>.*?<\/section>/s)?.[0] ?? "";
+
+  assert.match(readOnly, /我的探索地图/);
+  assert.match(readOnly, /atlas-drag-ghost/);
+  assert.match(topicPanel(readOnly), /data-read-only="true".*下一站.*换一换/s);
+  assert.equal([...topicPanel(readOnly).matchAll(/<button[^>]*disabled=""/g)].length, 3);
+  assert.doesNotMatch(topicPanel(interactive), /data-read-only|disabled=""/);
 });

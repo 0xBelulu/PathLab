@@ -6,8 +6,10 @@ import { transpiledRequire } from "./helpers/transpile.mjs";
 
 const { require, restore } = transpiledRequire(import.meta.url);
 const tutorialModule = require("../lib/client/tutorial.ts");
-const { emptyTutorial, reduceTutorial, tutorialTracks } = tutorialModule;
+const { emptyTutorial, reduceTutorial, tutorialCompanion, tutorialTimeId, tutorialTracks } = tutorialModule;
 const { matchesTutorialThought, reduceTutorialLesson, tutorialLessonTargets, tutorialModel, tutorialThoughtStep } = require("../lib/client/tutorial-lesson.ts");
+const { applyTutorialAtlasChange } = require("../lib/client/tutorial-atlas.ts");
+const { atlasUuidPattern } = require("../lib/atlas.ts");
 const { paceTutorialFrames } = require("../lib/client/tutorial-timing.ts");
 const { previewCanvasAction } = require("../lib/client/canvas-submissions.ts");
 const { playDebugProbe } = require("../lib/client/debug-probe.ts");
@@ -105,7 +107,7 @@ test("the guided Thought rejects alternatives and requires the sample's branch o
   for (const script of Object.values(scripts)) {
     const targets = tutorialLessonTargets(script);
     const { branches, cards, thought } = targets;
-    let lesson = { step: "explore", id: script.id, splitRead: false, canvasRead: false, choices: [], resultsRead: false, cardIndex: 0, summaryRead: false };
+    let lesson = { step: "explore", id: script.id, splitRead: false, canvasRead: false, choices: [], resultsRead: false, cardIndex: 0 };
     assert.equal(reduceTutorialLesson(lesson, { type: "ack-canvas" }), lesson);
     assert.equal(reduceTutorialLesson(lesson, { type: "branch", id: branches[0].id, branches }), lesson);
     lesson = reduceTutorialLesson(lesson, { type: "ack-split" });
@@ -126,7 +128,7 @@ test("the guided Thought rejects alternatives and requires the sample's branch o
     assert.equal(unlocked.resultsRead, true);
     assert.equal(reduceTutorialLesson(unlocked, { type: "navigate", from: cards[0].from, to: cards[1].from, cards }).cardIndex, 1);
     assert.deepEqual(reduceTutorialLesson(lesson, { type: "revisit", id: script.id }), {
-      step: "explore", id: script.id, splitRead: true, canvasRead: true, choices: [], resultsRead: true, cardIndex: 0, summaryRead: false,
+      step: "explore", id: script.id, splitRead: true, canvasRead: true, choices: [], resultsRead: true, cardIndex: 0,
     });
   }
 });
@@ -382,7 +384,7 @@ test("the tutorial slider commits clicks and drags on pointerup and supports key
   harness.unmount();
 });
 
-test("entering and leaving the real workbench keeps its account data separate from the tutorial", async (t) => {
+test("either tutorial waits on its completed map until the user exits to the real workbench", async (t) => {
   const history = { version: 1, conversations: [{ id: "real", title: "已有探索", status: "ready", revision: 1, updatedAt: 1,
     atlas: { slot: 0, question: "已有问题" } }] };
   const existingNotes = { ...emptyNotebook, version: 1, entries: [{ id: "note", kind: "card", title: "已有手记", text: "原内容",
@@ -459,19 +461,26 @@ test("entering and leaving the real workbench keeps its account data separate fr
   await settle();
   let root = renderLive();
   assert.deepEqual(propsOf(root, "ExplorationAtlas").items, history.conversations);
-  const requestCount = requests.length;
-  const storageCount = storageCalls.length;
+  let requestCount = requests.length;
+  let storageCount = storageCalls.length;
   propsOf(root, "WorkspaceTabs").onTutorial();
-  const entry = renderLive();
+  let entry = renderLive();
   assert.equal(entry.type.name, "TutorialWorkbench");
   for (const [listener, name] of listeners) if (name === "focus") listener();
 
   let finishPlayback;
   let playbacks = 0;
+  let failNextLoad = false;
   const tutorial = hookHarness("../components/workbench/tutorial-workbench.tsx", {
     hooks: [...sharedHooks, "../hooks/use-tutorial-playback.ts"],
     mocks: { ...mocks,
-      "@/lib/client/tutorial": { ...tutorialModule, loadTutorialTrack: async (id) => scripts[id] },
+      "@/lib/client/tutorial": { ...tutorialModule, loadTutorialTrack: async (id) => {
+        if (failNextLoad) {
+          failNextLoad = false;
+          throw new Error("Missing offline script");
+        }
+        return scripts[id];
+      } },
       "@/lib/client/motion": { runFirstSendTransition: async (update) => update() },
       "@/lib/client/debug-probe": { playDebugProbe: (frames, signal, onEvent, options) => new Promise((resolve) => {
         assert.equal(options.keepFrameSpacing, true);
@@ -489,6 +498,7 @@ test("entering and leaving the real workbench keeps its account data separate fr
   const tabs = () => propsOf(renderTutorial(), "WorkspaceTabs");
   const guide = () => propsOf(renderTutorial(), "TutorialInstruction");
   const gallery = () => propsOf(renderTutorial(), "ExperienceGallery");
+  const atlas = () => propsOf(renderTutorial(), "ExplorationAtlas");
   const sidebar = () => propsOf(renderTutorial(), "ConversationWorkspace");
   const submit = () => composer().onSubmit({ preventDefault: quiet });
   const continueGuide = () => buttonWithText(renderTutorial(), "继续引导").onClick();
@@ -515,6 +525,16 @@ test("entering and leaving the real workbench keeps its account data separate fr
   assert.equal(tabs().highlightTutorialEntry, false);
 
   for (const script of Object.values(scripts)) {
+    if (script.id === "tutorial-passion") {
+      requestCount = requests.length;
+      storageCount = storageCalls.length;
+      propsOf(root, "WorkspaceTabs").onTutorial();
+      entry = renderLive();
+      assert.equal(entry.type.name, "TutorialWorkbench");
+      guide().onAcknowledge();
+      guide().onAcknowledge();
+    }
+    const preferenceCount = preferenceWrites.length;
     const alreadyPlayed = playbacks;
     const { thought, branches, cards } = tutorialLessonTargets(script);
     assert.equal(guide().cue.kind, "examples");
@@ -636,39 +656,127 @@ test("entering and leaving the real workbench keeps its account data separate fr
     }
     assert.equal(guide().cue.kind, "summary");
     assert.equal(renderTutorial().props["data-tutorial-card-step"], undefined);
+    assert.equal(tabs().highlightMap, true);
+    const selectedCanvas = gallery().collection;
+    failNextLoad = script.id === "tutorial-math";
+    tabs().onSelect("map");
+    assert.equal(guide().chapter, 3);
+    if (script.id === "tutorial-math") assert.equal(guide().cue.progress.kind, "setup");
+    await settle();
+    if (script.id === "tutorial-math") {
+      assert.equal(guide().cue.failed, true);
+      guide().onAcknowledge();
+      await settle();
+    }
+    assert.equal(guide().cue.progress.kind, "move");
+    assert.equal(guide().docked, true);
+
+    const companion = tutorialCompanion(script.id);
+    assert.deepEqual(atlas().items.map(({ id, atlas }) => [id, atlas.slot]).sort(), [
+      ["tutorial-math", 0], ["tutorial-passion", 1], [tutorialTimeId, 2],
+    ]);
+    assert.deepEqual((await atlas().onLoadDetail(script.id)).experiences, selectedCanvas);
+    assert.deepEqual((await atlas().onLoadDetail(companion)).experiences, scripts[companion].turn1Experiences);
+    assert.deepEqual((await atlas().onLoadDetail(tutorialTimeId)).experiences.thoughts[0].response.choices, ["practice"]);
+
+    const layout = hookHarness("../hooks/use-atlas-layout.ts");
+    const map = () => {
+      const { items, memoryLayout, guide } = atlas();
+      return layout.render(() => layout.exports.useAtlasLayout("existing", true, items, { memory: memoryLayout, allowMemoryChange: guide?.allowChange }));
+    };
+    const slotFor = (id) => atlas().items.find((item) => item.id === id).atlas.slot;
+    const companionTarget = { kind: "place", id: companion };
+    assert.equal(atlas().guide.canMerge(script.id, companionTarget), false);
+    assert.equal(map().mergeIntoTarget(script.id, companionTarget), undefined);
+    map().movePlace(companion, slotFor(companion), { x: 8, y: 48 });
+    assert.equal(guide().cue.progress.kind, "group");
+    assert.equal(atlas().guide.canMerge(script.id, companionTarget), true);
+    assert.equal(atlas().guide.canMerge(tutorialTimeId, companionTarget), false);
+    const folderId = map().mergeIntoTarget(script.id, companionTarget);
+    assert.ok(folderId);
+    const slot = slotFor(script.id);
+    assert.equal(guide().cue.progress.kind, "rename");
+    map().renameFolder(folderId, "整理示例");
+    assert.equal(guide().cue.progress.kind, "add");
+    assert.equal(map().extractToMap(folderId, script.id, { anchorSlot: slot, offset: { x: 0, y: 0 } }), false);
+    map().mergeIntoTarget(tutorialTimeId, { kind: "folder", id: folderId });
+    assert.equal(guide().cue.progress.kind, "extract");
+
+    atlas().onOpen(companion);
+    assert.deepEqual(gallery().collection, scripts[companion].turn1Experiences);
+    assert.equal(guide().cue.kind, "return");
+    const companionGallery = gallery();
+    companionGallery.notebook.onSave(`person:${companionGallery.collection.items[0].id}`);
+    await settle();
+    tabs().onNotebook();
+    assert.equal(propsOf(renderTutorial(), "NotebookWindow").entries.length, 1);
+    layout.unmount();
+    continueGuide();
+    assert.equal(guide().cue.progress.kind, "extract");
+    assert.equal((await atlas().onLoadDetail(script.id)).turnCount, 2);
+    const { memoryLayout } = atlas();
+    const finalLayout = map();
+    assert.equal(finalLayout.folders[0].folder.items.length, 3);
+    assert.equal(finalLayout.extractToMap(folderId, script.id, { anchorSlot: slot, offset: { x: 0, y: 0 } }), true);
+    assert.deepEqual(memoryLayout.current.placements.map(({ conversationId }) => conversationId), [script.id]);
+    assert.deepEqual(memoryLayout.current.folders.map(({ id, title, items }) => [id, title, items]),
+      [[folderId, "整理示例", [companion, tutorialTimeId]]]);
+    assert.deepEqual(requests.slice(requestCount), []);
+    assert.deepEqual(storageCalls.slice(storageCount), []);
+    assert.equal(guide().cue.progress.kind, "complete");
+    assert.equal(tabs().active, "map");
+    assert.equal(atlas().guide, undefined);
+    await settle();
+    assert.equal(renderLive().type.name, "TutorialWorkbench");
+    assert.deepEqual(preferenceWrites.slice(preferenceCount), []);
     guide().onAcknowledge();
-    assert.equal(findProps(renderTutorial(), (node) => node.type?.name === "TutorialInstruction"), undefined);
-    assert.equal(gallery().navigation.allowed, undefined);
-    if (script.id === "tutorial-math") propsOf(renderTutorial(), "WorkspaceTabs").onSelect("start");
+    assert.deepEqual(preferenceWrites.slice(preferenceCount), [["pathlab:tutorial:existing", "completed"]]);
+    layout.unmount();
+    tutorial.unmount();
+    root = renderLive();
+    assert.equal(propsOf(root, "WorkspaceTabs").active, "start");
+    assert.equal(propsOf(root, "ComposerPanel").draft, "");
+    assert.deepEqual(propsOf(root, "ComposerPanel").selection, { modelId: "existing-model", reasoningLevel: "low" });
+    await settle();
   }
 
-  root = renderTutorial();
-  const finalGallery = propsOf(root, "ExperienceGallery");
-  finalGallery.notebook.onSave(`person:${finalGallery.collection.items[0].id}`);
-  await settle();
-  propsOf(renderTutorial(), "WorkspaceTabs").onNotebook();
-  assert.equal(propsOf(renderTutorial(), "NotebookWindow").entries.length, 1);
-  propsOf(renderTutorial(), "WorkspaceTabs").onSelect("map");
-  const temporaryAtlas = propsOf(renderTutorial(), "ExplorationAtlas");
-  assert.deepEqual(temporaryAtlas.items.map(({ id }) => id).sort(), ["tutorial-math", "tutorial-passion"]);
-  assert.equal((await temporaryAtlas.onLoadDetail("tutorial-math")).turnCount, 2);
-  temporaryAtlas.onOpen("tutorial-math");
-  assert.equal(propsOf(renderTutorial(), "ExperienceGallery").collection.items.length, 6);
-  assert.deepEqual(requests.slice(requestCount), []);
-  assert.deepEqual(storageCalls.slice(storageCount), []);
-  assert.deepEqual(preferenceWrites, []);
-  buttonWithText(renderTutorial(), "退出演示").onClick();
-  tutorial.unmount();
-  root = renderLive();
-  assert.equal(propsOf(root, "WorkspaceTabs").active, "start");
-  assert.equal(propsOf(root, "ComposerPanel").draft, "");
-  assert.deepEqual(propsOf(root, "ComposerPanel").selection, { modelId: "existing-model", reasoningLevel: "low" });
-  assert.deepEqual(preferenceWrites, [["pathlab:tutorial:existing", "completed"]]);
-  await settle();
   propsOf(root, "WorkspaceTabs").onNotebook();
   assert.equal(propsOf(renderLive(), "NotebookPanel").entries[0].title, "已有手记");
   assert.deepEqual({ history, notebook: existingNotes }, accountBefore);
   live.unmount();
+});
+
+test("an edge-limited drag and the next folder step work without crypto.randomUUID", (t) => {
+  const cryptoProperty = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+  const randomValues = globalThis.crypto.getRandomValues.bind(globalThis.crypto);
+  Object.defineProperty(globalThis, "crypto", { value: { getRandomValues: randomValues }, configurable: true });
+  t.after(() => Object.defineProperty(globalThis, "crypto", cryptoProperty));
+
+  const harness = hookHarness("../hooks/use-atlas-layout.ts");
+  const [first, second] = tutorialTracks;
+  const places = tutorialTracks.map(({ id }, slot) => ({ id, atlas: { slot } }));
+  const memory = { current: emptyAtlasLayout };
+  const changes = [];
+  let step = { kind: "move" };
+  const atlas = () => harness.render(() => harness.exports.useAtlasLayout("existing", true, places, {
+    memory,
+    allowMemoryChange(change) {
+      const next = applyTutorialAtlasChange(step, first.id, change);
+      if (!next) return false;
+      changes.push(change);
+      step = next;
+      return true;
+    },
+  }));
+
+  atlas().movePlace(first.id, 0, { x: 0, y: 0 });
+  assert.deepEqual(step, { kind: "group" });
+  const folderId = atlas().mergeIntoTarget(first.id, { kind: "place", id: second.id });
+  assert.match(folderId, atlasUuidPattern);
+  assert.equal(step.kind, "rename");
+  assert.equal(memory.current.folders[0].id, folderId);
+  for (const { id } of changes) assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  harness.unmount();
 });
 
 test("tutorial map and notebook keep edits in memory and reopen with a clean sandbox", async (t) => {

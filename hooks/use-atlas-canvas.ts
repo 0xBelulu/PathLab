@@ -1,10 +1,9 @@
 import { useCallback, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
-import type { AtlasFolder, AtlasOffset } from "@/lib/atlas";
+import type { AtlasFolder, AtlasMergeTarget, AtlasOffset } from "@/lib/atlas";
 import { useCanvasViewport } from "@/hooks/use-canvas-viewport";
 import { canvasArrows, initialCanvasView, type CanvasPoint, type CanvasRect } from "@/lib/client/canvas-viewport";
 
 type Offset = AtlasOffset; // x 占画布宽度的百分比，y 为纸面像素。
-export type AtlasMergeTarget = { kind: "place" | "folder"; id: string };
 const origin: Offset = { x: 0, y: 0 };
 
 function writeOffset(card: HTMLElement, offset: Offset) {
@@ -28,6 +27,14 @@ function rectWithMarker(label: HTMLElement): CanvasRect {
   return { left, right, bottom, top: marker ? Math.min(top, marker.top) : top };
 }
 
+function keepDragInView(delta: CanvasPoint, scale: number, label: CanvasRect, view: CanvasRect): CanvasPoint {
+  const padding = 8;
+  const x = delta.x * scale, y = delta.y * scale;
+  const adjustX = shiftIntoView(label.left + x, label.right + x, view.left + padding, view.right - padding);
+  const adjustY = shiftIntoView(label.top + y, label.bottom + y, view.top + padding, view.bottom - padding);
+  return { x: delta.x + adjustX / scale, y: delta.y + adjustY / scale };
+}
+
 function renderedView(node: HTMLElement) {
   return {
     x: parseFloat(node.style.getPropertyValue("--canvas-x")) || 0,
@@ -49,13 +56,13 @@ function findMergeTarget(
   area: HTMLElement,
   pointer: CanvasPoint,
   cardCenter: CanvasPoint | undefined,
-  excludeCanvasIds: readonly string[],
+  excludedId: string,
+  canMerge: (target: AtlasMergeTarget) => boolean,
 ): { target: AtlasMergeTarget; node: HTMLElement } | undefined {
   let best: { target: AtlasMergeTarget; node: HTMLElement; distance: number } | undefined;
-  const excluded = new Set(excludeCanvasIds);
   for (const card of area.querySelectorAll<HTMLElement>('[data-canvas-item^="place:"], [data-canvas-item^="folder:"]')) {
     const canvasId = card.dataset.canvasItem;
-    if (!canvasId || excluded.has(canvasId) || card.hasAttribute("data-renaming")) continue;
+    if (!canvasId || canvasId === excludedId || card.hasAttribute("data-renaming")) continue;
     const label = card.querySelector<HTMLElement>(".atlas-place-label");
     if (!label) continue;
     const rect = label.getBoundingClientRect();
@@ -64,8 +71,8 @@ function findMergeTarget(
     const distance = Math.hypot(pointer.x - center.x, pointer.y - center.y);
     if (!best || distance < best.distance) {
       const kind = canvasId.startsWith("folder:") ? "folder" : "place";
-      const id = canvasId.slice(kind.length + 1);
-      best = { target: { kind, id }, node: card, distance };
+      const target = { kind, id: canvasId.slice(kind.length + 1) } as const;
+      if (canMerge(target)) best = { target, node: card, distance };
     }
   }
   return best ? { target: best.target, node: best.node } : undefined;
@@ -76,6 +83,8 @@ export function useAtlasCanvas({
   ephemeral,
   places,
   folders,
+  keepPlaceInView,
+  canMerge,
   onMovePlace,
   onMoveFolder,
   onMerge,
@@ -86,9 +95,11 @@ export function useAtlasCanvas({
   ephemeral?: boolean;
   places: Map<string, { anchorSlot: number; offset: Offset }>;
   folders: Map<string, AtlasFolder>;
+  keepPlaceInView?: boolean;
+  canMerge?: (sourceId: string, target: AtlasMergeTarget) => boolean;
   onMovePlace: (conversationId: string, anchorSlot: number, offset: Offset) => void;
   onMoveFolder: (folderId: string, anchorSlot: number, offset: Offset) => void;
-  onMerge: (draggedConversationId: string, target: AtlasMergeTarget) => void;
+  onMerge: (draggedConversationId: string, target: AtlasMergeTarget) => boolean;
   onExtractToMap: (folderId: string, conversationId: string, anchorSlot: number, offset: Offset) => void;
   onExtractToMerge: (folderId: string, conversationId: string, target: AtlasMergeTarget) => void;
 }) {
@@ -98,8 +109,8 @@ export function useAtlasCanvas({
   placesRef.current = places;
   const foldersRef = useRef(folders);
   foldersRef.current = folders;
-  const actionsRef = useRef({ onMovePlace, onMoveFolder, onMerge, onExtractToMap, onExtractToMerge });
-  actionsRef.current = { onMovePlace, onMoveFolder, onMerge, onExtractToMap, onExtractToMerge };
+  const actionsRef = useRef({ canMerge, onMovePlace, onMoveFolder, onMerge, onExtractToMap, onExtractToMerge });
+  actionsRef.current = { canMerge, onMovePlace, onMoveFolder, onMerge, onExtractToMap, onExtractToMerge };
 
   const canvas = useCanvasViewport({
     storageKey: ephemeral ? undefined : `pathlab:atlas-view:${accountId}`,
@@ -159,7 +170,8 @@ export function useAtlasCanvas({
             }
 
             const nextTarget = !insidePopover && pointInRect(lastClient, areaRect, 0)
-              ? findMergeTarget(areaNode, lastClient, lastClient, [`folder:${folderId}`])
+              ? findMergeTarget(areaNode, lastClient, lastClient, `folder:${folderId}`,
+                (target) => actionsRef.current.canMerge?.(conversationId, target) !== false)
               : undefined;
             if (nextTarget?.node !== activeTarget?.node) {
               clearHighlight();
@@ -222,6 +234,8 @@ export function useAtlasCanvas({
         : isFolder ? (folderInfo?.offset ?? origin)
           : (previewOffsets.get(id) ?? origin);
       const width = card.closest(".atlas-world")?.clientWidth ?? 1;
+      const moveBounds = isPlace && keepPlaceInView && viewport.current
+        ? { label: rectWithMarker(label), view: viewport.current.getBoundingClientRect() } : undefined;
       let next = before;
       let activeTarget: { target: AtlasMergeTarget; node: HTMLElement } | undefined;
 
@@ -236,16 +250,18 @@ export function useAtlasCanvas({
       return {
         kind: "item",
         move(delta) {
-          next = addOffset(before, delta, width);
+          const scale = canvas.camera.current.scale || 1;
+          const movement = moveBounds ? keepDragInView(delta, scale, moveBounds.label, moveBounds.view) : delta;
+          next = addOffset(before, movement, width);
           card.dataset.dragging = "";
           writeOffset(card, next);
-          if (!isPlace) return;
+          if (!isPlace || moveBounds) return;
           const areaNode = viewport.current;
           if (!areaNode) return;
-          const scale = canvas.camera.current.scale || 1;
           const pointer = { x: clientPoint.x + delta.x * scale, y: clientPoint.y + delta.y * scale };
           const draggedCenter = rectCenter(label.getBoundingClientRect());
-          const nextTarget = findMergeTarget(areaNode, pointer, draggedCenter, [id]);
+          const nextTarget = findMergeTarget(areaNode, pointer, draggedCenter, id,
+            (target) => actionsRef.current.canMerge?.(entityId, target) !== false);
           if (nextTarget?.node !== activeTarget?.node) {
             clearMergeHighlight();
             if (nextTarget) {
@@ -264,7 +280,7 @@ export function useAtlasCanvas({
             return;
           }
           if (isPlace && merged) {
-            actionsRef.current.onMerge(entityId, merged);
+            if (!actionsRef.current.onMerge(entityId, merged)) writeOffset(card, before);
             return;
           }
           if (isPlace && placeInfo) {
