@@ -140,6 +140,8 @@
 }
 
 .about-cover-card {
+  --card-tilt: -.55deg;
+  --card-drop: 0px;
   position: relative;
   margin: 0;
   padding: 13px 14px 12px;
@@ -147,7 +149,7 @@
   border-radius: 3px;
   background: linear-gradient(155deg, #fffdf8, #f7f1e3);
   box-shadow: var(--about-paper-shadow);
-  transform: rotate(-.55deg);
+  transform: translateY(var(--card-drop)) rotate(var(--card-tilt));
   transition: transform var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
 }
 .about-cover-card::after {
@@ -173,22 +175,24 @@
   clip-path: polygon(1% 4%, 97% 0, 100% 92%, 3% 98%, 0 48%);
 }
 .about-tape.is-hero {
+  --tape-tilt: -5deg;
   inset-block-start: -9px;
   inset-inline-start: 16%;
   inline-size: 72px;
   block-size: 18px;
-  transform: rotate(-5deg);
+  transform: rotate(var(--tape-tilt));
 }
 .about-tape.is-polaroid {
+  --tape-tilt: -2deg;
   inset-block-start: -7px;
   inset-inline-start: 50%;
   inline-size: 54px;
   block-size: 14px;
   translate: -50% 0;
-  transform: rotate(-2deg);
+  transform: rotate(var(--tape-tilt));
 }
 .about-polaroid:nth-child(even) .about-tape.is-polaroid {
-  transform: rotate(2.4deg);
+  --tape-tilt: 2.4deg;
 }
 
 .about-cover-masthead {
@@ -439,7 +443,11 @@
   border-radius: 2px;
   background: var(--accent);
   opacity: 0;
-  transition: opacity var(--dur-1) var(--ease-out);
+  transform: scaleY(.35);
+  transform-origin: center;
+  transition:
+    opacity var(--dur-2) var(--ease-out),
+    transform 360ms cubic-bezier(.22, .85, .36, 1);
 }
 .about-journal-tab:hover:not([aria-selected="true"]) {
   border-color: var(--line-strong);
@@ -452,7 +460,10 @@
   color: var(--ink);
   box-shadow: var(--shadow-xs);
 }
-.about-journal-tab[aria-selected="true"]::before { opacity: 1; }
+.about-journal-tab[aria-selected="true"]::before {
+  opacity: 1;
+  transform: scaleY(1);
+}
 .about-journal-tab[aria-selected="true"] .about-release-code { color: var(--accent); }
 
 .about-journal-tab-meta {
@@ -485,7 +496,7 @@
   box-shadow: var(--about-paper-shadow);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .about-release-card { animation: fade-in var(--dur-2) var(--ease-out); }
+  .about-release-card { animation: about-page-turn 380ms cubic-bezier(.2, .62, .36, 1); }
 }
 .about-release-card:focus { outline: none; }
 .about-release-card::before {
@@ -891,6 +902,199 @@
 .about-back-top { margin-inline-start: auto; }
 .about-arrow-up { transform: rotate(-90deg); }
 
+/* 入场与手记细节动效：遵循尊重动画设置与首帧后播放。 */
+
+@media (prefers-reduced-motion: no-preference) {
+  .workbench-about {
+    --about-text-ease: cubic-bezier(.2, .62, .36, 1);
+    --about-card-ease: cubic-bezier(.22, .9, .34, 1);
+  }
+  .workbench-about[data-reveal="pending"] {
+    opacity: 0;
+  }
+  .workbench-about[data-reveal="playing"] {
+    animation: fade-in 200ms ease-out;
+  }
+
+  /* 首屏开篇：容器迅速显纸，随后由缓入稳地错峰摊开（红章保持静止） */
+  .workbench-about[data-reveal="playing"] .about-eyebrow {
+    animation: fade-in 460ms var(--about-text-ease) 140ms backwards;
+  }
+  .workbench-about[data-reveal="playing"] .about-eyebrow span {
+    transform-origin: left center;
+    animation: about-rule-draw 520ms var(--ease-in-out) 120ms backwards;
+  }
+  .workbench-about[data-reveal="playing"] .about-intro h1 {
+    animation: about-rise 620ms var(--about-text-ease) 200ms backwards;
+  }
+  .workbench-about[data-reveal="playing"] .about-intro .about-opening {
+    animation: about-rise 580ms var(--about-text-ease) 320ms backwards;
+  }
+  .workbench-about[data-reveal="playing"] .about-lead {
+    animation: about-rise 580ms var(--about-text-ease) 420ms backwards;
+  }
+  .workbench-about[data-reveal="playing"] .about-jump-link {
+    animation: about-rise 520ms var(--about-text-ease) calc(520ms + var(--jump-index, 0) * 100ms) backwards;
+  }
+  .workbench-about[data-reveal="playing"] .about-jump-link:nth-child(2) { --jump-index: 1; }
+  .workbench-about[data-reveal="playing"] .about-jump-link:nth-child(3) { --jump-index: 2; }
+
+  .workbench-about[data-reveal="playing"] .about-contour-lines {
+    animation: fade-in 760ms var(--about-text-ease) 140ms backwards;
+  }
+  .workbench-about[data-reveal="playing"] .about-contour-start {
+    --dot-opacity: 1;
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: about-dot-pop 440ms var(--ease-spring) 340ms backwards;
+  }
+  .workbench-about[data-reveal="playing"] .about-contour-route {
+    animation: about-clip-sweep 1050ms var(--ease-in-out) 360ms backwards;
+  }
+  .workbench-about[data-reveal="playing"] .about-contour-end {
+    --dot-opacity: 1;
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: about-dot-pop 400ms var(--ease-spring) 1340ms backwards;
+  }
+  .workbench-about[data-reveal="playing"] .about-contour-ring {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: about-ring-settle 820ms var(--about-text-ease) 1380ms backwards;
+  }
+  .workbench-about[data-reveal="playing"] .about-cover-back.is-sage {
+    animation: about-deck-sage 860ms var(--about-card-ease) 280ms backwards;
+  }
+  .workbench-about[data-reveal="playing"] .about-cover-back.is-apricot {
+    animation: about-deck-apricot 860ms var(--about-card-ease) 380ms backwards;
+  }
+  .workbench-about[data-reveal="playing"] .about-cover-card {
+    animation: about-paper-settle 880ms var(--about-card-ease) 220ms backwards;
+  }
+  .workbench-about[data-reveal="playing"] .about-tape.is-hero {
+    animation: about-tape-stick 440ms var(--about-text-ease) 960ms backwards;
+  }
+
+  /* 滚入分段：首次进入视口前静候，入屏一次显形后定格 */
+  .about-trail[data-section-reveal="idle"] :is(.about-trail-path, .about-trail-dot) {
+    opacity: 0;
+  }
+  :is(.about-principles, .about-updates, .about-album)[data-section-reveal="idle"]
+    :is(.about-section-head, .about-principle-card, .about-journal-rail, .about-journal-detail, .about-release-blank, .about-polaroid) {
+    opacity: 0;
+  }
+
+  .workbench-about[data-reveal="playing"] .about-trail[data-section-reveal="visible"] .about-trail-dot {
+    --dot-opacity: .5;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  .workbench-about[data-reveal="playing"] .about-trail[data-section-reveal="visible"] .about-trail-dot.is-start {
+    animation: about-dot-pop 380ms var(--ease-spring) 60ms backwards;
+  }
+  .workbench-about[data-reveal="playing"] .about-trail[data-section-reveal="visible"] .about-trail-path {
+    animation: about-clip-sweep 960ms var(--ease-in-out) 140ms backwards;
+  }
+  .workbench-about[data-reveal="playing"] .about-trail[data-section-reveal="visible"] .about-trail-dot.is-mid {
+    --dot-opacity: .68;
+    animation: about-dot-pop 440ms var(--ease-spring) 560ms backwards;
+  }
+  .workbench-about[data-reveal="playing"] .about-trail[data-section-reveal="visible"] .about-trail-dot.is-end {
+    animation: about-dot-pop 380ms var(--ease-spring) 1040ms backwards;
+  }
+
+  .workbench-about[data-reveal="playing"] [data-section-reveal="visible"] .about-section-head {
+    animation: about-rise 560ms var(--about-text-ease) 90ms backwards;
+  }
+  .workbench-about[data-reveal="playing"] [data-section-reveal="visible"] .about-kicker-rule {
+    transform-origin: left center;
+    animation: about-rule-draw 480ms var(--ease-in-out) 40ms backwards;
+  }
+
+  .workbench-about[data-reveal="playing"] .about-principles[data-section-reveal="visible"] .about-principle-card {
+    animation: about-paper-settle 800ms var(--about-card-ease) calc(180ms + var(--card-index, 0) * 160ms) backwards;
+  }
+  .about-principle-card:nth-child(2) { --card-index: 1; }
+  .about-principle-card:nth-child(3) { --card-index: 2; }
+
+  .workbench-about[data-reveal="playing"] .about-updates[data-section-reveal="visible"] .about-journal-rail {
+    animation: about-rise 560ms var(--about-text-ease) 160ms backwards;
+  }
+  .workbench-about[data-reveal="playing"] .about-updates[data-section-reveal="visible"] :is(.about-journal-detail, .about-release-blank) {
+    animation: about-rise 600ms var(--about-text-ease) 280ms backwards;
+  }
+
+  .about-polaroid:nth-child(4n + 2) { --card-index: 1; }
+  .about-polaroid:nth-child(4n + 3) { --card-index: 2; }
+  .about-polaroid:nth-child(4n) { --card-index: 3; }
+
+  .workbench-about[data-reveal="playing"] .about-album[data-section-reveal="visible"] .about-polaroid {
+    animation: about-paper-settle 780ms var(--about-card-ease) calc(140ms + var(--card-index, 0) * 150ms) backwards;
+  }
+  .workbench-about[data-reveal="playing"] .about-album[data-section-reveal="visible"] .about-tape.is-polaroid {
+    animation: about-tape-stick 400ms var(--about-text-ease) calc(540ms + var(--card-index, 0) * 150ms) backwards;
+  }
+}
+
+@keyframes about-rise {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes about-rule-draw {
+  from { opacity: 0; transform: scaleX(0); }
+  to { opacity: 1; transform: scaleX(1); }
+}
+
+@keyframes about-clip-sweep {
+  from { clip-path: inset(-6px 100% -6px -6px); }
+  to { clip-path: inset(-6px -6px -6px -6px); }
+}
+
+@keyframes about-dot-pop {
+  0% { opacity: 0; transform: scale(.25); }
+  65% { opacity: var(--dot-opacity, 1); transform: scale(1.22); }
+  100% { opacity: var(--dot-opacity, 1); transform: scale(1); }
+}
+
+@keyframes about-ring-settle {
+  0% { opacity: 0; transform: scale(.3); }
+  45% { opacity: 1; transform: scale(1.42); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes about-deck-sage {
+  0% { opacity: 0; transform: rotate(0deg) translate(0, 18px) scale(.96); }
+  100% { opacity: 1; transform: rotate(-2.7deg) translate(-7px, 4px); }
+}
+
+@keyframes about-deck-apricot {
+  0% { opacity: 0; transform: rotate(0deg) translate(0, 18px) scale(.96); }
+  100% { opacity: 1; transform: rotate(2.1deg) translate(6px, 5px); }
+}
+
+@keyframes about-paper-settle {
+  0% {
+    opacity: 0;
+    transform: translateY(calc(var(--card-drop, 0px) + 22px)) scale(.97) rotate(calc(var(--card-tilt, 0deg) * -.8));
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(var(--card-drop, 0px)) scale(1) rotate(var(--card-tilt, 0deg));
+  }
+}
+
+@keyframes about-tape-stick {
+  0% { opacity: 0; transform: translateY(-10px) scale(1.07, .92) rotate(calc(var(--tape-tilt, -2deg) - 2.5deg)); }
+  65% { opacity: 1; }
+  100% { opacity: 1; transform: translateY(0) scale(1) rotate(var(--tape-tilt, -2deg)); }
+}
+
+@keyframes about-page-turn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 /* 响应式适配 */
 
 @media (max-width: 900px) {
@@ -898,7 +1102,7 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 14px;
   }
-  .about-principle-card { transform: rotate(0deg); }
+  .about-principle-card { --card-tilt: 0deg; }
   .about-photo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
@@ -923,7 +1127,10 @@
 
 @media (max-width: 460px) {
   .about-photo-grid { grid-template-columns: minmax(0, 1fr); }
-  .about-polaroid { transform: none; }
+  .about-polaroid {
+    --card-tilt: 0deg;
+    --card-drop: 0px;
+  }
   .about-lightbox-foot { padding: 10px 14px; gap: 8px; }
   .about-lightbox-note { flex-direction: column; gap: 6px; }
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Icon } from "@/components/ui/icons";
 
 export type ChangelogEntry = {
@@ -8,6 +8,17 @@ export type ChangelogEntry = {
   title: string;
   items: readonly { category: string; text: string }[];
 };
+
+type RevealSection = "trail-1" | "principles" | "trail-2" | "updates" | "trail-3" | "album";
+
+const allRevealSections: readonly RevealSection[] = [
+  "trail-1",
+  "principles",
+  "trail-2",
+  "updates",
+  "trail-3",
+  "album",
+];
 
 type AlbumPhoto = {
   code: string;
@@ -102,20 +113,32 @@ function SectionHeading({
   );
 }
 
-function TrailDivider() {
+function TrailDivider({
+  containerRef,
+  revealed,
+}: {
+  containerRef?: RefObject<HTMLDivElement | null>;
+  revealed: boolean;
+}) {
   return (
-    <div className="about-trail" aria-hidden="true">
+    <div
+      ref={containerRef}
+      className="about-trail"
+      data-section-reveal={revealed ? "visible" : "idle"}
+      aria-hidden="true"
+    >
       <svg viewBox="0 0 640 36" preserveAspectRatio="none" fill="none">
         <path
+          className="about-trail-path"
           d="M12 20C140 8 232 30 330 17S510 8 628 21"
           stroke="currentColor"
           strokeWidth="1.25"
           strokeDasharray="2 7"
           strokeLinecap="round"
         />
-        <circle cx="12" cy="20" r="2.5" fill="currentColor" opacity=".5" />
-        <circle cx="330" cy="17" r="3" fill="#b3222a" opacity=".68" />
-        <circle cx="628" cy="21" r="2.5" fill="currentColor" opacity=".5" />
+        <circle className="about-trail-dot is-start" cx="12" cy="20" r="2.5" fill="currentColor" opacity=".5" />
+        <circle className="about-trail-dot is-mid" cx="330" cy="17" r="3" fill="#b3222a" opacity=".68" />
+        <circle className="about-trail-dot is-end" cx="628" cy="21" r="2.5" fill="currentColor" opacity=".5" />
       </svg>
     </div>
   );
@@ -243,18 +266,92 @@ function AlbumLightbox({
 export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] }) {
   const containerRef = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const trail1Ref = useRef<HTMLDivElement>(null);
   const principlesRef = useRef<HTMLElement>(null);
+  const trail2Ref = useRef<HTMLDivElement>(null);
   const updatesRef = useRef<HTMLElement>(null);
+  const trail3Ref = useRef<HTMLDivElement>(null);
   const albumRef = useRef<HTMLElement>(null);
   const firstReleaseRef = useRef<HTMLElement>(null);
   const photoTriggers = useRef(new Map<number, HTMLButtonElement>());
   const logTabs = useRef(new Map<number, HTMLButtonElement>());
+  const [reveal, setReveal] = useState<"pending" | "playing">("pending");
+  const [seenSections, setSeenSections] = useState<ReadonlySet<RevealSection>>(() => new Set());
   const [selectedLog, setSelectedLog] = useState(0);
   const [lightboxIndex, setLightboxIndex] = useState<number>();
 
   useLayoutEffect(() => {
     heading.current?.focus({ preventScroll: true });
   }, []);
+
+  // 等首帧布局与绘制完成后再播放开场动效，避免挂载耗时吃掉前几帧。
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setReveal("playing");
+      return;
+    }
+    let inner = 0;
+    const outer = window.requestAnimationFrame(() => {
+      inner = window.requestAnimationFrame(() => setReveal("playing"));
+    });
+    return () => {
+      window.cancelAnimationFrame(outer);
+      window.cancelAnimationFrame(inner);
+    };
+  }, []);
+
+  // 滚动容器为 .workbench-about 本身，每个分段首次入屏时显现一次后即断开观测。
+  useEffect(() => {
+    if (reveal !== "playing") return;
+    if (
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      typeof IntersectionObserver === "undefined"
+    ) {
+      setSeenSections(new Set(allRevealSections));
+      return;
+    }
+    const targets: readonly [RevealSection, HTMLElement | null][] = [
+      ["trail-1", trail1Ref.current],
+      ["principles", principlesRef.current],
+      ["trail-2", trail2Ref.current],
+      ["updates", updatesRef.current],
+      ["trail-3", trail3Ref.current],
+      ["album", albumRef.current],
+    ];
+    const nodeToKey = new Map<Element, RevealSection>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const revealed: RevealSection[] = [];
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const key = nodeToKey.get(entry.target);
+          if (key) {
+            revealed.push(key);
+            observer.unobserve(entry.target);
+          }
+        }
+        if (revealed.length === 0) return;
+        setSeenSections((current) => {
+          const next = new Set(current);
+          let changed = false;
+          for (const key of revealed) {
+            if (!next.has(key)) {
+              next.add(key);
+              changed = true;
+            }
+          }
+          return changed ? next : current;
+        });
+      },
+      { root: containerRef.current, threshold: 0.04, rootMargin: "0px 0px -48px 0px" },
+    );
+    for (const [key, node] of targets) {
+      if (!node) continue;
+      nodeToKey.set(node, key);
+      observer.observe(node);
+    }
+    return () => observer.disconnect();
+  }, [reveal]);
 
   function jumpTo(target: RefObject<HTMLElement | null>, focusTarget?: RefObject<HTMLElement | null>) {
     target.current?.scrollIntoView({ block: "start", behavior: "smooth" });
@@ -294,6 +391,7 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
       id="workbench-about"
       ref={containerRef}
       className="workbench-about"
+      data-reveal={reveal}
       aria-labelledby="about-title"
     >
       <div className="about-sheet">
@@ -346,12 +444,14 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
               aria-hidden="true"
             >
               <path
+                className="about-contour-lines"
                 d="M16 92C112 54 186 88 278 48S428 18 524 58M6 138C104 102 192 134 286 94S438 64 532 104M18 312C118 282 198 326 296 292S436 254 522 284M34 348C136 322 206 356 304 324S444 292 528 318"
                 stroke="#6e7f67"
                 strokeOpacity=".22"
                 strokeWidth="1.05"
               />
               <path
+                className="about-contour-route"
                 d="M28 316C116 278 148 286 218 242M438 82C468 70 494 64 514 70"
                 stroke="#b3222a"
                 strokeOpacity=".48"
@@ -359,9 +459,9 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
                 strokeDasharray="2 6"
                 strokeLinecap="round"
               />
-              <circle cx="28" cy="316" r="3.5" fill="#455947" fillOpacity=".75" />
-              <circle cx="514" cy="70" r="3.5" fill="#b3222a" fillOpacity=".82" />
-              <circle cx="514" cy="70" r="8.5" stroke="#b3222a" strokeOpacity=".26" strokeWidth="1" />
+              <circle className="about-contour-start" cx="28" cy="316" r="3.5" fill="#455947" fillOpacity=".75" />
+              <circle className="about-contour-end" cx="514" cy="70" r="3.5" fill="#b3222a" fillOpacity=".82" />
+              <circle className="about-contour-ring" cx="514" cy="70" r="8.5" stroke="#b3222a" strokeOpacity=".26" strokeWidth="1" />
             </svg>
 
             <div className="about-cover-deck">
@@ -392,11 +492,12 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
           </div>
         </section>
 
-        <TrailDivider />
+        <TrailDivider containerRef={trail1Ref} revealed={seenSections.has("trail-1")} />
 
         <section
           ref={principlesRef}
           className="about-principles"
+          data-section-reveal={seenSections.has("principles") ? "visible" : "idle"}
           aria-labelledby="about-principles-title"
         >
           <SectionHeading
@@ -424,11 +525,12 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
           </ol>
         </section>
 
-        <TrailDivider />
+        <TrailDivider containerRef={trail2Ref} revealed={seenSections.has("trail-2")} />
 
         <section
           ref={updatesRef}
           className="about-updates"
+          data-section-reveal={seenSections.has("updates") ? "visible" : "idle"}
           aria-labelledby="about-updates-title"
         >
           <SectionHeading
@@ -535,11 +637,12 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
           )}
         </section>
 
-        <TrailDivider />
+        <TrailDivider containerRef={trail3Ref} revealed={seenSections.has("trail-3")} />
 
         <section
           ref={albumRef}
           className="about-album"
+          data-section-reveal={seenSections.has("album") ? "visible" : "idle"}
           aria-labelledby="about-album-title"
         >
           <SectionHeading
