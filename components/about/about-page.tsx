@@ -272,9 +272,12 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
   const updatesRef = useRef<HTMLElement>(null);
   const trail3Ref = useRef<HTMLDivElement>(null);
   const albumRef = useRef<HTMLElement>(null);
+  const logDetailRef = useRef<HTMLDivElement>(null);
   const firstReleaseRef = useRef<HTMLElement>(null);
   const photoTriggers = useRef(new Map<number, HTMLButtonElement>());
   const logTabs = useRef(new Map<number, HTMLButtonElement>());
+  const logHeightMotion = useRef<{ fromHeight: number; targetIndex: number } | undefined>(undefined);
+  const logHeightAnim = useRef<Animation | undefined>(undefined);
   const [reveal, setReveal] = useState<"pending" | "playing">("pending");
   const [seenSections, setSeenSections] = useState<ReadonlySet<RevealSection>>(() => new Set());
   const [selectedLog, setSelectedLog] = useState(0);
@@ -381,9 +384,69 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
     ? `LOG · ${String(changelog.length - activeLogIndex).padStart(2, "0")}`
     : undefined;
 
-  function selectLog(index: number) {
+  // 切换日志期次时记录当前卡片高度，在新内容排版后从旧高度平滑过渡到新高度。
+  useLayoutEffect(() => {
+    const motion = logHeightMotion.current;
+    const panel = logDetailRef.current;
+    if (!motion || motion.targetIndex !== activeLogIndex || !panel) return;
+    if (
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      typeof panel.animate !== "function"
+    ) {
+      logHeightMotion.current = undefined;
+      return;
+    }
+
+    logHeightAnim.current?.cancel();
+    const nextHeight = panel.getBoundingClientRect().height;
+    if (Math.abs(nextHeight - motion.fromHeight) < 1) {
+      logHeightMotion.current = undefined;
+      return;
+    }
+
+    panel.style.overflow = "hidden";
+    const animation = panel.animate(
+      [
+        { height: `${motion.fromHeight}px` },
+        { height: `${nextHeight}px` },
+      ],
+      {
+        duration: 440,
+        easing: "cubic-bezier(.22, .86, .34, 1)",
+      },
+    );
+    logHeightAnim.current = animation;
+    let disposed = false;
+    const finish = () => {
+      if (logHeightAnim.current === animation) {
+        logHeightAnim.current = undefined;
+        panel.style.overflow = "";
+      }
+      if (!disposed && logHeightMotion.current === motion) {
+        logHeightMotion.current = undefined;
+      }
+    };
+    void animation.finished.then(finish, finish);
+
+    return () => {
+      disposed = true;
+      if (logHeightAnim.current === animation) {
+        logHeightAnim.current = undefined;
+        animation.cancel();
+        panel.style.overflow = "";
+      }
+    };
+  }, [activeLogIndex]);
+
+  function chooseLog(index: number, focusTab = false) {
+    if (index !== activeLogIndex && logDetailRef.current) {
+      logHeightMotion.current = {
+        fromHeight: logDetailRef.current.getBoundingClientRect().height,
+        targetIndex: index,
+      };
+    }
     setSelectedLog(index);
-    logTabs.current.get(index)?.focus({ preventScroll: true });
+    if (focusTab) logTabs.current.get(index)?.focus({ preventScroll: true });
   }
 
   return (
@@ -559,7 +622,7 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
                         : event.key === "ArrowDown"
                           ? (activeLogIndex + 1) % changelog.length
                           : (activeLogIndex - 1 + changelog.length) % changelog.length;
-                    selectLog(nextIndex);
+                    chooseLog(nextIndex, true);
                   }}
                 >
                   {changelog.map((entry, index) => {
@@ -579,7 +642,7 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
                         aria-controls="about-log-panel"
                         tabIndex={selected ? 0 : -1}
                         className="about-journal-tab"
-                        onClick={() => setSelectedLog(index)}
+                        onClick={() => chooseLog(index)}
                       >
                         <span className="about-journal-tab-meta">
                           <span className="about-release-code">{logCode}</span>
@@ -595,6 +658,7 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
 
               <div
                 id="about-log-panel"
+                ref={logDetailRef}
                 role="tabpanel"
                 aria-labelledby={`about-log-tab-${activeLogIndex}`}
                 className="about-journal-detail"
