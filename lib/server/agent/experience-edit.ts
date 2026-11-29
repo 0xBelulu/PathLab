@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
-  experienceGender, experienceName, type Experience, type ExperienceBlockKind, type ExperienceBlockRef,
+  experienceGender, experienceName, isExperienceRole, oppositeExperienceRole, type Experience, type ExperienceBlockKind, type ExperienceBlockRef,
   type ExperienceChange, type ExperienceCollection, type ExperienceGroup, type ExperienceSection,
 } from "@/lib/experiences";
 import { ApiError, asRecord } from "../http";
@@ -116,8 +116,7 @@ export function editExperiences(conversation: Conversation, collection: Experien
   const savePerson = (operation: "add" | "update", raw: unknown, group?: ExperienceGroup) => {
     const value = asRecord(raw);
     const personRef = text(value?.personRef);
-    const existing = operation === "update" ? collection.items.find(({ id }) => id === text(value?.id))
-      : collection.items.find((item) => item.source.ref === text(value?.sourceRef) && (item.personRef ?? "") === personRef);
+    let existing = operation === "update" ? collection.items.find(({ id }) => id === text(value?.id)) : undefined;
     try {
       if (!value) throw new ApiError(400, "invalid_experience", "人物卡片需要是对象。");
       if (personRef.length > personRefSchema.maxLength) {
@@ -127,28 +126,54 @@ export function editExperiences(conversation: Conversation, collection: Experien
         throw new ApiError(404, "experience_missing", "找不到指定人物，请先 read_experiences。");
       }
       const groupId = group?.id ?? (value.groupId === undefined ? existing?.groupId : text(value.groupId));
-      if (!groupId || (!group && !collection.groups.some(({ id }) => id === groupId))) {
+      const target = group ?? collection.groups.find(({ id }) => id === groupId);
+      if (!target) {
         throw new ApiError(400, "experience_group_missing", "请指定一个已保存的类别。");
       }
-      if (operation === "add" && existing && existing.groupId !== groupId) {
+      const role = target.role ?? "general";
+      const opposite = oppositeExperienceRole(role);
+      const sourceRef = existing?.source.ref ?? text(value.sourceRef);
+      const identityRef = existing ? existing.personRef ?? "" : personRef;
+      const samePerson = collection.items.filter((item) => item.id !== existing?.id &&
+        item.source.ref === sourceRef && (item.personRef ?? "") === identityRef);
+      const roleOf = (item: Experience) => item.groupId === target.id ? role
+        : collection.groups.find(({ id }) => id === item.groupId)?.role ?? "general";
+      const sameRole = samePerson.find((item) => roleOf(item) === role);
+      if (operation === "add") existing = sameRole;
+      if (sameRole && (operation === "update" || sameRole.groupId !== target.id)) {
         throw new ApiError(409, "duplicate_experience",
-          `这个来源的人物标记已用于「${experienceName(existing)}」。同一人可用 update.groupId 移动；同篇里的另一位当事人请填不同的 personRef。`);
+          `这个来源的人物标记已用于同层的「${experienceName(sameRole)}」。同一人可用 update.groupId 移动；同篇里的另一位当事人请填不同的 personRef。`);
       }
-      if (existing?.groupId !== groupId && collection.items.filter((item) => item.groupId === groupId).length >= maxPeoplePerGroup) {
+      if (existing?.groupId !== target.id && collection.items.filter((item) => item.groupId === target.id).length >= maxPeoplePerGroup) {
         throw new ApiError(409, "experience_group_full", "每个类别最多保存三位当事人。");
       }
-      const parsed = parseExperience(conversation, value, groupId, operation === "update" ? existing : undefined);
+      const paired = opposite && samePerson.find((item) => roleOf(item) === opposite);
+      const editingPair = paired && operation === "update" && existing && roleOf(existing) === role;
+      const parsed = parseExperience(conversation, value, target.id, operation === "update" ? existing : undefined);
       const item = existing ? { ...parsed, id: existing.id,
         ...(value.nickname === undefined && existing.nickname && { nickname: existing.nickname }),
         ...(value.gender === undefined && existing.gender && { gender: existing.gender }),
       } : parsed;
+      if (paired && !editingPair) {
+        item.nickname = paired.nickname ?? item.nickname;
+        item.gender = paired.gender ?? item.gender;
+      }
       const position = collection.items.findIndex(({ id }) => id === item.id);
       if (position < 0) { collection.items.push(item); added.push(item.id); }
       else { collection.items[position] = item; updated.push(item.id); }
       const fields = existing ? (["groupId", "title", "nickname", "personLabel", "gender", "tags", "identity", "summary", "relevance", "sections"] as const)
-        .filter((key) => JSON.stringify(existing[key]) !== JSON.stringify(item[key])) : undefined;
+        .filter((key) => JSON.stringify(existing?.[key]) !== JSON.stringify(item[key])) : undefined;
       changes.push({ operation: existing ? "update" : "add", status: "success", id: item.id,
         label: experienceName(item), ...(fields && { fields }) });
+      if (paired) {
+        const presentation = (["nickname", "gender"] as const).filter((key) => paired[key] !== item[key]);
+        if (presentation.length) {
+          collection.items[collection.items.indexOf(paired)] = { ...paired, nickname: item.nickname, gender: item.gender };
+          updated.push(paired.id);
+          changes.push({ operation: "update", status: "success", id: paired.id,
+            label: experienceName(item), fields: presentation });
+        }
+      }
     } catch (error) {
       skip({ operation, label: text(value?.nickname) || (existing && experienceName(existing)) ||
         text(value?.personLabel) || text(value?.title) || "人物卡片", ...(existing && { id: existing.id }) }, error);
@@ -165,6 +190,13 @@ export function editExperiences(conversation: Conversation, collection: Experien
       if (!value || (value.id !== undefined && !existing)) {
         throw new ApiError(400, "experience_group_missing", "找不到指定类别，请先 read_experiences。");
       }
+      const role = value.role;
+      if (role !== undefined && !isExperienceRole(role)) {
+        throw new ApiError(400, "invalid_experience_group", "role 需要是 mirror、solution 或 general。");
+      }
+      if (existing && role !== undefined && role !== (existing.role ?? "general")) {
+        throw new ApiError(400, "invalid_experience_group", "已有类别沿用原角色。可新建类别，再用 update.groupId 移动人物。");
+      }
       const nextTitle = value.title === undefined ? existing?.title : title;
       if (!nextTitle || nextTitle.length > 40 || /[\r\n]/.test(nextTitle)) {
         throw new ApiError(400, "invalid_experience_group", "类别标题需要是一句不超过 40 字的话。");
@@ -176,7 +208,9 @@ export function editExperiences(conversation: Conversation, collection: Experien
       if (people === undefined ? !existing : !Array.isArray(people) || people.length < 1 || people.length > maxPeoplePerGroup) {
         throw new ApiError(400, "invalid_experience_group", "提交类别中的人物时，people 需要包含一至三位当事人。");
       }
-      const group = { id: existing?.id ?? randomUUID(), title: nextTitle };
+      const group: ExperienceGroup = { id: existing?.id ?? randomUUID(), title: nextTitle,
+        ...(existing?.role !== undefined ? { role: existing.role } : !existing && role !== undefined ? { role } : {}),
+      };
       const receiptPosition = changes.length;
       for (const person of people as unknown[] ?? []) savePerson("add", person, group);
       if (!existing && collection.items.some((item) => item.groupId === group.id)) {
@@ -315,7 +349,7 @@ export function editExperiences(conversation: Conversation, collection: Experien
   order = syncExperienceOrder(collection, order);
   if (input?.layout !== undefined) {
     try {
-      const placed = syncExperienceOrder(collection, placeExperienceBlocks(order, input.layout, layoutAliases, warnings));
+      const placed = syncExperienceOrder(collection, placeExperienceBlocks(order, input.layout, collection.groups, layoutAliases, warnings));
       if (placed.length !== order.length || placed.some((entry, index) => entry !== order[index])) {
         const existing = new Set(order);
         for (const entry of placed) {

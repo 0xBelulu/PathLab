@@ -107,11 +107,13 @@ Agent 第一次写画布时一并生成简短的探索标题，画布抬头、�
 
 发送后立即进入探索画布。首批卡片出现前，画布用浅色预览卡展示可能出现的内容，刘看山在进度提示旁陪伴等待。卡上的图标与文字随轻脉冲明暗变化，文案每三秒淡换一张。任务回放暂停时停止动画，开启减少动态效果时静态列出五种内容。第一张卡片出现后，横线和预览收起，刘看山移到卡片上方的状态行。本轮正常完成并留有卡片时，刘看山坐在首排卡片的右上沿。只有文字回复的对话结束后显示对话，可以直接接着聊，也能从地图或「管理记录」打开。思考详情默认收起，可在对话中展开。窄屏首次发送后先显示画布，点「探索对话」即可切换到对话。
 
-选择查找亲历时，一次模型调用可以发起多条并行搜索，每条最多取 8 条。DeepSeek 的流式调用在连续 60 秒没有模型输出时中止，思考、正文或工具参数继续到达时重新计时。主 Agent 可以持续运行到本轮结束。Agent 先阅读一批候选亲历，按用户已明确的前提筛选材料，再从贴合当前处境的经历中选出明显不同的类别；首屏与多轮维护后均以 3–5 类左右为目标，材料少时宁可少而准，并用 `remove` 与 `layout` 清理过时内容、聚焦新重心。每类有 1–3 位当事人，优先保留有补充细节或不同后续的人；每段经历只出现在一个类别。
+选择查找亲历时，一次模型调用可以发起多条并行搜索，每条最多取 8 条。DeepSeek 的流式调用在连续 60 秒没有模型输出时中止，思考、正文或工具参数继续到达时重新计时。主 Agent 可以持续运行到本轮结束。Agent 先阅读一批候选亲历，按用户已明确的前提筛选材料，再从贴合当前处境的经历中选出明显不同的类别。首屏与多轮维护后均以 3–5 类左右为目标，每类有 1–3 位当事人。材料少时宁可少而准，可用 `remove` 与 `layout` 清理过时内容、聚焦新重心。
 
-经历类别直接作为明信片排在探索画布里。每张是一句日常话、人数和本组人物的线描小头像，例如「去了外地，但每周见面」。卡片底部的入口随人数显示「Ta走过的路」或「Ta们走过的路」。鼠标悬停或键盘聚焦类别卡时，卡片轻抬、底部箭头微移，头像区原位显示最多两条人物线索；触屏按住类别卡也会先显示线索，松开后的点按进入分类页。选择类别会在工作台主区进入独立的分类页，陈列该类的人物明信片。
+困境和方法类问题优先检索两类亲历。相似处境（`mirror`）讲当事人卡在哪里、试过什么。破局走法（`solution`）讲来源确认的转折、具体做法和进展，是这类亲历结果的正面回应。Agent 筛掉纯踩坑恐吓和与用户前提冲突的套路，缺少可靠走法时补搜并如实说明仍有的缺口。两层各留有独特样本。同一人出现在两层时，两张卡的标题、摘要和正文分别聚焦各自的阶段。人生选择、利弊权衡等开放取舍使用常规路径（`general` 或省略角色）单层平排。
 
-人物卡面显示线描头像、阅读昵称、处境说明和事实标签；鼠标悬停或键盘聚焦时可读短摘要，触屏按住卡片也会先显示摘要。选择人物后阅读保存的完整经历和知乎出处。逐级返回时恢复各页的位置和焦点。阅读昵称是代称，原网名在详情页署名。头像是预先准备的虚拟线描素材，按来源和可选的性别标记匹配，未知时使用中性头像。浏览直接读取已保存的数据。
+每张经历类别卡展示一句日常话、人数和本组人物的线描小头像。相似处境用素纸虚线便签，底栏是「看看Ta经历过什么」或「看看Ta们经历过什么」。破局走法用带细内框的彩色微斜明信片，底栏是「Ta是怎么走出来的」或「Ta们是怎么走出来的」。常规类别沿用原明信片与「Ta走过的路」或「Ta们走过的路」。历史 D1 会话、分享快照和任务回放里的无角色类别都按常规路径显示，原始数据无需迁移。鼠标悬停或键盘聚焦类别卡时，头像区原位显示最多两条人物线索。触屏按住类别卡也能预览，点按进入分类页。
+
+人物卡面显示线描头像、阅读昵称、处境说明和事实标签；鼠标悬停或键盘聚焦时可读短摘要，触屏按住卡片也会先显示摘要。选择人物后阅读保存的完整经历和知乎出处。同一人凭相同的 `source.ref` 和 `personRef` 在两层自动配对，沿用同一个昵称和头像。人物详情的纸条可直接跳到另一阶段，返回按钮回到目标人物所属的类别。分享画布和任务回放里的已保存配对也可以互跳。逐级返回时恢复各页的位置和焦点。阅读昵称是代称，原网名在详情页署名。头像按来源和可选的性别标记匹配，未知时使用中性头像。浏览直接读取已保存的数据。
 
 流式写卡时，类别标题先出现在画布上，类别卡保持显示。已写出昵称并有检索来源的人物以纸片形式悬停在类别卡上方，写完整份人物草稿后从上沿滑入，留下头像。同一类别内，上一张收好后，下一张隔一小拍再浮现。类别校验并保存后即可打开，问答、实验和阅读顺序随保存结果更新。任务回放重现同样的过程。旧录制如果保留了写卡进度和完整工具参数，也能还原入袋时刻。
 
@@ -122,9 +124,10 @@ Agent 第一次写画布时一并生成简短的探索标题，画布抬头、�
 `edit_experiences` 支持一起提交多种改动。
 
 - `title` 为整条探索命名，填写一行不超过 20 字的短标题。Agent 只为未命名的探索设置标题。
-- `groups` 按类别提交人物。例如 `{"groups":[{"title":"去了外地，但每周见面","people":[人物对象]}]}`。新类别至少有一张成功写入的人物卡才会保存。对已有类别传 `id`，并按需传 `title` 改名、传 `people` 补人；同名提交复用已有类别。
+- `groups` 按类别提交人物。例如 `{"groups":[{"role":"mirror","title":"加班让见面总是改期","people":[人物对象]}]}`。新类别可用 `role:"mirror"`、`"solution"` 或 `"general"`，省略时按 `general` 处理。流式提交时把角色放在 `title` 和 `people` 前。新类别至少有一张成功写入的人物卡才会保存。对已有类别传 `id`，并按需传 `title` 改名、传 `people` 补人。同名提交复用已有类别，沿用原角色。
 - 新人物对象包含 `sourceRef`、`title`、`nickname`、`personLabel`、`tags`、`summary`、`relevance` 和非空的 `sections:[{heading,text}]`。可选字段有 `gender` 和 `identity`。标签最多三个，未知性别归一为 `unknown`。同一篇材料明确写了多位当事人时，额外的人可以用同一 `sourceRef` 和不同的 `personRef` 分别保存。`personRef` 是最多 80 字的来源内标记，同一类别重试沿用原标记（或继续省略）会保留原人物 ID。
-- `update` 按人物 `id` 局部修改。给出目标类别的 `groupId` 可以移动人物，每类最多三人。
+- 同一角色内，每个 `(sourceRef, personRef)` 只归入一个类别。相似处境和破局走法可各有一张，用相同的来源和人物标记自动配对。两边各有独立卡片 ID，沿用先写入的昵称和头像线索。
+- `update` 按人物 `id` 局部修改。给出目标类别的 `groupId` 可以移动人物，每类最多三人，并继续校验目标层的人物唯一性。修改已配对人物的昵称或性别提示时，两张卡会同步。
 - `questions` 放置问题。新建时填写 `question`，无选项默认文字题，提供 `options` 默认单选，多选填写 `type:"multiple_choice"`。选择题需有 2–6 个不同的选项。修改未答的问题时传原 `id` 和要改的字段。省略 `type` 和 `options` 会沿用原有选择题的类型和选项，改成文字题时传 `type:"text"`。
 - `thoughts` 放置观点专栏。新建时填写 `title` 和 `intro`，可选 `branches`。分支含卡内唯一的 `id` 和 `label`。`question` 和 `children` 各自可选，第三层叶子也能只写追问，例如 `{"id":"time","label":"留一点时间","question":"你愿意先从哪一天开始？"}`。每层同级分支最多三个，总共最多三层。没有子选项时可省略 `children` 或传 `[]`。分支校验提示会定位到零起算的字段路径，例如 `thoughts[0].branches[1].children[0].id`。修改未提交的 Thought 时传正式 `id` 和要改的字段，传 `branches:[]` 清空分支。新建时可用 `ref` 参与编排。
 - `experiments` 添加或修改实验。新建时省略 `id`，修改时传原 `id` 和变化的字段。传入新的 `inputs` 或 `outputs` 会替换对应列表。
@@ -162,7 +165,7 @@ Thought 用短标题点题，引子默认只用一句短话，从用户明确说
 
 省略 `layout` 时，已有卡片保持相对顺序，新卡追加在末尾。同一次调用默认依次追加类别、问题、实验和 Thought，每种内容保留请求中的顺序。需要跨类型安排先后时，用 `layout.place` 列出要放置的卡片。引用格式为 `question:<id>`、`path:<id>`、`experiment:<id>`、`thought:<id>` 和 `continuation:<id>`，同一次写入的新卡可以用其 `ref` 替代 ID。
 
-例如 `{"layout":{"after":"path:category-id","place":["question:care",{"section":"试排一周的时间"},"experiment:week"]}}` 会在该类别后放置问题和实验，并在两者之间另起一段。省略 `after` 会把所列内容放到末尾，`after:null` 插到开头。用 `{"section":""}` 可以只放分隔线。分段需要在两张卡之间，删除卡片后产生的空段会自动收起。编排会跳过不存在或重复的卡片引用，继续放置能定位的卡片；`after` 的锚点无效时，保留默认顺序和已写入的内容。旧版 `rows` 也可转换成阅读顺序，其中 `paths` 代表尚未单独列出的类别。编排回执和画布大纲里的 `order` 使用正式卡片 ID，分段则保存为 `{id,section}`。
+例如 `{"layout":{"after":"path:category-id","place":["question:care",{"section":"试排一周的时间"},"experiment:week"]}}` 会在该类别后放置问题和实验，并在两者之间另起一段。省略 `after` 会把所列内容放到末尾，`after:null` 插到开头。相似处境和破局走法的有标题 `section` 可以放在画布首张卡片前，`{"section":""}` 可以在两张卡之间只放分隔线。两层并存时，用 `layout.place` 写两段标题，先排相似处境再排破局走法，例如 `{"layout":{"after":null,"place":[{"section":"先看看和你处境相似的人"},"path:stuck",{"section":"再看看从这里走出来的人是怎么做的"},"path:steps"]}}`。删除卡片后产生的空段会自动收起。编排会跳过不存在或重复的卡片引用，继续放置能定位的卡片；`after` 的锚点无效时，保留默认顺序和已写入的内容。旧版 `rows` 也可转换成阅读顺序，其中 `paths` 代表尚未单独列出的类别。编排回执和画布大纲里的 `order` 使用正式卡片 ID，分段则保存为 `{id,section}`。
 
 ## 手记
 
@@ -309,9 +312,9 @@ DeepSeek Flash 请求在开始前遇到当前账号额度用尽或被占满时�
 
 回放接口返回 `{version:1,runs:[{runId,startedAt,turnIndex,message,frames}]}`。`startedAt` 是请求开始的 Unix 毫秒时间，`turnIndex` 是历史轮次的零基序号。每个帧的 `at` 是从该次请求开始算起的毫秒数。帧类型为 `request`（`body` 为接受的任务参数）、`event`（`event` 为发布的探查事件）或 `stop`（`runId` 为已停止的请求）。同一轮的接力片段共用 `turnIndex`，播放时跳过片间等待。录制覆盖新版接受的人物卡请求，每片最多 4 MiB。超限、写入失败或进程在写入前退出的片段会缺少录制，已保存的结果仍可从普通历史打开。
 
-`card_progress` 在类别预览变化时可带 `paths`，按工具 `index` 替换该工具的画布草稿快照。类别包含零基 `index`、可选的 `id` 与 `title`，以及 `people`。人物草稿带零基 `index` 和已写完的 `sourceRef`、`personRef`、`nickname`、`personLabel`、`gender`。`complete` 在整个人物对象闭合时变为 `true`。空数组清除草稿，省略时保留原预览。画布仅将 `experiences.update` 视为已保存的结果。
+`card_progress` 在类别预览变化时可带 `paths`，按工具 `index` 替换该工具的画布草稿快照。类别包含零基 `index`、可选的 `id`、`title` 与 `role`，以及 `people`。人物草稿带零基 `index` 和已写完的 `sourceRef`、`personRef`、`nickname`、`personLabel`、`gender`。`complete` 在整个人物对象闭合时变为 `true`。空数组清除草稿，省略时保留原预览。画布仅将 `experiences.update` 视为已保存的结果。
 
-经历模式返回 `experiences.update`，其中 `conversation` 是包含 `title` 和 `revision` 的会话摘要，`experiences` 为 `{query,revision,groups,items,questions?,experiments?,thoughts?,continuations?,order}`。`groups` 的每项为 `{id,title}`，`items` 的每项含稳定 `id`、所属 `groupId`、`title`、`nickname`、`personLabel`、`gender`、`tags`、`identity`、`summary`、`relevance`、`sections`、可选 `personRef` 和服务端绑定的 `source:{ref,title,author,url,excerpt}`。交互卡都带 `id` 与配置 `version`。提交后的问题带 `answer`，已继续的邀请带 `response`。`GET /api/conversations?id=…` 恢复同一份 `experiences`。画布更新独立保存在状态中，调用事件归档模型和工具的实际输入输出。
+经历模式返回 `experiences.update`，其中 `conversation` 是包含 `title` 和 `revision` 的会话摘要，`experiences` 为 `{query,revision,groups,items,questions?,experiments?,thoughts?,continuations?,order}`。`groups` 的每项为 `{id,title,role?}`，`items` 的每项含稳定 `id`、所属 `groupId`、`title`、`nickname`、`personLabel`、`gender`、`tags`、`identity`、`summary`、`relevance`、`sections`、可选 `personRef` 和服务端绑定的 `source:{ref,title,author,url,excerpt}`。交互卡都带 `id` 与配置 `version`。提交后的问题带 `answer`，已继续的邀请带 `response`。`GET /api/conversations?id=…` 恢复同一份 `experiences`。画布更新独立保存在状态中，调用事件归档模型和工具的实际输入输出。
 
 新轮次在处理画布提交前捕获标题、画布和原始输入。轮前快照按轮次保存在 `conversation_parts` 的 `snapshot` 段，与该轮首条归档同时写入。中途停止、出错或接力继续都使用同一份轮前快照。
 

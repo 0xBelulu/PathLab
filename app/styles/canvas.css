@@ -144,6 +144,7 @@
   /* The seat in the artwork is three quarters of the way down the image. */
   translate: 0 -75%;
 }
+.canvas-card-grid[data-seat-on-section] > .canvas-finished-kanshan { translate: 0 -100%; }
 @media (prefers-reduced-motion: no-preference) {
   .canvas-card-grid > .group-postcard { animation: canvas-group-enter .44s var(--ease-out) both; }
   .canvas-card-grid > :is(.canvas-question, .canvas-thought, .canvas-experiment) { animation: canvas-block-enter .42s var(--ease-out) both; }
@@ -153,7 +154,7 @@
   .canvas-card-grid > :nth-child(5) { animation-delay: 200ms; }
   .canvas-card-grid > .canvas-finished-kanshan { animation: fade-in .2s var(--ease-out) .2s both; }
   @keyframes canvas-group-enter {
-    from { opacity: 0; transform: translateY(10px) rotate(calc(var(--card-tilt) - .6deg)); }
+    from { opacity: 0; transform: translateY(10px) rotate(var(--card-entry-tilt, calc(var(--card-tilt) - .6deg))); }
   }
   @keyframes canvas-block-enter {
     from { opacity: 0; transform: translateY(9px); }
@@ -170,6 +171,7 @@ h2.canvas-section-break {
   font: 600 clamp(1.02rem, 2cqw, 1.3rem)/1.48 var(--font-serif-cn);
   overflow-wrap: anywhere;
 }
+h2.canvas-section-break[data-role="mirror"] { color: var(--ink-soft); font-weight: 500; }
 .canvas-board-head {
   --canvas-wait-row: 32px;
   --canvas-kanshan-size: clamp(76px, 11.43cqw, 123px);

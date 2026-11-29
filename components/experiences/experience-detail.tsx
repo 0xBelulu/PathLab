@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import type { Experience, ExperienceGroup } from "@/lib/experiences";
+import { experienceName, type Experience, type ExperienceGroup, type ExperienceRole } from "@/lib/experiences";
 import { safeLink } from "@/lib/client/safe-link";
 import { Icon } from "@/components/ui/icons";
 import { BackButton, PersonCard, Portrait, draftPersonKey, type DraftPerson } from "@/components/experiences/experience-cards";
@@ -9,9 +9,10 @@ import type { NotebookCardAttributes } from "@/lib/client/notebook-source";
 import type { NotebookTarget } from "@/lib/notebook";
 import type { ExperiencePage } from "@/lib/client/experience-view";
 
-export function GroupPage({ group, items, draftPeople, headingRef, onBack, onRead, idPrefix, notebookCard,
+export function GroupPage({ group, items, draftPeople, pairs, headingRef, onBack, onRead, idPrefix, notebookCard,
   navigationDisabled, highlighted }: {
   group: ExperienceGroup; items: Experience[]; draftPeople?: DraftPerson[]; headingRef: React.RefObject<HTMLHeadingElement | null>;
+  pairs: ReadonlyMap<string, Experience>;
   onBack: () => void; onRead: (id: string) => void; idPrefix?: string;
   notebookCard?: (target: NotebookTarget, nativeButton?: boolean) => NotebookCardAttributes | undefined;
   navigationDisabled?: (page: ExperiencePage) => boolean; highlighted?: ExperiencePage;
@@ -26,17 +27,18 @@ export function GroupPage({ group, items, draftPeople, headingRef, onBack, onRea
     </div>
     <div className="postcard-grid">
       {[
-        ...items.map((item) => <PersonCard key={item.id} item={item} idPrefix={idPrefix}
+        ...items.map((item) => <PersonCard key={item.id} item={item} role={group.role} paired={pairs.has(item.id)} idPrefix={idPrefix}
           navigationDisabled={navigationDisabled?.(`person:${item.id}`)} highlighted={highlighted === `person:${item.id}`}
           notebookCard={notebookCard?.(`person:${item.id}`, true)} onOpen={() => onRead(item.id)} />),
-        ...(draftPeople ?? []).map((item) => <PersonCard key={draftPersonKey(item)} item={item} />),
+        ...(draftPeople ?? []).map((item) => <PersonCard key={draftPersonKey(item)} item={item} role={group.role} />),
       ]}
     </div>
   </div>;
 }
 
-export function ExperienceDetail({ item, onBack, headingRef, notebookCard, saveAction, backDisabled, highlightBack }: {
+export function ExperienceDetail({ item, role, pairedPerson, onReadPair, onBack, headingRef, notebookCard, saveAction, backDisabled, highlightBack }: {
   item: Experience; onBack: () => void; headingRef: React.RefObject<HTMLHeadingElement | null>;
+  role?: ExperienceRole; pairedPerson?: Experience; onReadPair?: () => void;
   notebookCard?: NotebookCardAttributes;
   saveAction?: ReactNode; backDisabled?: boolean; highlightBack?: boolean;
 }) {
@@ -56,6 +58,13 @@ export function ExperienceDetail({ item, onBack, headingRef, notebookCard, saveA
       <h1 tabIndex={-1} ref={headingRef}>{item.title}</h1>
       <p className="letter-intro">{item.summary}</p>
     </header>
+    {pairedPerson && onReadPair && <aside className="letter-relevance letter-pair" data-role={role}>
+      <button type="button" onClick={onReadPair}>
+        <span>{role === "mirror" ? `看看 ${experienceName(pairedPerson)} 是怎么走出来的`
+          : `回看 ${experienceName(pairedPerson)} 当时的处境`}</span>
+        <Icon name="arrow" size={16} />
+      </button>
+    </aside>}
     <aside className="letter-relevance"><span>为什么找到这段经历</span><p>{item.relevance}</p></aside>
     <div className="letter-body">{item.sections.map((section, index) => <section key={index}>
       <span className="letter-section-number" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>

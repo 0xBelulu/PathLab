@@ -2,6 +2,16 @@ import type { CanvasContinuation, CanvasExperiment, CanvasQuestion, CanvasThough
 
 export type ExperienceSection = { heading: string; text: string };
 export type ExperienceGender = "male" | "female" | "unknown";
+export const experienceRoles = ["mirror", "solution", "general"] as const;
+export type ExperienceRole = typeof experienceRoles[number];
+
+export function isExperienceRole(value: unknown): value is ExperienceRole {
+  return experienceRoles.some((role) => role === value);
+}
+
+export function oppositeExperienceRole(role?: ExperienceRole) {
+  return role === "mirror" ? "solution" : role === "solution" ? "mirror" : undefined;
+}
 
 export function experienceAvatar(sourceRef: string, gender?: ExperienceGender) {
   if (gender === "female") return "/avatars/line-bob.png";
@@ -35,7 +45,7 @@ export type Experience = {
   source: ExperienceSource;
 };
 
-export type ExperienceGroup = { id: string; title: string };
+export type ExperienceGroup = { id: string; title: string; role?: ExperienceRole };
 export type ExperienceDraftPerson = {
   index: number;
   sourceRef?: string;
@@ -49,6 +59,7 @@ export type ExperienceDraftPath = {
   index: number;
   id?: string;
   title?: string;
+  role?: ExperienceRole;
   people: ExperienceDraftPerson[];
 };
 

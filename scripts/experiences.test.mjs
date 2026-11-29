@@ -284,6 +284,96 @@ test("category cards include title, count, portraits and at most two person clue
   assert.ok(mixed.indexOf('id="category-group"') < mixed.indexOf('id="canvas-question-care"'));
 });
 
+test("role sections pair only the same source person and retain stage-specific details", () => {
+  const conversation = createConversation("owner", crypto.randomUUID(), "学高数时卡住");
+  const { items: [{ ref: sourceRef }] } = registerSources(conversation.sources, { scope: "zhihu", hasMore: false, items: [{
+    id: "calculus", title: "高数补课的经过", summary: "阿禾起初照抄例题，后来把错题按卡点归类。材料也记了同学的情况。",
+    url: "https://example.com/calculus",
+  }] });
+  const mirror = { sourceRef, nickname: "阿禾", title: "只会照抄例题", gender: "female", personLabel: "换题就卡住",
+    summary: "直到题目换一种问法，才发现自己只记住了步骤。", relevance: "同样卡在变式。",
+    sections: [{ heading: "当时", text: "试过多抄几遍例题。" }] };
+  const solution = { ...mirror, nickname: "另一昵称", gender: "male", title: "把错题按卡点归类",
+    summary: "每次把卡住的一步写在题目旁。", sections: [{ heading: "转折", text: "按卡点整理错题。" }] };
+  const other = { ...mirror, personRef: "同学", nickname: "小松", title: "从作业找练习", gender: "unknown" };
+  const groups = [
+    { role: "mirror", title: "做变式时卡住", ref: "early", people: [mirror] },
+    { role: "solution", title: "从卡点找做法", ref: "later", people: [solution, other] },
+    { title: "常规路径", people: [mirror] },
+  ];
+  const args = { groups, layout: { after: null, place: [
+    { section: "先看看和你处境相似的人" }, "path:early",
+    { section: "再看看从这里走出来的人是怎么做的" }, "path:later",
+  ] } };
+  const saved = callExperienceTool("edit_experiences", conversation, args);
+  assert.equal(saved.warnings, undefined);
+  const collection = conversation.experiences;
+  const [early, later, general] = collection.groups;
+  const [before, after, unpaired, common] = collection.items;
+  assert.deepEqual(collection.groups.map(({ role }) => role), ["mirror", "solution", undefined]);
+  assert.equal(after.nickname, before.nickname);
+  assert.equal(after.gender, before.gender);
+  assert.notEqual(after.id, before.id);
+  assert.deepEqual(after.sections, solution.sections);
+  assert.deepEqual(callExperienceTool("read_experiences", conversation).groups, [early, later, general]);
+  assert.deepEqual(collection.order.map((entry) => entry.section ?? entry), [
+    "先看看和你处境相似的人", `path:${early.id}`, "再看看从这里走出来的人是怎么做的", `path:${later.id}`, `path:${general.id}`,
+  ]);
+
+  const render = (view = {}, content = collection, draftPaths) => renderToStaticMarkup(React.createElement(ExperienceGallery, {
+    title: "关于高数", collection: content, snapshot: true, draftPaths, shared: true,
+    navigation: { view, onChange() {} },
+  }));
+  const overview = render();
+  assert.match(overview, /class="canvas-section-break" data-role="mirror">先看看和你处境相似的人/);
+  assert.match(overview, /class="group-card-link">看看Ta经历过什么/);
+  assert.match(overview, /class="group-card-link">Ta们是怎么走出来的/);
+  assert.match(overview, /class="group-card-link">Ta走过的路/);
+  assert.match(render({ groupId: early.id }), /class="person-cross-note">后来走出来了/);
+  assert.match(render({ groupId: later.id }), /class="person-cross-note">有早期处境/);
+  assert.match(render({ groupId: early.id, personId: before.id }), /class="letter-relevance letter-pair" data-role="mirror">.*看看 阿禾 是怎么走出来的/);
+  assert.match(render({ groupId: later.id, personId: after.id }), /class="letter-relevance letter-pair" data-role="solution">.*回看 阿禾 当时的处境/);
+  assert.doesNotMatch(render({ groupId: later.id, personId: unpaired.id }), /letter-pair/);
+  assert.doesNotMatch(render({ groupId: general.id, personId: common.id }), /letter-pair/);
+  const singleSolution = { ...collection, items: collection.items.filter(({ id }) => id !== unpaired.id) };
+  assert.match(render({}, singleSolution), /class="group-card-link">Ta是怎么走出来的/);
+  const multipleMirrors = { ...collection, items: [...collection.items, { ...unpaired, id: "other-mirror", groupId: early.id }] };
+  assert.match(render({}, multipleMirrors), /class="group-card-link">看看Ta们经历过什么/);
+
+  const tracker = new CardDraftTracker();
+  tracker.append(JSON.stringify(args));
+  assert.deepEqual(tracker.preview.map(({ role }) => role), ["mirror", "solution", undefined]);
+  const empty = { ...collection, groups: [], items: [], order: [] };
+  const draft = render({}, empty, tracker.preview);
+  assert.match(draft, /data-role="mirror"[^>]*data-draft-entry="true"/);
+  assert.match(draft, /data-role="solution"[^>]*data-draft-entry="true"/);
+  assert.equal(draft.match(/class="group-card-portrait"/g).length, 4);
+  assert.equal(draft.match(/class="group-card-portrait" src="\/avatars\/line-bob\.png"/g).length, 3);
+  const earlySaved = { ...empty, groups: [early], items: [before], order: [`path:${early.id}`] };
+  assert.equal(render({}, earlySaved, tracker.preview).match(/class="group-card-portrait"/g).length, 4);
+
+  const rejected = callExperienceTool("edit_experiences", conversation, {
+    groups: [
+      { role: "mirror", title: "重复处境", people: [mirror] },
+      { role: "general", title: "重复常规路径", people: [mirror] },
+      { role: "invalid", title: "无效角色", people: [mirror] },
+    ],
+    update: [{ id: after.id, groupId: early.id }],
+  });
+  assert.equal(rejected.added.length, 0);
+  assert.equal(rejected.warnings.length, 4);
+  assert.deepEqual(conversation.experiences.items, [before, after, unpaired, common]);
+  const updated = callExperienceTool("edit_experiences", conversation, { update: [{ id: after.id, nickname: "小禾", gender: "unknown" }] });
+  assert.deepEqual(updated.changes.map(({ id, fields }) => [id, fields]), [
+    [after.id, ["nickname", "gender"]], [before.id, ["nickname", "gender"]],
+  ]);
+  const retried = callExperienceTool("edit_experiences", conversation, { groups: [{ id: later.id, people: [solution] }] });
+  assert.equal(retried.changes[0].id, after.id);
+  assert.equal(conversation.experiences.items.find(({ id }) => id === after.id).nickname, "小禾");
+  callExperienceTool("edit_experiences", conversation, { remove: [early.id] });
+  assert.equal(conversation.experiences.order[0].section, "再看看从这里走出来的人是怎么做的");
+  assert.doesNotMatch(render({ groupId: later.id, personId: after.id }), /letter-pair/);
+});
 
 test("a drafting person hovers until the whole object closes and seeking shows the settled avatar", () => {
   const collection = { query: "问题", revision: 0, groups: [], items: [], order: [] };

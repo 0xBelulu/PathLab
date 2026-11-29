@@ -3,7 +3,8 @@
 import type { NotebookCardAttributes } from "@/lib/client/notebook-source";
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { experienceAvatar, experienceName, experiencePersonKey, type Experience, type ExperienceDraftPerson, type ExperienceGender, type ExperienceGroup } from "@/lib/experiences";
+import { experienceAvatar, experienceName, experiencePersonKey, type Experience, type ExperienceDraftPerson,
+  type ExperienceGender, type ExperienceGroup, type ExperienceRole } from "@/lib/experiences";
 import { Icon } from "@/components/ui/icons";
 
 export function Portrait({ item, className }: { item: Experience; className: string }) {
@@ -95,6 +96,9 @@ export function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot,
     portraitCounts.current = { saved: savedPortraits.length, draft: draftPortraits.length };
   }, [savedPortraits.length, draftPortraits.length]);
   const drafting = !onOpen || draftPeople.length > 0 || papers.length > 0;
+  const pronoun = items.length === 1 ? "Ta" : "Ta们";
+  const entryLabel = group.role === "mirror" ? `看看${pronoun}经历过什么`
+    : group.role === "solution" ? `${pronoun}是怎么走出来的` : `${pronoun}走过的路`;
   const phrases = group.title.split(/(?<=[，；。！？])(?=[^，；。！？])/u);
   const previews = items.slice(0, 2).map(({ id, nickname, personLabel, tags, title, summary }) => ({
     id, nickname,
@@ -102,7 +106,7 @@ export function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot,
       .find((text) => text && text !== group.title && text !== nickname) ?? title,
   }));
   return <button className="postcard group-postcard" type="button" id={idPrefix + "category-" + group.id} {...notebookCard}
-    data-paper={position % 3} data-tilt={position % 4 === 3 ? "left" : undefined}
+    data-role={group.role} data-paper={position % 3} data-tilt={position % 4 === 3 ? "left" : undefined}
     data-drawing={drafting || undefined} data-draft-entry={!onOpen || undefined} disabled={!onOpen || navigationDisabled}
     data-tutorial-highlight={highlighted ? "target" : undefined}
     aria-label={onOpen ? group.title + "，" + items.length + " 位" : group.title + "，草稿"}
@@ -145,23 +149,26 @@ export function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot,
     </span>
     <span className="postcard-footer">
       <span className="group-card-count" key={portraitCount} data-bump={savedArrived + draftArrived > 0 ? "" : undefined}>{portraitCount} 位</span>
-      {onOpen && <span className="group-card-link">{items.length === 1 ? "Ta走过的路" : "Ta们走过的路"} <Icon name="arrow" size={17} /></span>}
+      {onOpen && <span className="group-card-link">{entryLabel} <Icon name="arrow" size={17} /></span>}
     </span>
   </button>;
 }
 
-export function PersonCard({ item, onOpen, idPrefix = "", notebookCard, navigationDisabled, highlighted }: {
+export function PersonCard({ item, role, paired, onOpen, idPrefix = "", notebookCard, navigationDisabled, highlighted }: {
   item: Experience | DraftPerson; onOpen?: () => void; idPrefix?: string;
+  role?: ExperienceRole; paired?: boolean;
   notebookCard?: NotebookCardAttributes;
   navigationDisabled?: boolean; highlighted?: boolean;
 }) {
   const saved = "source" in item ? item : undefined;
   const name = saved ? experienceName(saved) : item.nickname;
   const sourceRef = "source" in item ? item.source.ref : item.sourceRef;
+  const pairNote = paired ? (role === "mirror" ? "后来走出来了" : "有早期处境") : "";
   return <button className="postcard person-postcard" type="button" id={saved ? idPrefix + "person-" + saved.id : undefined} {...notebookCard}
-    data-drawing={!saved || undefined} data-draft-entry={!saved || undefined} disabled={!saved || navigationDisabled}
+    data-role={role} data-drawing={!saved || undefined} data-draft-entry={!saved || undefined} disabled={!saved || navigationDisabled}
     data-tutorial-highlight={highlighted ? "target" : undefined}
-    aria-label={(saved ? "阅读" + name + "的经历" : name + "，草稿") + (item.personLabel ? "，" + item.personLabel : "")} onClick={onOpen}>
+    aria-label={(saved ? "阅读" + name + "的经历" : name + "，草稿") +
+      (item.personLabel ? "，" + item.personLabel : "") + (pairNote ? "，" + pairNote : "")} onClick={onOpen}>
     <span className="person-postcard-content">
       <span className="person-postcard-front">
         <PortraitImage sourceRef={sourceRef} gender={item.gender} className="person-postcard-avatar" />
@@ -177,7 +184,10 @@ export function PersonCard({ item, onOpen, idPrefix = "", notebookCard, navigati
         <span className="person-postcard-summary" data-notebook-quote={notebookCard?.["data-notebook-card"]}>{saved.summary}</span>
       </span>}
     </span>
-    <span className="postcard-footer">{saved ? <>读这段经历 <Icon name="arrow" size={17} /></> : "草稿"}</span>
+    <span className="postcard-footer">{pairNote ? <>
+      <span className="person-cross-note">{pairNote}</span>
+      <span className="person-card-link">读这段经历 <Icon name="arrow" size={17} /></span>
+    </> : saved ? <>读这段经历 <Icon name="arrow" size={17} /></> : "草稿"}</span>
   </button>;
 }
 

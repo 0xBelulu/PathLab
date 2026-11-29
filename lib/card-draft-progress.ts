@@ -1,4 +1,4 @@
-import { experienceGender, type ExperienceDraftPath } from "./experiences";
+import { experienceGender, isExperienceRole, type ExperienceDraftPath } from "./experiences";
 import type { CardDraftField, CardDraftProgress } from "./probe-events";
 
 type Path = (string | number)[];
@@ -37,7 +37,7 @@ function isScalarStart(code: number) {
 
 function isPreviewField([operation, index, field, person, personField, ...rest]: Path) {
   if (operation !== "groups" || typeof index !== "number" || index >= 12) return false;
-  if (person === undefined) return field === "id" || field === "title";
+  if (person === undefined) return field === "id" || field === "title" || field === "role";
   return !rest.length && field === "people" && typeof person === "number" && person < 3
     && (personField === "sourceRef" || personField === "personRef" || personField === "nickname" ||
       personField === "personLabel" || personField === "gender");
@@ -221,7 +221,10 @@ export class CardDraftTracker {
     const path = previous ?? { index, people: [] };
     let next: ExperienceDraftPath;
     if (field === "id" || field === "title") next = { ...path, [field]: text };
-    else {
+    else if (field === "role") {
+      if (!isExperienceRole(value)) return;
+      next = { ...path, role: value };
+    } else {
       const personIndex = person as number;
       const existing = path.people.find((entry) => entry.index === personIndex);
       const item = { complete: false, ...existing, index: personIndex,

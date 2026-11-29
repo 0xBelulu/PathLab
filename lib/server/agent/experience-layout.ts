@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ExperienceBlockRef, ExperienceCanvasEntry, ExperienceCollection } from "@/lib/experiences";
+import type { ExperienceBlockRef, ExperienceCanvasEntry, ExperienceCollection, ExperienceGroup } from "@/lib/experiences";
 import { ApiError, asRecord } from "../http";
 
 const blockIdPattern = "[a-zA-Z0-9_-]{1,80}";
@@ -22,7 +22,7 @@ export const experienceLayoutSchema = {
         description: "用 question:<id>、path:<id>、experiment:<id>、thought:<id> 或 continuation:<id> 引用卡片。id 可以是本次写入的 ref。" },
       { type: "object", required: ["section"], additionalProperties: false, properties: {
         section: { type: "string", maxLength: maxSectionTitleLength,
-          description: "在两张卡之间另起一段。留空字符串只留分隔；有必要时写短标题。" },
+          description: "为后续卡片另起一段。相似处境和破局走法并存时先排处境段，再排走法段；两类的有标题分段也可放在画布开头。留空字符串只在两张卡之间画分隔。" },
       } },
     ] } },
     after: { anyOf: [{ type: "string", pattern: blockRefPattern }, { type: "null" }],
@@ -38,16 +38,22 @@ export function validLayoutRef(value: unknown): value is string {
   return typeof value === "string" && blockId.test(value);
 }
 
+function startsRoleSection(groups: ExperienceGroup[], entry: ExperienceCanvasEntry | undefined) {
+  return typeof entry === "string" && groups.some(({ id, role }) =>
+    (role === "mirror" || role === "solution") && entry === `path:${id}`);
+}
+
 // Once a section loses all of its cards, keep the heading of the next nonempty section.
-function pruneEmptySections(entries: ExperienceCanvasEntry[]) {
+function pruneEmptySections(entries: ExperienceCanvasEntry[], groups: ExperienceGroup[]) {
   const order: ExperienceCanvasEntry[] = [];
   for (const entry of entries) {
     if (typeof entry !== "string") {
-      if (!order.length) continue;
-      if (typeof order.at(-1) !== "string") order.pop();
+      if (typeof order.at(-1) === "object") order.pop();
+      if (!order.length && !entry.section) continue;
     }
     order.push(entry);
   }
+  if (typeof order[0] === "object" && !startsRoleSection(groups, order[1])) order.shift();
   if (typeof order.at(-1) === "object") order.pop();
   return order;
 }
@@ -61,7 +67,7 @@ export function syncExperienceOrder(collection: ExperienceCollection, entries: E
     ...(collection.continuations ?? []).map(({ id }) => `continuation:${id}` as const),
   ]);
   const order = entries.filter((entry) => typeof entry !== "string" || available.delete(entry));
-  return [...pruneEmptySections(order), ...available];
+  return [...pruneEmptySections(order, collection.groups), ...available];
 }
 
 const layoutHelp = "请用 layout.place 按顺序列出卡片，例如 [\"question:care\", \"path:nearby\"]。";
@@ -76,7 +82,7 @@ function legacyLayoutRefs(rows: unknown[]) {
 }
 
 export function placeExperienceBlocks(order: ExperienceCanvasEntry[], value: unknown,
-  aliases: ReadonlyMap<ExperienceBlockRef, ExperienceBlockRef>, warnings: string[]): ExperienceCanvasEntry[] {
+  groups: ExperienceGroup[], aliases: ReadonlyMap<ExperienceBlockRef, ExperienceBlockRef>, warnings: string[]): ExperienceCanvasEntry[] {
   const input = asRecord(value);
   if (!input) throw new ApiError(400, "invalid_layout", layoutHelp);
   const rows = Array.isArray(input.rows) && Object.keys(input).length === 1 ? input.rows : undefined;
@@ -139,8 +145,9 @@ export function placeExperienceBlocks(order: ExperienceCanvasEntry[], value: unk
   const next = [...remaining.slice(0, index), ...placed, ...remaining.slice(index)];
   return pruneEmptySections(next.filter((entry, position) => {
     if (typeof entry === "string" || !sections.has(entry.id) ||
-        (typeof next[position - 1] === "string" && typeof next[position + 1] === "string")) return true;
-    warnings.push("编排跳过分段。分段需要放在两张卡之间。");
+        (typeof next[position + 1] === "string" &&
+          (typeof next[position - 1] === "string" || (position === 0 && entry.section && startsRoleSection(groups, next[1]))))) return true;
+    warnings.push("编排跳过分段。分段需要在两张卡之间，或带标题放在画布开头的相似处境或破局走法卡前。");
     return false;
-  }));
+  }), groups);
 }

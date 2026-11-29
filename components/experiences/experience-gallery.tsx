@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { type Experience, type ExperienceBlockRef,
+import { oppositeExperienceRole, type Experience, type ExperienceBlockRef, type ExperienceRole,
   type ExperienceDraftPath, type ExperienceGroup } from "@/lib/experiences";
 import type { SharedCanvasContent } from "@/lib/canvas-shares";
 import type { CanvasQuestion, QuestionDraft } from "@/lib/canvas-interactions";
 import type { CanvasDraft } from "@/lib/client/call-utils";
-import { experiencePage, type ExperiencePage, type ExperienceView } from "@/lib/client/experience-view";
+import { experiencePage, experiencePairs, type ExperiencePage, type ExperienceView } from "@/lib/client/experience-view";
 import { CanvasContinuationCard, CanvasExperimentCard, CanvasQuestionCard, type CanvasInteractionProps } from "@/components/canvas/canvas-interactions";
 import { CanvasThoughtCard, type ThoughtCardGuide } from "@/components/canvas/canvas-thought";
 import { Reveal } from "@/components/ui/disclosure";
@@ -23,14 +23,24 @@ export { experienceAvatar } from "@/lib/experiences";
 const emptyItems: Experience[] = [];
 
 function canvasDrafts(collection: SharedCanvasContent, paths: ExperienceDraftPath[] = []) {
-  const savedOrDrafted = new Set(collection.items.map(savedPersonKey));
+  const roles = new Map(collection.groups.map(({ id, role }) => [id, role]));
+  const seen: Record<ExperienceRole, Map<string, Pick<Experience, "nickname" | "gender">>> = {
+    general: new Map(), mirror: new Map(), solution: new Map(),
+  };
+  for (const item of collection.items) seen[roles.get(item.groupId) ?? "general"].set(savedPersonKey(item), item);
   const byGroup = new Map<string, DraftPerson[]>();
   const newGroups = new Map<string, ExperienceGroup>();
-  for (const { id, title, people } of paths) {
+  for (const { id, title, role, people } of paths) {
     const group = collection.groups.find((group) => id === undefined ? group.title === title : group.id === id);
     if (!group && (id !== undefined || !title)) continue;
     const groupId = group?.id ?? draftKey(title!);
-    if (!group) newGroups.set(groupId, { id: groupId, title: title! });
+    const existing = group ?? newGroups.get(groupId);
+    if (existing && role !== undefined && role !== (existing.role ?? "general")) continue;
+    if (!existing) newGroups.set(groupId, { id: groupId, title: title!, role });
+    const resolvedRole = (existing ? existing.role : role) ?? "general";
+    const sameRole = seen[resolvedRole];
+    const opposite = oppositeExperienceRole(resolvedRole);
+    const otherRole = opposite && seen[opposite];
     const visible = byGroup.get(groupId) ?? [];
     const remaining = 3 - collection.items.filter((item) => item.groupId === groupId).length;
     for (const person of people) {
@@ -39,8 +49,13 @@ function canvasDrafts(collection: SharedCanvasContent, paths: ExperienceDraftPat
       if (!sourceRef || !nickname) continue;
       const draft = { ...person, sourceRef, nickname };
       const key = draftPersonKey(draft);
-      if (savedOrDrafted.has(key)) continue;
-      savedOrDrafted.add(key);
+      if (sameRole.has(key)) continue;
+      const paired = otherRole && otherRole.get(key);
+      if (paired) {
+        draft.nickname = paired.nickname ?? draft.nickname;
+        draft.gender = paired.gender ?? draft.gender;
+      }
+      sameRole.set(key, draft);
       visible.push(draft);
     }
     byGroup.set(groupId, visible);
@@ -88,6 +103,8 @@ export function ExperienceGallery({
   const positions = useRef(new Map<string, number>());
   const groups = collection.groups ?? [];
   const drafts = useMemo(() => canvasDrafts(collection, draftPaths), [collection, draftPaths]);
+  const groupById = useMemo(() => new Map(collection.groups.map((group) => [group.id, group])), [collection.groups]);
+  const pairs = useMemo(() => experiencePairs(collection.groups, collection.items), [collection.groups, collection.items]);
   const itemsByGroup = useMemo(() => {
     const map = new Map<string, Experience[]>();
     for (const item of collection.items) {
@@ -101,8 +118,9 @@ export function ExperienceGallery({
   const experiments = collection.experiments ?? [];
   const thoughts = collection.thoughts ?? [];
   const continuations = collection.continuations ?? [];
-  const group = groups.find(({ id }) => id === groupId);
+  const group = groupId ? groupById.get(groupId) : undefined;
   const person = collection.items.find((item) => item.id === personId && item.groupId === group?.id);
+  const pairedPerson = person ? pairs.get(person.id) : undefined;
   const page = person ? "person-" + person.id : group ? "category-" + group.id : "categories";
   const lastPage = useRef(page);
   const lastJump = useRef<NotebookEntry | undefined>(undefined);
@@ -170,6 +188,13 @@ export function ExperienceGallery({
     positions.current.set(page, scrollRef.current?.scrollTop ?? 0);
   }
 
+  function readPerson(item: Pick<Experience, "id" | "groupId">) {
+    if (navigationDisabled(`person:${item.id}`)) return;
+    rememberPosition();
+    positions.current.delete("person-" + item.id);
+    changeView({ groupId: item.groupId, personId: item.id });
+  }
+
   const blocks = new Map<ExperienceBlockRef, ReactNode>();
   for (const question of questions) {
     const ref = `question:${question.id}` as const;
@@ -177,10 +202,12 @@ export function ExperienceGallery({
       draft={questionDraft?.(question)}
       onDraftChange={onQuestionDraft ? (draft) => onQuestionDraft(question, draft) : undefined} />);
   }
+  let solutionPosition = 0;
   groups.forEach((category, index) => {
     const ref = `path:${category.id}` as const;
     const drawnTitle = draftedTitles?.[category.id];
-    blocks.set(ref, <GroupCard key={drawnTitle === category.title ? draftKey(drawnTitle) : ref} group={category} position={index} snapshot={snapshot} idPrefix={idPrefix}
+    const position = category.role === "solution" ? solutionPosition++ : index;
+    blocks.set(ref, <GroupCard key={drawnTitle === category.title ? draftKey(drawnTitle) : ref} group={category} position={position} snapshot={snapshot} idPrefix={idPrefix}
       draftPeople={drafts.byGroup.get(category.id)} notebookCard={notebookCard(ref, true)}
       items={itemsByGroup.get(category.id) ?? emptyItems}
       navigationDisabled={!notebook?.picking && navigationDisabled(ref)}
@@ -208,7 +235,7 @@ export function ExperienceGallery({
       continuation={continuation} {...interactionProps(continuation)} notebookCard={notebookCard(ref)} />);
   }
   // 旧记录中未列出的卡片仍追加到末尾。
-  const orderedBlocks: { ref?: ExperienceBlockRef; node: ReactNode; layout: "single" | "wide" | "section" }[] = [];
+  const orderedBlocks: { ref?: ExperienceBlockRef; node: ReactNode; layout: "single" | "wide" | "section"; roleSection?: boolean }[] = [];
   const seen = new Set<ExperienceBlockRef>();
   let previous: "card" | "thought" | "section" | undefined;
   function appendCard(ref: ExperienceBlockRef, node: ReactNode) {
@@ -219,7 +246,8 @@ export function ExperienceGallery({
     orderedBlocks.push({ ref, node, layout: kind === "thought" || ref.startsWith("experiment:") ? "wide" : "single" });
     previous = kind;
   }
-  for (const entry of collection.order ?? blocks.keys()) {
+  const order = collection.order ?? [];
+  for (const [index, entry] of order.entries()) {
     if (typeof entry === "string") {
       const node = blocks.get(entry);
       if (node && !seen.has(entry)) {
@@ -228,8 +256,10 @@ export function ExperienceGallery({
       }
       continue;
     }
-    orderedBlocks.push({ layout: "section", node: entry.section
-      ? <h2 key={entry.id} className="canvas-section-break">{entry.section}</h2>
+    const next = order[index + 1];
+    const role = typeof next === "string" && next.startsWith("path:") ? groupById.get(next.slice(5))?.role : undefined;
+    orderedBlocks.push({ layout: "section", roleSection: Boolean(entry.section && (role === "mirror" || role === "solution")), node: entry.section
+      ? <h2 key={entry.id} className="canvas-section-break" data-role={role === "mirror" ? role : undefined}>{entry.section}</h2>
       : <hr key={entry.id} className="canvas-section-break" /> });
     previous = "section";
   }
@@ -270,7 +300,8 @@ export function ExperienceGallery({
     appendCard(`${entry.kind}:fallback`, <CanvasDraftCard key={"fallback:" + entry.kind} kind={entry.kind} />);
   }
   Array.from(drafts.newGroups.values()).forEach((group, index) => {
-    appendCard(`path:${group.id}`, <GroupCard key={group.id} group={group} position={groups.length + index}
+    const position = group.role === "solution" ? solutionPosition++ : groups.length + index;
+    appendCard(`path:${group.id}`, <GroupCard key={group.id} group={group} position={position}
       snapshot={snapshot} items={emptyItems} draftPeople={drafts.byGroup.get(group.id)} />);
   });
   for (const entry of fallbacksAfter) {
@@ -284,6 +315,7 @@ export function ExperienceGallery({
     ? orderedBlocks.findIndex(({ layout }, index) => index >= firstCard && layout !== "single")
     : -1;
   const firstRowSpan = (firstRowEnd < 0 ? orderedBlocks.length : firstRowEnd) - firstCard;
+  const seatOnSection = orderedBlocks[firstCard - 1]?.roleSection;
 
   return <section className="people-workspace" ref={scrollRef} aria-label="探索画布" data-replay-paused={paused || undefined}
     data-tutorial-orient={page === "categories" && orientSlot ? "true" : undefined}
@@ -305,6 +337,8 @@ export function ExperienceGallery({
       notebook.onSelect(card.dataset.notebookCard as NotebookTarget, card.getBoundingClientRect());
     }}>
     {person ? <ExperienceDetail item={person} headingRef={headingRef} notebookCard={notebookCard(`person:${person.id}`)}
+      pairedPerson={pairedPerson} role={group?.role}
+      onReadPair={pairedPerson && !navigationDisabled(`person:${pairedPerson.id}`) ? () => readPerson(pairedPerson) : undefined}
       backDisabled={navigationDisabled(`path:${person.groupId}`)} highlightBack={navigation?.highlighted === `path:${person.groupId}`}
       saveAction={notebook?.onSave && !notebook.picking && <button type="button" className="paper-action"
         disabled={notebook.saved.has(`person:${person.id}`)} onClick={() => notebook.onSave?.(`person:${person.id}`)}>
@@ -314,19 +348,14 @@ export function ExperienceGallery({
       if (navigationDisabled(`path:${person.groupId}`)) return;
       returnFocus.current = "person-" + person.id;
       changeView({ groupId: person.groupId });
-    }} /> : group ? <GroupPage group={group} items={itemsByGroup.get(group.id) ?? emptyItems} idPrefix={idPrefix}
+    }} /> : group ? <GroupPage group={group} items={itemsByGroup.get(group.id) ?? emptyItems} idPrefix={idPrefix} pairs={pairs}
       draftPeople={drafts.byGroup.get(group.id)} notebookCard={notebookCard}
       navigationDisabled={notebook?.picking ? undefined : navigationDisabled} highlighted={navigation?.highlighted}
       headingRef={headingRef} onBack={() => {
         if (navigationDisabled("overview")) return;
         returnFocus.current = "category-" + group.id;
         changeView({});
-      }} onRead={(id) => {
-        if (navigationDisabled(`person:${id}`)) return;
-        rememberPosition();
-        positions.current.delete("person-" + id);
-        changeView({ groupId: group.id, personId: id });
-      }} /> : null}
+      }} onRead={(id) => readPerson({ id, groupId: group.id })} /> : null}
     {page === "categories" && orientSlot ? orientSlot : <div className="people-desk" hidden={page !== "categories"}>
       <header className="people-heading">
         <h1 tabIndex={-1} ref={page === "categories" ? headingRef : undefined}>{title}</h1>
@@ -352,10 +381,11 @@ export function ExperienceGallery({
         </div>
         {showingPreviews ? <div className="canvas-wait-layer" data-collecting={collecting || undefined}>
           <CanvasPreviews paused={paused} frozen={collecting} />
-        </div> : <div className="postcard-grid canvas-card-grid">
+        </div> : <div className="postcard-grid canvas-card-grid" data-seat-on-section={seatOnSection || undefined}>
           {orderedBlocks.map(({ node }) => node)}
           {firstCard >= 0 && <KanshanGreeting pose="finished" active={page === "categories" && !paused}
-            style={{ "--canvas-seat-row": firstCard + 1, "--canvas-seat-span": firstRowSpan || undefined } as CSSProperties} />}
+            style={{ "--canvas-seat-row": seatOnSection ? firstCard : firstCard + 1,
+              "--canvas-seat-span": seatOnSection ? "var(--postcard-columns)" : firstRowSpan || undefined } as CSSProperties} />}
         </div>}
       </div> : <div className="people-empty"><Icon name="search" size={30} />
         <h2>{shared ? "这份画布还没有卡片" : failed ? "这轮探索还没完成" : "画布暂时为空"}</h2>
