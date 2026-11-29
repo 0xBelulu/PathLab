@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
-const page = fileURLToPath(new URL("../app/app/page.tsx", import.meta.url));
+const page = fileURLToPath(new URL("../components/workbench/workbench-page.tsx", import.meta.url));
 const source = ts.transpileModule(readFileSync(page, "utf8"), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText;
@@ -54,8 +54,6 @@ function homeHarness(request) {
   try {
     Module._load = function (id, parent, ...args) {
       if (parent?.filename === page) {
-        // 页面按路由引入的全局样式在 node 测试里没有意义，直接跳过。
-        if (id.endsWith(".css")) return {};
         if (Object.hasOwn(dependencies, id)) return dependencies[id];
       }
       return originalLoad.call(this, id, parent, ...args);
@@ -66,7 +64,7 @@ function homeHarness(request) {
     loaded._compile(source, page);
     WorkbenchPage = loaded.exports.default;
   } finally { Module._load = originalLoad; }
-  const render = () => { cursor = 0; return WorkbenchPage(); };
+  const render = () => { cursor = 0; return WorkbenchPage({ changelog: [] }); };
   render();
   const cleanups = effects.map((effect) => effect());
   return {

@@ -36,11 +36,13 @@ import { api, ApiRequestError } from "@/lib/client/client-api";
 import { saveLocalConversation } from "@/lib/client/local-history";
 import { useWorkspaceNotebook } from "@/components/workbench/workspace-notebook";
 import { TutorialWorkbench } from "@/components/workbench/tutorial-workbench";
+import { AboutPage, type ChangelogEntry } from "@/components/about/about-page";
 
-export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, connected, checkingConnection, connectionError, sessionExpired, onReconnect, cacheError, onLogout, onTutorialChange }: {
+export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, connected, checkingConnection, connectionError, sessionExpired, onReconnect, cacheError, onLogout, onTutorialChange, changelog }: {
   modelCatalog: ModelCatalog; zhihuReady: boolean; accountId: string; accountName?: string; connected: boolean;
   checkingConnection: boolean; connectionError: string; sessionExpired: boolean; onReconnect: () => void;
   cacheError: string; onLogout: () => void; onTutorialChange?: (active: boolean) => void;
+  changelog: readonly ChangelogEntry[];
 }) {
   const [tutorialEntry, setTutorialEntry] = useState<"automatic" | "manual">();
   const [canInvite, setCanInvite] = useState(false);
@@ -63,6 +65,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const [historyClosing, setHistoryClosing] = useState(false);
   const [sharePanel, setSharePanel] = useState<{ type: "manage" } | { type: "publish"; id: string }>();
   const [helpOpen, setHelpOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [section, setSection] = useState<"start" | "map" | "canvas">("start");
   const atlasOpen = section === "map";
   const activeTab = section === "start" || section === "map" ? section : undefined;
@@ -90,6 +93,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const experiencePane = useRef<HTMLDivElement>(null);
   const manageRecords = useRef<HTMLButtonElement>(null);
   const startNav = useRef<HTMLButtonElement>(null);
+  const aboutNav = useRef<HTMLButtonElement>(null);
   const atlasHeading = useRef<HTMLHeadingElement>(null);
   const conversationToggle = useRef<HTMLButtonElement>(null);
   const conversationCollapse = useRef<HTMLButtonElement>(null);
@@ -270,11 +274,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   }, [tutorialKey]);
 
   useEffect(() => {
-    if (tutorialEntry || !canInvite || !historyReady || !connected || !navigator.onLine || checkingConnection ||
+    if (tutorialEntry || aboutOpen || !canInvite || !historyReady || !connected || !navigator.onLine || checkingConnection ||
         section !== "start" || notebook.view || opening || historyLoading || historyError || historyItems.length ||
         hasCanvas || homeDraft.trim() || debugEnabled() || new URLSearchParams(window.location.search).has("conversation")) return;
     beginTutorial("automatic");
-  }, [tutorialEntry, canInvite, historyReady, connected, checkingConnection, section, notebook.view,
+  }, [tutorialEntry, aboutOpen, canInvite, historyReady, connected, checkingConnection, section, notebook.view,
     opening, historyLoading, historyError, historyItems.length, hasCanvas, homeDraft]);
 
   useEffect(() => () => { onTutorialChange?.(false); }, [onTutorialChange]);
@@ -572,6 +576,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   }
 
   function beginTutorial(entry: "automatic" | "manual") {
+    setAboutOpen(false);
     suspended.current = true;
     onTutorialChange?.(true);
     playback.exit(false);
@@ -624,23 +629,31 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     <div className={inResearch ? "workbench canvas-workbench experience-workbench" : "workbench"} onKeyDown={(event) => {
       if (event.key !== "Escape") return;
       if (historyOpen) closeHistory();
-      else if (notebook.floating && notebook.picking) notebook.stopPicking();
+      else if (aboutOpen) {
+        setAboutOpen(false);
+        aboutNav.current?.focus({ preventScroll: true });
+      } else if (notebook.floating && notebook.picking) notebook.stopPicking();
       else if (notebook.view) notebook.close();
       else if (atlasOpen) showStart();
       else if (agentStatusOpen || (sidebarOpen && inResearch)) collapseSidebar();
       else if (readOnly) playback.exit();
     }}>
-      <header className="workbench-header" inert={historyOpen}>
+      <header className="workbench-header workbench-header-with-about" inert={historyOpen}>
         <div className="workspace-nav">
           <a className="wordmark" href="/" aria-label="PathLab 首页">PathLab<span>.</span></a>
           <span className="wordmark-cn">路径实验室</span>
           <span className="header-divider" aria-hidden="true" />
           <WorkspaceTabs
-            active={notebook.full ? undefined : activeTab}
+            active={aboutOpen ? "about" : notebook.full ? undefined : activeTab}
             startRef={startNav}
-            notebook={notebook.view} notebookRef={notebook.tabRef}
-            onNotebook={() => notebook.toggle(inResearch && !atlasOpen)}
+            aboutRef={aboutNav} onAbout={() => setAboutOpen(true)}
+            notebook={aboutOpen ? undefined : notebook.view} notebookRef={notebook.tabRef}
+            onNotebook={() => {
+              setAboutOpen(false);
+              if (!aboutOpen || !notebook.view) notebook.toggle(inResearch && !atlasOpen);
+            }}
             onSelect={(next) => {
+              setAboutOpen(false);
               notebook.hide();
               if (next === "start") showStart(); else showAtlas();
             }}
@@ -649,6 +662,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
         </div>
         <div className="top-actions">
           {(inResearch || atlasOpen) && <button className="toolbar-button new-chat" type="button" onClick={() => {
+            setAboutOpen(false);
             closeAtlas(false);
             startOver();
             setHomeDraft("");
@@ -662,7 +676,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
             onOpen={refreshQuota} onLogout={() => { playback.exit(false); onLogout(); }} />
         </div>
       </header>
-      <div className="workbench-layout">
+      <div className="workbench-layout" hidden={aboutOpen}>
         {historyOpen && <button type="button" className={historyClosing ? "drawer-scrim is-closing" : "drawer-scrim"} tabIndex={-1} aria-label="关闭记录管理" onClick={closeHistory} />}
         {notebook.fullPanel}
         {atlasOpen && !notebook.full && <ExplorationAtlas items={historyItems} accountId={accountId} headingRef={atlasHeading} loading={historyLoading} suspended={suspended}
@@ -748,7 +762,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
           closing={historyClosing} onClose={closeHistory} onClosed={finishHistoryClose} onOpen={(id) => { void sync.openConversation(id, "atlas"); }}
           onRename={renameConversation} onDelete={deleteConversation} />}
       </div>
-      {notebook.feedback}
+      {aboutOpen && <AboutPage changelog={changelog} />}
+      {!aboutOpen && notebook.feedback}
       {revertTarget && <RevertDialog turnIndex={revertTarget.turnIndex} laterTurns={revertTarget.laterTurns}
         submitting={reverting} error={revertError} onClose={() => setRevertTarget(undefined)} onConfirm={() => void confirmRevert()} />}
       {sharePanel?.type === "publish" && <CanvasShareDialog key={sharePanel.id}
@@ -756,7 +771,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       {sharePanel?.type === "manage" && <CanvasShareManager accountId={accountId}
         connected={connected} onClose={() => setSharePanel(undefined)} />}
       {helpOpen && <QaDialog onClose={() => setHelpOpen(false)} />}
-      {debugMode && !atlasOpen && <DebugPanel slow={motionSlow} onSlow={() => setMotionSlow((slow) => !slow)} onRestart={restartDebug} />}
+      {debugMode && !atlasOpen && !aboutOpen && <DebugPanel slow={motionSlow} onSlow={() => setMotionSlow((slow) => !slow)} onRestart={restartDebug} />}
     </div>
   );
 }

@@ -5,12 +5,15 @@ import { Icon } from "@/components/ui/icons";
 import { useSlidingIndicator } from "@/hooks/use-sliding-indicator";
 
 export function WorkspaceTabs({
-  active, startRef, notebook, notebookRef, onNotebook, onSelect, onTutorial, highlightTutorialEntry, highlightMap, onManageShares, onOpenHelp,
+  active, startRef, notebook, notebookRef, onNotebook, onSelect, aboutRef, onAbout,
+  onTutorial, highlightTutorialEntry, highlightMap, onManageShares, onOpenHelp,
 }: {
-  active?: "start" | "map";
+  active?: "start" | "map" | "about";
   startRef: Ref<HTMLButtonElement>;
   notebook?: "floating" | "full"; notebookRef: Ref<HTMLButtonElement>; onNotebook: () => void;
   onSelect: (section: "start" | "map") => void;
+  aboutRef?: Ref<HTMLButtonElement>;
+  onAbout?: () => void;
   onTutorial?: () => void;
   highlightTutorialEntry?: boolean;
   highlightMap?: boolean;
@@ -54,6 +57,11 @@ export function WorkspaceTabs({
         onClick={onNotebook}>
         <Icon name="notebook" />手记
       </button>
+      {onAbout && <button className="toolbar-button" type="button" ref={aboutRef}
+        aria-current={active === "about" ? "page" : undefined}
+        aria-controls={active === "about" ? "workbench-about" : undefined} onClick={onAbout}>
+        <Icon name="info" />关于
+      </button>}
       {(onManageShares || onTutorial || onOpenHelp) && <div className="workspace-more" ref={moreRef} onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setMoreOpen(false);
       }} onKeyDown={(event) => {
