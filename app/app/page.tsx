@@ -22,8 +22,8 @@ import changelog from "@/data/changelog.json";
 const userChangelog = changelog
   .filter(({ audience }) => audience === "users")
   .sort((a, b) => b.date.localeCompare(a.date))
-  .map(({ date, title, status, items }) => ({
-    date, title, status,
+  .map(({ date, title, items }) => ({
+    date, title,
     items: items.map(({ category, text }) => ({ category, text })),
   }));
 
