@@ -1,14 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { kanshanClips, type KanshanClipId } from "@/lib/kanshan-clips";
 
 const poses = {
-  home: { className: "home-kanshan", still: "idle.png", idle: "idle.gif", wave: "greeting", duration: 4000 },
-  atlas: { className: "atlas-kanshan", still: "atlas.webp", idle: "atlas-idle.gif", wave: "atlas-wave", duration: 1270 },
+  home: { className: "home-kanshan", still: "idle.png", idle: "idle", wave: "greeting", duration: 4000 },
+  atlas: { className: "atlas-kanshan", still: "atlas.webp", idle: "atlas-idle", wave: "atlas-wave", duration: 1270 },
   finished: { className: "canvas-finished-kanshan", still: "finished.webp", idle: undefined, wave: "finished-wave", duration: 1340 },
 } as const;
 type KanshanPose = keyof typeof poses;
-const greetingAssets = new Map<string, Blob>();
 
 function useKanshanMotion() {
   const [allowed, setAllowed] = useState(false);
@@ -26,6 +26,30 @@ function useKanshanMotion() {
   }, []);
 
   return allowed;
+}
+
+// One sprite sheet per clip: every frame is a grid cell and playback is a
+// composited transform animation, so the main thread never decodes frames the
+// way it does for a GIF. Timing lives in the generated CSS, which follows the
+// original GIF frame delays.
+function KanshanSheet({ clip, className, visible = true, onReady, onError }: {
+  clip: KanshanClipId;
+  className?: string;
+  visible?: boolean;
+  onReady?: () => void;
+  onError?: () => void;
+}) {
+  const { src, columns, rows } = kanshanClips[clip];
+  return <span className={`kanshan-sheet-clip ${className ?? ""}`} data-ready={visible || undefined}>
+    <img className="kanshan-sheet" data-clip={clip} src={src} alt=""
+      width={columns} height={rows}
+      onLoad={(event) => {
+        const image = event.currentTarget;
+        const settle = () => onReady?.();
+        if (image.decode) image.decode().then(settle, settle); else settle();
+      }}
+      onError={() => onError?.()} />
+  </span>;
 }
 
 export function KanshanGreeting({ pose, active, style, paused }: {
@@ -67,16 +91,15 @@ export function KanshanGreeting({ pose, active, style, paused }: {
   }, [canAnimate, greeting, hovered, welcome]);
 
   const waving = canAnimate && !paused && greeting === "playing";
-  return <span className={`kanshan ${className}`} style={style} aria-hidden="true" data-greeting={waving || undefined}>
-    {/* 暂停时换回静态图，彻底停掉 GIF 主线程解码，避免拖动其它控件时被逐帧解码抢占。 */}
-    {paused
-      ? <img src={`/kanshan/${still}`} alt="" width={320} height={320} onError={() => setAnimationFailed(true)} />
-      : <picture>
-        {idle && !animationFailed && <source media="(prefers-reduced-motion: no-preference)" srcSet={`/kanshan/${idle}`} />}
-        <img src={`/kanshan/${still}`} alt="" width={320} height={320} onError={() => setAnimationFailed(true)} />
-      </picture>}
-    {canAnimate && !paused && greeting !== "idle" && <KanshanClip file={wave} className="kanshan-greeting"
-      visible={waving} assets={greetingAssets} onSettled={settle} />}
+  return <span className={`kanshan ${className}`} style={style} aria-hidden="true"
+    data-greeting={waving || undefined} data-paused={paused || undefined}>
+    {/* 静态图只用于减少动态偏好、页面隐藏和素材加载失败，正常播放不再换图。 */}
+    {canAnimate && idle && !animationFailed
+      ? <KanshanSheet clip={idle} className="kanshan-idle" />
+      : <img className="kanshan-still" src={`/kanshan/${still}`} alt="" width={320} height={320}
+        onError={() => setAnimationFailed(true)} />}
+    {canAnimate && !paused && greeting !== "idle" && <KanshanSheet clip={wave} className="kanshan-greeting"
+      visible={waving} onReady={() => settle(0, true)} onError={() => settle(0, false)} />}
     <span className="kanshan-hover" onPointerEnter={(event) => {
       if (!canAnimate || event.pointerType !== "mouse") return;
       setHovered(true);
@@ -87,55 +110,12 @@ export function KanshanGreeting({ pose, active, style, paused }: {
 
 // Both one-shot clips meet in the same standing pose. Leave a short buffer
 // beyond their frame durations so the character can settle before switching.
-const workClips = [
-  ...Array.from({ length: 8 }, () => ({ file: "working", duration: 6800 })),
+const workClips: readonly { file: KanshanClipId; duration: number }[] = [
+  ...Array.from({ length: 8 }, () => ({ file: "working" as const, duration: 6800 })),
   { file: "dozing", duration: 5700 },
 ];
 
-function KanshanClip({ file, className, index = 0, visible, assets, onSettled }: {
-  file: string;
-  className: string;
-  index?: number;
-  visible: boolean;
-  assets: Map<string, Blob>;
-  onSettled: (index: number, ready: boolean) => void;
-}) {
-  const [src, setSrc] = useState<string>();
-
-  useEffect(() => {
-    const controller = new AbortController();
-    let url: string | undefined;
-
-    async function prepare() {
-      let asset = assets.get(file);
-      if (!asset) {
-        const response = await fetch(`/kanshan/${file}.gif`, { signal: controller.signal });
-        if (!response.ok) throw new Error("Kanshan animation unavailable");
-        asset = await response.blob();
-        assets.set(file, asset);
-      }
-      if (controller.signal.aborted) return;
-      // A fresh URL prevents the browser from sharing playback with an earlier round.
-      url = URL.createObjectURL(asset);
-      setSrc(url);
-    }
-
-    void prepare().catch(() => {
-      if (!controller.signal.aborted) onSettled(index, false);
-    });
-    return () => {
-      controller.abort();
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [assets, file, index, onSettled]);
-
-  return src ? <img className={className} data-ready={visible || undefined}
-    src={src} alt="" width={320} height={320}
-    onLoad={() => onSettled(index, true)} onError={() => onSettled(index, false)} /> : null;
-}
-
 function KanshanWorkCycle() {
-  const [assets] = useState(() => new Map<string, Blob>());
   const [playback, setPlayback] = useState<{ visible: number | null; next: number; loading: boolean }>({
     visible: null, next: 0, loading: true,
   });
@@ -156,8 +136,8 @@ function KanshanWorkCycle() {
 
   // Keep the preceding clip's last frame visible while the next one loads.
   const clips = visible !== null && visible !== next ? [visible, next] : [next];
-  return clips.map((index) => <KanshanClip key={index} index={index} file={workClips[index].file} className="kanshan-work-clip"
-    visible={visible === index} assets={assets} onSettled={settle} />);
+  return clips.map((index) => <KanshanSheet key={index} clip={workClips[index].file} className="kanshan-work-clip"
+    visible={visible === index} onReady={() => settle(index, true)} onError={() => settle(index, false)} />);
 }
 
 export function WorkingKanshan({ active, paused }: { active: boolean; paused?: boolean }) {

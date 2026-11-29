@@ -1,27 +1,37 @@
+@import "./kanshan-sprites.css";
+
 .kanshan {
   position: absolute;
   display: block;
   aspect-ratio: 1;
   pointer-events: none;
 }
-@media (prefers-reduced-motion: no-preference) {
-  /* 看山常驻动图逐帧更新时自成一层，不牵连所在输入纸/画布的纹理重绘。 */
-  .kanshan { will-change: transform; }
+.kanshan > img { display: block; inline-size: 100%; block-size: auto; }
+
+/* 每一帧是一整张 sprite 图里的格子，播放只写 transform，交给合成器推进。 */
+.kanshan-sheet-clip { position: absolute; inset: 0; overflow: hidden; visibility: hidden; }
+.kanshan-sheet-clip[data-ready] { visibility: visible; }
+.kanshan-sheet {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  inline-size: calc(var(--kanshan-columns, 1) * 100%);
+  max-inline-size: none;
+  block-size: auto;
+  will-change: transform;
 }
-.kanshan img { display: block; inline-size: 100%; block-size: auto; }
+.kanshan[data-paused] .kanshan-sheet,
+.kanshan-sheet-clip:not([data-ready]) .kanshan-sheet { animation-play-state: paused; }
+.kanshan[data-greeting] > .kanshan-idle { visibility: hidden; }
+.kanshan-work-clip[data-ready] ~ .kanshan-work-still { visibility: hidden; }
 
 .home-kanshan {
   inset-block-end: 100%;
   inset-inline-start: clamp(15px, 5.4vw, 56px);
   inline-size: clamp(84px, 12.65vw, 128px);
-  /* Align the visible feet and left edge inside the GIF's transparent padding. */
+  /* Align the visible feet and left edge inside the sprite's transparent padding. */
   transform: translate(-21%, 1.6%);
 }
-.kanshan-greeting, .kanshan-work-clip { position: absolute; inset: 0; visibility: hidden; }
-.kanshan[data-greeting] > picture { visibility: hidden; }
-.kanshan-greeting[data-ready] { visibility: visible; }
-.kanshan-work-clip[data-ready] { visibility: visible; }
-.kanshan-work-clip[data-ready] ~ .kanshan-work-still { visibility: hidden; }
 .kanshan-hover { display: none; }
 .canvas-finished-kanshan .kanshan-hover { inset-block-end: 25%; }
 
