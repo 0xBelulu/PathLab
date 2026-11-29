@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode, type Ref } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { Icon } from "@/components/ui/icons";
 import type { NotebookArrival } from "@/lib/client/notebook-source";
 import type { NotebookBook, NotebookEntry, NotebookPoint, PlacedNotebookEntry } from "@/lib/notebook";
@@ -21,7 +21,35 @@ export function NotebookPanel({ accountId, books, activeBook, entries, entriesBy
   onRenameBook: (id: string, title: string) => Promise<void>; onDeleteBook: (id: string) => Promise<void>;
 }) {
   const [arrangingBook, setArrangingBook] = useState<string>();
+  const [reveal, setReveal] = useState<"pending" | "playing">(() => compact ? "playing" : "pending");
+  const prevBookId = useRef(activeBook?.id);
+  const [titleTurn, setTitleTurn] = useState(0);
   const arranging = !picking && activeBook !== undefined && arrangingBook === activeBook.id;
+
+  // 整页手记等首帧排版完成后再播放开场动效，浮窗由外框自己控制落定。
+  useEffect(() => {
+    if (compact) return;
+    if (typeof window === "undefined" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      setReveal("playing");
+      return;
+    }
+    let inner = 0;
+    const outer = window.requestAnimationFrame(() => {
+      inner = window.requestAnimationFrame(() => setReveal("playing"));
+    });
+    return () => {
+      window.cancelAnimationFrame(outer);
+      window.cancelAnimationFrame(inner);
+    };
+  }, [compact]);
+
+  useEffect(() => {
+    if (compact || !activeBook?.id) return;
+    if (prevBookId.current && prevBookId.current !== activeBook.id) {
+      setTitleTurn((count) => count + 1);
+    }
+    prevBookId.current = activeBook.id;
+  }, [activeBook?.id, compact]);
 
   function selectBook(id: string) {
     if (id !== activeBook?.id) setArrangingBook(undefined);
@@ -29,7 +57,8 @@ export function NotebookPanel({ accountId, books, activeBook, entries, entriesBy
   }
 
   return <section id={compact ? "notebook-preview" : "notebook-page"} className="notebook-panel"
-    data-compact={compact} data-picking={picking || undefined} aria-labelledby="notebook-heading"
+    data-compact={compact} data-picking={picking || undefined} data-reveal={!compact ? reveal : undefined}
+    aria-labelledby="notebook-heading"
     onKeyDown={(event) => {
       if (event.key === "Escape" && arranging) {
         event.stopPropagation();
@@ -47,7 +76,9 @@ export function NotebookPanel({ accountId, books, activeBook, entries, entriesBy
                 setArrangingBook(undefined);
                 await onCreateBook(title);
               }} />
-            : <h1 id="notebook-heading"><Icon name="notebook" size={26} /><span>{activeBook?.title ?? "手记"}</span></h1>}
+            : <h1 id="notebook-heading"><Icon name="notebook" size={26} />
+              <span key={titleTurn} data-book-turn={titleTurn > 0 ? "true" : undefined}>{activeBook?.title ?? "手记"}</span>
+            </h1>}
         </div>
         <div className="notebook-heading-actions">
           {canPick && !arranging && <button type="button" className="paper-action notebook-pick" aria-pressed={picking}
@@ -74,7 +105,7 @@ export function NotebookPanel({ accountId, books, activeBook, entries, entriesBy
         {!error && pending > 0 && <p className="notebook-status" role="status">{pending} 条改动待同步</p>}
         {entries.length === 0 && <p className="notebook-empty" role="status">{loading ? "正在打开手记…" : activeBook
           ? "画布上的卡片、读到的一句话，都能收进手记。" : "还没有手记。新建一本，就可以开始收录。"}</p>}
-        {activeBook && <NotebookCollage key={activeBook.id} entries={entries} arranging={arranging} picking={picking} baseScale={compact ? 1 : 1.45}
+        {activeBook && <NotebookCollage key={activeBook.id} entries={entries} loading={loading} arranging={arranging} picking={picking} baseScale={compact ? 1 : 1.45}
           cameraKey={ephemeral ? undefined : `pathlab:notebook-paper:${accountId}:${activeBook.id}:${compact ? "window" : "page"}`}
           arrival={arrival} onArrived={onArrived} onMove={(id, point) => onMove(activeBook.id, id, point)}
           onOpen={onOpen} onRemove={onRemove} />}

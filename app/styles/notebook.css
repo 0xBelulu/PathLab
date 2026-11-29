@@ -728,24 +728,109 @@
   100% { box-shadow: 0 0 0 5px transparent; }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .notebook-panel,
+  .notebook-window,
+  .notebook-piece-actions,
+  .notebook-notice {
+    --nb-text-ease: cubic-bezier(.2, .62, .36, 1);
+    --nb-card-ease: cubic-bezier(.22, .9, .34, 1);
+  }
+
+  /* 整页手记开场：目录依次拨开、书名落定、纸片带着手摆余韵铺满桌面。 */
+  #notebook-page[data-reveal="pending"] { opacity: 0; }
+  #notebook-page[data-reveal="playing"] { animation: fade-in 200ms ease-out; }
+  #notebook-page[data-reveal="playing"] .notebook-library-header {
+    animation: nb-rise 480ms var(--nb-text-ease) 70ms backwards;
+  }
+  #notebook-page[data-reveal="playing"] .notebook-book {
+    animation: nb-book-in 480ms var(--nb-text-ease) calc(140ms + var(--book-index, 0) * 65ms) backwards;
+  }
+  #notebook-page[data-reveal="playing"] .notebook-heading-title {
+    animation: nb-rise 520ms var(--nb-text-ease) 120ms backwards;
+  }
+  #notebook-page[data-reveal="playing"] .notebook-heading h1 > svg {
+    transform-origin: center;
+    animation: nb-icon-settle 560ms var(--nb-card-ease) 140ms backwards;
+  }
+  #notebook-page[data-reveal="playing"] .notebook-heading-actions {
+    animation: nb-rise 480ms var(--nb-text-ease) 190ms backwards;
+  }
+  #notebook-page[data-reveal="playing"] .notebook-paper {
+    animation: fade-in 420ms ease-out 60ms backwards;
+  }
+  #notebook-page[data-reveal="playing"] .notebook-empty {
+    animation: nb-rise 500ms var(--nb-text-ease) 240ms backwards;
+  }
+
+  /* 切换不同手记本时仅让正文标题轻翻一页，不惊动左侧焦点。 */
+  #notebook-page[data-reveal="playing"] .notebook-heading h1 > span[data-book-turn="true"] {
+    animation: nb-title-turn 400ms var(--nb-text-ease) backwards;
+  }
+
+  /* 浮窗手记开场：保持工具窗口利落感，子项节奏严格收在外窗落地之前避免被截断。 */
   .notebook-window:not([data-settled], [data-closing]) {
     transform-origin: top right;
-    animation: notebook-window-settle 240ms var(--ease-out) both;
+    animation: notebook-window-settle 380ms var(--nb-card-ease) both;
   }
-  .notebook-window:not([data-settled], [data-closing]) .notebook-heading { animation: notebook-content-in 180ms var(--ease-out) 30ms both; }
-  .notebook-window:not([data-settled], [data-closing]) .notebook-list-wrap { animation: fade-in 200ms var(--ease-out) 60ms both; }
+  .notebook-window:not([data-settled], [data-closing]) .notebook-heading {
+    animation: notebook-content-in 310ms var(--nb-text-ease) 50ms both;
+  }
+  .notebook-window:not([data-settled], [data-closing]) .notebook-list-wrap {
+    animation: fade-in 300ms ease-out 70ms both;
+  }
+
+  /* 拼贴纸片入场：整页从容展开，浮窗更轻量；只播一次、不影响新增飞卡与拖拽。 */
+  #notebook-page .notebook-paper {
+    --piece-delay: 220ms;
+    --piece-step: 85ms;
+    --piece-dur: 680ms;
+    --tape-delay: 480ms;
+    --tape-dur: 340ms;
+  }
+  .notebook-window .notebook-paper {
+    --piece-delay: 150ms;
+    --piece-step: 60ms;
+    --piece-dur: 540ms;
+    --tape-delay: 350ms;
+    --tape-dur: 280ms;
+  }
+  .notebook-paper[data-pieces-reveal="pending"] .notebook-piece {
+    opacity: 0;
+  }
+  .notebook-piece:nth-child(odd) { --piece-enter-tilt: -.9deg; }
+  .notebook-piece:nth-child(even) { --piece-enter-tilt: .9deg; }
+  .notebook-paper[data-pieces-reveal="playing"] .notebook-piece[data-entering="true"] {
+    animation: nb-piece-drop var(--piece-dur) var(--nb-card-ease) calc(var(--piece-delay) + var(--piece-index, 0) * var(--piece-step)) backwards;
+  }
+  .notebook-paper[data-pieces-reveal="playing"] .notebook-piece[data-entering="true"] .notebook-card:is([data-face="question"], [data-face="continuation"])::before {
+    animation: nb-tape-press var(--tape-dur) var(--nb-text-ease) calc(var(--tape-delay) + var(--piece-index, 0) * var(--piece-step)) backwards;
+  }
+
+  /* 手记内高频反馈与全文弹层 */
+  .notebook-piece-actions {
+    animation: nb-actions-in 220ms var(--nb-card-ease);
+  }
+  .notebook-quote-dialog[open] {
+    animation: scale-in var(--dur-2) var(--ease-out);
+  }
+  .notebook-quote-dialog[open]::backdrop {
+    animation: fade-in var(--dur-2) var(--ease-out);
+  }
+  .notebook-notice {
+    animation: nb-notice-in 320ms var(--nb-text-ease);
+  }
 }
 /* 退场动画不能只在 no-preference 下存在：父级靠 animationend 卸载，
    减少动态效果时由全局 .01ms 规则立即结束。 */
 .notebook-window[data-closing] {
   pointer-events: none;
   transform-origin: top right;
-  animation: notebook-window-lift 150ms var(--ease-in-out) both;
+  animation: notebook-window-lift 220ms var(--ease-in-out) both;
 }
 @keyframes notebook-window-settle {
   0% {
     opacity: 0;
-    transform: translateY(-4px) scale(.97);
+    transform: translateY(-8px) scale(.955);
   }
   100% {
     opacity: 1;
@@ -759,10 +844,43 @@
   }
   to {
     opacity: 0;
-    transform: translateY(-3px) scale(.97);
+    transform: translateY(-5px) scale(.96);
   }
 }
-@keyframes notebook-content-in { from { opacity: 0; transform: translateY(2px); } }
+@keyframes notebook-content-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes nb-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes nb-book-in {
+  from { opacity: 0; transform: translateX(-10px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes nb-icon-settle {
+  0% { opacity: 0; transform: translateY(8px) scale(.88) rotate(-10deg); }
+  100% { opacity: 1; transform: translateY(0) scale(1) rotate(0); }
+}
+@keyframes nb-title-turn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes nb-piece-drop {
+  0% { opacity: 0; transform: translateY(20px) scale(.965) rotate(var(--piece-enter-tilt, -.9deg)); }
+  100% { opacity: 1; transform: translateY(0) scale(1) rotate(0); }
+}
+@keyframes nb-tape-press {
+  0% { opacity: 0; transform: translateY(-6px) scale(1.06, .9) rotate(-12deg); }
+  65% { opacity: 1; }
+  100% { opacity: 1; transform: translateY(0) scale(1) rotate(-10deg); }
+}
+@keyframes nb-actions-in {
+  from { opacity: 0; transform: translateY(-4px) scale(.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes nb-notice-in {
+  from { opacity: 0; transform: translate(-50%, 10px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
 @media (max-width: 850px) {
   .notebook-window:has(.notebook-panel[data-picking]) {
     inset: auto 12px max(12px, env(safe-area-inset-bottom));

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { Icon } from "@/components/ui/icons";
 import { notebookTitleLimit, type NotebookBook, type NotebookEntry } from "@/lib/notebook";
 
@@ -170,10 +170,11 @@ export function NotebookLibrary({ books, activeId, entriesByBook, loading, onSel
     </div>
     {editing?.action === "create" && <NotebookNameForm onCancel={dismiss} onSave={async (title) => { await onCreate(title); dismiss(); }} />}
     <ul className="notebook-book-list">
-      {books.map((book) => {
+      {books.map((book, index) => {
         const count = entriesByBook.get(book.id)?.length ?? 0;
         const action = editing?.action !== "create" && editing?.id === book.id ? editing.action : undefined;
-        return <li key={book.id} className="notebook-book" data-current={book.id === activeId || undefined}>
+        return <li key={book.id} className="notebook-book" data-current={book.id === activeId || undefined}
+          style={{ "--book-index": Math.min(index, 7) } as CSSProperties}>
           <div className="notebook-book-row">
             <button type="button" className="notebook-book-open" aria-current={book.id === activeId ? "true" : undefined}
               disabled={loading} onClick={() => onSelect(book.id)}>

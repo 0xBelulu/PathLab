@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { CanvasZoom } from "@/components/ui/canvas-zoom";
 import { Icon } from "@/components/ui/icons";
 import { useCanvasViewport } from "@/hooks/use-canvas-viewport";
@@ -48,8 +48,9 @@ function NotebookTextDialog({ entry, onClose }: { entry: PlacedNotebookEntry; on
   </dialog>;
 }
 
-export function NotebookCollage({ entries, cameraKey, baseScale, arranging, picking, arrival, onArrived, onMove, onOpen, onRemove }: {
+export function NotebookCollage({ entries, loading = false, cameraKey, baseScale, arranging, picking, arrival, onArrived, onMove, onOpen, onRemove }: {
   entries: PlacedNotebookEntry[];
+  loading?: boolean;
   cameraKey?: string;
   baseScale: number;
   arranging: boolean;
@@ -71,6 +72,19 @@ export function NotebookCollage({ entries, cameraKey, baseScale, arranging, pick
   const pending = useRef<Draft | undefined>(undefined);
   const lastNarrowCapture = useRef<string | undefined>(undefined);
   const [draft, setDraft] = useState<Draft>();
+  const initialBatchCaptured = useRef(false);
+  const [batchReady, setBatchReady] = useState(false);
+  const [piecesReveal, setPiecesReveal] = useState<"pending" | "playing">("pending");
+  const [entranceOrders, setEntranceOrders] = useState<ReadonlyMap<string, number>>(() => new Map());
+
+  const dismissEntrance = useCallback((id: string) => {
+    setEntranceOrders((current) => {
+      if (!current.has(id)) return current;
+      const next = new Map(current);
+      next.delete(id);
+      return next;
+    });
+  }, []);
 
   const layout = useMemo(() => {
     const byLayer = [...entries].sort((a, b) => compareNotebookEdits(a.placement, b.placement) || a.createdAt - b.createdAt || a.id.localeCompare(b.id));
@@ -79,6 +93,38 @@ export function NotebookCollage({ entries, cameraKey, baseScale, arranging, pick
       pieces: [...entries].sort((a, b) => a.placement.y - b.placement.y || a.placement.x - b.placement.x),
     };
   }, [entries]);
+
+  // 仅对当前这本手记最初载入的一批纸片播放入场动画，后续新收进来的卡片继续由飞卡动效接管。
+  useEffect(() => {
+    if (initialBatchCaptured.current) return;
+    const reduced = typeof window === "undefined" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (layout.pieces.length > 0) {
+      initialBatchCaptured.current = true;
+      if (!reduced) {
+        setEntranceOrders(new Map(layout.pieces.map(({ id }, index) => [id, Math.min(index, 8)])));
+      }
+      setBatchReady(true);
+    } else if (!loading) {
+      initialBatchCaptured.current = true;
+      setBatchReady(true);
+    }
+  }, [layout.pieces, loading]);
+
+  useEffect(() => {
+    if (!batchReady) return;
+    if (typeof window === "undefined" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      setPiecesReveal("playing");
+      return;
+    }
+    let inner = 0;
+    const outer = window.requestAnimationFrame(() => {
+      inner = window.requestAnimationFrame(() => setPiecesReveal("playing"));
+    });
+    return () => {
+      window.cancelAnimationFrame(outer);
+      window.cancelAnimationFrame(inner);
+    };
+  }, [batchReady]);
   const current = picking ? undefined : entries.find(({ id }) => id === selected);
   const reading = expanded && entries.find(({ id }) => id === expanded);
 
@@ -187,6 +233,7 @@ export function NotebookCollage({ entries, cameraKey, baseScale, arranging, pick
   }, [restore, picking]);
 
   function setPreview(next?: Draft) {
+    if (next) dismissEntrance(next.id);
     preview.current = next;
     setDraft(next);
   }
@@ -270,6 +317,7 @@ export function NotebookCollage({ entries, cameraKey, baseScale, arranging, pick
 
   return <div {...viewportProps} className="notebook-paper" role="region" aria-label="手记纸面" tabIndex={picking ? -1 : 0}
     data-arranging={arranging || undefined} data-panning={panning || undefined} data-placing={Boolean(draft) || undefined}
+    data-pieces-reveal={piecesReveal}
     onKeyDown={(event) => { if (event.target === event.currentTarget) keyboard(event); }}>
     <div className="notebook-paper-blank" aria-hidden="true" style={{ backgroundPosition: `${view.x + dotOffset}px ${view.y + dotOffset}px`,
       backgroundSize: `${dotSpacing}px ${dotSpacing}px` }} />
@@ -277,12 +325,19 @@ export function NotebookCollage({ entries, cameraKey, baseScale, arranging, pick
       {layout.pieces.map((entry) => {
         const moving = draft?.id === entry.id;
         const point = moving ? draft.point : entry.placement;
+        const enterOrder = entranceOrders.get(entry.id);
+        const entering = enterOrder !== undefined;
         return <article key={entry.id} ref={(node) => { if (node) pieces.current.set(entry.id, node); else pieces.current.delete(entry.id); }}
           className="notebook-piece" data-notebook-piece={entry.id} data-kind={entry.kind}
           data-selected={current?.id === entry.id || undefined} data-movable={canDragBody() || undefined} data-moving={moving || undefined}
+          data-entering={entering || undefined}
           style={{ left: point.x, top: point.y, zIndex: moving ? entries.length + 1 : layout.layers.get(entry.id),
+            ...(entering ? { "--piece-index": enterOrder } : undefined),
             "--notebook-piece-width": `${notebookPieceSize.width}px`, "--notebook-piece-height": `${notebookPieceSize.height}px` } as CSSProperties}
           tabIndex={picking ? -1 : 0} aria-label={entry.kind === "card" ? entry.face?.name ?? entry.title : `摘录，${entry.text.slice(0, 32)}`}
+          onAnimationEnd={(event) => {
+            if (event.target === event.currentTarget && event.animationName === "nb-piece-drop") dismissEntrance(entry.id);
+          }}
           onClick={(event) => { if (!picking && !arranging) select(entry, event.currentTarget); }}
           onFocus={(event) => { if (!isBusy() && event.currentTarget.matches(":focus-visible")) reveal(entry, event.currentTarget); }}
           onKeyDown={(event) => keyboard(event, entry)}>
