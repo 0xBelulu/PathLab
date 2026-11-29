@@ -112,6 +112,8 @@ export function experiencesResponse(input, index, toolCall) {
   assert.equal(leafFields.question.type, "string");
   assert.ok(!Object.hasOwn(leafFields, "children"));
   assert.ok(fields.layout.properties.place && !Object.hasOwn(fields.layout.properties, "rows"));
+  assert.match(input.messages[0].content, /默认在画布上给一个有用的探索入口/);
+  assert.match(input.messages[0].content, /开放性的困惑或价值取舍，默认用 edit_experiences 的 thoughts/);
   assert.match(input.messages[0].content, /只有内容确实进入另一个主题或阶段时/);
   const people = fields.groups.items.properties.people;
   assert.equal(people.maxItems, 3);
