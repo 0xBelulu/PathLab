@@ -339,8 +339,12 @@ test("role sections pair only the same source person and retain stage-specific d
   assert.match(overview, /class="group-card-link">Ta走过的路/);
   assert.match(render({ groupId: early.id }), /class="person-cross-note">后来走出来了/);
   assert.match(render({ groupId: later.id }), /class="person-cross-note">有早期处境/);
-  assert.match(render({ groupId: early.id, personId: before.id }), /class="letter-relevance letter-pair" data-role="mirror">.*看看 阿禾 是怎么走出来的/);
-  assert.match(render({ groupId: later.id, personId: after.id }), /class="letter-relevance letter-pair" data-role="solution">.*回看 阿禾 当时的处境/);
+  const beforeDetail = render({ groupId: early.id, personId: before.id });
+  assert.match(beforeDetail, /class="letter-pair" data-role="mirror"[^>]*>.*看看 阿禾 是怎么走出来的.*把错题按卡点归类/);
+  assert.doesNotMatch(beforeDetail, /letter-pair-end/);
+  const afterDetail = render({ groupId: later.id, personId: after.id });
+  assert.match(afterDetail, /class="letter-pair" data-role="solution"[^>]*>.*回看 阿禾 当时的处境.*只会照抄例题/);
+  assert.doesNotMatch(afterDetail, /letter-pair-end/);
   assert.doesNotMatch(render({ groupId: later.id, personId: unpaired.id }), /letter-pair/);
   assert.doesNotMatch(render({ groupId: general.id, personId: common.id }), /letter-pair/);
   const singleSolution = { ...collection, items: collection.items.filter(({ id }) => id !== unpaired.id) };

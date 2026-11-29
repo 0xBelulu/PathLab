@@ -44,6 +44,9 @@ export function ExperienceDetail({ item, role, pairedPerson, onReadPair, onBack,
 }) {
   // 与搜索预览一致过滤非 http(s)/带凭证的链接；离线本机记录可被改写。
   const sourceHref = safeLink(item.source.url);
+  const pairActionLabel = pairedPerson && (role === "mirror"
+    ? `看看 ${experienceName(pairedPerson)} 是怎么走出来的`
+    : `回看 ${experienceName(pairedPerson)} 当时的处境`);
   return <article className="experience-letter" data-notebook-quote={notebookCard?.["data-notebook-card"]}>
     <nav className="letter-nav"><BackButton onBack={onBack} disabled={backDisabled} highlighted={highlightBack}>返回人物卡片</BackButton>
       {saveAction}
@@ -58,14 +61,19 @@ export function ExperienceDetail({ item, role, pairedPerson, onReadPair, onBack,
       <h1 tabIndex={-1} ref={headingRef}>{item.title}</h1>
       <p className="letter-intro">{item.summary}</p>
     </header>
-    {pairedPerson && onReadPair && <aside className="letter-relevance letter-pair" data-role={role}>
-      <button type="button" onClick={onReadPair}>
-        <span>{role === "mirror" ? `看看 ${experienceName(pairedPerson)} 是怎么走出来的`
-          : `回看 ${experienceName(pairedPerson)} 当时的处境`}</span>
-        <Icon name="arrow" size={16} />
-      </button>
-    </aside>}
-    <aside className="letter-relevance"><span>为什么找到这段经历</span><p>{item.relevance}</p></aside>
+    <div className={pairedPerson && onReadPair ? "letter-notes has-pair" : "letter-notes"}>
+      <aside className="letter-relevance"><span>为什么找到这段经历</span><p>{item.relevance}</p></aside>
+      {pairedPerson && onReadPair && <button type="button" className="letter-pair" data-role={role} onClick={onReadPair}
+        aria-label={`${role === "mirror" ? "后来走出来了" : "早先的处境"}：${pairedPerson.title}，${pairActionLabel}`}>
+        <span className="letter-pair-tape" aria-hidden="true" />
+        <span className="letter-pair-head">
+          <span className="letter-pair-kicker"><i aria-hidden="true" />{role === "mirror" ? "后来走出来了" : "早先的处境"}</span>
+          <span className="letter-pair-link">{pairActionLabel} <Icon name="arrow" size={14} className="arrow-nudge" /></span>
+        </span>
+        <strong className="letter-pair-title">{pairedPerson.title}</strong>
+        <span className="letter-pair-summary">{pairedPerson.summary}</span>
+      </button>}
+    </div>
     <div className="letter-body">{item.sections.map((section, index) => <section key={index}>
       <span className="letter-section-number" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
       <h2>{section.heading}</h2><p>{section.text}</p>
