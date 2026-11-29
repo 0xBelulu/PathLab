@@ -1,6 +1,7 @@
-import { useCallback, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import type { AtlasFolder, AtlasMergeTarget, AtlasOffset } from "@/lib/atlas";
 import { useCanvasViewport } from "@/hooks/use-canvas-viewport";
+import { atlasOverviewView } from "@/lib/client/atlas-overview";
 import { canvasArrows, initialCanvasView, type CanvasPoint, type CanvasRect } from "@/lib/client/canvas-viewport";
 
 type Offset = AtlasOffset; // x 占画布宽度的百分比，y 为纸面像素。
@@ -58,6 +59,22 @@ function renderedView(node: HTMLElement) {
   };
 }
 
+function measureOverview(area: HTMLElement, latestCanvasId: string | undefined, fromOrigin: boolean) {
+  const pieces: CanvasRect[] = [];
+  let latest: CanvasRect | undefined;
+  for (const card of area.querySelectorAll<HTMLElement>('[data-canvas-item^="place:"], [data-canvas-item^="folder:"]')) {
+    // 直接在纸面坐标中测量，避开画布缩放、滚动和便签入场动画。
+    const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = card;
+    const left = offsetLeft - offsetWidth / 2;
+    const top = (card.parentElement?.offsetTop ?? 0) + offsetTop - offsetHeight / 2;
+    const marker = card.querySelector<HTMLElement>(".atlas-marker");
+    const rect = { left, top: top + (marker ? marker.offsetTop - 5 : 0), right: left + offsetWidth, bottom: top + offsetHeight };
+    pieces.push(rect);
+    if (card.dataset.canvasItem === latestCanvasId) latest = rect;
+  }
+  return atlasOverviewView(pieces, { width: area.clientWidth, height: area.clientHeight }, latest, fromOrigin);
+}
+
 function pointInRect(point: CanvasPoint, rect: DOMRect, pad = 0) {
   return point.x >= rect.left - pad && point.x <= rect.right + pad &&
     point.y >= rect.top - pad && point.y <= rect.bottom + pad;
@@ -94,10 +111,10 @@ function findMergeTarget(
 }
 
 export function useAtlasCanvas({
-  accountId,
   ephemeral,
   places,
   folders,
+  latestCanvasId,
   keepPlaceInView,
   canMerge,
   onMovePlace,
@@ -106,10 +123,10 @@ export function useAtlasCanvas({
   onExtractToMap,
   onExtractToMerge,
 }: {
-  accountId: string;
   ephemeral?: boolean;
   places: Map<string, { anchorSlot: number; offset: Offset }>;
   folders: Map<string, AtlasFolder>;
+  latestCanvasId?: string;
   keepPlaceInView?: boolean;
   canMerge?: (sourceId: string, target: AtlasMergeTarget) => boolean;
   onMovePlace: (conversationId: string, anchorSlot: number, offset: Offset) => void;
@@ -120,6 +137,7 @@ export function useAtlasCanvas({
 }) {
   const [previewOffsets, setPreviewOffsets] = useState(() => new Map<string, Offset>());
   const dragGhostRef = useRef<HTMLDivElement>(null);
+  const followOverview = useRef(true);
   const placesRef = useRef(places);
   placesRef.current = places;
   const foldersRef = useRef(folders);
@@ -128,7 +146,7 @@ export function useAtlasCanvas({
   actionsRef.current = { canMerge, onMovePlace, onMoveFolder, onMerge, onExtractToMap, onExtractToMerge };
 
   const canvas = useCanvasViewport({
-    storageKey: ephemeral ? undefined : `pathlab:atlas-view:${accountId}`,
+    onInteract: () => { followOverview.current = false; },
     resolvePointer(target, pointerType, clientPoint) {
       if (target.closest(".atlas-pan-surface")) return { kind: "pan" };
 
@@ -318,11 +336,20 @@ export function useAtlasCanvas({
       };
     },
   });
-  const { isBusy, setCamera, viewportProps: { ref: viewport } } = canvas;
+  const { bounds, camera, isBusy, setCamera, viewportProps: { ref: viewport } } = canvas;
+
+  useLayoutEffect(() => {
+    const area = viewport.current;
+    if (ephemeral || !area || !followOverview.current || isBusy()) return;
+    const next = measureOverview(area, latestCanvasId, true);
+    const current = camera.current;
+    if (next.x !== current.x || next.y !== current.y || next.scale !== current.scale) setCamera(next);
+  }, [bounds, camera, ephemeral, folders, isBusy, latestCanvasId, places, setCamera, viewport]);
 
   const reveal = useCallback((label: HTMLElement, detail?: HTMLElement) => {
     const area = viewport.current;
     if (!area || isBusy()) return;
+    followOverview.current = false;
     const bounds = area.getBoundingClientRect();
     const { x, y, scale } = renderedView(area);
     const first = rectWithMarker(label);
@@ -349,17 +376,15 @@ export function useAtlasCanvas({
   function fitPlaces() {
     const area = viewport.current;
     if (!area || isBusy()) return;
-    const bounds = area.getBoundingClientRect();
-    const originX = bounds.left + area.clientLeft + canvas.view.x;
-    const originY = bounds.top + area.clientTop + canvas.view.y;
-    const { scale } = canvas.view;
-    const pieces: CanvasRect[] = [];
-    for (const label of area.querySelectorAll<HTMLElement>('[data-canvas-item^="place:"] > .atlas-place-label, [data-canvas-item^="folder:"] > .atlas-place-label')) {
-      const { left, top, right, bottom } = rectWithMarker(label);
-      pieces.push({ left: (left - originX) / scale, top: (top - originY) / scale,
-        right: (right - originX) / scale, bottom: (bottom - originY) / scale });
-    }
-    canvas.fit(pieces);
+    followOverview.current = false;
+    setCamera(measureOverview(area, latestCanvasId, false), { smooth: true });
+  }
+
+  function resetView() {
+    const area = viewport.current;
+    if (!area || isBusy()) return;
+    followOverview.current = true;
+    setCamera(ephemeral ? initialCanvasView : measureOverview(area, latestCanvasId, true), { smooth: true });
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -419,7 +444,7 @@ export function useAtlasCanvas({
     fitPlaces,
     zoom: canvas.zoom,
     scale: canvas.zoomLevel,
-    resetView: () => { if (!isBusy()) setCamera(initialCanvasView, { save: true, smooth: true }); },
+    resetView,
     viewportProps: { ...canvas.viewportProps, onKeyDown, "data-dragging": canvas.interaction === "pan" || canvas.interaction === "item" || undefined },
   };
 }

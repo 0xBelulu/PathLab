@@ -6,6 +6,7 @@ const { require, React, renderToStaticMarkup } = createAgentTestEnv(import.meta.
 const {
   applyAtlasChange, applyAtlasChanges, defaultAtlasFolderTitle, resolveAtlasLayout,
 } = require("../lib/atlas.ts");
+const { atlasOverviewView } = require("../lib/client/atlas-overview.ts");
 const { AtlasFolderDetail } = require("../components/atlas/atlas-folder-detail.tsx");
 const { AtlasPlaceDetail } = require("../components/atlas/atlas-place-detail.tsx");
 const { ExplorationAtlas } = require("../components/atlas/exploration-atlas.tsx");
@@ -88,6 +89,44 @@ test("resolveAtlasLayout unwraps a folder when a member disappears offline", () 
   assert.equal(resolved.standalone.length, 2);
   assert.deepEqual(resolved.standalone[0].offset, { x: 5, y: 10 });
   assert.equal(resolved.standalone[1].anchorSlot, 2);
+});
+
+test("new and existing unplaced explorations reuse nearby slots after grouping or deletion", () => {
+  const older = { id: "older", atlas: { slot: 7 } };
+  const newer = { id: "newer", atlas: { slot: 40 } };
+  const moved = { id: "moved", atlas: { slot: 24 } };
+  const folder = { id: "folder", title: "文件夹", anchorSlot: 0, offset: { x: 4, y: 10 }, items: ["c1", "c2"], updatedAt: 10 };
+  const placement = { conversationId: moved.id, anchorSlot: 1, offset: { x: -5, y: 30 }, updatedAt: 12 };
+  const snapshot = { version: 2, folders: [folder], placements: [placement] };
+  const before = resolveAtlasLayout(snapshot, [], [places[0], places[1], older, moved]);
+  assert.equal(before.previewSlot(newer.atlas.slot), 2);
+
+  const resolved = resolveAtlasLayout(snapshot, [], [places[0], places[1], older, moved, newer]);
+  const byId = new Map(resolved.standalone.map((place) => [place.item.id, place]));
+  assert.equal(byId.get(older.id).anchorSlot, 7);
+  assert.equal(byId.get(newer.id).anchorSlot, 2);
+  assert.equal(byId.get(moved.id).anchorSlot, placement.anchorSlot);
+  assert.deepEqual(byId.get(moved.id).offset, placement.offset);
+  assert.deepEqual(resolved.folders[0].folder.offset, folder.offset);
+});
+
+test("atlas overview keeps the origin when it fits, fits a narrow map, and shows the newest card at minimum zoom", () => {
+  const first = { left: 20, top: 100, right: 145, bottom: 180 };
+  const latest = { left: 155, top: 390, right: 280, bottom: 470 };
+  assert.deepEqual(atlasOverviewView([first, latest], { width: 850, height: 570 }, latest), { x: 0, y: 0, scale: 1 });
+
+  const area = { width: 320, height: 320 };
+  const contains = (piece, { x, y, scale }) => x + piece.left * scale >= 0 && x + piece.right * scale <= area.width &&
+    y + piece.top * scale >= 0 && y + piece.bottom * scale <= area.height;
+  const overview = atlasOverviewView([first, latest], area, latest);
+  assert.ok(overview.scale < 1 && overview.scale > .5);
+  assert.ok(contains(first, overview));
+  assert.ok(contains(latest, overview));
+
+  const outlier = { ...first, top: -2000, bottom: -1920 };
+  const crowded = atlasOverviewView([outlier, first, latest], area, latest);
+  assert.equal(crowded.scale, .5);
+  assert.ok(contains(latest, crowded));
 });
 
 test("AtlasFolderDetail renders both folder child list and nested exploration detail", () => {
@@ -200,4 +239,10 @@ test("the atlas keeps the topic panel visible when its actions are unavailable",
   assert.match(topicPanel(readOnly), /data-read-only="true".*下一站.*换一换/s);
   assert.equal([...topicPanel(readOnly).matchAll(/<button[^>]*disabled=""/g)].length, 3);
   assert.doesNotMatch(topicPanel(interactive), /data-read-only|disabled=""/);
+
+  const sparse = renderToStaticMarkup(React.createElement(ExplorationAtlas, {
+    ...props, items: [...places, { ...places[0], id: "remote", atlas: { slot: 999_999, question: "新的探索" } }],
+  }));
+  assert.equal([...sparse.matchAll(/class="atlas-region"/g)].length, 1);
+  assert.match(sparse, /data-canvas-item="place:remote"/);
 });

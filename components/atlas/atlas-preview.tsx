@@ -1,9 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { atlasPlacePosition, atlasPositions } from "@/lib/atlas";
+import { atlasPlacePosition } from "@/lib/atlas";
 import { Icon } from "@/components/ui/icons";
-
-export const positions = atlasPositions;
-export const placePosition = atlasPlacePosition;
 
 export type AtlasPreviewPhase = "enter" | "exit";
 
@@ -87,7 +84,7 @@ export function AtlasPreview({ item, canvasId, offsetStyle, offline, opening, on
   labelRef: (node: HTMLButtonElement | null) => void;
 }) {
   const confirmId = atlasPreviewConfirmId(item.key);
-  const { style, ...position } = placePosition(item.slot);
+  const { style, ...position } = atlasPlacePosition(item.slot);
   return <div className="atlas-place" {...position} style={{ ...style, ...offsetStyle }} data-canvas-item={canvasId} data-preview data-expanded
     data-phase={item.phase} inert={item.phase === "exit" || undefined}>
     <button className="atlas-place-label" type="button" ref={labelRef} disabled={opening}

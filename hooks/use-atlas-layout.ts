@@ -307,6 +307,7 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
     folders: resolved.folders,
     standalone: resolved.standalone,
     inFolder: resolved.inFolder,
+    previewSlot: resolved.previewSlot,
     refresh,
     movePlace,
     moveFolder,

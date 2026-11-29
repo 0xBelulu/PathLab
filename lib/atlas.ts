@@ -196,6 +196,10 @@ export function applyAtlasChanges(snapshot: AtlasSnapshot, pending: readonly Atl
 export type ResolvedAtlasFolder<T> = { folder: AtlasFolder; items: T[] };
 export type ResolvedAtlasPlace<T> = { item: T; anchorSlot: number; offset: AtlasOffset };
 
+function atlasSlotCapacity(count: number) {
+  return Math.ceil(count / atlasPositions.length) * atlasPositions.length;
+}
+
 /** 结合已加载的探索记录整理出地图上最终可见的文件夹与独立便签。 */
 export function resolveAtlasLayout<T extends { id: string; atlas: { slot: number } }>(
   snapshot: AtlasSnapshot,
@@ -228,16 +232,38 @@ export function resolveAtlasLayout<T extends { id: string; atlas: { slot: number
     }
   }
 
-  const standalone: ResolvedAtlasPlace<T>[] = [];
-  for (const item of places) {
-    if (inFolder.has(item.id)) continue;
-    const saved = placements.get(item.id);
-    standalone.push({
-      item,
-      anchorSlot: saved?.anchorSlot ?? item.atlas.slot,
-      offset: saved?.offset ?? { x: 0, y: 0 },
-    });
+  const visible = places.filter(({ id }) => !inFolder.has(id));
+  const count = visible.length + folders.length;
+  const occupied = new Set(folders.map(({ folder }) => folder.anchorSlot));
+  const anchors = new Map<string, number>();
+  for (const { id } of visible) {
+    const saved = placements.get(id);
+    if (!saved) continue;
+    anchors.set(id, saved.anchorSlot);
+    occupied.add(saved.anchorSlot);
   }
+  // 优先保留前几段地图内的原始位置，再用空位收纳因编号断档而落得太远的便签。
+  const capacity = atlasSlotCapacity(count);
+  for (const { id, atlas: { slot } } of visible) {
+    if (anchors.has(id) || slot >= capacity || occupied.has(slot)) continue;
+    anchors.set(id, slot);
+    occupied.add(slot);
+  }
+  let firstFree = 0;
+  function freeSlot() {
+    while (occupied.has(firstFree)) firstFree++;
+    return firstFree;
+  }
+  const standalone: ResolvedAtlasPlace<T>[] = visible.map((item) => {
+    const anchorSlot = anchors.get(item.id) ?? freeSlot();
+    occupied.add(anchorSlot);
+    return { item, anchorSlot, offset: placements.get(item.id)?.offset ?? { x: 0, y: 0 } };
+  });
 
-  return { folders, standalone, inFolder, placements };
+  return {
+    folders, standalone, inFolder, placements,
+    previewSlot(preferred: number) {
+      return preferred < atlasSlotCapacity(count + 1) && !occupied.has(preferred) ? preferred : freeSlot();
+    },
+  };
 }

@@ -63,10 +63,11 @@ function capture(node: HTMLElement, id: number) {
 }
 
 export function useCanvasViewport({
-  storageKey, resolvePointer, remember = true, zoomEnabled = true, baseScale = 1,
+  storageKey, resolvePointer, onInteract, remember = true, zoomEnabled = true, baseScale = 1,
 }: {
   storageKey?: string;
   resolvePointer: (target: Element, pointerType: string, clientPoint: CanvasPoint) => PointerAction | undefined;
+  onInteract?: () => void;
   remember?: boolean;
   zoomEnabled?: boolean;
   baseScale?: number;
@@ -159,6 +160,7 @@ export function useCanvasViewport({
     if (isBusy() || !zoomEnabled) return;
     const { width, height } = measure();
     if (!width || !height) return;
+    onInteract?.();
     const center = { x: width / 2, y: height / 2 };
     const target = motion.current?.to ?? camera.current;
     setCamera(zoomCanvas(target, center, center, getMultiplier(target.scale), baseScale), { smooth: true, save: remember });
@@ -175,6 +177,7 @@ export function useCanvasViewport({
   }
 
   function panBy(delta: CanvasPoint) {
+    onInteract?.();
     const current = camera.current;
     setCamera({ ...current, x: current.x + delta.x, y: current.y + delta.y }, { save: remember });
   }
@@ -238,6 +241,7 @@ export function useCanvasViewport({
 
     suppressClick.current = false;
     if (!event.isPrimary || !action || trackpad.current || (action.kind === "pinch" && !zoomEnabled)) return;
+    onInteract?.();
     interruptMotion();
     const start = viewportPoint(node, event);
     gesture.current = { node, points: new Map([[event.pointerId, start]]), start, origin: camera.current, action, mode: "press" };
@@ -345,6 +349,7 @@ export function useCanvasViewport({
     if (!node || !zoomEnabled || !event.deltaY || !(event.target instanceof Element) || event.target.closest(scrollingContent)) return;
     event.preventDefault();
     if (isBusy()) return;
+    onInteract?.();
     const anchor = viewportPoint(node, event);
     const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? node.clientHeight : 1);
     const now = performance.now();
@@ -368,6 +373,7 @@ export function useCanvasViewport({
     }
     if (event.type === "gesturestart") {
       if (isBusy() || !(event.target instanceof Element) || event.target.closest(scrollingContent)) return;
+      onInteract?.();
       interruptMotion();
       trackpad.current = { origin: camera.current, center: viewportPoint(node, event) };
       setInteraction("pinch");

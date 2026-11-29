@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref, type RefObject } from "react";
-import { atlasPlacePosition, type AtlasChange, type AtlasFolder, type AtlasMergeTarget } from "@/lib/atlas";
+import { atlasPlacePosition, atlasPositions, type AtlasChange, type AtlasFolder, type AtlasMergeTarget } from "@/lib/atlas";
 import { newExplorationTitle } from "@/lib/experiences";
 import type { ConversationPreview, ConversationSummary } from "@/lib/probe-events";
 import type { LocalAtlasLayout } from "@/lib/client/local-history";
@@ -8,7 +8,7 @@ import { useAtlasLayout } from "@/hooks/use-atlas-layout";
 import { CanvasZoom } from "@/components/ui/canvas-zoom";
 import { AtlasFolderDetail } from "@/components/atlas/atlas-folder-detail";
 import { AtlasPlaceDetail } from "@/components/atlas/atlas-place-detail";
-import { AtlasPreview, atlasPreviewConfirmId, positions, useAtlasPreview } from "@/components/atlas/atlas-preview";
+import { AtlasPreview, atlasPreviewConfirmId, useAtlasPreview } from "@/components/atlas/atlas-preview";
 import { Icon } from "@/components/ui/icons";
 import { KanshanGreeting } from "@/components/ui/kanshan";
 
@@ -153,8 +153,11 @@ export function ExplorationAtlas({
     layout.mergeIntoTarget(conversationId, target);
   }
 
+  const latestPlace = places.at(-1);
+  const latestFolder = latestPlace && layout.inFolder.get(latestPlace.id);
+  const latestCanvasId = latestFolder ? `folder:${latestFolder.id}` : latestPlace && `place:${latestPlace.id}`;
   const { offsetStyle, dragGhostRef, reveal: revealOnCanvas, resetView, viewportProps, fitPlaces, scale, zoom } = useAtlasCanvas({
-    accountId, ephemeral,
+    ephemeral, latestCanvasId,
     places: placePositionsMap,
     folders: foldersMap,
     keepPlaceInView: guide?.keepPlaceInView,
@@ -179,26 +182,28 @@ export function ExplorationAtlas({
   const exploredQuestions = new Set(places.map(({ atlas }) => atlas.question));
   const remainingTopics = topicOrder.filter((question) => !exploredQuestions.has(question));
   const nextTopics = remainingTopics.slice(0, 2);
-  const lastSlot = places.at(-1)?.atlas.slot ?? -1;
   const pendingTopic = onTopic && selectedTopic && remainingTopics.includes(selectedTopic) ? selectedTopic : undefined;
-  const previewSlot = lastSlot + 1;
+  const previewSlot = layout.previewSlot((latestPlace?.atlas.slot ?? -1) + 1);
   // 临时地点在出现、换题和收起时都留在地图上，直到动画播完才撤走。
   const previews = useAtlasPreview(pendingTopic, previewSlot);
   const activePreview = previews.find((item) => item.phase === "enter");
   const activeKey = activePreview?.key;
 
-  const maxAnchorSlot = Math.max(
-    ...layout.standalone.map(({ anchorSlot }) => anchorSlot),
-    ...layout.folders.map(({ folder }) => folder.anchorSlot),
-    ...previews.map(({ slot }) => slot),
-    -1,
-  );
-  const lastRegion = Math.max(0, Math.floor(maxAnchorSlot / positions.length));
-  const regions = Array.from({ length: lastRegion + 1 }, (_, index) => ({
-    standalone: layout.standalone.filter(({ anchorSlot }) => Math.floor(anchorSlot / positions.length) === index),
-    folders: layout.folders.filter(({ folder }) => Math.floor(folder.anchorSlot / positions.length) === index),
-    previews: previews.filter((item) => Math.floor(item.slot / positions.length) === index),
-  }));
+  const regions = new Map<number, {
+    standalone: typeof layout.standalone; folders: typeof layout.folders; previews: typeof previews; lastSlot: number;
+  }>();
+  function regionAt(slot: number) {
+    const index = Math.floor(slot / atlasPositions.length);
+    const region = regions.get(index) ?? { standalone: [], folders: [], previews: [], lastSlot: slot };
+    region.lastSlot = Math.max(region.lastSlot, slot);
+    regions.set(index, region);
+    return region;
+  }
+  for (const place of layout.standalone) regionAt(place.anchorSlot).standalone.push(place);
+  for (const entry of layout.folders) regionAt(entry.folder.anchorSlot).folders.push(entry);
+  for (const preview of previews) regionAt(preview.slot).previews.push(preview);
+  if (!regions.size) regionAt(0);
+  const visibleRegions = [...regions].sort(([a], [b]) => a - b);
 
   const hasPlaces = places.length > 0;
   const surveying = loading && !hasPlaces;
@@ -431,16 +436,10 @@ export function ExplorationAtlas({
             }}>
             <div className="atlas-pan-surface" aria-hidden="true"><div className="atlas-terrain-detail" /></div>
             <div className="atlas-world canvas-viewport-world">
-              {regions.map((region, index) => {
-                const regionLastSlot = Math.max(
-                  ...region.standalone.map(({ anchorSlot }) => anchorSlot),
-                  ...region.folders.map(({ folder }) => folder.anchorSlot),
-                  ...region.previews.map(({ slot }) => slot),
-                  0,
-                );
-                const { narrowY } = positions[regionLastSlot % positions.length];
-                const narrowHeight = index === lastRegion ? narrowY + 82 : 662;
-                return <div className="atlas-region" key={index}
+              {visibleRegions.map(([regionId, region], index) => {
+                const lastSlot = index === visibleRegions.length - 1 ? region.lastSlot : atlasPositions.length - 1;
+                const narrowHeight = atlasPositions[lastSlot % atlasPositions.length].narrowY + 82;
+                return <div className="atlas-region" key={regionId}
                   style={{ "--atlas-narrow-height": `${narrowHeight}px` } as CSSProperties}>
                   {index === 0 && !surveying && <span className="atlas-compass" aria-hidden="true"><Icon name="compass" size={46} /></span>}
                   {index === 0 && surveying && <AtlasSurveying />}
