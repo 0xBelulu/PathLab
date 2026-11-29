@@ -340,6 +340,7 @@ export function experiencesResponse(input, index, toolCall) {
 
 export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCookie, continuationCookie, calls, searches, post, request, readProbeStream, followProbe, multi, streaming, checkTrace, adminCookie, seedLegacyShare, runState, removeSnapshot }) {
   const historyPath = "/api/conversations";
+  const history = async (owner = cookie) => (await (await request(origin, historyPath, owner)).json()).conversations;
   const revert = (id, targetTurnIndex, revision, owner = continuationCookie) =>
     post(origin, historyPath, { id, targetTurnIndex, revision }, owner);
   const replayPath = (id) => `/api/conversations?id=${id}&replay=1`;
@@ -377,7 +378,11 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   const initial = { mode: "experiences", message: "测试经历卡片：外地工作与伴侣留在原城。", streamDetails: true };
   let conversationId, observedWriting = false, observedDraft = false;
   const events = await probe(initial, cookie, async (event) => {
-    if (event.type === "run.start") conversationId = event.conversationId;
+    if (event.type === "run.start") {
+      conversationId = event.conversationId;
+      assert.deepEqual((await history()).find(({ id }) => id === conversationId)?.atlas,
+        { slot: 0, question: initial.message }, "the first message has a map slot when the stream opens");
+    }
     const { update } = event;
     if (event.type !== "model.stream" || update.kind !== "card_progress") return;
     if (!observedWriting && update.progress.person === 1 && update.progress.field === "sections") {
@@ -612,7 +617,6 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.deepEqual(charges(detail.turns[0].events), firstCharges, "model charges survive reopening and restart");
   assert.deepEqual(detail.turns[0].events.filter(({ type, output }) => type === "tool.finish" && output?.changes).flatMap(({ output }) => output.changes), changes,
     "readable receipts survive restart with their original names and outcomes");
-  const history = async (owner = cookie) => (await (await request(origin, historyPath, owner)).json()).conversations;
   const historyItem = async () => (await history()).find((item) => item.id === id);
   const atlas = { slot: 0, question: initial.message };
   assert.equal((await historyItem()).title, explorationTitle);
@@ -676,6 +680,8 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.ok(!empty.some(({ type }) => type === "model.stream"));
   assert.equal(empty.at(-1).type, "run.end");
   assert.equal(empty.findLast(({ type }) => type === "experiences.update").experiences.items.length, 0);
+  assert.deepEqual((await history()).find(({ id }) => id === empty[0].conversationId)?.atlas,
+    { slot: 1, question: "测试经历空结果" }, "text-only explorations stay on the map");
   checkTrace(empty, calls.splice(0));
   let budgetId;
   let handoffs = 0;
@@ -710,7 +716,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.equal(truncated.at(-1).type, "run.error");
   assert.equal(truncated.at(-1).error.code, "llm_length");
   assert.deepEqual((await history()).find((item) => item.id === truncated[0].conversationId).atlas,
-    { slot: 2, question: "测试经历截断" });
+    { slot: 3, question: "测试经历截断" });
   await verifyReplay(cookie, [truncated]);
   assert.equal(truncated.filter(({ type }) => type === "model.start").length, 3, "a length stop must not start another model call");
   assert.equal(truncated.filter(({ type, error }) => type === "model.finish" && error?.code === "llm_length").length, 1);
@@ -1160,6 +1166,8 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
     assert.deepEqual(empty.revertibleTurns, []);
     assert.equal(empty.hasReplay, undefined);
     assert.deepEqual(await currentDetail(), empty);
+    assert.deepEqual((await currentHistory()).conversations.find(({ id }) => id === continuationId)?.atlas,
+      { slot: originalSlot, question: "" }, "reverting the first turn retains the place without the withdrawn question");
     assert.deepEqual(await (await request(origin, replayPath(continuationId), continuationCookie)).json(), { version: 1, runs: [] });
     assert.deepEqual(firstInput, { message: "测试继续入口：异地工作后还想固定见面。" });
     const newQuestion = firstInput.message.replace("固定见面", "轮流见面");

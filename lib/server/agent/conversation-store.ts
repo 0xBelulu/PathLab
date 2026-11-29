@@ -1,4 +1,4 @@
-import { hasExperienceCards, newExplorationTitle } from "@/lib/experiences";
+import { newExplorationTitle } from "@/lib/experiences";
 import type { ConversationPreview, ConversationRevert, ConversationStatus, ConversationSummary, ProbeEvent } from "@/lib/probe-events";
 import type { ProbeReplay } from "@/lib/probe-replay";
 import type { ResearchSource } from "@/lib/search-types";
@@ -9,7 +9,7 @@ import { bodyChunks, deserializeConversation, readConversationState, serializeSt
 import { replayFromParts } from "./conversation-replay";
 import { assertIdle, conversationDetail, type ActiveRun, type Conversation, type TurnSnapshot } from "./conversations";
 
-type ListedRow = Row & { atlas_slot: number | null; original_question: string | null };
+type ListedRow = Row & { atlas_slot: number; original_question: string | null };
 
 const leaseMs = 30_000;
 const columns = "id, title, updated_at, revision, active_run, lease_until, waiting";
@@ -56,20 +56,18 @@ export class ConversationStore {
     const [account, records] = await this.db.batch([
       this.db.prepare("SELECT history_version FROM accounts WHERE id = ?").bind(this.owner),
       this.db.prepare(`SELECT ${columns}, atlas_slot,
-        CASE WHEN atlas_slot IS NOT NULL THEN (
+        (
           SELECT json_extract(body, '$') FROM conversation_parts WHERE conversation_id = conversations.id
-            AND section = 'message' AND ordinal = conversations.atlas_turn AND chunk = 0
-        ) END AS original_question
-        FROM conversations WHERE owner = ? AND ${currentFilter}
+            AND section = 'message' AND ordinal = MAX(conversations.atlas_turn, 0) AND chunk = 0
+        ) AS original_question
+        FROM conversations WHERE owner = ? AND atlas_slot IS NOT NULL AND ${currentFilter}
         ORDER BY updated_at DESC`).bind(this.owner),
     ]);
     return {
       version: (account.results[0] as { history_version: number }).history_version,
       conversations: (records.results as ListedRow[]).map((row) => ({
         ...summary(row),
-        ...(row.atlas_slot !== null && row.original_question && {
-          atlas: { slot: row.atlas_slot, question: row.original_question },
-        }),
+        atlas: { slot: row.atlas_slot, question: row.original_question ?? "" },
       })),
     };
   }
@@ -211,7 +209,7 @@ export class ConversationStore {
 
   async save(conversation: Conversation, finished: boolean, snapshotBody?: string) {
     if (!this.lease) throw new ApiError(409, "operation_interrupted", "操作已停止或超时。");
-    const { id, title, history, turns, run, sources, experiences } = conversation;
+    const { id, title, history, turns, run, sources } = conversation;
     const next = new Map<string, string>();
     // 轮前状态在处理提交前序列化，与首条消息在同一次事务中落盘。
     const snapshotKey = `snapshot:${history.length - 1}`;
@@ -242,18 +240,10 @@ export class ConversationStore {
     const token = crypto.randomUUID();
     const now = Date.now();
     const guard = "EXISTS (SELECT 1 FROM conversations WHERE id = ? AND owner = ? AND commit_id = ?)";
-    const placeOnAtlas = history.length > 0 && hasExperienceCards(experiences);
-    const atlasAssignment = placeOnAtlas ? `,
-      atlas_turn = CASE WHEN atlas_slot IS NULL OR atlas_turn < 0 THEN ? ELSE atlas_turn END,
-      atlas_slot = COALESCE(atlas_slot, (
-        SELECT COALESCE(MAX(placed.atlas_slot), -1) + 1 FROM conversations AS placed
-          WHERE placed.owner = conversations.owner AND placed.atlas_slot IS NOT NULL
-      ))` : "";
     const changes = [this.db.prepare(`UPDATE conversations SET revision = revision + 1,
-      title = ?, updated_at = ?, waiting = 0, active_run = ?, lease_until = ?, commit_id = ?${atlasAssignment}
+      title = ?, updated_at = ?, waiting = 0, active_run = ?, lease_until = ?, commit_id = ?
       WHERE id = ? AND owner = ? AND active_run = ? AND lease_until > ?`)
-      .bind(title, now, finished ? null : this.lease, finished ? null : now + leaseMs, token,
-        ...(placeOnAtlas ? [history.length - 1] : []), id, this.owner, this.lease, now)];
+      .bind(title, now, finished ? null : this.lease, finished ? null : now + leaseMs, token, id, this.owner, this.lease, now)];
     for (const key of new Set([...this.parts.keys(), ...next.keys()])) {
       const body = next.get(key);
       if (this.parts.get(key) === body) continue;

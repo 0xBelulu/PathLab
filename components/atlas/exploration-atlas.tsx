@@ -99,9 +99,16 @@ export function ExplorationAtlas({
   const previewLabels = useRef(new Map<number, HTMLButtonElement>());
   const placeLabels = useRef(new Map<string, HTMLButtonElement>());
 
-  const places = useMemo(() => items
-    .filter((item): item is Place => item.atlas !== undefined)
-    .sort((a, b) => a.atlas.slot - b.atlas.slot), [items]);
+  const places = useMemo(() => {
+    const placed = items.filter((item): item is Place => item.atlas !== undefined)
+      .sort((a, b) => a.atlas.slot - b.atlas.slot);
+    // 旧版的本机清单可能仍缺少落点，先显示便签，联网后采用服务端槽位。
+    let nextSlot = (placed.at(-1)?.atlas.slot ?? -1) + 1;
+    for (const item of [...items].reverse()) {
+      if (!item.atlas) placed.push({ ...item, atlas: { slot: nextSlot++, question: "" } });
+    }
+    return placed;
+  }, [items]);
   const ephemeral = Boolean(memoryLayout);
   const layout = useAtlasLayout(accountId, !offline, places, { memory: memoryLayout, suspended, allowMemoryChange: guide?.allowChange });
 
@@ -385,8 +392,6 @@ export function ExplorationAtlas({
       </header>
       {error && <p className="atlas-notice error" role="alert">{error}</p>}
       {opening && <p className="atlas-notice" role="status"><span className="ink-loader" aria-hidden="true" />正在打开画布…</p>}
-      {offline && !loading && items.some(({ atlas }) => !atlas) &&
-        <p className="atlas-notice" role="status">部分记录将在联网同步后显示在地图上。已缓存的画布可从「管理记录」打开。</p>}
       <div className="atlas-layout">
         <section className="atlas-topics" aria-labelledby="atlas-topics-title" data-read-only={!onTopic || undefined}>
           <h2 id="atlas-topics-title">下一站</h2>
@@ -448,7 +453,7 @@ export function ExplorationAtlas({
                   </p>}
                   {region.standalone.map(({ item, anchorSlot, offset }) => {
                     const { id, title, atlas: { slot, question }, status } = item;
-                    const label = title && title !== newExplorationTitle ? title : question;
+                    const label = title && title !== newExplorationTitle ? title : question || newExplorationTitle;
                     const expanded = id === activePlaceId;
                     const editing = renaming?.kind === "place" && renaming.id === id;
                     const canvasId = `place:${id}`;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import type { ConversationDetail, ConversationRevert } from "@/lib/probe-events";
 import { newExplorationTitle } from "@/lib/experiences";
@@ -174,8 +174,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
           : invalidReasoning ? "原来的思考档位已不可用，请选择新的档位。"
             : opening ? "正在打开对话，请稍候。" : "";
   const composerNotice = readOnly ? "" : sendBlockedReason || (debugFirstSend ? "" : connectionError);
-  const historyConversationId = isDebugConversation(liveChat.conversationId) ? undefined
-    : liveChat.conversationId ?? localRun.current?.conversationId;
+  const historyConversationId = isDebugConversation(liveChat.conversationId) ? undefined : liveChat.conversationId;
   const historyItem = historyItems.find(({ id }) => id === historyConversationId);
   const titleInfo = liveChat.titleInfo;
   const explorationTitle = titleInfo && (!historyItem || titleInfo.revision >= historyItem.revision)
@@ -192,15 +191,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       reveal();
     }),
   });
-  // 渲染期间直接取 Date.now() 会让每次渲染产生不同时间；改为按会话切换缓存一次。
-  const liveHistoryStamp = useMemo(() => Date.now(), [historyConversationId]);
-  let historyView = historyItems;
-  if (historyItem && historyItem.title !== explorationTitle) {
-    historyView = historyItems.map((item) => item === historyItem ? { ...item, title: explorationTitle } : item);
-  } else if (!historyItem && historyConversationId && liveChat.turns.length > 0 && !deletedConversations.current.has(historyConversationId)) {
-    historyView = [{ id: historyConversationId, title: explorationTitle, updatedAt: liveHistoryStamp,
-      revision: titleInfo?.revision ?? 0, status: streaming || remoteRunning ? "running" : "ready" }, ...historyItems];
-  }
+  const historyView = historyItem && historyItem.title !== explorationTitle
+    ? historyItems.map((item) => item === historyItem ? { ...item, title: explorationTitle } : item)
+    : historyItems;
 
   const staging = useCanvasStaging({
     liveExperiences, readOnly, canStage, busy, sending,
@@ -679,7 +672,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       <div className="workbench-layout" hidden={aboutOpen}>
         {historyOpen && <button type="button" className={historyClosing ? "drawer-scrim is-closing" : "drawer-scrim"} tabIndex={-1} aria-label="关闭记录管理" onClick={closeHistory} />}
         {notebook.fullPanel}
-        {atlasOpen && !notebook.full && <ExplorationAtlas items={historyItems} accountId={accountId} headingRef={atlasHeading} loading={historyLoading} suspended={suspended}
+        {atlasOpen && !notebook.full && <ExplorationAtlas items={historyView} accountId={accountId} headingRef={atlasHeading} loading={historyLoading} suspended={suspended}
           opening={opening} error={atlasError || historyError} offline={!connected}
           onLoadDetail={sync.downloadPreview} onRename={renameConversation} onDelete={deleteConversation}
           onShare={(id) => setSharePanel({ type: "publish", id })}

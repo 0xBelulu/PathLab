@@ -202,6 +202,12 @@ test("AtlasPlaceDetail shows the exploration name and edits it in place", () => 
   assert.match(named, /原始问题/);
   assert.match(named, /要不要给普通生活找个大目标/);
 
+  const reverted = renderToStaticMarkup(React.createElement(AtlasPlaceDetail, {
+    ...baseProps, item: { ...item, title: "新探索" }, question: "",
+  }));
+  assert.match(reverted, /<h2 id="place-panel-title">新探索<\/h2>/);
+  assert.doesNotMatch(reverted, /原始问题/);
+
   const renaming = renderToStaticMarkup(React.createElement(AtlasPlaceDetail, {
     ...baseProps,
     renaming: true,
@@ -247,4 +253,9 @@ test("the atlas renders one overview control, read-only topics, and sparse slots
   }));
   assert.equal([...sparse.matchAll(/class="atlas-region"/g)].length, 1);
   assert.match(sparse, /data-canvas-item="place:remote"/);
+
+  const cached = renderToStaticMarkup(React.createElement(ExplorationAtlas, {
+    ...props, items: [{ ...places[0], id: "cached", title: "新探索", atlas: undefined }, ...places],
+  }));
+  assert.match(cached, /data-canvas-item="place:cached".*?class="atlas-place-text">新探索<\/span>/s);
 });

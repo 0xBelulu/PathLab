@@ -158,8 +158,8 @@ export function AtlasPlaceDetail({
           }} />
         {inlineRename.error && <p className="atlas-detail-rename-error" role="alert">{inlineRename.error}</p>}
       </form> : <>
-        <p className="atlas-detail-label">{customTitle ? "探索名称" : "原始问题"}</p>
-        <h2 id={panelId + "-title"}>{customTitle || question}</h2>
+        <p className="atlas-detail-label">{customTitle || !question ? "探索名称" : "原始问题"}</p>
+        <h2 id={panelId + "-title"}>{customTitle || question || newExplorationTitle}</h2>
       </>}
       {question && (renaming || (customTitle && customTitle !== question)) && <>
         <p className="atlas-detail-label atlas-detail-origin">原始问题</p>

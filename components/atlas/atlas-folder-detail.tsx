@@ -85,7 +85,7 @@ export function AtlasFolderDetail({
       </form> : <h2 id={`${panelId}-title`}>{folder.title}</h2>}
       <ul className="atlas-folder-list">
         {items.map((child) => {
-          const label = child.title && child.title !== newExplorationTitle ? child.title : child.atlas.question;
+          const label = child.title && child.title !== newExplorationTitle ? child.title : child.atlas.question || newExplorationTitle;
           const tone = child.atlas.slot % 5;
           return <li key={child.id} className="atlas-folder-item" data-tone={tone}
             data-tutorial-highlight={guide?.action === "extract" && guide.itemId === child.id ? "target" : undefined}
