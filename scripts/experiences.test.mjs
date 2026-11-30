@@ -662,6 +662,29 @@ test("notes render safe Markdown and can be collected and located in the noteboo
   ]);
 });
 
+test("SafeMarkdown parses CJK punctuation emphasis without inserting hidden characters", () => {
+  const { SafeMarkdown } = require("../components/ui/markdown.tsx");
+  const { AssistantMessage } = require("../components/workbench/conversation-body.tsx");
+  const sample = [
+    "**第一周不碰证明题，只练计算主线。**这三块",
+    "**最后一周不学新东西，**只做错题和公式表。",
+    "做了**「先定范围再读全书」**的路子，用**React(19)**开发",
+    "2 * 3 * 4 和 `**源码。**这` 和 \\*\\*转义。\\*\\*这",
+    "| 做法 |\n| --- |\n| **方案A。**适合你 |",
+  ].join("\n\n");
+  for (const html of [
+    renderToStaticMarkup(React.createElement(SafeMarkdown, { text: sample, tableClass: "note-table" })),
+    renderToStaticMarkup(React.createElement(AssistantMessage, { text: sample })),
+  ]) {
+    assert.ok(!html.includes("\u200B"));
+    assert.match(html, /<strong>第一周不碰证明题，只练计算主线。<\/strong>这三块/);
+    assert.match(html, /<strong>最后一周不学新东西，<\/strong>只做错题和公式表。/);
+    assert.match(html, /做了<strong>「先定范围再读全书」<\/strong>的路子，用<strong>React\(19\)<\/strong>开发/);
+    assert.match(html, /2 \* 3 \* 4 和 <code>\*\*源码。\*\*这<\/code> 和 \*\*转义。\*\*这/);
+    assert.match(html, /<td><strong>方案A。<\/strong>适合你<\/td>/);
+  }
+});
+
 test("note drafts report their current Markdown field and completed count", () => {
   const tracker = new CardDraftTracker();
   const progress = tracker.append('{"notes":[{"title":"复习表","content":"## 安排');

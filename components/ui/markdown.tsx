@@ -1,9 +1,10 @@
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { remarkCjkEmphasis } from "@/lib/client/markdown-cjk";
 import { safeLink } from "@/lib/client/safe-link";
 
 export function SafeMarkdown({ text, tableClass }: { text: string; tableClass: string }) {
-  return <Markdown remarkPlugins={[remarkGfm]} disallowedElements={["img"]}
+  return <Markdown remarkPlugins={[remarkGfm, remarkCjkEmphasis]} disallowedElements={["img"]}
     components={{
       a: ({ node: _node, href, children, ...props }) => {
         const url = safeLink(href);
