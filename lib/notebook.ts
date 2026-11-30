@@ -36,7 +36,7 @@ export type NotebookChange =
 export const defaultNotebook: NotebookBook = { id: "default", title: "随手记", createdAt: 0 };
 export const notebookTitleLimit = 40;
 export const notebookQuoteLimit = 2400;
-export const notebookTargetPattern = /^(?:path|person|thought|question|experiment|continuation|reply):[\w.:-]{1,100}$/;
+export const notebookTargetPattern = /^(?:path|person|thought|question|experiment|note|continuation|reply):[\w.:-]{1,100}$/;
 export const notebookPortraitPattern = /^\/avatars\/line-(?:bob\.png|glasses\.png|waves\.png|neutral\.svg)$/;
 // 保留 0013_notebook_collage.sql 的两列起点和纸边间距。
 export const notebookPieceSize = { width: 232, height: 192 };

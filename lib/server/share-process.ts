@@ -28,6 +28,7 @@ function editPreview(output: Record<string, unknown>) {
     ...visibleFields(output, ["outcome"]),
     valid: typeof output.valid === "boolean" ? output.valid : undefined,
     count: typeof output.count === "number" ? output.count : undefined,
+    noteCount: typeof output.noteCount === "number" ? output.noteCount : undefined,
     warnings: Array.isArray(output.warnings) ? output.warnings.filter((warning) => typeof warning === "string") : undefined,
     changes: visibleChanges(output.changes), checks: visibleChanges(output.checks),
     // Older edits only recorded ID lists. The preview uses their lengths.
@@ -53,6 +54,7 @@ function toolPreview(call: ToolCall, id: string): ToolCallView | undefined {
         questions: visibleRows(output.questions, ["question"]),
         experiments: visibleRows(output.experiments, ["title"]),
         thoughts: visibleRows(output.thoughts, ["title"]),
+        notes: visibleRows(output.notes, ["title"]),
         continuations: visibleRows(output.continuations, ["invitation"]),
         missing: Array.isArray(output.missing) ? output.missing.map(() => null) : undefined,
       } };

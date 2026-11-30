@@ -536,6 +536,144 @@ test("card edits show named actions and confirmed outcomes instead of raw JSON",
   assert.doesNotMatch(legacy, /saved-card|<pre>/);
 });
 
+test("notes use stable IDs and versions across previews, edits, layout and targeted reads", () => {
+  const conversation = createConversation("owner", "notes", "安排复习");
+  const { experiences } = conversation;
+  const edit = (input) => callExperienceTool("edit_canvas", conversation, input);
+  const read = (input) => callExperienceTool("read_canvas", conversation, input);
+  const content = "## 今日安排\n\n先做一份往年卷。  \n然后归类错题。\n";
+  const noteEdit = { ref: "schedule", title: "复习表", content };
+  edit({ continuations: [{ invitation: "要不要看看练题顺序？", request: "列出练题顺序。" }] });
+  const [pending] = experiences.continuations;
+  const before = structuredClone(experiences);
+  const input = { notes: [noteEdit], layout: { after: null, place: ["note:schedule"] } };
+  const preview = edit({ ...input, writeMode: "preview" });
+  assert.equal(preview.outcome, "preview");
+  assert.equal(preview.valid, true);
+  assert.deepEqual(preview.checks[0], { kind: "note", operation: "add", status: "valid", label: "复习表" });
+  const rejected = edit({ ...input, writeMode: "atomic", notes: [noteEdit, { title: "缺正文" }, { id: "fake", ...noteEdit }] });
+  assert.equal(rejected.outcome, "rejected");
+  assert.match(rejected.warnings[0], /notes\[1\]\.content/);
+  assert.match(rejected.warnings[1], /notes\[2\]\.id/);
+  assert.deepEqual(experiences, before);
+
+  const saved = edit({ ...input, writeMode: "atomic" });
+  const [{ id, version }] = experiences.notes;
+  assert.equal(saved.noteCount, 1);
+  const note = { id, version, title: "复习表", content };
+  assert.equal(version, 1);
+  assert.deepEqual(experiences.notes, [note]);
+  assert.deepEqual(saved.order, [`note:${id}`, `continuation:${pending.id}`]);
+  const title = "复习表（周末版）";
+  const renamed = edit({ notes: [{ id, title }] });
+  assert.deepEqual(renamed.changes, [{ kind: "note", operation: "update", status: "success", id, label: title, fields: ["title"] }]);
+  assert.deepEqual(read({ ids: [id] }).notes, [{ ...note, title, version: 2 }]);
+  const revised = { ...note, title, content: "只做三道积分题。", version: 3 };
+  const changed = edit({ notes: [{ id, content: revised.content }] });
+  assert.deepEqual(changed.changes[0].fields, ["content"]);
+  assert.deepEqual(experiences.order, saved.order);
+  assert.deepEqual(experiences.continuations, [pending]);
+  const unchanged = edit({ notes: [{ id, title }] });
+  assert.equal(unchanged.revision, changed.revision);
+  assert.deepEqual(unchanged.changes[0].fields, []);
+  const indexEntry = { id, title, version: 3 };
+  assert.deepEqual(read().notes, [indexEntry]);
+  assert.deepEqual(JSON.parse(canvasCheckpoint(experiences, "").split("\n")[1]).notes, [indexEntry]);
+  assert.deepEqual(read({ ids: [id, "missing"] }), { revision: changed.revision, items: [], notes: [revised], missing: ["missing"] });
+
+  const removal = edit({ remove: [id], writeMode: "atomic" });
+  assert.equal(removal.noteCount, 0);
+  assert.deepEqual(removal.changes, [{ kind: "note", operation: "remove", status: "success", id, label: title }]);
+  assert.deepEqual(experiences.order, [`continuation:${pending.id}`]);
+  assert.deepEqual(read({ ids: [id] }).missing, [id]);
+});
+
+test("notes render safe Markdown and can be collected and located in the notebook", () => {
+  const { notebookTargetPattern } = require("../lib/notebook.ts");
+  const { notebookCardContent, revealNotebookSource } = require("../lib/client/notebook-source.ts");
+  const { AssistantMessage } = require("../components/workbench/conversation-body.tsx");
+  const { hasExperienceCards } = require("../lib/experiences.ts");
+  const conversation = createConversation("owner", "notes-ui", "安排复习");
+  const collection = conversation.experiences;
+  callExperienceTool("edit_canvas", conversation, { notes: [{
+    title: "复习表",
+    content: [
+      "## 本周安排", "", "| 时间 | 做法 |", "| --- | --- |", "| 周末 | **重做错题** |", "",
+      "[参考](https://example.com/ref) [不安全](javascript:alert%281%29) [内页](/admin) [带凭证](https://user@example.com)", "",
+      "![外链图片](https://example.com/photo.png)", "", '<img src="https://example.com/raw.png" onerror="alert(1)">',
+    ].join("\n"),
+  }] });
+  const [note] = collection.notes;
+  const target = `note:${note.id}`;
+  assert.ok(hasExperienceCards(collection));
+  assert.ok(notebookTargetPattern.test(target));
+  assert.equal(notebookTargetPattern.test("note:"), false);
+  assert.equal(notebookTargetPattern.test("notes:another"), false);
+  assert.deepEqual(notebookCardContent({ ...collection, notes: [{ ...note, content: "## 做题\n\n| 时间 | 做法 |\n| --- | --- |\n| 周末 | **重做错题** |" }] }, target),
+    { title: "复习表", text: "做题 时间 做法 周末 重做错题" });
+  const render = (saved, version = 1, shared = false) => renderToStaticMarkup(React.createElement(ExperienceGallery, {
+    title: "新探索", collection: { ...collection, notes: [{ ...note, version }] }, shared,
+    notebook: shared ? undefined : { picking: false, saved: new Set(saved ? [target] : []), onSaveNote() {} },
+  }));
+  const markup = render(false);
+  assert.ok(markup.includes(`data-notebook-card="${target}"`));
+  assert.ok(markup.includes(`data-notebook-quote="${target}"`));
+  assert.match(markup, /class="note-head".*收进手记/);
+  assert.match(markup, /class="note-table"><table><thead><tr><th>时间<\/th><th>做法<\/th>.*<td><strong>重做错题<\/strong><\/td>/);
+  assert.doesNotMatch(markup, /已更新/);
+  assert.match(render(true, 2), /已更新.*disabled="" data-saved="true".*已加入手记/);
+  assert.doesNotMatch(render(false, 1, true), /data-notebook-|收进手记/);
+  const reply = renderToStaticMarkup(React.createElement(AssistantMessage, { text: note.content }));
+  for (const html of [markup.slice(markup.indexOf("<article")), reply]) {
+    assert.match(html, /<a href="https:\/\/example\.com\/ref" target="_blank" rel="noreferrer">参考<\/a>/);
+    assert.doesNotMatch(html, /<img|href="(?:javascript:|\/admin|https:\/\/user@)/);
+    assert.match(html, /不安全 内页 带凭证/);
+  }
+
+  const highlighted = [];
+  function source(text, focusable) {
+    return {
+      textContent: text,
+      matches: () => focusable,
+      focus: () => highlighted.push("focus " + text),
+      scrollIntoView: () => highlighted.push("scroll " + text),
+      classList: { add: (name) => highlighted.push(name + " " + text), remove() {} },
+    };
+  }
+  const cell = source("重做错题", false);
+  const body = { ...source("正文", true), querySelectorAll: (selector) => {
+    assert.match(selector, /th, td/);
+    return [cell];
+  } };
+  const previousWindow = globalThis.window;
+  globalThis.window = { setTimeout() {} };
+  try {
+    revealNotebookSource(body, "重做错题");
+    revealNotebookSource(body, "更新前被删掉的句子");
+    revealNotebookSource(source("整张卡", true));
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+  assert.deepEqual(highlighted, [
+    "focus 正文", "scroll 重做错题", "notebook-source-return 重做错题",
+    "focus 正文", "scroll 正文", "notebook-source-return 正文",
+    "focus 整张卡", "scroll 整张卡", "notebook-source-return 整张卡",
+  ]);
+});
+
+test("note drafts report their current Markdown field and completed count", () => {
+  const tracker = new CardDraftTracker();
+  const progress = tracker.append('{"notes":[{"title":"复习表","content":"## 安排');
+  assert.deepEqual([progress.operation, progress.note, progress.noteField, progress.notes], ["notes", 1, "content", undefined]);
+  assert.equal(modelDraftActivity({ 0: { kind: "cards", progress } }), "正在写整理卡");
+  const completed = tracker.append('"}]}');
+  assert.equal(completed.notes, 1);
+  assert.match(renderToStaticMarkup(React.createElement(ModelDraftRows, {
+    drafts: { 0: { kind: "cards", progress: { ...progress, notes: 1 } } },
+  })), /正在写整理卡正文.*已写完 1 张整理卡草稿/);
+});
+
 
 test("ordinary cards keep the saved order and start a new section at an explicit break", () => {
   const conversation = createConversation("owner", "layout", "怎么调整一周的安排？");
@@ -615,6 +753,7 @@ test("ordinary cards keep the saved order and start a new section at an explicit
   assert.match(experiencesPrompt, /画布按探索进程自然增量生长/);
   assert.match(experiencesPrompt, /只有内容确实进入另一个主题或阶段时/);
   const editTool = experienceTools.find(({ function: fn }) => fn.name === "edit_canvas");
+  assert.equal(editTool.function.parameters.properties.questions, undefined);
   assert.match(editTool.function.parameters.properties.remove.description, /继续邀请/);
 });
 

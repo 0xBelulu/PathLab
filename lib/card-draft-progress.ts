@@ -55,6 +55,7 @@ export class CardDraftTracker {
   private experiments = 0;
   private questions = 0;
   private thoughts = 0;
+  private notes = 0;
   private continuations = 0;
   private argumentChars = 0;
   private highSurrogate = false;
@@ -109,6 +110,7 @@ export class CardDraftTracker {
       ...(this.experiments > 0 && { experiments: this.experiments }),
       ...(this.questions > 0 && { questions: this.questions }),
       ...(this.thoughts > 0 && { thoughts: this.thoughts }),
+      ...(this.notes > 0 && { notes: this.notes }),
       ...(this.continuations > 0 && { continuations: this.continuations }) };
     const [operation, group, peopleKey, person, field, section] = this.path;
     if (operation === "experiments") {
@@ -118,6 +120,10 @@ export class CardDraftTracker {
         ...(experimentField && { experimentField }) };
     }
     if (operation === "questions") return { ...progress, operation, ...(typeof group === "number" && { question: group + 1 }) };
+    if (operation === "notes") {
+      return { ...progress, operation, ...(typeof group === "number" && { note: group + 1 }),
+        ...((peopleKey === "title" || peopleKey === "content") && { noteField: peopleKey }) };
+    }
     if (operation === "thoughts" || operation === "continuations") return { ...progress, operation };
     if (operation === "update" || operation === "remove" || operation === "layout") return { ...progress, operation };
     if (operation !== "groups") return progress;
@@ -247,6 +253,9 @@ export class CardDraftTracker {
     }
     if (frame.kind === "object" && operation === "thoughts" && frame.path.length === 2 && typeof group === "number") {
       this.thoughts++;
+    }
+    if (frame.kind === "object" && operation === "notes" && frame.path.length === 2 && typeof group === "number") {
+      this.notes++;
     }
     if (frame.kind === "object" && operation === "continuations" && frame.path.length === 2 && typeof group === "number") {
       this.continuations++;

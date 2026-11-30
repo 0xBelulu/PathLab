@@ -14,6 +14,7 @@ import { Icon } from "@/components/ui/icons";
 import { KanshanGreeting, WorkingKanshan } from "@/components/ui/kanshan";
 import { GroupCard, draftKey, draftPersonKey, savedPersonKey, type DraftPerson } from "@/components/experiences/experience-cards";
 import { ExperienceDetail, GroupPage } from "@/components/experiences/experience-detail";
+import { ExperienceNoteCard } from "@/components/experiences/experience-note";
 import { CanvasDraftCard, CanvasPreviews, CanvasWaitHead } from "@/components/canvas/canvas-previews";
 import { revealNotebookSource, type NotebookCardAttributes } from "@/lib/client/notebook-source";
 import type { NotebookEntry, NotebookTarget } from "@/lib/notebook";
@@ -87,6 +88,7 @@ export function ExperienceGallery({
   notebook?: {
     picking: boolean; saved: ReadonlySet<NotebookTarget>;
     onSave?: (target: NotebookTarget) => void;
+    onSaveNote?: (target: `note:${string}`) => void;
     onSelect: (target: NotebookTarget, origin: DOMRect) => void;
     jump?: NotebookEntry; onJumpMissing: () => void;
   };
@@ -229,6 +231,12 @@ export function ExperienceGallery({
     blocks.set(ref, <CanvasThoughtCard key={ref + "/" + thought.version} thought={thought}
       {...interactionProps(thought)} notebookCard={notebookCard(ref)} guide={thoughtGuide?.id === thought.id ? thoughtGuide : undefined} />);
   }
+  for (const note of collection.notes ?? []) {
+    const ref = `note:${note.id}` as const;
+    const onSave = notebook?.onSaveNote;
+    blocks.set(ref, <ExperienceNoteCard key={ref} note={note} notebookCard={notebookCard(ref)}
+      saved={notebook?.saved.has(ref)} onSave={onSave && !notebook?.picking ? () => onSave(ref) : undefined} />);
+  }
   for (const continuation of continuations) {
     const ref = `continuation:${continuation.id}` as const;
     blocks.set(ref, <CanvasContinuationCard key={ref + "/" + continuation.version + "/" + (continuation.response !== undefined)}
@@ -245,7 +253,7 @@ export function ExperienceGallery({
   function appendCard(ref: ExperienceBlockRef, node: ReactNode, role = roleForBlock(ref)) {
     const kind = ref.startsWith("thought:") ? "thought" : "card";
     const continuation = ref.startsWith("continuation:");
-    const wide = kind === "thought" || ref.startsWith("experiment:") || continuation;
+    const wide = kind === "thought" || ref.startsWith("experiment:") || ref.startsWith("note:") || continuation;
     const thoughtBreak = previous && previous !== "section" && (previous === "thought" || kind === "thought");
     const continuationBreak = previous && previous !== "section" && continuation;
     // A narrow question or general path can share a row with either layer.

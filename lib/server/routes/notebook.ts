@@ -124,7 +124,7 @@ export function POST(request: Request) {
     const input = await readJson(request, 24_576);
     const { target, kind } = input;
     if (typeof target !== "string" || !notebookTargetPattern.test(target) || (kind !== "card" && kind !== "quote") ||
-        (kind === "card" && target.startsWith("reply:")) || (kind === "quote" && !/^(person|reply):/.test(target))) {
+        (kind === "card" && target.startsWith("reply:")) || (kind === "quote" && !/^(person|note|reply):/.test(target))) {
       throw new ApiError(400, "invalid_input", "手记来源无效。");
     }
     const createdAt = requireCreatedAt(input.createdAt);

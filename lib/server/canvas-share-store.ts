@@ -33,9 +33,9 @@ export async function previewCanvasShare(db: Database, owner: string, id: string
   }
   if (!parts.has("message:0")) throw new ApiError(409, "canvas_unsaved", "画布正在保存，请稍后重试。");
   const saved = readConversationState(parts.get("state:0"));
-  const { query, revision, groups, items, questions, experiments, thoughts, continuations, order } = saved.experiences;
+  const { query, revision, groups, items, questions, experiments, thoughts, notes, continuations, order } = saved.experiences;
   const experiences: SharedCanvasContent = {
-    query, revision, groups, items, questions, experiments, thoughts, order,
+    query, revision, groups, items, questions, experiments, thoughts, notes, order,
     continuations: continuations?.map(({ id, version, invitation, directions, request, response }) => ({
       id, version, invitation,
       directions: directions?.map(({ id, label, hint }) => ({ id, label, hint })),

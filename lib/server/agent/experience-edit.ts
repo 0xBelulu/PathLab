@@ -73,7 +73,7 @@ export function editExperiences(conversation: Conversation, collection: Experien
   const savedRoles = new Set<ExperienceBlockRef>(collection.groups.filter(({ role }) => role === "mirror" || role === "solution")
     .map(({ id }) => `path:${id}` as const));
   let order = collection.order ?? [];
-  for (const field of ["groups", "update", "questions", "experiments", "thoughts", "continuations", "remove"] as const) {
+  for (const field of ["groups", "update", "questions", "experiments", "thoughts", "notes", "continuations", "remove"] as const) {
     if (input?.[field] !== undefined && !Array.isArray(input[field])) {
       throw new ApiError(400, "invalid_input", field + " 需要是数组。");
     }
@@ -300,12 +300,44 @@ export function editExperiences(conversation: Conversation, collection: Experien
     }
   }
 
+  for (const [index, raw] of (input?.notes as unknown[] ?? []).entries()) {
+    const path = `notes[${index}]`;
+    const value = asRecord(raw);
+    const existing = collection.notes?.find(({ id }) => id === value?.id);
+    const operation = value?.id === undefined ? "add" : "update";
+    try {
+      if (!value) throw new ApiError(400, "invalid_note", `${path} 需要是对象。`);
+      if (operation === "update" && !existing) {
+        throw new ApiError(404, "note_missing", `${path}.id 找不到指定的整理卡。新建时省略 id。`);
+      }
+      const title = value.title === undefined ? existing?.title : text(value.title);
+      if (!title) throw new ApiError(400, "invalid_note", `${path}.title 需要是非空标题。`);
+      const content = value.content === undefined ? existing?.content : value.content;
+      if (typeof content !== "string" || !content.trim()) {
+        throw new ApiError(400, "invalid_note", `${path}.content 需要是非空 Markdown 正文。`);
+      }
+      const id = existing?.id ?? randomUUID();
+      const next = { id, version: (existing?.version ?? 0) + 1, title, content };
+      const changed = existing && (["title", "content"] as const).filter((key) => existing[key] !== next[key]);
+      if (!existing) (collection.notes ??= []).push(next);
+      else if (changed?.length) {
+        collection.notes = collection.notes?.map((note) => note === existing ? next : note);
+      }
+      linkLayoutRef("note", value.ref, id);
+      changes.push({ kind: "note", operation, status: "success", id, label: title, ...(changed && { fields: changed }) });
+    } catch (error) {
+      skip({ kind: "note", operation, label: text(value?.title) || existing?.title || "整理卡",
+        ...(existing && { id: existing.id }) }, error);
+    }
+  }
+
   for (const id of input?.remove as unknown[] ?? []) {
     const index = collection.items.findIndex((item) => item.id === id);
     const group = collection.groups.find((item) => item.id === id);
     const experiment = collection.experiments?.find((item) => item.id === id);
     const question = collection.questions?.find((item) => item.id === id);
     const thought = collection.thoughts?.find((item) => item.id === id);
+    const note = collection.notes?.find((item) => item.id === id);
     const continuation = collection.continuations?.find((item) => item.id === id);
     const section = order.find((entry) => typeof entry !== "string" && entry.id === id);
     if (index >= 0) removePerson(index);
@@ -334,6 +366,9 @@ export function editExperiences(conversation: Conversation, collection: Experien
         collection.thoughts = collection.thoughts?.filter((item) => item.id !== id);
         changes.push({ kind: "thought", operation: "remove", status: "success", id: thought.id, label: thought.title });
       }
+    } else if (note) {
+      collection.notes = collection.notes?.filter((item) => item.id !== id);
+      changes.push({ kind: "note", operation: "remove", status: "success", id: note.id, label: note.title });
     } else if (continuation) {
       const removal = { kind: "continuation", operation: "remove", id: continuation.id, label: continuation.invitation } as const;
       if (continuation.response !== undefined) {
@@ -404,8 +439,9 @@ export function editExperiences(conversation: Conversation, collection: Experien
   }
   collection.order = order;
   if (changes.some(({ status, kind, operation, fields }) => status === "success" &&
-      !((kind === "question" || kind === "thought") && operation === "update" && !fields?.length))) collection.revision += 1;
+      !((kind === "question" || kind === "thought" || kind === "note") && operation === "update" && !fields?.length))) collection.revision += 1;
   return { revision: collection.revision, added, updated, removed, count: collection.items.length, groupCount: collection.groups.length, changes,
+    ...(collection.notes && { noteCount: collection.notes.length }),
     ...((input?.layout !== undefined || layoutHint) && { order }),
     ...(layoutHint && { layoutHint }),
     ...(warnings.length && { warnings }) };

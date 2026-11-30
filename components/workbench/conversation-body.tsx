@@ -1,10 +1,9 @@
 "use client";
 
 import { memo, useLayoutEffect, useState, type ReactNode } from "react";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { elapsedLabel } from "@/lib/client/call-utils";
 import { Disclosure } from "@/components/ui/disclosure";
+import { SafeMarkdown } from "@/components/ui/markdown";
 
 // memo 避免工具/思考等事件触发时重解析整段 Markdown；流式正文变化时仍会重渲染。
 export const AssistantMessage = memo(function AssistantMessage({ text, streaming, notebookId }: {
@@ -13,13 +12,7 @@ export const AssistantMessage = memo(function AssistantMessage({ text, streaming
   return (
     <div className={streaming ? "assistant-message is-streaming" : "assistant-message"}
       data-notebook-quote={notebookId ? `reply:${notebookId}` : undefined} tabIndex={notebookId ? -1 : undefined}>
-      <Markdown remarkPlugins={[remarkGfm]} disallowedElements={["img"]}
-        components={{
-          a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer" />,
-          table: ({ node: _node, ...props }) => <div className="message-table"><table {...props} /></div>,
-        }}>
-        {text}
-      </Markdown>
+      <SafeMarkdown text={text} tableClass="message-table" />
     </div>
   );
 });

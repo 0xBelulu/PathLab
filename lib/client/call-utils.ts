@@ -21,7 +21,7 @@ export type ModelDraft =
   | { kind: "question" }
   | { kind: "continuation" };
 
-export type CanvasDraftKind = "question" | "thought" | "experiment" | "continuation";
+export type CanvasDraftKind = "question" | "thought" | "experiment" | "note" | "continuation";
 export type CanvasDraft = { kind: CanvasDraftKind; beforeGroups: boolean };
 // 画布占位的完整观察记录。回放拖动进度条时会从头重放事件，因此必须作为事件状态累计，
 // 不能留在组件内部，否则跳过的时机就会丢掉已经出现过的占位。
@@ -29,13 +29,11 @@ export type CanvasDrafts = { kinds: CanvasDraft[]; revision: number; groupsSeen:
 
 function draftFallbackKind(progress?: CardDraftProgress): Exclude<CanvasDraftKind, "continuation"> | undefined {
   if (!progress || progress.operation === "update" || progress.operation === "remove" || progress.operation === "layout") return;
-  const { operation, thoughts, questions, experiments, groups, people } = progress;
-  return operation === "thoughts"
-    || (!operation && thoughts && !questions && !experiments && !groups && !people) ? "thought"
-    : operation === "questions"
-      || (!operation && questions && !experiments && !groups && !people) ? "question"
-      : operation === "experiments" || (!operation && experiments) ? "experiment"
-        : undefined;
+  const { operation, thoughts, questions, experiments, notes, groups, people } = progress;
+  if (operation === "notes" || (!operation && notes && !groups && !people)) return "note";
+  if (operation === "thoughts" || (!operation && thoughts && !questions && !experiments && !groups && !people)) return "thought";
+  if (operation === "questions" || (!operation && questions && !experiments && !groups && !people)) return "question";
+  if (operation === "experiments" || (!operation && experiments)) return "experiment";
 }
 
 export function observeCardProgress(state: CanvasDrafts | undefined, progress: CardDraftProgress, revision: number): CanvasDrafts | undefined {

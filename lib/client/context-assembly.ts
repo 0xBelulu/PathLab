@@ -54,6 +54,10 @@ function toolDetail(content: unknown) {
   try {
     const body = record(JSON.parse(content));
     if (body?.error) return "调用失败";
+    if (Array.isArray(body?.notes) && body.notes.length) {
+      const people = Array.isArray(body.items) && body.items.length;
+      return `${people ? `${people} 张人物卡片 · ` : ""}${body.notes.length} 张整理卡`;
+    }
     if (Array.isArray(body?.items)) return `${body.items.length} 条结果`;
     if (body?.outcome === "rejected") return "整批未写入";
     if (body?.outcome === "preview") return body.valid ? "校验通过" : "校验有提示";

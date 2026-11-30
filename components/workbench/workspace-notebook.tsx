@@ -138,6 +138,7 @@ export function useWorkspaceNotebook({
         if (floating && picking) void capture(target, "card", "", origin);
       },
       onSave: ephemeral ? (target: NotebookTarget) => { void capture(target, "card"); } : undefined,
+      onSaveNote: (target: `note:${string}`) => { void capture(target, "card"); },
       jump: readyJump, onJumpMissing: sourceMissing,
     } : undefined,
     turnProps: {

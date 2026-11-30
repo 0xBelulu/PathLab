@@ -21,7 +21,7 @@ export type CardDraftProgress = {
   argumentChars: number;
   groups: number;
   people: number;
-  operation?: "groups" | "update" | "remove" | "questions" | "experiments" | "thoughts" | "continuations" | "layout";
+  operation?: "groups" | "update" | "remove" | "questions" | "experiments" | "thoughts" | "notes" | "continuations" | "layout";
   group?: number;
   person?: number;
   section?: number;
@@ -32,6 +32,9 @@ export type CardDraftProgress = {
   questions?: number;
   question?: number;
   thoughts?: number;
+  notes?: number;
+  note?: number;
+  noteField?: "title" | "content";
   continuations?: number;
 };
 

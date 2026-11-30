@@ -4,7 +4,7 @@ import { ApiError, asRecord } from "../http";
 
 const blockIdPattern = "[a-zA-Z0-9_-]{1,80}";
 const blockId = new RegExp(`^${blockIdPattern}$`);
-const blockRefPattern = `^(question|path|experiment|thought|continuation):${blockIdPattern}$`;
+const blockRefPattern = `^(question|path|experiment|thought|note|continuation):${blockIdPattern}$`;
 const blockRef = new RegExp(blockRefPattern);
 const maxSectionTitleLength = 40;
 
@@ -15,11 +15,11 @@ export const layoutRefSchema = {
 
 export const experienceLayoutSchema = {
   type: "object", required: ["place"], additionalProperties: false,
-  description: '同批新增 mirror 和 solution 时，随 groups 提交 layout.place。用两个有标题的 section 先排本批 mirror，再排本批 solution。默认追加在画布末尾，已有卡片保持阅读顺序。如先问排班再放实验，可传 place: ["question:shift", "experiment:week"]。',
+  description: '同批新增 mirror 和 solution 时，随 groups 提交 layout.place。用两个有标题的 section 先排本批 mirror，再排本批 solution。默认追加在画布末尾，已有卡片保持阅读顺序。如先放整理卡再放实验，可传 place: ["note:plan", "experiment:week"]。',
   properties: {
     place: { type: "array", minItems: 1, items: { anyOf: [
       { type: "string", pattern: blockRefPattern,
-        description: "用 question:<id>、path:<id>、experiment:<id>、thought:<id> 或 continuation:<id> 引用卡片。id 可以是本次写入的 ref。" },
+        description: "用 path:<id>、thought:<id>、note:<id>、experiment:<id> 或 continuation:<id> 引用卡片（历史画布也支持 question:<id>）。id 可以是本次写入的 ref。" },
       { type: "object", required: ["section"], additionalProperties: false, properties: {
         section: { type: "string", maxLength: maxSectionTitleLength,
           description: "为后续卡片另起一段。两层并存时，用两个贴题的非空标题分别起头，例如「先看看和你处境相似的人」「再看看从这里走出来的人是怎么做的」。有标题的处境或走法段可放在画布开头。留空字符串只在两张卡之间画分隔。" },
@@ -64,6 +64,7 @@ export function syncExperienceOrder(collection: ExperienceCollection, entries: E
     ...(collection.questions ?? []).map(({ id }) => `question:${id}` as const),
     ...(collection.experiments ?? []).map(({ id }) => `experiment:${id}` as const),
     ...(collection.thoughts ?? []).map(({ id }) => `thought:${id}` as const),
+    ...(collection.notes ?? []).map(({ id }) => `note:${id}` as const),
     ...(collection.continuations ?? []).map(({ id }) => `continuation:${id}` as const),
   ]);
   const order = entries.filter((entry) => typeof entry !== "string" || available.delete(entry));

@@ -74,7 +74,8 @@ export function experienceGender(value: unknown): ExperienceGender {
   return "unknown";
 }
 
-export type ExperienceBlockKind = "question" | "path" | "experiment" | "thought" | "continuation";
+export type ExperienceNote = { id: string; version: number; title: string; content: string };
+export type ExperienceBlockKind = "question" | "path" | "experiment" | "thought" | "note" | "continuation";
 export type ExperienceBlockRef = `${ExperienceBlockKind}:${string}`;
 export type ExperienceCanvasSection = { id: string; section: string };
 export type ExperienceCanvasEntry = ExperienceBlockRef | ExperienceCanvasSection;
@@ -87,13 +88,14 @@ export type ExperienceCollection = {
   questions?: CanvasQuestion[];
   experiments?: CanvasExperiment[];
   thoughts?: CanvasThought[];
+  notes?: ExperienceNote[];
   continuations?: CanvasContinuation[];
   order: ExperienceCanvasEntry[];
 };
 
 export function hasExperienceCards(collection?: ExperienceCollection) {
   return Boolean(collection && (collection.groups.length || collection.questions?.length || collection.thoughts?.length ||
-    collection.experiments?.length || collection.continuations?.length));
+    collection.experiments?.length || collection.notes?.length || collection.continuations?.length));
 }
 
 export function experienceName(item: Pick<Experience, "nickname" | "personLabel" | "title">) {
@@ -103,7 +105,7 @@ export function experienceName(item: Pick<Experience, "nickname" | "personLabel"
 export const newExplorationTitle = "新探索";
 
 export type ExperienceChange = {
-  kind?: "title" | "group" | "question" | "experiment" | "thought" | "continuation" | "section" | "layout";
+  kind?: "title" | "group" | "question" | "experiment" | "thought" | "note" | "continuation" | "section" | "layout";
   operation: "add" | "update" | "remove";
   status: "success" | "skipped";
   id?: string;

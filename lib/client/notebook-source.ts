@@ -1,6 +1,6 @@
 import { continuationResponseText, formatQuestionAnswer } from "@/lib/canvas-interactions";
 import { experienceAvatar, experienceName, type ExperienceCollection } from "@/lib/experiences";
-import type { NotebookCardFace, NotebookTarget } from "@/lib/notebook";
+import { notebookQuoteLimit, type NotebookCardFace, type NotebookTarget } from "@/lib/notebook";
 
 export type NotebookCardAttributes = {
   "data-notebook-card": NotebookTarget;
@@ -10,6 +10,22 @@ export type NotebookCardAttributes = {
 
 const paperTones = [0, 1, 2] as const;
 const details = (labels: readonly string[]) => labels.map((label) => label.trim().slice(0, 180)).filter(Boolean).slice(0, 4);
+
+function noteSummary(markdown: string) {
+  let summary = "";
+  for (const raw of markdown.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || /^(?:```|~~~)/.test(line) || /^[|:\s-]+$/.test(line)) continue;
+    const plain = line
+      .replace(/^(?:#{1,6}|>+|[-+*]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/, "")
+      .replace(/(!?)\[([^\[\]]{1,240})\]\((?:\\.|[^)\\]){0,2048}\)/g, (_, image: string, label: string) => image ? "" : label)
+      .replace(/(\*{1,3}|_{1,3}|~{1,2}|`{1,3})(?=\S)(.{1,240}?)\1/g, "$2")
+      .replace(/[\s|]+/g, " ").trim();
+    if (plain) summary += (summary ? " " : "") + plain;
+    if (summary.length >= notebookQuoteLimit) break;
+  }
+  return summary.slice(0, notebookQuoteLimit);
+}
 
 export type NotebookArrival = { id: string; origin: DOMRect };
 
@@ -54,6 +70,9 @@ export function notebookCardContent(collection: ExperienceCollection | undefined
       return { title: question.question, text: formatQuestionAnswer(question.answer) || options.join("、"),
         face: { details: question.answer === undefined ? details(options) : [] } };
     }
+  } else if (target.startsWith("note:")) {
+    const note = collection.notes?.find((item) => item.id === id);
+    if (note) return { title: note.title, text: noteSummary(note.content) };
   } else if (target.startsWith("continuation:")) {
     const card = collection.continuations?.find((item) => item.id === id);
     if (card) {
@@ -66,10 +85,12 @@ export function notebookCardContent(collection: ExperienceCollection | undefined
 }
 
 export function revealNotebookSource(source: HTMLElement, text?: string) {
-  const match = text && [...source.querySelectorAll<HTMLElement>("p, li, blockquote, pre, h1, h2, h3, td")]
+  const focusableSelector = "button, [tabindex]";
+  const match = text && [...source.querySelectorAll<HTMLElement>("p, li, blockquote, pre, h1, h2, h3, h4, h5, h6, th, td")]
     .find((element) => element.textContent.trim().includes(text));
   const target = match || source;
-  const focusable = target.matches("button, [tabindex]") ? target : target.querySelector<HTMLElement>("h1[tabindex], h2[tabindex], button");
+  const focusable = target.matches(focusableSelector) ? target
+    : source.matches(focusableSelector) ? source : target.querySelector<HTMLElement>("h1[tabindex], h2[tabindex], button");
   focusable?.focus({ preventScroll: true });
   target.scrollIntoView({ block: "center", behavior: "instant" });
   target.classList.remove("notebook-source-return");

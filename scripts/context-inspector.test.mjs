@@ -150,7 +150,7 @@ test("inspector assembles each finished turn and marks what the next turn added"
   const second = { role: "user", content: "第二问\n\n【画布状态】{\"revision\":2}" };
   const secondCall = { role: "assistant", content: null,
     tool_calls: [{ id: "c2", type: "function", function: { name: "read_canvas", arguments: "{}" } }] };
-  const secondTool = { role: "tool", tool_call_id: "c2", content: "{\"items\":[]}" };
+  const secondTool = { role: "tool", tool_call_id: "c2", content: JSON.stringify({ items: [], notes: [{ id: "note", title: "复习表", version: 1 }] }) };
   const secondModel = { kind: "model", id: "m2", name: "deepseek-flash", historyLength: 4, durationMs: 1,
     input: { messages: [system, first, firstCall, firstTool, firstAnswer, second, secondCall, secondTool], tools },
     output: { choices: [{ message: { content: "第二答" } }] } };
@@ -165,6 +165,7 @@ test("inspector assembles each finished turn and marks what the next turn added"
   assert.equal(secondSegments.length, 11);
   assert.match(secondSegments.map(({ label }) => label).join(" "), /历史 · 用户/);
   assert.match(secondSegments.map(({ label }) => label).join(" "), /画布索引/);
+  assert.equal(secondSegments.find(({ kind }) => kind === "tool")?.detail, "1 张整理卡");
   const diff = diffSegments(secondSegments, firstSegments, 5);
   assert.equal(diff.filter(({ diff: state }) => state === "added").length, 5);
 
