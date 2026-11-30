@@ -5,23 +5,29 @@ import type { QuestionAnswer, QuestionAnswers, QuestionDraft, UserQuestion } fro
 import { useQuestionValues } from "@/hooks/question-values";
 import { StageButton } from "@/components/canvas/stage-button";
 
-export function QuestionStageButton({ answer, stagedAnswer, staged, unchanged, remove, disabled, submitting, className }: {
+export type QuestionGuide = {
+  itemId: string;
+  option?: string;
+  canStage: boolean;
+};
+
+export function QuestionStageButton({ answer, stagedAnswer, staged, unchanged, remove, disabled, submitting, className, highlighted }: {
   answer?: QuestionAnswer; stagedAnswer?: NonNullable<QuestionAnswer>;
   staged?: boolean; unchanged?: boolean; remove?: boolean;
-  disabled?: boolean; submitting?: boolean; className?: string;
+  disabled?: boolean; submitting?: boolean; className?: string; highlighted?: boolean;
 }) {
   const isStaged = staged ?? stagedAnswer !== undefined;
   const isRemove = remove ?? (isStaged && answer == null);
   const isUnchanged = unchanged ?? (isStaged && !isRemove && JSON.stringify(answer) === JSON.stringify(stagedAnswer));
   const empty = answer === undefined ? staged === undefined : answer == null;
   return <StageButton label="暂存回答" staged={isStaged} unchanged={isUnchanged} remove={isRemove}
-    disabled={disabled || (!isStaged && empty)} submitting={submitting} className={className} />;
+    disabled={disabled || (!isStaged && empty)} submitting={submitting} className={className} highlighted={highlighted} />;
 }
 
 export function QuestionsForm<Q extends UserQuestion = UserQuestion>({
   pending, submitting, disabled = false, onAnswer, onUnstage,
   draft, onDraftChange, draftFor, onDraftForChange, stagedAnswer, stagedAnswerFor, itemAttributes,
-  headerCaption, cardTitle,
+  headerCaption, cardTitle, guide,
 }: {
   pending: { id: string; questions: Q[] }; submitting: boolean; disabled?: boolean;
   onAnswer: (answers: QuestionAnswers) => void;
@@ -34,6 +40,7 @@ export function QuestionsForm<Q extends UserQuestion = UserQuestion>({
   itemAttributes?: (question: Q) => HTMLAttributes<HTMLDivElement> | undefined;
   headerCaption?: ReactNode;
   cardTitle?: string;
+  guide?: QuestionGuide;
 }) {
   const namePrefix = useId();
   const { valueFor, customFor, setText, setChoice, setCustomText, clearQuestion, answers } = useQuestionValues({
@@ -53,9 +60,10 @@ export function QuestionsForm<Q extends UserQuestion = UserQuestion>({
       ? true
       : saved !== undefined && JSON.stringify(current) === JSON.stringify(saved);
   });
-  const canSubmit = (hasAnswer || canRemove) && !submitting && !disabled;
+  const canSubmit = (hasAnswer || canRemove) && !submitting && !disabled && (!guide || guide.canStage);
+  const lockNavigation = disabled || submitting || Boolean(guide);
 
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activeIndex, setActiveIndex] = useState(() => guide ? Math.max(0, pending.questions.findIndex(({ id }) => id === guide.itemId)) : 0);
   const safeIndex = Math.min(activeIndex, Math.max(0, total - 1));
   const [slide, setSlide] = useState<{ key: number; direction: "forward" | "backward"; exiting?: { item: Q; index: number } }>({
     key: 0, direction: "forward",
@@ -89,6 +97,16 @@ export function QuestionsForm<Q extends UserQuestion = UserQuestion>({
   useEffect(() => {
     if (disabled || submitting) clearAutoAdvance();
   }, [disabled, submitting]);
+
+  const activeItemId = pending.questions[safeIndex]?.id;
+  const guidedOption = guide?.itemId === activeItemId ? guide?.option : undefined;
+  useEffect(() => {
+    if (!guidedOption || disabled || submitting) return;
+    const frame = window.requestAnimationFrame(() => {
+      activePaneRef.current?.querySelector("[data-tutorial-highlight]")?.scrollIntoView({ block: "center", inline: "nearest" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeItemId, disabled, guidedOption, submitting]);
 
   function stepTo(targetIndex: number, explicitDirection?: "forward" | "backward") {
     clearAutoAdvance();
@@ -173,31 +191,37 @@ export function QuestionsForm<Q extends UserQuestion = UserQuestion>({
             rows={multi ? 2 : 1}
             placeholder={multi ? "写下你的回答或范围约束…" : "写下你的回答"}
             value={String(value ?? "")}
+            disabled={Boolean(guide)}
             onFocus={clearAutoAdvance}
             onChange={(event) => {
               clearAutoAdvance();
               setText(item.id, event.target.value);
             }}
           />
-          {multi && itemHasDraft && !inert && (
+          {multi && itemHasDraft && !inert && !guide && (
             <button type="button" className="q-clear-link" onClick={() => { clearAutoAdvance(); clearQuestion(item.id); }}>
               清除
             </button>
           )}
           {!multi && <QuestionStageButton staged={hasStaged} unchanged={unchanged} remove={canRemove}
-            disabled={disabled || (!hasStaged && !hasAnswer)} submitting={submitting} />}
+            disabled={!canSubmit} submitting={submitting} highlighted={guide?.canStage} />}
         </div>
       ) : <>
         <div className="question-options">
           {item.options.map((option) => {
             const checked = Array.isArray(value) ? value.includes(option) : value === option;
             const pickedNow = !inert && justPicked === `${item.id}:${option}`;
-            return <label key={option} className="question-option" data-checked={checked || undefined} data-just-picked={pickedNow || undefined}>
+            const guidedChoice = guide?.itemId === item.id && guide.option === option;
+            const locked = guide && (!guidedChoice || checked);
+            return <label key={option} className="question-option" data-checked={checked || undefined} data-just-picked={pickedNow || undefined}
+              data-tutorial-highlight={guidedChoice && !inert && !disabled && !submitting && !checked ? "target" : undefined}>
               <input
                 type={isSingle ? "radio" : "checkbox"}
                 name={fieldName}
                 checked={checked}
+                disabled={locked || undefined}
                 onChange={(event) => {
+                  if (inert || disabled || submitting || locked || (guide && !event.target.checked)) return;
                   if (isSingle) {
                     setChoice(item.id, option, true);
                     if (!inert && !checked) scheduleAutoAdvance(item, option);
@@ -218,19 +242,20 @@ export function QuestionsForm<Q extends UserQuestion = UserQuestion>({
             rows={1}
             placeholder="补充自己的回答"
             value={custom}
+            disabled={Boolean(guide)}
             onFocus={clearAutoAdvance}
             onChange={(event) => {
               clearAutoAdvance();
               setCustomText(item.id, event.target.value, isSingle);
             }}
           />
-          {multi && itemHasDraft && !inert && (
+          {multi && itemHasDraft && !inert && !guide && (
             <button type="button" className="q-clear-link" onClick={() => { clearAutoAdvance(); clearQuestion(item.id); }}>
               清除本回答
             </button>
           )}
           {!multi && <QuestionStageButton staged={hasStaged} unchanged={unchanged} remove={canRemove}
-            disabled={disabled || (!hasStaged && !hasAnswer)} submitting={submitting} />}
+            disabled={!canSubmit} submitting={submitting} highlighted={guide?.canStage} />}
         </div>
       </>}
     </fieldset>;
@@ -286,7 +311,7 @@ export function QuestionsForm<Q extends UserQuestion = UserQuestion>({
               className="q-step-pill"
               data-filled={filled || undefined}
               data-current={current || undefined}
-              disabled={disabled || submitting}
+              disabled={lockNavigation}
               onClick={() => stepTo(idx)}>
               <i aria-hidden="true" />
               <span>{String(idx + 1).padStart(2, "0")}</span>
@@ -295,10 +320,10 @@ export function QuestionsForm<Q extends UserQuestion = UserQuestion>({
         </div>
         <div className="q-arrow-pair">
           <button type="button" className="q-nav-arrow" aria-label="上一题"
-            disabled={disabled || submitting || safeIndex === 0}
+            disabled={lockNavigation || safeIndex === 0}
             onClick={() => stepTo(safeIndex - 1, "backward")}>‹</button>
           <button type="button" className="q-nav-arrow" aria-label="下一题"
-            disabled={disabled || submitting || safeIndex === total - 1}
+            disabled={lockNavigation || safeIndex === total - 1}
             onClick={() => stepTo(safeIndex + 1, "forward")}>›</button>
         </div>
       </div>
@@ -316,13 +341,13 @@ export function QuestionsForm<Q extends UserQuestion = UserQuestion>({
     <div className="q-foot">
       <div className="q-foot-left">
         <button type="button" className="q-step-action"
-          disabled={disabled || submitting || safeIndex === 0}
+          disabled={lockNavigation || safeIndex === 0}
           onClick={() => stepTo(safeIndex - 1, "backward")}>
           ‹ 上一题
         </button>
         {safeIndex < total - 1 ? (
           <button type="button" className={`q-step-action${activeAnswered ? " is-next-emphasis" : ""}`}
-            disabled={disabled || submitting}
+            disabled={lockNavigation}
             onClick={() => stepTo(safeIndex + 1, "forward")}>
             {activeAnswered ? "下一题 ›" : "跳过这题 ›"}
           </button>
@@ -335,8 +360,9 @@ export function QuestionsForm<Q extends UserQuestion = UserQuestion>({
         staged={hasStaged}
         unchanged={unchanged}
         remove={canRemove}
-        disabled={disabled || (!hasStaged && !hasAnswer)}
+        disabled={!canSubmit}
         submitting={submitting}
+        highlighted={guide?.canStage}
         className={readyPulse ? "stage-ready-pulse" : undefined}
       />
     </div>

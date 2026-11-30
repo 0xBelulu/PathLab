@@ -8,12 +8,12 @@ export const tutorialTracks = [
   {
     id: "tutorial-math",
     prompt: "高数到底要怎么学？",
-    description: "学生向 · 看考前复习卡在哪儿，再读阿渡后来怎么过关",
+    description: "学生向 · 对照考前经历，再按手头资料排一张四周清单",
   },
   {
     id: "tutorial-passion",
     prompt: "人一定要找到自己热爱的事吗？",
-    description: "人生/职场向 · 看热爱变成工作后的难处，也看看别人怎么选",
+    description: "人生/职场向 · 看别人怎么理解热爱，再做一份三列盘点",
   },
 ] as const;
 
@@ -31,16 +31,17 @@ const atlasSlots: Record<TutorialExplorationId, number> = {
   [tutorialTimeId]: 2,
 };
 
-type TutorialPhase = "orient_workspace" | "playing_turn0" | "stage_turn1" | "playing_turn1" | "explore";
+type TutorialPhase = "orient" | "playing" | "awaiting_submission" | "complete";
+type TutorialTurn = {
+  frames: DebugFrame[];
+  submission?: CanvasActionBatch;
+};
+
 export type TutorialTrackScript = {
   id: TutorialTrackId;
   title: string;
   starterPrompt: string;
-  recommendedSubmission: CanvasActionBatch;
-  turn0Frames: DebugFrame[];
-  turn1Frames: DebugFrame[];
-  turn0Experiences: ExperienceCollection;
-  turn1Experiences: ExperienceCollection;
+  turns: TutorialTurn[];
 };
 
 export async function loadTutorialTrack(id: TutorialTrackId): Promise<TutorialTrackScript> {
@@ -50,22 +51,25 @@ export async function loadTutorialTrack(id: TutorialTrackId): Promise<TutorialTr
   return script.default as TutorialTrackScript;
 }
 
-export function tutorialSecondMessage(script: TutorialTrackScript) {
-  const event = script.turn1Frames[0]?.event;
-  return event?.type === "run.start" ? event.message ?? "画布念头" : "画布念头";
+export function tutorialTurnMessage(turn: TutorialTurn) {
+  const event = turn.frames[0]?.event;
+  if (event?.type !== "run.start" || !event.message) throw new Error("示例缺少本轮探索的输入。");
+  return event.message;
 }
 
-type TutorialSummary = ConversationSummary & {
-  atlas: NonNullable<ConversationSummary["atlas"]> & { turn: 1 | 2 };
-};
+export function tutorialTurnCanvas(turn: TutorialTurn) {
+  const frame = turn.frames.findLast(({ event }) => event.type === "experiences.update");
+  if (frame?.event.type !== "experiences.update") throw new Error("示例缺少本轮探索的画布。");
+  return frame.event.experiences;
+}
 
 type TutorialExploration = {
   script?: TutorialTrackScript;
   slot: number;
   phase: TutorialPhase;
   chat: Chat;
-  firstTurn?: Chat;
-  summary?: TutorialSummary;
+  checkpoints: Chat[];
+  summary?: ConversationSummary & { atlas: NonNullable<ConversationSummary["atlas"]> };
 };
 
 type TutorialState = {
@@ -78,22 +82,25 @@ export const emptyTutorial: TutorialState = { explorations: {} };
 type TutorialAction =
   | { type: "prepare" | "start"; script: TutorialTrackScript }
   | { type: "seed-atlas"; companion?: TutorialTrackScript; at: number }
-  | { type: "second"; id: TutorialTrackId; message: string }
-  | { type: "frame"; id: TutorialTrackId; turn: 1 | 2; event: ProbeEvent }
-  | { type: "finish" | "revert"; id: TutorialTrackId; at: number }
+  | { type: "play"; id: TutorialTrackId; turn: number }
+  | { type: "frame"; id: TutorialTrackId; turn: number; event: ProbeEvent }
+  | { type: "finish"; id: TutorialTrackId; turn: number; at: number }
+  | { type: "revert"; id: TutorialTrackId; at: number }
   | { type: "open" | "delete"; id: TutorialExplorationId }
   | { type: "rename"; id: TutorialExplorationId; title: string; at: number };
 
-function finishedExploration(current: TutorialExploration, script: TutorialTrackScript, at: number): TutorialExploration {
-  const { chat, firstTurn, phase, slot, summary } = current;
-  const isFirst = phase === "playing_turn0";
-  const completed = isFirst ? chat : { ...chat, turns: chat.turns.map((turn) => turn.id === 2 ? { ...turn, revertible: true } : turn) };
+function savedExploration(current: TutorialExploration, script: TutorialTrackScript, checkpoints: Chat[], at: number): TutorialExploration {
+  const saved = checkpoints.at(-1)!;
+  const count = saved.turns.length;
+  const revision = saved.experiences?.revision ?? 0;
   return {
-    ...current, phase: isFirst ? "stage_turn1" : "explore",
-    chat: completed, firstTurn: isFirst ? chat : firstTurn,
+    ...current, phase: count < script.turns.length ? "awaiting_submission" : "complete",
+    checkpoints, chat: { ...saved, turns: saved.turns.map((turn) => ({
+      ...turn, revertible: count > 1 && turn.id === count ? true : undefined,
+    })) },
     summary: {
-      id: script.id, title: summary?.title ?? script.title, updatedAt: at, revision: chat.experiences?.revision ?? 0, status: "ready",
-      atlas: { slot, turn: isFirst ? 1 : 2, question: script.starterPrompt },
+      id: script.id, title: current.summary?.title ?? script.title, updatedAt: at, revision, status: "ready",
+      atlas: { slot: current.slot, question: script.starterPrompt },
     },
   };
 }
@@ -104,9 +111,12 @@ function recordedTurn(chat: Chat, id: number, message: string, frames: readonly 
 }
 
 function recordedExploration(script: TutorialTrackScript, at: number): TutorialExploration {
-  const firstTurn = recordedTurn({ turns: [] }, 1, script.starterPrompt, script.turn0Frames);
-  const chat = recordedTurn(firstTurn, 2, tutorialSecondMessage(script), script.turn1Frames);
-  return finishedExploration({ script, slot: atlasSlots[script.id], phase: "playing_turn1", chat, firstTurn }, script, at);
+  let chat: Chat = { turns: [] };
+  const checkpoints = script.turns.map((turn, index) => {
+    chat = recordedTurn(chat, index + 1, tutorialTurnMessage(turn), turn.frames);
+    return chat;
+  });
+  return savedExploration({ script, slot: atlasSlots[script.id], phase: "complete", chat, checkpoints }, script, checkpoints, at);
 }
 
 function timeExploration(at: number): TutorialExploration {
@@ -120,7 +130,7 @@ function timeExploration(at: number): TutorialExploration {
   };
   const experiences: ExperienceCollection = { query: question, revision: 1, groups: [], items: [], thoughts: [thought], order: [`thought:${thought.id}`] };
   return {
-    slot, phase: "explore",
+    slot, phase: "complete", checkpoints: [],
     chat: {
       conversationId: tutorialTimeId, experiences,
       turns: [{ id: 1, message: question, status: "done", entries: [
@@ -128,7 +138,7 @@ function timeExploration(at: number): TutorialExploration {
       ] }],
     },
     summary: { id: tutorialTimeId, title: "多出的三小时怎么用", updatedAt: at, revision: experiences.revision, status: "ready",
-      atlas: { slot, turn: 1, question } },
+      atlas: { slot, question } },
   };
 }
 
@@ -136,7 +146,7 @@ export function reduceTutorial(state: TutorialState, action: TutorialAction): Tu
   if (action.type === "seed-atlas") {
     const { companion, at } = action;
     const explorations = { ...state.explorations };
-    if (companion && explorations[companion.id]?.phase !== "explore") {
+    if (companion && explorations[companion.id]?.phase !== "complete") {
       explorations[companion.id] = recordedExploration(companion, at);
     }
     explorations[tutorialTimeId] ??= timeExploration(at);
@@ -154,7 +164,7 @@ export function reduceTutorial(state: TutorialState, action: TutorialAction): Tu
     const slot = previous?.slot ?? (state.explorations[tutorialTimeId] ? atlasSlots[script.id]
       : Object.values(state.explorations).some((item) => item.slot === 0) ? 1 : 0);
     return { activeId: script.id, explorations: { ...state.explorations, [script.id]: {
-      script, slot, phase: action.type === "prepare" ? "orient_workspace" : "playing_turn0",
+      script, slot, phase: action.type === "prepare" ? "orient" : "playing", checkpoints: [],
       chat: reduceChat({ turns: [] }, { type: "submit", id: 1, message: script.starterPrompt }),
     } } };
   }
@@ -165,7 +175,8 @@ export function reduceTutorial(state: TutorialState, action: TutorialAction): Tu
   const update = (exploration: TutorialExploration): TutorialState => ({
     ...state, explorations: { ...state.explorations, [id]: exploration },
   });
-  const { chat, firstTurn, phase, script, summary } = current;
+  const { chat, checkpoints, phase, script, summary } = current;
+  const turn = chat.turns.length;
   switch (action.type) {
     case "open":
       return { ...state, activeId: id };
@@ -176,20 +187,23 @@ export function reduceTutorial(state: TutorialState, action: TutorialAction): Tu
     }
     case "rename":
       return summary ? update({ ...current, summary: { ...summary, title: action.title, updatedAt: action.at } }) : state;
-    case "second":
-      return phase === "stage_turn1" ? update({ ...current, phase: "playing_turn1",
-        chat: reduceChat(chat, { type: "submit", id: 2, message: action.message }) }) : state;
+    case "play": {
+      const next = script?.turns[turn];
+      return phase === "awaiting_submission" && action.turn === turn + 1 && next
+        ? update({ ...current, phase: "playing",
+          chat: reduceChat(chat, { type: "submit", id: action.turn, message: tutorialTurnMessage(next) }) }) : state;
+    }
     case "frame":
-      return phase === (action.turn === 1 ? "playing_turn0" : "playing_turn1")
+      return phase === "playing" && action.turn === turn
         ? update({ ...current, chat: reduceChat(chat, { type: "event", id: action.turn, event: action.event }) })
         : state;
     case "finish":
-      return script && (phase === "playing_turn0" || phase === "playing_turn1")
-        ? update(finishedExploration(current, script, action.at)) : state;
-    case "revert":
-      return firstTurn && phase === "explore" && summary ? update({
-        ...current, phase: "stage_turn1", chat: { ...firstTurn, revertedAtRevision: action.at },
-        summary: { ...summary, updatedAt: action.at, revision: firstTurn.experiences?.revision ?? 0, atlas: { ...summary.atlas, turn: 1 } },
-      }) : state;
+      return script && phase === "playing" && action.turn === turn && chat.turns.at(-1)?.status === "done"
+        ? update(savedExploration(current, script, [...checkpoints, chat], action.at)) : state;
+    case "revert": {
+      if (!script || phase === "playing" || checkpoints.length < 2) return state;
+      const restored = savedExploration(current, script, checkpoints.slice(0, -1), action.at);
+      return update({ ...restored, chat: { ...restored.chat, revertedAtRevision: action.at } });
+    }
   }
 }

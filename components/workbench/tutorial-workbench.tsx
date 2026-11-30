@@ -15,14 +15,14 @@ import { useCanvasStaging } from "@/hooks/use-canvas-staging";
 import type { SidebarView } from "@/hooks/use-replay";
 import { useTutorialPlayback } from "@/hooks/use-tutorial-playback";
 import type { AtlasChange } from "@/lib/atlas";
-import type { CanvasAction } from "@/lib/canvas-interactions";
+import { emptyQuestionDraft, type CanvasAction } from "@/lib/canvas-interactions";
 import type { Chat } from "@/lib/client/chat-state";
 import { experiencePage, type ExperienceView } from "@/lib/client/experience-view";
 import { emptyAtlasLayout } from "@/lib/client/local-history";
 import { tutorialCompanion, tutorialTimeId, type TutorialExplorationId, type TutorialTrackId } from "@/lib/client/tutorial";
 import { applyTutorialAtlasChange, tutorialAtlasTargets } from "@/lib/client/tutorial-atlas";
 import {
-  emptyTutorialLesson, matchesTutorialThought, reduceTutorialLesson, tutorialLessonTargets, tutorialThoughtStep,
+  emptyTutorialLesson, matchesTutorialSubmission, reduceTutorialLesson, tutorialLessonTargets, tutorialSubmissionStep,
 } from "@/lib/client/tutorial-lesson";
 import type { ConversationPreview } from "@/lib/probe-events";
 
@@ -61,12 +61,13 @@ export function TutorialWorkbench({ accountId, onExit }: {
 
   const exploration = activeId ? explorations[activeId] : undefined;
   const { phase, script, chat = emptyChat, summary } = exploration ?? {};
+  const turn = chat.turns.length;
   const historyItems = Object.values(explorations).flatMap(({ summary: item }) => item ? [item] : [])
     .sort((a, b) => b.updatedAt - a.updatedAt);
   const title = summary?.title ?? script?.title ?? "";
   const inResearch = section === "canvas" && Boolean(exploration);
   const atlasOpen = section === "map";
-  const playing = phase === "playing_turn0" || phase === "playing_turn1";
+  const playing = phase === "playing";
   const busy = sample?.status === "loading" || replay.sending.current;
   const { experiences } = chat;
   const { progress, modelUsage, draftPaths, canvasActivity } = useTurnPresentation(chat, playing, playing);
@@ -77,7 +78,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
   const targets = useMemo(() => guidedScript && tutorialLessonTargets(guidedScript), [guidedScript]);
   const galleryView = (activeId && views[activeId]) || overview;
   const guidedCanvas = inResearch && activeId === guidedId;
-  const canStage = guidedCanvas && phase === "stage_turn1" && !busy;
+  const canStage = guidedCanvas && phase === "awaiting_submission" && !busy;
   const staging = useCanvasStaging({
     liveExperiences: guided?.chat.experiences, readOnly: false, canStage, busy, sending: replay.sending,
     hasReplaySession: () => false, setAnswerError: noop, setSidebarView, setSidebarOpen, setCanvasDraft: noop,
@@ -97,9 +98,12 @@ export function TutorialWorkbench({ accountId, onExit }: {
   });
 
   const choices = lesson.step === "explore" ? lesson.choices : emptyChoices;
-  const thoughtStep = canStage && targets ? tutorialThoughtStep(targets, choices,
-    staging.unavailableItems.size ? [] : staging.stagedItems.map(({ action }) => action)) : undefined;
-  const cardStep = guided?.phase === "explore" && lesson.step === "explore" ? targets?.cards[lesson.cardIndex] : undefined;
+  const cardStep = guided?.phase === "awaiting_submission" && guided.chat.turns.length === 2 && lesson.step === "explore"
+    ? targets?.cards[lesson.cardIndex] : undefined;
+  const target = canStage ? targets?.submissions[turn - 1] : undefined;
+  const submissionStep = target && !cardStep ? tutorialSubmissionStep(target, turn, choices,
+    staging.unavailableItems.size ? [] : staging.stagedItems.map(({ action }) => action),
+    (itemId) => target.kind === "question" ? staging.questionDraftFor(target.action, itemId) : emptyQuestionDraft) : undefined;
   const atCardStep = cardStep && experiencePage(galleryView) === experiencePage(cardStep.from);
   const onHome = section === "start" && !notebook.view && !historyOpen;
   const openingLesson = lesson.step === "intro" || lesson.step === "tutorial-entry";
@@ -111,7 +115,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
   const homeSample = "id" in lesson && lesson.step !== "explore" && lesson.step !== "atlas" && sample?.id === lesson.id ? sample : undefined;
   const canChoose = onHome && !busy && (lesson.step === "examples" || homeSample?.status === "failed");
   const canAdjust = onHome && homeSample?.status !== "failed" && (lesson.step === "reasoning" || lesson.step === "first-send");
-  const nearGuide = guidedCanvas && !notebook.view && !historyOpen && (!cardStep || atCardStep);
+  const nearGuide = guidedCanvas && !notebook.view && !historyOpen && (cardStep ? atCardStep : experiencePage(galleryView) === "overview");
 
   let cue: TutorialCue | undefined;
   if (lesson.step === "atlas") {
@@ -130,32 +134,28 @@ export function TutorialWorkbench({ accountId, onExit }: {
     else if (lesson.step === "first-send") cue = { kind: homeSample?.status === "ready" && !busy ? "first-send" : "loading" };
   } else {
     if (!nearGuide) cue = { kind: "return" };
-    else if (phase === "orient_workspace") cue = { kind: "workspace-split" };
-    else if (phase === "playing_turn0") cue = { kind: "watch-first" };
-    else if (phase === "playing_turn1") cue = { kind: "watch-second" };
-    else if (thoughtStep?.kind === "send-second") {
-      cue = sidebarOpen ? sidebarView === "agent" ? { kind: "conversation" } : thoughtStep : { kind: "expand-sidebar" };
-    } else if (thoughtStep || cardStep) {
+    else if (phase === "orient") cue = { kind: "workspace-split" };
+    else if (playing) cue = { kind: "watch", turn };
+    else if (submissionStep?.kind === "send") {
+      cue = sidebarOpen ? sidebarView === "agent" ? { kind: "conversation" } : submissionStep : { kind: "expand-sidebar" };
+    } else if (submissionStep || cardStep || phase === "complete") {
       cue = narrow && sidebarOpen ? { kind: "collapse-sidebar" }
-        : !lesson.canvasRead && phase === "stage_turn1" ? { kind: "canvas-intro" }
-        : !lesson.resultsRead && phase === "explore" ? {
-          kind: "results-intro",
-          groupCount: experiences?.groups.length ?? 0,
-          itemCount: experiences?.items.length ?? 0,
-          experimentTitle: experiences?.experiments?.[0]?.title,
-          twoLayers: targets?.twoLayers ?? false,
-        }
-        : cardStep?.action === "read-story" ? { kind: "story-intro", name: cardStep.name }
-        : cardStep ? { kind: "card", step: cardStep, twoLayers: targets?.twoLayers ?? false } : thoughtStep;
-    } else if (phase === "explore") cue = { kind: "summary" };
+        : turn === 1 && !lesson.canvasRead ? { kind: "canvas-intro" }
+        : cardStep ? !lesson.resultsRead ? { kind: "results-intro" } : { kind: "card", step: cardStep }
+        : submissionStep;
+      if (!cue && phase === "complete" && targets) {
+        cue = lesson.notesRead ? { kind: "map-entry" } : { kind: "notes-intro", title: targets.note.title };
+      }
+    }
   }
 
   const cueKey = cue?.kind === "branch" ? cue.branch.id : cue?.kind === "card" ? cue.step.action
+    : cue?.kind === "question-choice" ? undefined
     : cue?.kind === "atlas" ? cue.progress.kind : cue?.kind;
   const allowedPage = nearGuide
-    ? cue?.kind === "card" ? cue.step.to : cardStep || phase !== "explore" ? false : undefined
+    ? cue?.kind === "card" ? cue.step.to : phase !== "complete" ? false : undefined
     : undefined;
-  const canRevert = phase === "explore" && !busy && lesson.step === "examples";
+  const canRevert = phase === "complete" && !busy && lesson.step === "examples" && Boolean(script && turn > 1);
   const atlasGuide = lesson.step === "atlas" && !atlasFinished ? {
     ...tutorialAtlasTargets(lesson.progress, lesson.id), allowChange: practiceAtlasChange,
   } : undefined;
@@ -171,12 +171,11 @@ export function TutorialWorkbench({ accountId, onExit }: {
   useEffect(() => {
     if (!cueKey || historyOpen) return;
     const frame = window.requestAnimationFrame(() => {
-      const target = root.current?.querySelector<HTMLElement>("[data-tutorial-highlight]:not(:disabled)");
-      if (!target || target.closest("[hidden], [inert]")) return;
-      target.scrollIntoView({
-        block: experiencePane.current?.contains(target) ? "center" : "nearest",
-        inline: "nearest",
-      });
+      const element = cueKey === "notes-intro"
+        ? experiencePane.current?.querySelector<HTMLElement>("[data-tutorial-note]")
+        : root.current?.querySelector<HTMLElement>("[data-tutorial-highlight]:not(:disabled)");
+      if (!element || element.closest("[hidden], [inert]")) return;
+      element.scrollIntoView({ block: experiencePane.current?.contains(element) ? "center" : "nearest", inline: "nearest" });
     });
     return () => window.cancelAnimationFrame(frame);
   }, [activeId, cueKey, historyOpen, narrow]);
@@ -196,17 +195,17 @@ export function TutorialWorkbench({ accountId, onExit }: {
     if (cue?.kind === "intro") advance({ type: "begin" });
     if (cue?.kind === "tutorial-entry") advance({ type: "ack-entry" });
     if (cue?.kind === "model") advance({ type: "ack-model" });
-    if (cue?.kind === "workspace-split" && phase === "orient_workspace" && script) {
+    if (cue?.kind === "workspace-split" && phase === "orient" && script) {
       void replay.play(script, 1, () => {
         advance({ type: "ack-split" });
         setSidebarView("conversation");
         setSidebarOpen(true);
         follow.current = true;
-      }, { skipTransition: true });
+      });
     }
     if (cue?.kind === "canvas-intro") advance({ type: "ack-canvas" });
     if (cue?.kind === "results-intro") advance({ type: "ack-results" });
-    if (cue?.kind === "story-intro" && targets) advance({ type: "ack-story", cards: targets.cards });
+    if (cue?.kind === "notes-intro") advance({ type: "ack-notes" });
     if (cue?.kind === "atlas" && lesson.step === "atlas") {
       if (cue.progress.kind === "complete") exit();
       else if (cue.failed) prepareAtlas(lesson.id);
@@ -230,7 +229,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
     }
     replay.dispatch({ type: "open", id: guidedId });
     setCanvasView(guidedId, cardStep?.from ?? overview);
-    if (guided?.phase === "orient_workspace") {
+    if (guided?.phase === "orient") {
       setSidebarView("conversation");
       setSidebarOpen(true);
     }
@@ -244,13 +243,13 @@ export function TutorialWorkbench({ accountId, onExit }: {
   }
 
   function stage(action: CanvasAction) {
-    if (cue?.kind !== "stage" || !targets || !matchesTutorialThought(targets.thought, action)) return;
+    if ((cue?.kind !== "stage" && cue?.kind !== "continuation") || !target || !matchesTutorialSubmission(target.action, action)) return;
     staging.stageCanvasAction(action);
   }
 
   function chooseBranch(id: string) {
-    if (cue?.kind !== "branch" || !targets) return;
-    advance({ type: "branch", id, branches: targets.branches });
+    if (cue?.kind !== "branch" || target?.kind !== "thought") return;
+    advance({ type: "branch", id, branches: target.branches });
   }
 
   function changeView(view: ExperienceView, source: "control" | "notebook") {
@@ -279,8 +278,8 @@ export function TutorialWorkbench({ accountId, onExit }: {
         follow.current = true;
         showCanvas();
       });
-    } else if (cue?.kind === "send-second" && script) {
-      void replay.play(script, 2, () => {
+    } else if (cue?.kind === "send" && script) {
+      void replay.play(script, cue.nextTurn, () => {
         staging.clearStaging();
         follow.current = true;
       });
@@ -306,7 +305,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
   async function loadPreview(id: string): Promise<ConversationPreview> {
     const target = explorations[id as TutorialExplorationId];
     if (!target?.summary) throw new Error("这条示例已移除。");
-    const saved = target.phase === "playing_turn1" ? target.firstTurn ?? target.chat : target.chat;
+    const saved = target.checkpoints.at(-1) ?? target.chat;
     return { revision: target.summary.revision, experiences: saved.experiences, turnCount: saved.turns.length };
   }
 
@@ -326,9 +325,9 @@ export function TutorialWorkbench({ accountId, onExit }: {
   }
 
   function confirmRevert() {
-    if (!canRevert || !script || !exploration?.firstTurn) return;
+    if (!canRevert || !script) return;
     replay.dispatch({ type: "revert", id: script.id, at: Date.now() });
-    advance({ type: "revisit", id: script.id });
+    advance({ type: "revisit", id: script.id, completed: turn - 1, cardCount: tutorialLessonTargets(script).cards.length });
     staging.clearStaging();
     setCanvasView(script.id, overview);
     setSidebarView("conversation");
@@ -342,7 +341,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
     setHistoryOpen(false);
     setReasoningOpen(false);
     setSection(next);
-    if (next === "map" && cue?.kind === "summary" && lesson.step === "explore" && targets) {
+    if (next === "map" && cue?.kind === "map-entry" && lesson.step === "explore" && targets) {
       memoryLayout.current = emptyAtlasLayout;
       advance({ type: "begin-atlas", cardCount: targets.cards.length });
       prepareAtlas(lesson.id);
@@ -374,8 +373,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
 
   const staged = guidedCanvas ? staging.stagedItems : [];
   const sidebarCue = cue?.kind === "expand-sidebar" || cue?.kind === "collapse-sidebar" || cue?.kind === "conversation" ? cue.kind : undefined;
-  const guidedThought = targets?.thought;
-  const orienting = cue?.kind === "workspace-split" && phase === "orient_workspace";
+  const orienting = cue?.kind === "workspace-split" && phase === "orient";
   return <div ref={root}
     className={inResearch ? "workbench canvas-workbench experience-workbench tutorial-workbench" : "workbench tutorial-workbench"}
     data-tutorial-card-step={cue?.kind === "card" || undefined}
@@ -395,7 +393,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
         <span className="header-divider" aria-hidden="true" />
         <WorkspaceTabs active={notebook.full || inResearch ? undefined : atlasOpen ? "map" : "start"} startRef={startNav}
           notebook={notebook.view} notebookRef={notebook.tabRef} onNotebook={() => notebook.toggle(inResearch)} onSelect={selectSection}
-          onTutorial={openTutorial} highlightTutorialEntry={cue?.kind === "tutorial-entry"} highlightMap={cue?.kind === "summary"}
+          onTutorial={openTutorial} highlightTutorialEntry={cue?.kind === "tutorial-entry"} highlightMap={cue?.kind === "map-entry"}
           onOpenHelp={() => setHelpOpen(true)} />
       </div>
       <div className="tutorial-header-actions">
@@ -421,14 +419,25 @@ export function TutorialWorkbench({ accountId, onExit }: {
             collection={experiences ?? { query: script?.starterPrompt ?? "", revision: 0, groups: [], items: [], order: [] }}
             title={title} activity={canvasActivity} draftPaths={draftPaths} draftFallbacks={chat.canvasDrafts?.kinds}
             draftedTitles={chat.draftedTitles} finished={!playing && progress.latest?.status === "done"}
-            failed={false} interactionError="" submitting={false} canStage={canStage}
+            failed={false} interactionError="" submitting={false} canStage={canStage && !cardStep}
             navigation={{ view: galleryView, allowed: allowedPage, highlighted: cue?.kind === "card" ? cue.step.to : undefined, onChange: changeView }}
-            thoughtGuide={guidedThought && guidedCanvas ? {
-              id: guidedThought.id, choices, onChoose: chooseBranch,
+            thoughtGuide={target?.kind === "thought" ? {
+              id: target.action.id, choices, onChoose: chooseBranch,
               allowBranch: cue?.kind === "branch" ? cue.branch.id : undefined,
               highlightBranch: cue?.kind === "branch" ? cue.branch.id : undefined,
               canStage: cue?.kind === "stage", highlightStage: cue?.kind === "stage",
             } : undefined}
+            continuationGuide={target?.kind === "continuation" ? {
+              id: target.action.id, directionId: cue?.kind === "continuation" ? cue.directionId : undefined,
+            } : undefined}
+            questionGuide={target?.kind === "question" ? {
+              id: target.action.id,
+              itemId: submissionStep?.kind === "question-choice" ? submissionStep.itemId : target.choices.at(-1)!.itemId,
+              option: cue?.kind === "question-choice" ? cue.option : undefined,
+              canStage: cue?.kind === "stage",
+            } : undefined}
+            questionDraft={staging.questionDraftFor} onQuestionDraft={staging.updateQuestionDraft}
+            tutorialNoteId={cue?.kind === "notes-intro" ? targets?.note.id : undefined}
             stagedActionFor={guidedCanvas ? staging.stagedActionFor : undefined} onStage={stage} onUnstage={staging.removeStagedItem}
             orientSlot={orienting ? <TutorialSplitPane zone="canvas" /> : undefined}
             notebook={notebook.gallery} />
@@ -441,10 +450,10 @@ export function TutorialWorkbench({ accountId, onExit }: {
             setSidebarOpen(true);
             window.requestAnimationFrame(() => conversationCollapse.current?.focus());
           }} onSelect={setSidebarView} turnProps={{ ...progress, ...staging, ...notebook.turnProps,
-            turns: chat.turns, experiences, canStage, busy, stageCanvasAction: stage,
-            canRevert, onRevert: (index) => { if (canRevert && index === 1) setReverting(true); },
+            turns: chat.turns, experiences, canStage: false, busy, stageCanvasAction: stage,
+            canRevert, onRevert: (index) => { if (canRevert && index === turn - 1) setReverting(true); },
           }}>
-          <TutorialComposer inResearch={inResearch} cue={cue?.kind} canSend={cue?.kind === "first-send" || cue?.kind === "send-second"}
+          <TutorialComposer inResearch={inResearch} cue={cue?.kind} canSend={cue?.kind === "first-send" || cue?.kind === "send"}
             onSubmit={submit} busy={busy} staged={staged} unavailableItems={staging.unavailableItems} onRemove={staging.removeStagedItem}
             home={lesson.step === "explore" || lesson.step === "atlas" ? undefined : {
               id: "id" in lesson ? lesson.id : undefined,
@@ -471,7 +480,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
     </div>
     {notebook.feedback}
     {helpOpen && <QaDialog onClose={() => setHelpOpen(false)} />}
-    {reverting && <RevertDialog turnIndex={1} laterTurns={0} submitting={false} error=""
+    {reverting && <RevertDialog turnIndex={turn - 1} laterTurns={0} submitting={false} error=""
       onClose={() => setReverting(false)} onConfirm={confirmRevert} />}
   </div>;
 }

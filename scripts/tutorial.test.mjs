@@ -6,12 +6,12 @@ import { transpiledRequire } from "./helpers/transpile.mjs";
 
 const { require, restore } = transpiledRequire(import.meta.url);
 const tutorialModule = require("../lib/client/tutorial.ts");
-const { emptyTutorial, reduceTutorial, tutorialCompanion, tutorialTimeId, tutorialTracks } = tutorialModule;
-const { matchesTutorialThought, reduceTutorialLesson, tutorialLessonTargets, tutorialModel, tutorialThoughtStep } = require("../lib/client/tutorial-lesson.ts");
+const { emptyTutorial, reduceTutorial, tutorialCompanion, tutorialTimeId, tutorialTracks, tutorialTurnCanvas } = tutorialModule;
+const { matchesTutorialSubmission, reduceTutorialLesson, tutorialLessonTargets, tutorialModel, tutorialSubmissionStep } = require("../lib/client/tutorial-lesson.ts");
 const { applyTutorialAtlasChange } = require("../lib/client/tutorial-atlas.ts");
 const { atlasUuidPattern } = require("../lib/atlas.ts");
 const { paceTutorialFrames } = require("../lib/client/tutorial-timing.ts");
-const { experiencePersonKey } = require("../lib/experiences.ts");
+const { emptyQuestionDraft } = require("../lib/canvas-interactions.ts");
 const { previewCanvasAction } = require("../lib/client/canvas-submissions.ts");
 const { playDebugProbe } = require("../lib/client/debug-probe.ts");
 const localHistory = require("../lib/client/local-history.ts");
@@ -24,86 +24,115 @@ const scripts = {
 restore();
 
 function finishTurn(state, script, turn, pace = (frames) => frames) {
-  const frames = turn === 1 ? script.turn0Frames : script.turn1Frames;
-  for (const { event } of pace(frames)) state = reduceTutorial(state, { type: "frame", id: script.id, turn, event });
-  return reduceTutorial(state, { type: "finish", id: script.id, at: turn });
+  for (const { event } of pace(script.turns[turn - 1].frames)) {
+    state = reduceTutorial(state, { type: "frame", id: script.id, turn, event });
+  }
+  return reduceTutorial(state, { type: "finish", id: script.id, turn, at: turn });
 }
 
-test("the two sampled tracks stream to their saved canvas snapshots without failed calls", () => {
+const finalCanvas = (script) => tutorialTurnCanvas(script.turns.at(-1));
+
+test("all seven D1 turns stream cleanly with the recorded card inputs and receipts", () => {
   for (const { id, prompt } of tutorialTracks) {
     const script = scripts[id];
+    const math = id === "tutorial-math";
     assert.equal(script.id, id);
     assert.equal(script.starterPrompt, prompt);
-    for (const [frames, duration] of [[script.turn0Frames, 2400], [script.turn1Frames, 4000]]) {
+    assert.equal(script.turns.length, math ? 4 : 3);
+    const prepared = reduceTutorial(emptyTutorial, { type: "prepare", script });
+    assert.equal(prepared.explorations[id].phase, "orient");
+    assert.equal(prepared.explorations[id].summary, undefined);
+    let state = reduceTutorial(prepared, { type: "start", script });
+    for (const [index, entry] of script.turns.entries()) {
+      const { frames, submission } = entry;
+      const turn = index + 1;
+      const isLast = turn === script.turns.length;
+      if (index) {
+        assert.equal(reduceTutorial(state, { type: "play", id, turn: turn + 1 }), state);
+        state = reduceTutorial(state, { type: "play", id, turn });
+        assert.equal(state.explorations[id].summary.revision, tutorialTurnCanvas(script.turns[index - 1]).revision);
+      }
+      assert.equal(state.explorations[id].phase, "playing");
+      assert.equal(reduceTutorial(state, { type: "finish", id, turn, at: 0 }), state);
+      const start = frames[0].event;
       assert.equal(frames[0].at, 0);
-      assert.equal(frames[0].event.type, "run.start");
-      assert.equal(frames[0].event.conversationId, id);
-      assert.equal(frames[0].event.operationId, id);
+      assert.equal(start.type, "run.start");
+      assert.equal(start.conversationId, id);
+      assert.equal(start.operationId, id);
       assert.equal(frames.filter(({ event }) => event.type === "run.start").length, 1);
       assert.equal(frames.at(-1).event.type, "run.end");
-      assert.ok(frames.at(-1).at <= duration);
-      assert.ok(frames.every(({ at }, index) => Number.isFinite(at) && (index === 0 || at >= frames[index - 1].at)));
+      assert.ok(frames.every(({ at }, i) => Number.isFinite(at) && (i === 0 || at > frames[i - 1].at)));
+      const models = new Set();
+      const tools = new Set();
       for (const { event } of frames) {
         assert.ok(!["run.error", "run.stopped", "run.handoff"].includes(event.type));
         assert.ok(!event.error && !event.resume && !event.output?.error && !event.output?.warnings?.length);
         assert.ok(event.output?.changes?.every(({ status }) => status === "success") ?? true);
-        if (event.type === "experiences.update") assert.equal(event.conversation.id, id);
+        if (event.type === "experiences.update") assert.deepEqual([event.conversation.id, event.conversation.title], [id, script.title]);
         if (event.type === "model.start") {
-          assert.deepEqual(event.input.messages.filter(({ role }) => role === "system"), [
-            { role: "system", content: "[系统探索指引已精简]" },
+          models.add(event.id);
+          assert.deepEqual(event.input.messages, [
+            { role: "system", content: "[系统探索指引已精简]" }, { role: "user", content: start.message },
           ]);
         }
+        if (event.type === "model.stream" || event.type === "assistant.delta") assert.ok(models.has(event.id));
+        if (event.type === "model.finish") assert.ok(models.delete(event.id));
+        if (event.type === "tool.start") {
+          assert.ok(frames.some(({ event: model }) => model.type === "model.finish" && model.id === event.modelId &&
+            model.output.choices[0].message.tool_calls?.some(({ id: callId }) => callId === event.callId)));
+          tools.add(event.id);
+        }
+        if (event.type === "tool.finish") assert.ok(tools.delete(event.id));
+      }
+      assert.equal(models.size + tools.size, 0);
+      state = finishTurn(state, script, turn, paceTutorialFrames);
+      const saved = state.explorations[id];
+      assert.equal(saved.phase, isLast ? "complete" : "awaiting_submission");
+      assert.equal(saved.summary.title, script.title);
+      assert.equal(saved.summary.atlas.question, prompt);
+      assert.equal(saved.checkpoints.length, turn);
+      assert.equal(saved.chat.activeRunId, undefined);
+      assert.equal(saved.chat.turns.at(-1).message, start.message);
+      assert.ok(saved.chat.turns.every(({ status }) => status === "done"));
+      assert.deepEqual(saved.chat.turns.filter(({ revertible }) => revertible).map(({ id }) => id), turn > 1 ? [turn] : []);
+      const canvas = tutorialTurnCanvas(entry);
+      assert.deepEqual(saved.chat.experiences, canvas);
+      if (!index) {
+        assert.equal(start.message, prompt);
+        assert.deepEqual(canvas.order, ["thought:" + canvas.thoughts[0].id]);
+        assert.equal(canvas.thoughts[0].response, undefined);
+        assert.deepEqual(submission.actions[0].choices, math ? ["time"] : ["shape", "urge", "cost"]);
+      }
+      if (!isLast) {
+        assert.equal(submission.actions.length, 1);
+        const receipt = previewCanvasAction(canvas, submission.actions[0]);
+        assert.ok(receipt);
+        const next = script.turns[index + 1].frames[0].event;
+        assert.deepEqual(JSON.parse(JSON.stringify(receipt)), next.canvasSubmission.items[0]);
+      } else {
+        assert.equal(submission, undefined);
+        assert.deepEqual(canvas.order.slice(-2), ["note:" + canvas.notes[0].id, "continuation:" + canvas.continuations.at(-1).id]);
+        assert.match(canvas.notes[0].content, math ? /第 4 周/ : /第三列/);
       }
     }
-    const prepared = reduceTutorial(emptyTutorial, { type: "prepare", script });
-    assert.equal(prepared.explorations[id].phase, "orient_workspace");
-    assert.equal(prepared.explorations[id].summary, undefined);
-    let state = reduceTutorial(prepared, { type: "start", script });
-    assert.equal(state.explorations[id].phase, "playing_turn0");
-    assert.equal(state.explorations[id].summary, undefined);
-    state = finishTurn(state, script, 1, paceTutorialFrames);
-    const first = state.explorations[id];
-    assert.equal(first.phase, "stage_turn1");
-    assert.equal(first.summary.atlas.turn, 1);
-    assert.deepEqual(first.chat.experiences, script.turn0Experiences);
-    assert.equal(first.chat.experiences.thoughts[0].response, undefined);
-    const [recommended] = script.recommendedSubmission.actions;
-    assert.equal(recommended.type, "respond_thought");
-    assert.ok(!Object.hasOwn(recommended, "note"));
-    const [submission] = script.turn1Frames[0].event.canvasSubmission.items;
-    assert.deepEqual(submission.branches.map(({ id }) => id), recommended.choices);
-    assert.deepEqual(recommended.choices, [id === "tutorial-math" ? "exam" : "work"]);
-    assert.ok(previewCanvasAction(first.chat.experiences, recommended));
-    assert.equal(matchesTutorialThought(recommended, { ...recommended, choices: [...recommended.choices].reverse() }), true);
-    assert.equal(matchesTutorialThought(recommended, { ...recommended, note: "我还有一个问题" }), false);
-
-    state = reduceTutorial(state, { type: "second", id, message: script.turn1Frames[0].event.message });
-    assert.equal(state.explorations[id].phase, "playing_turn1");
-    assert.equal(state.explorations[id].summary.atlas.turn, 1);
-    state = finishTurn(state, script, 2, paceTutorialFrames);
-    const final = state.explorations[id];
-    assert.equal(final.phase, "explore");
-    assert.equal(final.summary.atlas.turn, 2);
-    assert.deepEqual(final.chat.turns.map(({ status }) => status), ["done", "done"]);
-    assert.ok(final.chat.turns[1].revertible);
-    assert.equal(final.chat.activeRunId, undefined);
-    assert.deepEqual(final.chat.experiences, script.turn1Experiences);
-    assert.equal(final.chat.experiences.order[0], `thought:${recommended.id}`);
-    assert.deepEqual(final.chat.experiences.thoughts[0].response.choices, recommended.choices);
-    const math = id === "tutorial-math";
-    const { groups, items, experiments } = final.chat.experiences;
-    assert.deepEqual(groups.map(({ role }) => role), math
+    const experiences = tutorialTurnCanvas(script.turns[1]);
+    assert.deepEqual(experiences.groups.map(({ role }) => role), math
       ? ["mirror", "mirror", "solution", "solution"] : ["mirror", "mirror", "solution", "solution", "solution"]);
-    assert.equal(items.length, math ? 6 : 5);
-    assert.equal(new Set(items.map(({ source, personRef }) => experiencePersonKey(source.ref, personRef))).size, 5);
-    assert.ok(items.every(({ source, sections }) => /^https?:\/\//.test(source.url) && sections.length > 0));
-    assert.equal(experiments?.length ?? 0, 0);
+    assert.equal(experiences.items.length, math ? 9 : 10);
+    assert.ok(experiences.items.every(({ source, sections }) => /^https:\/\//.test(source.url) && !source.url.includes("utm_") && sections.length));
+    assert.equal(script.turns[1].submission.actions[0].directionId, math ? "plan" : "inventory");
+    if (math) assert.deepEqual(script.turns[2].submission.actions[0].answers, {
+      exam: "期末考", days: "一个月以上", stuff: ["只有课本", "平时作业题"],
+    });
 
-    state = reduceTutorial(state, { type: "revert", id, at: 3 });
-    assert.equal(state.explorations[id].summary.atlas.turn, 1);
-    assert.equal(state.explorations[id].phase, "stage_turn1");
-    assert.deepEqual(state.explorations[id].chat.turns, first.chat.turns);
-    assert.deepEqual(state.explorations[id].chat.experiences, first.chat.experiences);
+    for (let i = script.turns.length - 2; i >= 0; i--) {
+      state = reduceTutorial(state, { type: "revert", id, at: 6 });
+      const restored = state.explorations[id];
+      assert.equal(restored.phase, "awaiting_submission");
+      assert.equal(restored.chat.turns.length, i + 1);
+      assert.deepEqual(restored.chat.experiences, tutorialTurnCanvas(script.turns[i]));
+    }
+    assert.equal(reduceTutorial(state, { type: "revert", id, at: 7 }), state);
   }
 });
 
@@ -116,40 +145,38 @@ test("tutorial history retains only local examples and reopening restores their 
   state = reduceTutorial(state, { type: "open", id: math.id });
   assert.equal(state.activeId, math.id);
   assert.equal(state.explorations[math.id].summary.title, "考前复习");
-  assert.deepEqual(state.explorations[math.id].chat.experiences, math.turn0Experiences);
+  assert.deepEqual(state.explorations[math.id].chat.experiences, tutorialTurnCanvas(math.turns[0]));
   state = reduceTutorial(state, { type: "delete", id: math.id });
   assert.equal(state.activeId, undefined);
   assert.deepEqual(Object.keys(state.explorations), [passion.id]);
   assert.deepEqual(emptyTutorial.explorations, {});
 });
 
-test("the guided Thought rejects alternatives and requires the sample's branch order and exact staging", () => {
+test("the guided Thought rejects alternatives and walks through the recorded branch hierarchy", () => {
   for (const script of Object.values(scripts)) {
-    const targets = tutorialLessonTargets(script);
-    const { branches, cards, thought } = targets;
-    let lesson = { step: "explore", id: script.id, splitRead: false, canvasRead: false, choices: [], resultsRead: false, cardIndex: 0 };
+    const { submissions: [target], cards } = tutorialLessonTargets(script);
+    const { branches, action: thought } = target;
+    let lesson = { step: "explore", id: script.id, splitRead: false, canvasRead: false, choices: [],
+      resultsRead: false, cardIndex: 0, notesRead: false };
+    const step = (staged = []) => tutorialSubmissionStep(target, 1, lesson.choices, staged, () => emptyQuestionDraft);
     assert.equal(reduceTutorialLesson(lesson, { type: "ack-canvas" }), lesson);
     assert.equal(reduceTutorialLesson(lesson, { type: "branch", id: branches[0].id, branches }), lesson);
     lesson = reduceTutorialLesson(lesson, { type: "ack-split" });
-    assert.equal(lesson.splitRead, true);
     assert.equal(reduceTutorialLesson(lesson, { type: "branch", id: branches[0].id, branches }), lesson);
     lesson = reduceTutorialLesson(lesson, { type: "ack-canvas" });
-    assert.equal(lesson.canvasRead, true);
     assert.equal(reduceTutorialLesson(lesson, { type: "navigate", from: cards[0].from, to: cards[1].from, cards }), lesson);
     for (const branch of branches) {
-      assert.deepEqual(tutorialThoughtStep(targets, lesson.choices, []), { kind: "branch", branch });
+      assert.deepEqual(step(), { kind: "branch", branch });
       assert.equal(reduceTutorialLesson(lesson, { type: "branch", id: "other", branches }), lesson);
       lesson = reduceTutorialLesson(lesson, { type: "branch", id: branch.id, branches });
     }
-    assert.deepEqual(tutorialThoughtStep(targets, lesson.choices, []), { kind: "stage" });
-    assert.deepEqual(tutorialThoughtStep(targets, lesson.choices, [{ ...thought, version: thought.version + 1 }]), { kind: "stage" });
-    assert.deepEqual(tutorialThoughtStep(targets, lesson.choices, [thought]), { kind: "send-second" });
+    assert.deepEqual(step([{ ...thought, version: thought.version + 1 }]), { kind: "stage", card: "thought" });
+    assert.deepEqual(step([thought]), { kind: "send", nextTurn: 2 });
+    assert.equal(matchesTutorialSubmission(thought, { ...thought, choices: [...thought.choices].reverse() }), true);
+    assert.equal(matchesTutorialSubmission(thought, { ...thought, note: "我还有一个问题" }), false);
     const unlocked = reduceTutorialLesson(lesson, { type: "ack-results" });
-    assert.equal(unlocked.resultsRead, true);
     assert.equal(reduceTutorialLesson(unlocked, { type: "navigate", from: cards[0].from, to: cards[1].from, cards }).cardIndex, 1);
-    assert.deepEqual(reduceTutorialLesson(lesson, { type: "revisit", id: script.id }), {
-      step: "explore", id: script.id, splitRead: true, canvasRead: true, choices: [], resultsRead: true, cardIndex: 0,
-    });
+    assert.equal(reduceTutorialLesson(lesson, { type: "revisit", id: script.id, completed: 2, cardCount: cards.length }).cardIndex, cards.length);
   }
 });
 
@@ -162,12 +189,10 @@ function recordedActions(frames) {
   });
 }
 
-test("the local tutorial pacing preserves recorded actions and meets both tracks' playback budget", () => {
-  for (const { turn0Frames, turn1Frames } of Object.values(scripts)) {
-    let total = 0;
-    for (const frames of [turn0Frames, turn1Frames]) {
+test("tutorial pacing preserves recorded actions and gives tools time to display", () => {
+  for (const { turns } of Object.values(scripts)) {
+    for (const { frames } of turns) {
       const paced = paceTutorialFrames(frames);
-      total += paced.at(-1).at;
       assert.equal(paced[0].at, 0);
       assert.deepEqual(recordedActions(paced), recordedActions(frames));
       for (const [i, { at }] of paced.entries()) {
@@ -175,15 +200,14 @@ test("the local tutorial pacing preserves recorded actions and meets both tracks
       }
       for (const { at, event } of paced.filter(({ event }) => event.type === "tool.start")) {
         const result = paced.find((frame) => frame.event.type === "tool.finish" && frame.event.id === event.id);
-        assert.ok(result.at - at >= (event.name === "edit_experiences" ? 800 : 539));
+        assert.ok(result.at - at >= (event.name === "edit_canvas" ? 850 : 540));
       }
     }
-    assert.ok(total >= 25_000 && total <= 40_000);
   }
 });
 
 test("thinking starts promptly, displays evenly sized chunks, then rests before continuing", () => {
-  const sample = scripts["tutorial-passion"].turn0Frames;
+  const sample = scripts["tutorial-passion"].turns[0].frames;
   const base = sample.find(({ event }) => event.type === "model.start").event;
   const chunk = (text, id = base.id) => ({ type: "model.stream", id, update: { kind: "reasoning", text } });
   const parts = ["先", "思".repeat(5300), "📝", "再查".repeat(2650)];
@@ -194,17 +218,18 @@ test("thinking starts promptly, displays evenly sized chunks, then rests before 
   const lengths = texts.map((text) => Array.from(text).length);
   assert.equal(texts.join(""), parts.join(""));
   assert.ok(thinking[0].at < 70);
-  assert.ok(thinking.at(-1).at < 4300);
+  assert.ok(thinking.at(-1).at < 1500);
   assert.ok(Math.max(...lengths) - Math.min(...lengths) <= 1);
   const step = thinking[0].at - paced[0].at;
   assert.ok(thinking.slice(1).every(({ at }, index) => at - thinking[index].at === step));
   const next = paced.find(({ event }) => event.type === "model.start" && event.id === "next");
-  assert.ok(next.at - thinking.at(-1).at >= 500);
+  assert.ok(next.at - thinking.at(-1).at >= 160);
 });
 
 test("tutorial drafts lay out each category and file one person at a time before the canvas is saved", () => {
-  for (const { turn1Frames, turn1Experiences } of Object.values(scripts)) {
-    const paced = paceTutorialFrames(turn1Frames);
+  for (const { turns } of Object.values(scripts)) {
+    const turn1Experiences = tutorialTurnCanvas(turns[1]);
+    const paced = paceTutorialFrames(turns[1].frames);
     const beats = [];
     const roles = new Map(turn1Experiences.groups.map(({ title, role }) => [title, role]));
     for (const { at, event } of paced) {
@@ -224,10 +249,11 @@ test("tutorial drafts lay out each category and file one person at a time before
     assert.deepEqual(beats.map(({ key }) => key), expected);
     for (let i = 1; i < beats.length; i++) {
       const previous = beats[i - 1];
-      assert.ok(beats[i].at - previous.at >= (previous.key[2] ? 610 : 320));
+      const hold = previous.key[1] === undefined ? 520 : previous.key[2] ? 640 : 360;
+      assert.equal(beats[i].at - previous.at, hold);
     }
     const saved = paced.find(({ event }) => event.type === "experiences.update" && event.experiences.groups.length > 0);
-    assert.ok(saved.at - beats.at(-1).at >= 610);
+    assert.ok(saved.at - beats.at(-1).at >= 640);
   }
 });
 
@@ -235,12 +261,12 @@ test("aborting observation discards future frames", async () => {
   const controller = new AbortController();
   const seen = [];
   const script = scripts["tutorial-math"];
-  const result = await playDebugProbe(script.turn0Frames, controller.signal, (event) => {
+  const result = await playDebugProbe(script.turns[0].frames, controller.signal, (event) => {
     seen.push(event);
     controller.abort();
   });
   assert.equal(result, "aborted");
-  assert.deepEqual(seen, [script.turn0Frames[0].event]);
+  assert.deepEqual(seen, [script.turns[0].frames[0].event]);
 });
 
 // Exercise the real hooks and their effects without a browser DOM.
@@ -522,16 +548,20 @@ test("either tutorial waits on its completed map until the user exits to the rea
   });
   const renderTutorial = () => tutorial.render(() => tutorial.exports.TutorialWorkbench(entry.props));
   const galleryHarness = hookHarness("../components/experiences/experience-gallery.tsx");
+  const continuationHarness = hookHarness("../components/canvas/canvas-interactions.tsx");
+  const questionHarness = hookHarness("../components/canvas/questions-form.tsx", { hooks: ["../hooks/question-values.ts"] });
   t.after(() => galleryHarness.unmount());
+  t.after(() => continuationHarness.unmount());
+  t.after(() => questionHarness.unmount());
   const composer = () => propsOf(renderTutorial(), "TutorialComposer");
   const tabs = () => propsOf(renderTutorial(), "WorkspaceTabs");
   const guide = () => propsOf(renderTutorial(), "TutorialInstruction");
   const gallery = () => propsOf(renderTutorial(), "ExperienceGallery");
-  const detailPage = () => {
+  const canvasTree = () => {
     const canvas = gallery();
-    const view = galleryHarness.render(() => galleryHarness.exports.ExperienceGallery(canvas));
-    return findElement(view, (node) => node.type?.name === "ExperienceDetail");
+    return galleryHarness.render(() => galleryHarness.exports.ExperienceGallery(canvas));
   };
+  const detailPage = () => findElement(canvasTree(), (node) => node.type?.name === "ExperienceDetail");
   const atlas = () => propsOf(renderTutorial(), "ExplorationAtlas");
   const sidebar = () => propsOf(renderTutorial(), "ConversationWorkspace");
   const submit = () => composer().onSubmit({ preventDefault: quiet });
@@ -570,7 +600,8 @@ test("either tutorial waits on its completed map until the user exits to the rea
     }
     const preferenceCount = preferenceWrites.length;
     const alreadyPlayed = playbacks;
-    const { thought, branches, cards } = tutorialLessonTargets(script);
+    const { submissions: [thoughtTarget, continuationTarget, questionTarget], cards, note } = tutorialLessonTargets(script);
+    const { action: thought, branches } = thoughtTarget;
     assert.equal(guide().cue.kind, "examples");
     submit();
     composer().home.onChoose(script.id);
@@ -613,7 +644,7 @@ test("either tutorial waits on its completed map until the user exits to the rea
     await settle();
     assert.equal(playbacks, alreadyPlayed + 1);
     assert.equal(guide().chapter, 2);
-    assert.equal(guide().cue.kind, "watch-first");
+    assert.deepEqual(guide().cue, { kind: "watch", turn: 1 });
     assert.equal(gallery().orientSlot, undefined);
     assert.equal(sidebar().orientSlot, undefined);
     finishPlayback();
@@ -659,14 +690,13 @@ test("either tutorial waits on its completed map until the user exits to the rea
     assert.equal(sidebar().highlightedControl, "expand-sidebar");
     sidebar().onExpand();
     submit();
-    assert.equal(guide().cue.kind, "watch-second");
+    assert.deepEqual(guide().cue, { kind: "watch", turn: 2 });
     finishPlayback();
     await settle();
 
     assert.equal(sidebar().highlightedControl, "collapse-sidebar");
     sidebar().onCollapse();
     assert.equal(guide().cue.kind, "results-intro");
-    assert.equal(guide().cue.twoLayers, true);
     assert.equal(renderTutorial().props["data-tutorial-card-step"], undefined);
     gallery().navigation.onChange(cards[1].from, "control");
     assert.deepEqual(gallery().navigation.view, {});
@@ -678,38 +708,14 @@ test("either tutorial waits on its completed map until the user exits to the rea
     continueGuide();
     const math = script.id === "tutorial-math";
     assert.deepEqual(cards.map(({ action }) => action), math
-      ? ["group", "person", "read-story", "read-pair", "back-to-people", "back-to-groups"]
+      ? ["group", "person", "read-pair", "back-to-people", "back-to-groups"]
       : ["group", "person", "back-to-people", "back-to-groups"]);
-    assert.equal(cards[1].name, math ? "阿渡" : "阿荻");
-    const { groups, items } = script.turn1Experiences;
+    assert.equal(cards[1].name, math ? "阿米" : "阿砚");
+    const { groups, items } = tutorialTurnCanvas(script.turns[1]);
     assert.equal(groups.find(({ id }) => id === cards[1].from.groupId).role, "mirror");
     for (const [i, step] of cards.entries()) {
       const nextView = cards[i + 1]?.from ?? {};
       assert.deepEqual(gallery().navigation.view, step.from);
-      if (step.action === "read-story") {
-        const tree = renderTutorial();
-        assert.equal(tree.props["data-tutorial-card-step"], undefined);
-        assert.deepEqual(guide().cue, { kind: "story-intro", name: "阿渡" });
-        const note = renderToStaticMarkup(findElement(tree, (node) => node.type?.name === "TutorialInstruction"));
-        assert.match(note, /这是阿渡当年的故事/);
-        assert.match(note, /class="tutorial-action">继续<\/button>/);
-        assert.equal(gallery().navigation.highlighted, undefined);
-        const detail = detailPage();
-        const notes = findElement(detail.type(detail.props), (node) => node.props.className === "letter-notes has-pair");
-        const pair = findElement(notes, (node) => node.props.className === "letter-pair");
-        assert.match(pair.props["aria-label"], /看看 阿渡 是怎么走出来的/);
-        assert.equal(pair.props.disabled, true);
-        assert.equal(pair.props["data-tutorial-highlight"], undefined);
-        gallery().navigation.onChange(cards[i + 2].from, "control");
-        assert.deepEqual(gallery().navigation.view, step.from);
-        tabs().onSelect("map");
-        assert.equal(guide().cue.kind, "return");
-        continueGuide();
-        assert.equal(guide().cue.kind, "story-intro");
-        guide().onAcknowledge();
-        assert.deepEqual(gallery().navigation.view, step.from);
-        continue;
-      }
       assert.equal(renderTutorial().props["data-tutorial-card-step"], true);
       assert.equal(gallery().navigation.highlighted, step.to);
       assert.equal(guide().cue.step.action, step.action);
@@ -729,15 +735,137 @@ test("either tutorial waits on its completed map until the user exits to the rea
         const pair = findElement(detail.type(detail.props), (node) => node.props.className === "letter-pair");
         assert.equal(pair.props.disabled, false);
         assert.equal(pair.props["data-tutorial-highlight"], "target");
-        assert.match(pair.props["aria-label"], /看看 阿渡 是怎么走出来的/);
+        assert.match(pair.props["aria-label"], /看看 阿米 是怎么走出来的/);
         pair.props.onClick();
         assert.deepEqual(gallery().navigation.view, nextView);
       } else {
         gallery().navigation.onChange(nextView, "control");
       }
     }
-    assert.equal(guide().cue.kind, "summary");
+    assert.equal(guide().cue.kind, "continuation");
+    assert.equal(tabs().highlightMap, false);
+    const continuation = continuationTarget.action;
+    gallery().onStage({ ...continuation, directionId: "wrong-direction" });
+    gallery().onStage({ ...continuation, text: "补充" });
+    assert.equal(composer().staged.length, 0);
+    submit();
+    assert.equal(playbacks, alreadyPlayed + 2);
+    const continuationProps = propsOf(canvasTree(), "CanvasContinuationCard");
+    const rows = continuationHarness.render(() => continuationHarness.exports.CanvasContinuationCard(continuationProps));
+    const direction = propsWhere(rows, (node) => node.props["data-tutorial-highlight"] === "target", "Continuation target");
+    const otherDirection = propsWhere(rows, (node) => node.type === "button" &&
+      node.props.className === "continuation-row" && node.props.disabled, "locked direction");
+    otherDirection.onClick();
+    assert.equal(composer().staged.length, 0);
+    direction.onClick();
+    assert.deepEqual(composer().staged[0].action, continuation);
+    assert.equal(guide().cue.kind, "expand-sidebar");
+    sidebar().onExpand();
+    submit();
+    submit();
+    assert.equal(playbacks, alreadyPlayed + 3);
+    assert.deepEqual(guide().cue, { kind: "watch", turn: 3 });
+    finishPlayback();
+    await settle();
+    assert.equal(sidebar().highlightedControl, "collapse-sidebar");
+    sidebar().onCollapse();
+
+    if (math) {
+      const question = questionTarget.action;
+      let now = 0;
+      let nextTimer = 0;
+      const timers = new Map();
+      browser.window.setTimeout = (callback, ms) => {
+        const key = ++nextTimer;
+        timers.set(key, { callback, at: now + ms });
+        return key;
+      };
+      browser.window.clearTimeout = (key) => timers.delete(key);
+      const tick = (ms) => {
+        now += ms;
+        for (const [key, { callback, at }] of timers) {
+          if (at <= now) {
+            timers.delete(key);
+            callback();
+          }
+        }
+      };
+      const form = () => {
+        const card = findElement(canvasTree(), (node) => node.type?.name === "CanvasQuestionCard");
+        const props = propsOf(card.type(card.props), "QuestionsForm");
+        return questionHarness.render(() => questionHarness.exports.QuestionsForm(props));
+      };
+      const choose = (form, option) => {
+        const label = findProps(form, (node) => node.type === "label" && node.props.children[1].props.children === option);
+        return label.children[0].props;
+      };
+      assert.equal(sidebar().turnProps.canStage, false);
+      for (const choice of questionTarget.choices) {
+        assert.deepEqual(guide().cue, { kind: "question-choice", ...choice });
+        const page = form();
+        assert.ok(propsWhere(page, (node) => node.props["aria-label"] === "下一题", "question next arrow").disabled);
+        assert.ok(propsWhere(page, (node) => node.type === "textarea" && node.props.disabled, "locked custom answer"));
+        gallery().onStage(question);
+        assert.equal(composer().staged.length, 0);
+        const targetLabel = propsWhere(page, (node) => node.props["data-tutorial-highlight"] === "target", "guided option");
+        assert.equal(targetLabel.children[1].props.children, choice.option);
+        const wrong = choose(page, choice.itemId === "exam" ? "补考" : choice.itemId === "days" ? "4–7 天" : "本校往年卷");
+        assert.equal(wrong.disabled, true);
+        wrong.onChange({ target: { checked: true } });
+        assert.deepEqual(guide().cue, { kind: "question-choice", ...choice });
+        choose(page, choice.option).onChange({ target: { checked: true } });
+        if (!choice.multiple) {
+          tick(269);
+          assert.equal(findProps(form(), (node) => node.props["data-tutorial-highlight"] === "target"), undefined);
+          tick(1);
+          assert.ok(findProps(form(), (node) => node.props.className === "q-pane enter-forward"));
+        } else if (choice.option === "只有课本") {
+          tabs().onSelect("map");
+          assert.equal(guide().cue.kind, "return");
+          questionHarness.unmount();
+          continueGuide();
+          assert.equal(choose(form(), "只有课本").checked, true);
+        }
+      }
+      assert.deepEqual(guide().cue, { kind: "stage", card: "question" });
+      const stageButton = propsOf(form(), "QuestionStageButton");
+      assert.equal(stageButton.highlighted, true);
+      assert.equal(stageButton.disabled, false);
+      gallery().onStage({ ...question, answers: { ...question.answers, days: "4–7 天" } });
+      assert.equal(composer().staged.length, 0);
+      form().props.onSubmit({ preventDefault: quiet });
+      assert.deepEqual(composer().staged[0].action, question);
+      assert.equal(guide().cue.kind, "expand-sidebar");
+      sidebar().onExpand();
+      submit();
+      assert.deepEqual(guide().cue, { kind: "watch", turn: 4 });
+      finishPlayback();
+      await settle();
+      sidebar().onCollapse();
+      questionHarness.unmount();
+      browser.window.setTimeout = quiet;
+      browser.window.clearTimeout = quiet;
+    }
+    assert.equal(playbacks, alreadyPlayed + script.turns.length);
+    const notesIntro = { kind: "notes-intro", title: note.title };
+    assert.deepEqual(guide().cue, notesIntro);
+    assert.equal(guide().chapter, 2);
+    assert.equal(gallery().tutorialNoteId, note.id);
+    assert.equal(propsOf(canvasTree(), "ExperienceNoteCard").tutorialTarget, true);
+    const pendingContinuation = propsWhere(canvasTree(), (node) => node.type?.name === "CanvasContinuationCard" &&
+      node.props.continuation.response === undefined, "final continuation");
+    assert.equal(pendingContinuation.disabled, true);
+    assert.equal(composer().canSend, false);
     assert.equal(renderTutorial().props["data-tutorial-card-step"], undefined);
+    assert.equal(tabs().highlightMap, false);
+    tabs().onSelect("map");
+    assert.equal(guide().cue.kind, "return");
+    assert.equal(atlas().guide, undefined);
+    continueGuide();
+    assert.deepEqual(guide().cue, notesIntro);
+    guide().onAcknowledge();
+    assert.equal(guide().cue.kind, "map-entry");
+    assert.equal(guide().chapter, 2);
     assert.equal(tabs().highlightMap, true);
     const selectedCanvas = gallery().collection;
     failNextLoad = script.id === "tutorial-math";
@@ -758,7 +886,9 @@ test("either tutorial waits on its completed map until the user exits to the rea
       ["tutorial-math", 0], ["tutorial-passion", 1], [tutorialTimeId, 2],
     ]);
     assert.deepEqual((await atlas().onLoadDetail(script.id)).experiences, selectedCanvas);
-    assert.deepEqual((await atlas().onLoadDetail(companion)).experiences, scripts[companion].turn1Experiences);
+    assert.deepEqual((await atlas().onLoadDetail(companion)).experiences, finalCanvas(scripts[companion]));
+    assert.equal((await atlas().onLoadDetail(companion)).turnCount, scripts[companion].turns.length);
+    assert.equal(atlas().items.find(({ id }) => id === companion).title, scripts[companion].title);
     assert.deepEqual((await atlas().onLoadDetail(tutorialTimeId)).experiences.thoughts[0].response.choices, ["practice"]);
 
     const layout = hookHarness("../hooks/use-atlas-layout.ts");
@@ -785,7 +915,7 @@ test("either tutorial waits on its completed map until the user exits to the rea
     assert.equal(guide().cue.progress.kind, "extract");
 
     atlas().onOpen(companion);
-    assert.deepEqual(gallery().collection, scripts[companion].turn1Experiences);
+    assert.deepEqual(gallery().collection, finalCanvas(scripts[companion]));
     assert.equal(guide().cue.kind, "return");
     const companionGallery = gallery();
     companionGallery.notebook.onSave(`person:${companionGallery.collection.items[0].id}`);
@@ -795,7 +925,7 @@ test("either tutorial waits on its completed map until the user exits to the rea
     layout.unmount();
     continueGuide();
     assert.equal(guide().cue.progress.kind, "extract");
-    assert.equal((await atlas().onLoadDetail(script.id)).turnCount, 2);
+    assert.equal((await atlas().onLoadDetail(script.id)).turnCount, script.turns.length);
     const { memoryLayout } = atlas();
     const finalLayout = map();
     assert.equal(finalLayout.folders[0].folder.items.length, 3);

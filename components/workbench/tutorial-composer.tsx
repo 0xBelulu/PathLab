@@ -35,7 +35,7 @@ export function TutorialComposer({
   return <>
     {!inResearch && <div className="empty-intro">
       <h1>最近，有什么事想弄明白？</h1>
-      <p className="empty-sub">{home ? "挑一个示例，在本地沙盒里走一遍「提问 → 定方向 → 读经历」，不消耗正式额度。" : "从顶栏「继续引导」回到刚才的教程步骤。"}</p>
+      <p className="empty-sub">{home ? "挑一个示例，在本地沙盒里选方向、读经历、整理线索，不消耗正式额度。" : "从顶栏「继续引导」回到刚才的教程步骤。"}</p>
     </div>}
     <section className="compose-area" aria-label="发送消息">
       <ComposerLetter
@@ -48,7 +48,7 @@ export function TutorialComposer({
         staged={inResearch && staged.length > 0 ? <ComposerStaging items={staged} unavailableItems={unavailableItems}
           busy={busy} onRemove={onRemove} /> : undefined}
         input={<ComposerTextarea readOnly value={inResearch ? "" : prompt}
-          placeholder={staged.length ? "想法已暂存（正式探索时还能在这里补充说明）"
+          placeholder={staged.length ? "内容已暂存（正式探索时还能在这里补充说明）"
             : cue === "workspace-split" ? "认清左右分工后，点教程便签上的「开始探索」"
             : inResearch ? "先在画布选一个方向…" : homePlaceholder} />}
         options={homeForm ? (open, setOpen) => (
@@ -65,7 +65,7 @@ export function TutorialComposer({
               highlightLevel={cue === "reasoning-slider" ? tutorialReasoningTarget : undefined} />
           </div>
         ) : undefined}
-        action={<ComposerSendButton disabled={!canSend} highlightSend={cue === "first-send" || cue === "send-second"}
+        action={<ComposerSendButton disabled={!canSend} highlightSend={cue === "first-send" || cue === "send"}
           title={canSend ? "发送消息" : cue === "workspace-split" ? "点教程便签上的「开始探索」" : inResearch ? "先在画布暂存想法" : "按教程便签完成发送前准备"} />}
       />
       {homeForm && <div className="tutorial-tracks" role="group" aria-label="选择演示问题"

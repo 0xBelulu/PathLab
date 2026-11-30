@@ -1,6 +1,6 @@
-import type { CanvasAction, ThoughtBranch } from "@/lib/canvas-interactions";
+import { questionItems, type CanvasAction, type ContinuationDirection, type QuestionDraft, type ThoughtBranch } from "@/lib/canvas-interactions";
 import { experiencePage, experiencePairs, type ExperiencePage, type ExperienceView } from "@/lib/client/experience-view";
-import type { TutorialTrackId, TutorialTrackScript } from "@/lib/client/tutorial";
+import { tutorialTurnCanvas, type TutorialTrackId, type TutorialTrackScript } from "@/lib/client/tutorial";
 import { applyTutorialAtlasChange, type TutorialAtlasStep } from "@/lib/client/tutorial-atlas";
 import type { AtlasChange } from "@/lib/atlas";
 import { experienceName } from "@/lib/experiences";
@@ -23,18 +23,19 @@ export type TutorialLesson =
   | { step: "examples" }
   | { step: "model"; id: TutorialTrackId }
   | { step: "reasoning" | "first-send"; id: TutorialTrackId; level: string }
-  | { step: "explore"; id: TutorialTrackId; splitRead: boolean; canvasRead: boolean; choices: string[]; resultsRead: boolean; cardIndex: number }
+  | { step: "explore"; id: TutorialTrackId; splitRead: boolean; canvasRead: boolean; choices: string[];
+    resultsRead: boolean; cardIndex: number; notesRead: boolean }
   | { step: "atlas"; id: TutorialTrackId; progress: TutorialAtlasStep };
 
 export const emptyTutorialLesson: TutorialLesson = { step: "intro" };
 
 type LessonAction =
-  | { type: "example" | "launch" | "revisit"; id: TutorialTrackId }
-  | { type: "begin" | "ack-entry" | "ack-model" | "ack-split" | "ack-canvas" | "ack-results" | "reset" }
+  | { type: "example" | "launch"; id: TutorialTrackId }
+  | { type: "revisit"; id: TutorialTrackId; completed: number; cardCount: number }
+  | { type: "begin" | "ack-entry" | "ack-model" | "ack-split" | "ack-canvas" | "ack-results" | "ack-notes" | "reset" }
   | { type: "reasoning"; level: string }
   | { type: "branch"; id: string; branches: readonly ThoughtBranch[] }
-  | { type: "ack-story"; cards: readonly TutorialCardStep[] }
-  | { type: "navigate"; from: ExperienceView; to: ExperienceView; cards: readonly TutorialCardStep[] }
+  | { type: "navigate"; from: ExperienceView; to: ExperienceView; cards: readonly TutorialCardNavigation[] }
   | { type: "begin-atlas"; cardCount: number }
   | { type: "atlas-ready" }
   | { type: "atlas-change"; change: AtlasChange };
@@ -56,30 +57,30 @@ export function reduceTutorialLesson(state: TutorialLesson, action: LessonAction
       return { ...state, step: action.level === tutorialReasoningTarget ? "first-send" : "reasoning", level: action.level };
     case "launch":
       if (state.step !== "first-send" || action.id !== state.id) return state;
-      return { step: "explore", id: action.id, splitRead: false, canvasRead: false, choices: [], resultsRead: false, cardIndex: 0 };
+      return { step: "explore", id: action.id, splitRead: false, canvasRead: false, choices: [],
+        resultsRead: false, cardIndex: 0, notesRead: false };
     case "revisit":
-      return { step: "explore", id: action.id, splitRead: true, canvasRead: true, choices: [], resultsRead: true, cardIndex: 0 };
+      return { step: "explore", id: action.id, splitRead: true, canvasRead: true, choices: [],
+        resultsRead: true, cardIndex: action.completed > 1 ? action.cardCount : 0, notesRead: false };
     case "ack-split":
       return state.step === "explore" && !state.splitRead ? { ...state, splitRead: true } : state;
     case "ack-canvas":
       return state.step === "explore" && state.splitRead && !state.canvasRead ? { ...state, canvasRead: true } : state;
     case "ack-results":
       return state.step === "explore" && !state.resultsRead ? { ...state, resultsRead: true } : state;
+    case "ack-notes":
+      return state.step === "explore" && !state.notesRead ? { ...state, notesRead: true } : state;
     case "branch":
       if (state.step !== "explore" || !state.canvasRead || action.branches[state.choices.length]?.id !== action.id) return state;
       return { ...state, choices: [...state.choices, action.id] };
-    case "ack-story":
-      return state.step === "explore" && state.resultsRead && action.cards[state.cardIndex]?.action === "read-story"
-        ? { ...state, cardIndex: state.cardIndex + 1 } : state;
     case "navigate": {
       if (state.step !== "explore" || !state.resultsRead) return state;
       const card = action.cards[state.cardIndex];
-      if (!card || card.action === "read-story" ||
-        experiencePage(action.from) !== experiencePage(card.from) || experiencePage(action.to) !== card.to) return state;
+      if (!card || experiencePage(action.from) !== experiencePage(card.from) || experiencePage(action.to) !== card.to) return state;
       return { ...state, cardIndex: state.cardIndex + 1 };
     }
     case "begin-atlas":
-      return state.step === "explore" && state.cardIndex === action.cardCount
+      return state.step === "explore" && state.notesRead && state.cardIndex === action.cardCount
         ? { step: "atlas", id: state.id, progress: { kind: "setup" } } : state;
     case "atlas-ready":
       return state.step === "atlas" && state.progress.kind === "setup" ? { ...state, progress: { kind: "move" } } : state;
@@ -94,6 +95,13 @@ export function reduceTutorialLesson(state: TutorialLesson, action: LessonAction
 }
 
 type ThoughtAction = Extract<CanvasAction, { type: "respond_thought" }>;
+type ContinuationAction = Extract<CanvasAction, { type: "continue_exploration" }>;
+type AnswerAction = Extract<CanvasAction, { type: "answer" }>;
+type QuestionChoice = { itemId: string; option: string; multiple: boolean };
+type SubmissionTarget =
+  | { kind: "thought"; action: ThoughtAction; branches: ThoughtBranch[] }
+  | { kind: "continuation"; action: ContinuationAction; direction: ContinuationDirection }
+  | { kind: "question"; action: AnswerAction; choices: QuestionChoice[] };
 
 export type TutorialCardNavigation = {
   action: "group" | "person" | "read-pair" | "back-to-people" | "back-to-groups";
@@ -102,14 +110,8 @@ export type TutorialCardNavigation = {
   name?: string;
 };
 
-type TutorialCardStep = TutorialCardNavigation | { action: "read-story"; from: ExperienceView; name: string };
-
-export function tutorialLessonTargets(script: TutorialTrackScript) {
-  const [action] = script.recommendedSubmission.actions;
-  if (script.recommendedSubmission.actions.length !== 1 || action?.type !== "respond_thought") {
-    throw new Error("示例缺少引导选项。");
-  }
-  const thought = script.turn0Experiences.thoughts?.find(({ id, version }) => id === action.id && version === action.version);
+function thoughtTarget(canvas: ReturnType<typeof tutorialTurnCanvas>, action: ThoughtAction): SubmissionTarget {
+  const thought = canvas.thoughts?.find(({ id, version }) => id === action.id && version === action.version);
   const visible = [...(thought?.branches ?? [])];
   const branches = action.choices.map((id) => {
     const branch = visible.find((entry) => entry.id === id);
@@ -118,9 +120,39 @@ export function tutorialLessonTargets(script: TutorialTrackScript) {
     return branch;
   });
   if (!branches.length || action.note) throw new Error("示例缺少可选的方向。");
+  return { kind: "thought", action, branches };
+}
 
-  const { groups, items, order } = script.turn1Experiences;
-  const twoLayers = groups.some(({ role }) => role === "mirror") && groups.some(({ role }) => role === "solution");
+function submissionTarget(turn: TutorialTrackScript["turns"][number]): SubmissionTarget {
+  const [action] = turn.submission?.actions ?? [];
+  if (!action || turn.submission?.actions.length !== 1 || turn.submission.message) throw new Error("示例缺少引导选项。");
+  const canvas = tutorialTurnCanvas(turn);
+  const matchesCard = ({ id, version }: { id: string; version: number }) => id === action.id && version === action.version;
+  if (action.type === "respond_thought") return thoughtTarget(canvas, action);
+  if (action.type === "continue_exploration") {
+    const card = canvas.continuations?.find(matchesCard);
+    const direction = card?.directions?.find(({ id }) => id === action.directionId);
+    if (direction && card?.response === undefined && !action.text) return { kind: "continuation", action, direction };
+  }
+  if (action.type === "answer" && action.answers) {
+    const card = canvas.questions?.find(matchesCard);
+    const items = card ? questionItems(card) : [];
+    const choices = items.flatMap((item) => {
+      const value = action.answers?.[item.id];
+      if (item.type === "text") return [];
+      const options = item.type === "multiple_choice" ? Array.isArray(value) ? value : [] : typeof value === "string" ? [value] : [];
+      return options.filter((option) => item.options.includes(option))
+        .map((option) => ({ itemId: item.id, option, multiple: item.type === "multiple_choice" }));
+    });
+    if (items.length && Object.keys(action.answers).length === items.length &&
+      items.every(({ id }) => choices.some(({ itemId }) => itemId === id))) return { kind: "question", action, choices };
+  }
+  throw new Error("示例的引导选项不可用。");
+}
+
+export function tutorialLessonTargets(script: TutorialTrackScript) {
+  const submissions = script.turns.slice(0, -1).map(submissionTarget);
+  const { groups, items, order } = tutorialTurnCanvas(script.turns[1]);
   const orderedIds = (order ?? []).flatMap((ref) => typeof ref === "string" && ref.startsWith("path:") ? [ref.slice(5)] : []);
   const groupById = new Map(groups.map((group) => [group.id, group]));
   const peopleByGroup = new Map<string, (typeof items)[number]>();
@@ -138,39 +170,64 @@ export function tutorialLessonTargets(script: TutorialTrackScript) {
   const groupView = { groupId: group.id };
   const personView = { ...groupView, personId: person.id };
   const categoryPage = experiencePage(groupView);
-  const cards: TutorialCardStep[] = [
+  const cards: TutorialCardNavigation[] = [
     { action: "group", from: {}, to: categoryPage, name: group.title },
     { action: "person", from: groupView, to: experiencePage(personView), name: experienceName(person) },
   ];
   const pairedPerson = pairedMirror && pairs.get(pairedMirror.id);
   const returnGroup = pairedPerson ? { groupId: pairedPerson.groupId } : groupView;
   const lastPerson = pairedPerson ? { ...returnGroup, personId: pairedPerson.id } : personView;
-  if (pairedPerson) {
-    cards.push(
-      { action: "read-story", from: personView, name: experienceName(person) },
-      { action: "read-pair", from: personView, to: experiencePage(lastPerson), name: experienceName(pairedPerson) },
-    );
-  }
+  if (pairedPerson) cards.push({ action: "read-pair", from: personView, to: experiencePage(lastPerson), name: experienceName(pairedPerson) });
   cards.push(
     { action: "back-to-people", from: lastPerson, to: experiencePage(returnGroup) },
     { action: "back-to-groups", from: returnGroup, to: "overview" },
   );
-  return { thought: action, branches, cards, twoLayers };
+  const note = tutorialTurnCanvas(script.turns.at(-1)!).notes?.at(-1);
+  if (!note) throw new Error("示例缺少整理卡。");
+  return { submissions, cards, note };
 }
 
-export type TutorialLessonTargets = ReturnType<typeof tutorialLessonTargets>;
-export type TutorialThoughtStep =
+export type TutorialSubmissionStep =
   | { kind: "branch"; branch: ThoughtBranch }
-  | { kind: "stage" | "send-second" };
+  | { kind: "continuation"; label: string; directionId: string }
+  | ({ kind: "question-choice" } & QuestionChoice)
+  | { kind: "stage"; card: "thought" | "question" }
+  | { kind: "send"; nextTurn: number };
 
-export function matchesTutorialThought(expected: ThoughtAction, action: CanvasAction | undefined) {
-  return action?.type === "respond_thought" && action.id === expected.id && action.version === expected.version &&
-    !action.note?.trim() && action.choices.length === expected.choices.length &&
-    expected.choices.every((choice) => action.choices.includes(choice));
+function sameChoices(expected: string[], actual: string[]) {
+  return expected.length === actual.length && expected.every((choice) => actual.includes(choice));
 }
 
-export function tutorialThoughtStep(targets: TutorialLessonTargets, choices: readonly string[], staged: readonly CanvasAction[]): TutorialThoughtStep {
-  const branch = targets.branches[choices.length];
-  if (branch) return { kind: "branch", branch };
-  return { kind: staged.length === 1 && matchesTutorialThought(targets.thought, staged[0]) ? "send-second" : "stage" };
+export function matchesTutorialSubmission(expected: CanvasAction, action: CanvasAction | undefined) {
+  if (action?.id !== expected.id || action.version !== expected.version) return false;
+  if (expected.type === "respond_thought" && action.type === "respond_thought") {
+    return !action.note?.trim() && sameChoices(expected.choices, action.choices);
+  }
+  if (expected.type === "continue_exploration" && action.type === "continue_exploration") {
+    return action.directionId === expected.directionId && !action.text?.trim();
+  }
+  if (expected.type === "answer" && action.type === "answer" && expected.answers && action.answers && action.answer === undefined) {
+    const answers = action.answers;
+    const entries = Object.entries(expected.answers);
+    return Object.keys(answers).length === entries.length && entries.every(([id, value]) => {
+      const answer = answers[id];
+      return Array.isArray(value) ? Array.isArray(answer) && sameChoices(value, answer) : value === answer;
+    });
+  }
+  return false;
+}
+
+export function tutorialSubmissionStep(target: SubmissionTarget, completed: number, thoughtChoices: readonly string[],
+  staged: readonly CanvasAction[], questionDraft: (itemId: string) => QuestionDraft): TutorialSubmissionStep {
+  if (target.kind === "thought") {
+    const branch = target.branches[thoughtChoices.length];
+    if (branch) return { kind: "branch", branch };
+  }
+  if (target.kind === "question") {
+    const choice = target.choices.find(({ itemId, option }) => !questionDraft(itemId).choices.includes(option));
+    if (choice) return { kind: "question-choice", ...choice };
+  }
+  if (staged.length === 1 && matchesTutorialSubmission(target.action, staged[0])) return { kind: "send", nextTurn: completed + 1 };
+  if (target.kind === "continuation") return { kind: "continuation", label: target.direction.label, directionId: target.direction.id };
+  return { kind: "stage", card: target.kind };
 }

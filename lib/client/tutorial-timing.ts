@@ -9,7 +9,7 @@ const minimumGap: Partial<Record<ProbeEvent["type"], number>> = {
   "tool.start": 120, "tool.finish": 160,
   "assistant.delta": 180, "experiences.update": 320, "run.end": 1000,
 };
-const reasoningStepMs = 36;
+const reasoningStepMs = 24;
 
 type CardUpdate = Extract<ModelStreamEvent["update"], { kind: "card_progress" }>;
 type DraftBeat = { key: string; hold: number; update: CardUpdate };
@@ -95,7 +95,7 @@ export function paceTutorialFrames(frames: readonly DebugFrame[]): DebugFrame[] 
       const characters = Array.from(text);
       if (!characters.length) continue;
       // Keep the speed constant within each stretch, with a time limit for long notes.
-      const duration = Math.min(4200, Math.max(400, characters.length * 0.72));
+      const duration = Math.min(1400, Math.max(120, characters.length * 0.45));
       const steps = Math.min(characters.length, Math.ceil(duration / reasoningStepMs));
       let start = 0;
       for (let step = 1; step <= steps; step++) {
@@ -105,7 +105,7 @@ export function paceTutorialFrames(frames: readonly DebugFrame[]): DebugFrame[] 
         reasoningHold = 0;
         start = end;
       }
-      reasoningHold = 520;
+      reasoningHold = 160;
       continue;
     }
 

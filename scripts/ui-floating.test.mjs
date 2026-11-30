@@ -12,8 +12,11 @@ const { ComposerSendButton } = require("../components/workbench/composer-panel.t
 const { TutorialComposer } = require("../components/workbench/tutorial-composer.tsx");
 const { TutorialSplitPane } = require("../components/workbench/tutorial-notes.tsx");
 const { CanvasThoughtCard } = require("../components/canvas/canvas-thought.tsx");
+const { CanvasContinuationCard, CanvasQuestionCard } = require("../components/canvas/canvas-interactions.tsx");
 const { tutorialLessonTargets } = require("../lib/client/tutorial-lesson.ts");
+const { tutorialTurnCanvas } = require("../lib/client/tutorial.ts");
 const sampled = require("../lib/client/tutorial-scripts/passion.json");
+const math = require("../lib/client/tutorial-scripts/math.json");
 
 test("snapAxis flips to the opposite edge within the follow zone", () => {
   assert.deepEqual(snapAxis(40, 100, 600), { anchor: "start", value: 40 });
@@ -100,20 +103,25 @@ test("tutorial instructions only provide reading acknowledgements", () => {
   assert.match(canvasIntro, /Agent.*产出/);
   assert.match(canvasIntro, /点击交互/);
   assert.deepEqual([...canvasIntro.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((entry) => entry[1]), ["我知道了"]);
-  const resultsWithExperiment = renderGuide({ kind: "results-intro", groupCount: 3, itemCount: 6, experimentTitle: "剩下这几天，够练几个题型" });
-  assert.match(resultsWithExperiment, /画布上多了本轮的新卡片/);
-  assert.match(resultsWithExperiment, /3 张「类别卡」.*6 段真实经历.*小实验/);
-  assert.deepEqual([...resultsWithExperiment.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((entry) => entry[1]), ["继续"]);
-  const resultsWithoutExperiment = renderGuide({ kind: "results-intro", groupCount: 4, itemCount: 10 });
-  assert.doesNotMatch(resultsWithoutExperiment, /小实验/);
-  assert.deepEqual([...resultsWithoutExperiment.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((entry) => entry[1]), ["继续"]);
+  const results = renderGuide({ kind: "results-intro" });
+  assert.match(results, /素纸便签.*彩色明信片/);
+  assert.deepEqual([...results.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((entry) => entry[1]), ["继续"]);
   const choosing = renderGuide({ kind: "branch", branch: { id: "where", label: "热爱该放在哪个位置" } });
   assert.match(choosing, /第二节 · 探索/);
   assert.match(choosing, /点高亮的「热爱该放在哪个位置」/);
-  for (const kind of ["examples", "reasoning-slider", "first-send", "watch-first", "watch-second", "stage", "send-second", "return"]) {
-    assert.doesNotMatch(renderGuide({ kind }), /<button|data-tutorial-highlight/);
+  for (const cue of [
+    ...["examples", "reasoning-slider", "first-send", "return"].map((kind) => ({ kind })),
+    { kind: "watch", turn: 1 }, { kind: "watch", turn: 3 }, { kind: "stage", card: "thought" },
+    { kind: "stage", card: "question" }, { kind: "send", nextTurn: 4 }, { kind: "continuation", label: "继续盘点" },
+    { kind: "question-choice", itemId: "exam", option: "期末考", multiple: false },
+  ]) {
+    assert.doesNotMatch(renderGuide(cue), /<button|data-tutorial-highlight/);
   }
-  const handoff = renderGuide({ kind: "summary" });
+  const notes = renderGuide({ kind: "notes-intro", title: "四周清单" });
+  assert.match(notes, /参考文档.*四周清单.*展开全部.*继续探索的邀约/);
+  assert.deepEqual([...notes.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((entry) => entry[1]), ["我知道了"]);
+  assert.doesNotMatch(notes, /顶栏高亮的「地图」/);
+  const handoff = renderGuide({ kind: "map-entry" });
   assert.match(handoff, /点顶栏高亮的「地图」/);
   assert.doesNotMatch(handoff, /<button/);
   const extract = renderGuide({ kind: "atlas", progress: { kind: "extract", folderId: "folder", title: "我的探索" }, place: "高数" }, 3);
@@ -179,7 +187,7 @@ test("card navigation attaches the green ring to the visible group, person and r
   const controls = [/group-postcard/, /person-postcard/, /返回人物卡片/, /返回类别卡片/];
   for (const [index, step] of cards.entries()) {
     const gallery = renderToStaticMarkup(React.createElement(ExperienceGallery, {
-      title: sampled.title, collection: sampled.turn1Experiences, finished: true,
+      title: sampled.title, collection: tutorialTurnCanvas(sampled.turns[1]), finished: true,
       navigation: { view: step.from, allowed: step.to, highlighted: step.to, onChange() {} },
     }));
     const highlights = gallery.match(/<button[^>]*data-tutorial-highlight="target"[^>]*>.*?<\/button>/g) ?? [];
@@ -187,6 +195,34 @@ test("card navigation attaches the green ring to the visible group, person and r
     assert.match(highlights[0], controls[index]);
     assert.doesNotMatch(highlights[0], /disabled=""/);
   }
+});
+
+test("the green ring stays on the recorded Continuation and Question controls", () => {
+  for (const script of [math, sampled]) {
+    const continuation = tutorialTurnCanvas(script.turns[1]).continuations[0];
+    const { direction } = tutorialLessonTargets(script).submissions[1];
+    const html = renderToStaticMarkup(React.createElement(CanvasContinuationCard, {
+      continuation, guide: { directionId: direction.id }, disabled: false, submitting: false,
+    }));
+    const [target, ...otherTargets] = html.match(/<button[^>]*data-tutorial-highlight="target"[^>]*>.*?<\/button>/g);
+    assert.equal(otherTargets.length, 0);
+    assert.ok(target.includes(direction.label));
+    assert.doesNotMatch(target, /disabled/);
+    assert.match(html, /<textarea[^>]*disabled=""/);
+  }
+  const question = tutorialTurnCanvas(math.turns[2]).questions[0];
+  const render = (guide, draftFor) => renderToStaticMarkup(React.createElement(CanvasQuestionCard, {
+    question, guide, draftFor, onDraftForChange() {}, disabled: false, submitting: false,
+  }));
+  const first = render({ itemId: "exam", option: "期末考", canStage: false });
+  assert.match(first, /<label[^>]*data-tutorial-highlight="target"[^>]*>.*?<span>期末考<\/span>/);
+  assert.match(first, /<input type="radio" disabled=""[^>]*\/><span>补考<\/span>/);
+  assert.match(first, /aria-label="下一题" disabled=""/);
+  const answers = math.turns[2].submission.actions[0].answers;
+  const staged = render({ itemId: "stuff", canStage: true },
+    (id) => ({ choices: [].concat(answers[id]), custom: "" }));
+  assert.match(staged, /<button type="submit" data-tutorial-highlight="target">暂存回答/);
+  assert.equal((staged.match(/data-tutorial-highlight/g) ?? []).length, 1);
 });
 
 test("tutorial responsive rules live only in tutorial.css", () => {

@@ -3,49 +3,44 @@
 import type { Ref } from "react";
 import { TutorialNote } from "@/components/ui/tutorial-note";
 import type { TutorialAtlasStep } from "@/lib/client/tutorial-atlas";
-import type { TutorialCardNavigation, TutorialThoughtStep } from "@/lib/client/tutorial-lesson";
+import type { TutorialCardNavigation, TutorialSubmissionStep } from "@/lib/client/tutorial-lesson";
 
 export type TutorialCue =
-  | { kind: "intro" | "tutorial-entry" | "examples" | "model" | "reasoning-trigger" | "reasoning-slider" | "loading" | "first-send" | "workspace-split" | "watch-first" | "canvas-intro" | "watch-second" |
-      "collapse-sidebar" | "expand-sidebar" | "conversation" | "return" | "summary" }
-  | { kind: "results-intro"; groupCount: number; itemCount: number; experimentTitle?: string; twoLayers: boolean }
-  | { kind: "story-intro"; name: string }
+  | { kind: "intro" | "tutorial-entry" | "examples" | "model" | "reasoning-trigger" | "reasoning-slider" | "loading" | "first-send" |
+      "workspace-split" | "canvas-intro" | "results-intro" | "collapse-sidebar" | "expand-sidebar" | "conversation" | "return" | "map-entry" }
+  | { kind: "watch"; turn: number }
+  | { kind: "notes-intro"; title: string }
   | { kind: "atlas"; progress: TutorialAtlasStep; place: string; companion: string; practice: string; failed: boolean }
-  | TutorialThoughtStep
-  | { kind: "card"; step: TutorialCardNavigation; twoLayers: boolean };
+  | TutorialSubmissionStep
+  | { kind: "card"; step: TutorialCardNavigation };
 
 const cardCopy: Record<TutorialCardNavigation["action"], readonly [string, (name?: string) => readonly string[]]> = {
   group: [
     "打开一张类别卡片",
     (name) => [
-      name ? `点高亮的「${name}」。` : "点高亮的类别卡片。",
-      "每张类别卡代表一类相似的处境或应对思路（平时悬停可先预览人名），点进去就能看到走过这条路的人。",
+      `点高亮的「${name}」，看看谁也遇到过这样的难处。`,
     ],
   ],
   person: [
     "打开一张人物卡片",
     (name) => [
-      name ? `点高亮的「${name}」。` : "点高亮的人物卡片。",
-      "人物卡用好记的阅读代称与事实标签代替杂乱网名（悬停可先看摘要），方便你按实际处境挑想读的人。",
+      `点高亮的「${name}」读一段经历。悬停时可以先看摘要。`,
     ],
   ],
   "read-pair": [
     "接着读后来的事",
-    (name) => [`点高亮的「看看 ${name} 是怎么走出来的」。`],
+    (name) => [`读完这段后，点高亮的「看看 ${name} 是怎么走出来的」，对照读同一位当事人后来的做法。`],
   ],
   "back-to-people": [
     "读一篇带原出处的经历",
     () => [
-      "顶部点明了「为什么找到这段经历」，正文支持划词「摘到手记」，文末也保留了知乎原文与作者信息。",
-      "读完后点上方高亮的「返回人物卡片」，可以继续对比这一组里的其他人。",
+      "顶部写着为什么找到这段经历，正文可以划词摘到手记，文末留有知乎原文与作者信息。",
+      "读完后点高亮的「返回人物卡片」。",
     ],
   ],
   "back-to-groups": [
-    "回到总画布看看全局",
-    () => [
-      "点上方高亮的「返回类别卡片」。",
-      "回到总览后，还可以翻翻其他类别。",
-    ],
+    "回到总画布",
+    () => ["点高亮的「返回类别卡片」，接着看看画布底部的邀约。"],
   ],
 };
 
@@ -69,7 +64,7 @@ function tutorialCopy(cue: TutorialCue): readonly [string, readonly string[]] {
         "选一个示例开始",
         [
           "点输入框下方任一张例题卡，问题会自动填好。",
-          "这里是本地录制的可交互沙盒，会带你完整走一遍「提问 → 定方向 → 读经历」，不消耗真实额度。",
+          "这里是本地录制的沙盒。可以定方向、读经历，再把线索整理成一份清单，不消耗真实额度。",
         ],
       ];
     case "model":
@@ -114,11 +109,10 @@ function tutorialCopy(cue: TutorialCue): readonly [string, readonly string[]] {
           "认清两侧职责后，点下方「开始探索」启动第一轮（这张便签也可以随时拖开）。",
         ],
       ];
-    case "watch-first":
-      return [
-        "先观察 Agent 推进",
-        ["留意右侧栏里的思考与检索过程，左侧画布很快会同步变化。"],
-      ];
+    case "watch":
+      return cue.turn === 1 ? ["先看 Agent 怎么拆题", ["留意右侧的思考过程，左侧会铺开一张念头卡。"]]
+        : cue.turn === 2 ? ["看看这个方向上的经历", ["Agent 正沿着你选的方向检索，把相似处境和应对办法铺到画布上。"]]
+        : ["顺着刚才的选择往下走", ["留意右侧的进度，新卡片会接在画布底部。"]];
     case "canvas-intro":
       return [
         "画布上出现卡片了",
@@ -127,22 +121,12 @@ function tutorialCopy(cue: TutorialCue): readonly [string, readonly string[]] {
           "这些卡片都可以直接在画布上点击交互，顺着你的问题继续探索。",
         ],
       ];
-    case "watch-second":
-      return [
-        "继续观察 Agent 推进",
-        ["右侧栏里的 Agent 正在顺着你选的切入点继续检索与整理，先观察画布和进度的变化。"],
-      ];
     case "results-intro":
       return [
-        "画布上多了本轮的新卡片",
-        cue.twoLayers ? [
+        "相似的处境和走出来的做法",
+        [
           "上面是素纸便签，收着处境相似的人。下面是彩色明信片，写着有人走出来的做法。",
           "点「继续」，翻开一张看看。",
-        ] : [
-          cue.experimentTitle
-            ? `顺着你刚才选的方向，Agent 刚在画布上放好了 ${cue.groupCount} 张「类别卡」（共 ${cue.itemCount} 段真实经历）和 1 张可交互的「小实验」卡片。`
-            : `顺着你刚才选的方向，Agent 刚在画布上放好了 ${cue.groupCount} 张「类别卡」（共归类 ${cue.itemCount} 段真实经历）。`,
-          "原来的念头卡也已收束为本轮前提。先看看画布上刚铺出的内容，点「继续」再点开具体卡片。",
         ],
       ];
     case "return":
@@ -162,8 +146,7 @@ function tutorialCopy(cue: TutorialCue): readonly [string, readonly string[]] {
       return [
         "打开侧栏确认待发内容",
         [
-          "选好的切入点已经暂存，点右侧边条高亮的「展开侧栏」。",
-          "展开后你会看到刚刚选中的内容已作为卡片挂在输入框上方，方便核对后再发出。",
+          "选好的内容已暂存。点右侧高亮的「展开侧栏」，就能在输入框上方核对并发送。",
         ],
       ];
     case "conversation":
@@ -178,43 +161,42 @@ function tutorialCopy(cue: TutorialCue): readonly [string, readonly string[]] {
       return [
         "在念头卡上选出切入点",
         [
-          `念头卡把大问题拆成了几个更具体的切入点，好让后面的检索对准你真正在意的地方。请点高亮的「${cue.branch.label}」。`,
-          "正式探索时你可以多选几项（部分点开后还有更细的追问），也能在卡底写下自己的补充。",
+          cue.branch.children?.length ? `点高亮的「${cue.branch.label}」，展开下面的几个方向。` : `点高亮的「${cue.branch.label}」。`,
         ],
       ];
     case "stage":
-      return [
+      return cue.card === "question" ? ["暂存这几道回答", ["点高亮的「暂存回答」，把三道题一起放进侧栏。"]]
+        : [
         "先「暂存想法」，再统一发送",
         [
           "点高亮的「暂存想法」。",
           "画布上的选择不会立刻发送，而是先收进侧栏待发区；正式探索时，你可以回应完多张卡片再一并交给 Agent。",
         ],
       ];
-    case "send-second":
+    case "continuation":
+      return ["选一个方向接着探", [`点画布底部高亮的「${cue.label}」。点选后会直接暂存到侧栏。`]];
+    case "question-choice":
+      return ["先把条件对齐", [`点高亮的「${cue.option}」。`,
+        cue.multiple ? "这道题可以多选。" : "选好后，卡片会滑到下一题。"]];
+    case "send":
       return [
-        "带着选定方向开始第二轮",
-        [
-          "点高亮的发送箭头，把刚才暂存的方向交给 Agent。",
-          "正式使用时你还能顺手在框里补一句个人背景，Agent 会顺着这条线索去检索真正对路的经历。",
-        ],
+        cue.nextTurn === 2 ? "带着选定方向开始第二轮" : "把暂存内容发给 Agent",
+        ["在侧栏核对刚才暂存的内容，再点高亮的发送箭头。"],
       ];
-    case "story-intro":
-      return [`这是${cue.name}当年的故事`, ["慢慢读。读好了，就点「继续」。"]];
     case "card": {
       const [title, build] = cardCopy[cue.step.action];
-      if (cue.step.action === "group" && cue.twoLayers) return [title, [
-        `点上面高亮的素纸便签「${cue.step.name}」，看看谁也遇到了这样的难处。`,
-        "想看看后来怎么走出来的，还可以翻下面的彩色明信片。",
-      ]];
       return [title, build(cue.step.name)];
     }
-    case "summary":
+    case "notes-intro":
       return [
-        "刚才的探索已经落在地图上",
+        "这轮留了一份参考文档",
         [
-          "刚才提交的方向和找到的经历都留在这张画布上。点顶栏高亮的「地图」，看看这条探索落在了哪里。",
+          `「${cue.title}」默认是固定高度，可以在卡片里滚动。想摊开对照时，点底部的「展开全部」。`,
+          "卡片下方还有继续探索的邀约。这次示例先走到这里。",
         ],
       ];
+    case "map-entry":
+      return ["去地图整理这条探索", ["点顶栏高亮的「地图」，看看这条探索落在了哪里。"]];
     case "atlas":
       return tutorialAtlasCopy(cue);
   }
@@ -257,7 +239,7 @@ const splitZoneCopy = {
     badge: "探索画布",
     role: "画布的职责",
     heading: "把问题铺成可点选的卡片桌面",
-    body: "Agent 整理出的「念头卡」「类别卡」「真人经历」与「小实验」都会落在这一侧；你可以直接点击挑方向、看细节、顺手摘进「手记」。",
+    body: "念头、经历、对齐问题和整理清单都会落在这一侧。你可以点选方向、翻看细节，把想继续的内容暂存到侧栏。",
   },
   agent: {
     badge: "Agent 侧栏",
@@ -295,17 +277,18 @@ export function TutorialInstruction({ chapter, cue, error, headingRef, docked, o
   const [title, paragraphs] = tutorialCopy(cue);
   const complete = cue.kind === "atlas" && cue.progress.kind === "complete";
   const acknowledge = cue.kind === "intro" || cue.kind === "tutorial-entry" || cue.kind === "model" ||
-    cue.kind === "workspace-split" || cue.kind === "canvas-intro" || cue.kind === "results-intro" || cue.kind === "story-intro" || complete ||
+    cue.kind === "workspace-split" || cue.kind === "canvas-intro" || cue.kind === "results-intro" || cue.kind === "notes-intro" || complete ||
     (cue.kind === "atlas" && cue.failed);
   const chapterLabel = ["开场", "第一节 · 发送", "第二节 · 探索", "第三节 · 整理地图"][chapter];
   const actionLabel = cue.kind === "intro" ? "开始教程"
     : cue.kind === "workspace-split" ? "开始探索"
-    : cue.kind === "results-intro" || cue.kind === "story-intro" ? "继续"
+    : cue.kind === "results-intro" ? "继续"
     : complete ? "退出教程"
     : cue.kind === "atlas" && cue.failed ? "重试"
     : "我知道了";
   return <TutorialNote title={title} chapter={chapterLabel} headingRef={headingRef} docked={docked}
     pageKey={cue.kind === "branch" ? cue.branch.id : cue.kind === "card" ? cue.step.action
+      : cue.kind === "question-choice" ? cue.option
       : cue.kind === "atlas" ? cue.failed ? "atlas-retry" : cue.progress.kind : cue.kind}
     actions={acknowledge && <button type="button" className="tutorial-action" onClick={onAcknowledge}>{actionLabel}</button>}>
     {paragraphs.map((text, index) => <p key={index}>{text}</p>)}

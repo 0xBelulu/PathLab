@@ -4,7 +4,7 @@ import { useEffect, useReducer, useRef, useState } from "react";
 import { playDebugProbe } from "@/lib/client/debug-probe";
 import { runFirstSendTransition } from "@/lib/client/motion";
 import {
-  emptyTutorial, loadTutorialTrack, reduceTutorial, tutorialCompanion, tutorialSecondMessage, type TutorialTrackId, type TutorialTrackScript,
+  emptyTutorial, loadTutorialTrack, reduceTutorial, tutorialCompanion, type TutorialTrackId, type TutorialTrackScript,
 } from "@/lib/client/tutorial";
 import { tutorialLessonTargets } from "@/lib/client/tutorial-lesson";
 import { paceTutorialFrames } from "@/lib/client/tutorial-timing";
@@ -75,7 +75,7 @@ export function useTutorialPlayback() {
     setError("");
     try {
       const otherId = tutorialCompanion(id);
-      const companion = sandbox.explorations[otherId]?.phase === "explore" ? undefined : await loadTutorialTrack(otherId);
+      const companion = sandbox.explorations[otherId]?.phase === "complete" ? undefined : await loadTutorialTrack(otherId);
       if (request.controller.signal.aborted) return;
       dispatch({ type: "seed-atlas", companion, at: Date.now() });
       onReady();
@@ -86,28 +86,25 @@ export function useTutorialPlayback() {
     }
   }
 
-  async function play(script: TutorialTrackScript, turn: 1 | 2, onStart: () => void, options?: { skipTransition?: boolean }) {
+  async function play(script: TutorialTrackScript, turn: number, onStart: () => void) {
     if (task.current) return;
+    const recording = script.turns[turn - 1];
+    const current = sandbox.explorations[script.id];
+    if (!recording || (turn === 1 ? current?.phase !== "orient"
+      : current?.phase !== "awaiting_submission" || current.chat.turns.length + 1 !== turn)) return;
     const { id } = script;
     const request = { id, controller: new AbortController(), type: "play" as const };
     task.current = request;
     sending.current = true;
     const { signal } = request.controller;
-    const frames = turn === 1 ? script.turn0Frames : script.turn1Frames;
-    const start = () => {
-      if (signal.aborted) return;
-      if (turn === 1) dispatch({ type: "start", script });
-      else dispatch({ type: "second", id, message: tutorialSecondMessage(script) });
-      onStart();
-    };
     try {
-      if (turn === 1 && !options?.skipTransition) await runFirstSendTransition(start);
-      else start();
-      if (signal.aborted) return;
-      const result = await playDebugProbe(paceTutorialFrames(frames), signal, (event) => {
+      if (turn === 1) dispatch({ type: "start", script });
+      else dispatch({ type: "play", id, turn });
+      onStart();
+      const result = await playDebugProbe(paceTutorialFrames(recording.frames), signal, (event) => {
         dispatch({ type: "frame", id, turn, event });
       }, { keepFrameSpacing: true });
-      if (result === "finished" && !signal.aborted) dispatch({ type: "finish", id, at: Date.now() });
+      if (result === "finished" && !signal.aborted) dispatch({ type: "finish", id, turn, at: Date.now() });
     } finally {
       if (task.current === request) {
         task.current = undefined;

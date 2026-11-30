@@ -18,8 +18,8 @@ const NoteBody = memo(function NoteBody({ content, target }: { content: string; 
   </div>;
 });
 
-export function ExperienceNoteCard({ note, notebookCard, saved, onSave }: {
-  note: ExperienceNote; notebookCard?: NotebookCardAttributes; saved?: boolean; onSave?: () => void;
+export function ExperienceNoteCard({ note, notebookCard, saved, onSave, tutorialTarget }: {
+  note: ExperienceNote; notebookCard?: NotebookCardAttributes; saved?: boolean; onSave?: () => void; tutorialTarget?: boolean;
 }) {
   const scrollId = useId();
   const cardRef = useRef<HTMLElement>(null);
@@ -83,7 +83,7 @@ export function ExperienceNoteCard({ note, notebookCard, saved, onSave }: {
   }
 
   return <article ref={cardRef} className="canvas-exhibit canvas-note"
-    data-expanded={expanded || undefined} data-overflows={overflows || undefined} {...notebookCard}>
+    data-expanded={expanded || undefined} data-overflows={overflows || undefined} data-tutorial-note={tutorialTarget || undefined} {...notebookCard}>
     <header className="note-head">
       <div className="note-head-main">
         <div className="note-folio">

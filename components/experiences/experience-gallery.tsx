@@ -8,6 +8,7 @@ import type { CanvasQuestion, QuestionDraft } from "@/lib/canvas-interactions";
 import type { CanvasDraft } from "@/lib/client/call-utils";
 import { experiencePage, experiencePairs, type ExperiencePage, type ExperienceView } from "@/lib/client/experience-view";
 import { CanvasContinuationCard, CanvasExperimentCard, CanvasQuestionCard, type CanvasInteractionProps } from "@/components/canvas/canvas-interactions";
+import type { QuestionGuide } from "@/components/canvas/questions-form";
 import { CanvasThoughtCard, type ThoughtCardGuide } from "@/components/canvas/canvas-thought";
 import { Reveal } from "@/components/ui/disclosure";
 import { Icon } from "@/components/ui/icons";
@@ -66,7 +67,8 @@ function canvasDrafts(collection: SharedCanvasContent, paths: ExperienceDraftPat
 
 export function ExperienceGallery({
   title, collection, draftPaths, draftFallbacks, draftedTitles, snapshot, paused, activity, finished, failed, canStage, activeInteraction, interactionError, submitting,
-  questionDraft, onQuestionDraft, stagedActionFor, onStage, onUnstage, navigation, shared, overviewAction, notebook, thoughtGuide, orientSlot,
+  questionDraft, onQuestionDraft, stagedActionFor, onStage, onUnstage, navigation, shared, overviewAction, notebook,
+  thoughtGuide, questionGuide, continuationGuide, tutorialNoteId, orientSlot,
 }: {
   title: string; collection: SharedCanvasContent; activity?: string; finished: boolean; failed: boolean; canStage?: boolean;
   shared?: boolean; overviewAction?: ReactNode; orientSlot?: ReactNode;
@@ -79,6 +81,9 @@ export function ExperienceGallery({
   onQuestionDraft?: (question: Pick<CanvasQuestion, "id" | "version">, draft: QuestionDraft, itemId?: string) => void;
   stagedActionFor?: (card: Pick<CanvasQuestion, "id" | "version">) => CanvasInteractionProps["stagedAction"];
   thoughtGuide?: ThoughtCardGuide & { id: string };
+  questionGuide?: QuestionGuide & { id: string };
+  continuationGuide?: { id: string; directionId?: string };
+  tutorialNoteId?: string;
   navigation?: {
     view: ExperienceView;
     allowed?: ExperiencePage | false;
@@ -209,6 +214,7 @@ export function ExperienceGallery({
       stagedAction={!shared ? stagedActionFor?.(item) : undefined}
       onStage={onStage}
       onUnstage={onUnstage}
+      guide={questionGuide?.id === item.id ? questionGuide : undefined}
       draftFor={questionDraft ? (itemId) => questionDraft(item, itemId) : undefined}
       onDraftForChange={onQuestionDraft ? (itemId, next) => onQuestionDraft(item, next, itemId) : undefined}
       notebookCard={notebookCard(ref)} />);
@@ -243,13 +249,14 @@ export function ExperienceGallery({
   for (const note of collection.notes ?? []) {
     const ref = `note:${note.id}` as const;
     const onSave = notebook?.onSaveNote;
-    blocks.set(ref, <ExperienceNoteCard key={ref} note={note} notebookCard={notebookCard(ref)}
+    blocks.set(ref, <ExperienceNoteCard key={ref} note={note} notebookCard={notebookCard(ref)} tutorialTarget={tutorialNoteId === note.id}
       saved={notebook?.saved.has(ref)} onSave={onSave && !notebook?.picking ? () => onSave(ref) : undefined} />);
   }
   for (const continuation of continuations) {
     const ref = `continuation:${continuation.id}` as const;
     blocks.set(ref, <CanvasContinuationCard key={ref + "/" + continuation.version + "/" + (continuation.response !== undefined)}
-      continuation={continuation} {...interactionProps(continuation)} notebookCard={notebookCard(ref)} />);
+      continuation={continuation} {...interactionProps(continuation)} notebookCard={notebookCard(ref)}
+      guide={continuationGuide?.id === continuation.id ? continuationGuide : undefined} />);
   }
   // 旧记录中未列出的卡片仍追加到末尾。
   const orderedBlocks: { ref?: ExperienceBlockRef; node: ReactNode; layout: "single" | "wide" | "section"; roleSection?: boolean }[] = [];

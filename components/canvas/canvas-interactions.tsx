@@ -8,7 +8,7 @@ import {
   type QuestionAnswer, type QuestionDraft, type UserQuestion,
 } from "@/lib/canvas-interactions";
 import { Icon } from "@/components/ui/icons";
-import { QuestionsForm } from "@/components/canvas/questions-form";
+import { QuestionsForm, type QuestionGuide } from "@/components/canvas/questions-form";
 import { StageButton } from "@/components/canvas/stage-button";
 import type { NotebookCardAttributes } from "@/lib/client/notebook-source";
 
@@ -21,7 +21,7 @@ export type CanvasInteractionProps = {
 export function CanvasQuestionCard({
   question, draft, onDraftChange, draftFor, onDraftForChange,
   disabled, readOnly, submitting, stagedAction, stagedAnswersFor,
-  onStage, onUnstage, notebookCard,
+  onStage, onUnstage, notebookCard, guide,
 }: Omit<CanvasInteractionProps, "error"> & {
   question: CanvasQuestion;
   draft?: QuestionDraft;
@@ -29,6 +29,7 @@ export function CanvasQuestionCard({
   draftFor?: (itemId: string) => QuestionDraft;
   onDraftForChange?: (itemId: string, draft: QuestionDraft) => void;
   stagedAnswersFor?: Record<string, NonNullable<QuestionAnswer>>;
+  guide?: QuestionGuide;
 }) {
   const items = questionItems(question);
   const title = questionCardTitle(question);
@@ -98,6 +99,7 @@ export function CanvasQuestionCard({
       onDraftForChange={onDraftForChange ? (item: UserQuestion, next: QuestionDraft) => onDraftForChange(item.id, next) : undefined}
       submitting={submitting}
       disabled={disabled}
+      guide={guide}
       stagedAnswer={items.length === 1 ? resolvedStaged?.[items[0].id] : undefined}
       stagedAnswerFor={(item: UserQuestion) => resolvedStaged?.[item.id]}
       onUnstage={() => onUnstage?.(question.id)}
@@ -120,8 +122,9 @@ export function CanvasQuestionCard({
   </section>;
 }
 
-export function CanvasContinuationCard({ continuation, disabled, readOnly, submitting, error, stagedAction, onStage, onUnstage, notebookCard }: CanvasInteractionProps & {
+export function CanvasContinuationCard({ continuation, disabled, readOnly, submitting, error, stagedAction, onStage, onUnstage, notebookCard, guide }: CanvasInteractionProps & {
   continuation: CanvasContinuationDisplay;
+  guide?: { directionId?: string };
 }) {
   const heading = useId();
   const staged = stagedAction?.type === "continue_exploration" ? stagedAction : undefined;
@@ -141,6 +144,7 @@ export function CanvasContinuationCard({ continuation, disabled, readOnly, submi
   const supplement = typeof response === "object" ? response.text : undefined;
 
   function stage(directionId?: string) {
+    if (unavailable || (guide && (!directionId || directionId !== guide.directionId))) return;
     onStage?.({ type: "continue_exploration", id, version, ...(directionId && { directionId }), ...(text && { text }) });
   }
 
@@ -162,6 +166,7 @@ export function CanvasContinuationCard({ continuation, disabled, readOnly, submi
       <ol className="continuation-list" aria-label="可选下一步方向">
         {directions.map(({ id: directionId, label, hint }, index) => {
           const selected = selectedId === directionId;
+          const target = guide?.directionId === directionId;
           const copy = <span className="continuation-row-main">
             <span className="continuation-row-index" aria-hidden="true">0{index + 1}</span>
             <span className="continuation-row-copy">
@@ -170,7 +175,8 @@ export function CanvasContinuationCard({ continuation, disabled, readOnly, submi
             </span>
           </span>;
           return <li key={directionId}>{readOnly ? <div className="continuation-row">{copy}</div>
-            : <button type="button" className="continuation-row" disabled={unavailable} aria-pressed={selected}
+            : <button type="button" className="continuation-row" disabled={unavailable || (guide && !target)} aria-pressed={selected}
+              data-tutorial-highlight={target && !unavailable ? "target" : undefined}
               title={selected ? "取消暂存" : undefined}
               onClick={() => selected ? onUnstage?.(id) : stage(directionId)}>
               {copy}
@@ -185,20 +191,20 @@ export function CanvasContinuationCard({ continuation, disabled, readOnly, submi
       </ol>
       {!readOnly && <form className="continuation-custom" onSubmit={(event) => {
         event.preventDefault();
-        if (unavailable || noteStaged) return;
+        if (unavailable || noteStaged || guide) return;
         if (removing) onUnstage?.(id);
         else if (text) stage(selectedId);
       }}>
         <textarea className="continuation-note" aria-label={selectedId ? "补充条件" : "自定义下一步"}
           placeholder={selectedId ? "已暂存上方方向，如需附带具体条件可在这里补充…" : "或者自己写下一步，回车 / 点右侧即可暂存…"}
-          rows={1} maxLength={continuationTextLimit} disabled={unavailable} value={draft}
+          rows={1} maxLength={continuationTextLimit} disabled={unavailable || Boolean(guide)} value={draft}
           onChange={(event) => setEditedText(event.target.value)}
           onKeyDown={(event) => {
             if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
             event.preventDefault();
             if (text || removing) event.currentTarget.form?.requestSubmit();
           }} />
-        <button type="submit" className="continuation-custom-action" disabled={unavailable || (!text && !removing)}
+        <button type="submit" className="continuation-custom-action" disabled={unavailable || Boolean(guide) || (!text && !removing)}
           data-ready={Boolean(text && !noteStaged)} data-staged={noteStaged}>
           {removing ? "移除暂存" : noteStaged ? <><Icon name="check" size={11} />已暂存</>
             : <>{selectedId ? "带补充暂存" : "暂存想法"}<Icon name="arrow" size={13} /></>}
