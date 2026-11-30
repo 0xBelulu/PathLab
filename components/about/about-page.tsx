@@ -2,6 +2,8 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Icon } from "@/components/ui/icons";
+import { AlbumLightbox, type AlbumPhoto } from "@/components/about/album-lightbox";
+import { SectionHeading, TrailDivider } from "@/components/about/about-sections";
 
 export type ChangelogEntry = {
   date: string;
@@ -19,14 +21,6 @@ const allRevealSections: readonly RevealSection[] = [
   "trail-3",
   "album",
 ];
-
-type AlbumPhoto = {
-  code: string;
-  file: string;
-  title: string;
-  note: string;
-  alt: string;
-};
 
 const principles = [
   {
@@ -84,183 +78,6 @@ function categoryTone(category: string): "new" | "improve" | "fix" {
   if (category.includes("修")) return "fix";
   if (category.includes("改") || category.includes("优")) return "improve";
   return "new";
-}
-
-function SectionHeading({
-  id,
-  index,
-  code,
-  title,
-  subtitle,
-}: {
-  id: string;
-  index: string;
-  code: string;
-  title: string;
-  subtitle: string;
-}) {
-  return (
-    <header className="about-section-head">
-      <p className="about-section-kicker">
-        <span className="about-kicker-rule" aria-hidden="true" />
-        <span>{index} · {code}</span>
-      </p>
-      <div className="about-section-title-row">
-        <h2 id={id}>{title}</h2>
-        <p className="about-section-sub">{subtitle}</p>
-      </div>
-    </header>
-  );
-}
-
-function TrailDivider({
-  containerRef,
-  revealed,
-}: {
-  containerRef?: RefObject<HTMLDivElement | null>;
-  revealed: boolean;
-}) {
-  return (
-    <div
-      ref={containerRef}
-      className="about-trail"
-      data-section-reveal={revealed ? "visible" : "idle"}
-      aria-hidden="true"
-    >
-      <svg viewBox="0 0 640 36" preserveAspectRatio="none" fill="none">
-        <path
-          className="about-trail-path"
-          d="M12 20C140 8 232 30 330 17S510 8 628 21"
-          stroke="currentColor"
-          strokeWidth="1.25"
-          strokeDasharray="2 7"
-          strokeLinecap="round"
-        />
-        <circle className="about-trail-dot is-start" cx="12" cy="20" r="2.5" fill="currentColor" opacity=".5" />
-        <circle className="about-trail-dot is-mid" cx="330" cy="17" r="3" fill="#b3222a" opacity=".68" />
-        <circle className="about-trail-dot is-end" cx="628" cy="21" r="2.5" fill="currentColor" opacity=".5" />
-      </svg>
-    </div>
-  );
-}
-
-function AlbumLightbox({
-  photos,
-  activeIndex,
-  onChange,
-  onClose,
-}: {
-  photos: readonly AlbumPhoto[];
-  activeIndex: number;
-  onChange: (nextIndex: number) => void;
-  onClose: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const photo = photos[activeIndex];
-  const prevIndex = (activeIndex - 1 + photos.length) % photos.length;
-  const nextIndex = (activeIndex + 1) % photos.length;
-
-  useLayoutEffect(() => {
-    const node = dialog.current;
-    if (node && !node.open) node.showModal();
-    return () => {
-      if (node?.open) node.close();
-    };
-  }, []);
-
-  if (!photo) return null;
-
-  return (
-    <dialog
-      ref={dialog}
-      className="about-lightbox paper-surface"
-      aria-labelledby="about-lightbox-title"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) event.currentTarget.close();
-      }}
-      onClose={(event) => {
-        if (!event.currentTarget.open) onClose();
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          event.currentTarget.close();
-          return;
-        }
-        if (event.key === "ArrowLeft") {
-          event.preventDefault();
-          onChange(prevIndex);
-        } else if (event.key === "ArrowRight") {
-          event.preventDefault();
-          onChange(nextIndex);
-        }
-      }}
-    >
-      <header className="about-lightbox-head">
-        <div className="about-lightbox-meta">
-          <span className="about-lightbox-code">{photo.code} / 0{photos.length}</span>
-          <h3 id="about-lightbox-title">{photo.title}</h3>
-        </div>
-        <button
-          type="button"
-          className="icon-button about-lightbox-close"
-          aria-label="关闭相片"
-          onClick={() => dialog.current?.close()}
-        >
-          <Icon name="close" size={17} />
-        </button>
-      </header>
-
-      <div className="about-lightbox-stage">
-        <figure className="about-lightbox-frame">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={`/pathlab/about/${photo.file}`}
-            width={900}
-            height={600}
-            alt={photo.alt}
-          />
-          <figcaption className="about-lightbox-note">
-            <span className="about-lightbox-seal" aria-hidden="true">小山附言</span>
-            <p>{photo.note}</p>
-          </figcaption>
-        </figure>
-      </div>
-
-      <footer className="about-lightbox-foot">
-        <button
-          type="button"
-          className="paper-action about-lightbox-nav"
-          onClick={() => onChange(prevIndex)}
-        >
-          <Icon name="chevron" size={14} className="about-chevron-prev" />
-          <span>上一张</span>
-        </button>
-        <div className="about-lightbox-dots" role="tablist" aria-label="切换相册照片">
-          {photos.map((item, index) => (
-            <button
-              key={item.file}
-              type="button"
-              role="tab"
-              aria-selected={index === activeIndex}
-              aria-label={`查看 ${item.title}`}
-              className="about-lightbox-dot"
-              onClick={() => onChange(index)}
-            />
-          ))}
-        </div>
-        <button
-          type="button"
-          className="paper-action about-lightbox-nav"
-          onClick={() => onChange(nextIndex)}
-        >
-          <span>下一张</span>
-          <Icon name="chevron" size={14} />
-        </button>
-      </footer>
-    </dialog>
-  );
 }
 
 export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] }) {
