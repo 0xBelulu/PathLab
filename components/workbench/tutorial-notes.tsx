@@ -3,17 +3,18 @@
 import type { Ref } from "react";
 import { TutorialNote } from "@/components/ui/tutorial-note";
 import type { TutorialAtlasStep } from "@/lib/client/tutorial-atlas";
-import type { TutorialCardStep, TutorialThoughtStep } from "@/lib/client/tutorial-lesson";
+import type { TutorialCardNavigation, TutorialThoughtStep } from "@/lib/client/tutorial-lesson";
 
 export type TutorialCue =
   | { kind: "intro" | "tutorial-entry" | "examples" | "model" | "reasoning-trigger" | "reasoning-slider" | "loading" | "first-send" | "workspace-split" | "watch-first" | "canvas-intro" | "watch-second" |
       "collapse-sidebar" | "expand-sidebar" | "conversation" | "return" | "summary" }
-  | { kind: "results-intro"; groupCount: number; itemCount: number; experimentTitle?: string }
+  | { kind: "results-intro"; groupCount: number; itemCount: number; experimentTitle?: string; twoLayers: boolean }
+  | { kind: "story-intro"; name: string }
   | { kind: "atlas"; progress: TutorialAtlasStep; place: string; companion: string; practice: string; failed: boolean }
   | TutorialThoughtStep
-  | { kind: "card"; step: TutorialCardStep };
+  | { kind: "card"; step: TutorialCardNavigation; twoLayers: boolean };
 
-const cardCopy: Record<TutorialCardStep["action"], readonly [string, (name?: string) => readonly string[]]> = {
+const cardCopy: Record<TutorialCardNavigation["action"], readonly [string, (name?: string) => readonly string[]]> = {
   group: [
     "打开一张类别卡片",
     (name) => [
@@ -22,11 +23,15 @@ const cardCopy: Record<TutorialCardStep["action"], readonly [string, (name?: str
     ],
   ],
   person: [
-    "打开一张人物明信片",
+    "打开一张人物卡片",
     (name) => [
       name ? `点高亮的「${name}」。` : "点高亮的人物卡片。",
       "人物卡用好记的阅读代称与事实标签代替杂乱网名（悬停可先看摘要），方便你按实际处境挑想读的人。",
     ],
+  ],
+  "read-pair": [
+    "接着读后来的事",
+    (name) => [`点高亮的「看看 ${name} 是怎么走出来的」。`],
   ],
   "back-to-people": [
     "读一篇带原出处的经历",
@@ -39,7 +44,7 @@ const cardCopy: Record<TutorialCardStep["action"], readonly [string, (name?: str
     "回到总画布看看全局",
     () => [
       "点上方高亮的「返回类别卡片」。",
-      "回到总览后，你可以自由翻看其他类别；遇到像「小实验」这样的交互卡片，还能拖滑块试算一下。",
+      "回到总览后，还可以翻翻其他类别。",
     ],
   ],
 };
@@ -130,7 +135,10 @@ function tutorialCopy(cue: TutorialCue): readonly [string, readonly string[]] {
     case "results-intro":
       return [
         "画布上多了本轮的新卡片",
-        [
+        cue.twoLayers ? [
+          "上面是素纸便签，收着处境相似的人。下面是彩色明信片，写着有人走出来的做法。",
+          "点「继续」，翻开一张看看。",
+        ] : [
           cue.experimentTitle
             ? `顺着你刚才选的方向，Agent 刚在画布上放好了 ${cue.groupCount} 张「类别卡」（共 ${cue.itemCount} 段真实经历）和 1 张可交互的「小实验」卡片。`
             : `顺着你刚才选的方向，Agent 刚在画布上放好了 ${cue.groupCount} 张「类别卡」（共归类 ${cue.itemCount} 段真实经历）。`,
@@ -190,8 +198,14 @@ function tutorialCopy(cue: TutorialCue): readonly [string, readonly string[]] {
           "正式使用时你还能顺手在框里补一句个人背景，Agent 会顺着这条线索去检索真正对路的经历。",
         ],
       ];
+    case "story-intro":
+      return [`这是${cue.name}当年的故事`, ["慢慢读。读好了，就点「继续」。"]];
     case "card": {
       const [title, build] = cardCopy[cue.step.action];
+      if (cue.step.action === "group" && cue.twoLayers) return [title, [
+        `点上面高亮的素纸便签「${cue.step.name}」，看看谁也遇到了这样的难处。`,
+        "想看看后来怎么走出来的，还可以翻下面的彩色明信片。",
+      ]];
       return [title, build(cue.step.name)];
     }
     case "summary":
@@ -281,12 +295,12 @@ export function TutorialInstruction({ chapter, cue, error, headingRef, docked, o
   const [title, paragraphs] = tutorialCopy(cue);
   const complete = cue.kind === "atlas" && cue.progress.kind === "complete";
   const acknowledge = cue.kind === "intro" || cue.kind === "tutorial-entry" || cue.kind === "model" ||
-    cue.kind === "workspace-split" || cue.kind === "canvas-intro" || cue.kind === "results-intro" || complete ||
+    cue.kind === "workspace-split" || cue.kind === "canvas-intro" || cue.kind === "results-intro" || cue.kind === "story-intro" || complete ||
     (cue.kind === "atlas" && cue.failed);
   const chapterLabel = ["开场", "第一节 · 发送", "第二节 · 探索", "第三节 · 整理地图"][chapter];
   const actionLabel = cue.kind === "intro" ? "开始教程"
     : cue.kind === "workspace-split" ? "开始探索"
-    : cue.kind === "results-intro" ? "继续"
+    : cue.kind === "results-intro" || cue.kind === "story-intro" ? "继续"
     : complete ? "退出教程"
     : cue.kind === "atlas" && cue.failed ? "重试"
     : "我知道了";

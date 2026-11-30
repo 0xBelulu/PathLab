@@ -8,12 +8,12 @@ export const tutorialTracks = [
   {
     id: "tutorial-math",
     prompt: "高数到底要怎么学？",
-    description: "学生向 · 先拆卡点，再看同类人与考前时间小实验",
+    description: "学生向 · 看考前复习卡在哪儿，再读阿渡后来怎么过关",
   },
   {
     id: "tutorial-passion",
     prompt: "人一定要找到自己热爱的事吗？",
-    description: "人生/职场向 · 先分清「热爱与必须」，再看四类真实抉择",
+    description: "人生/职场向 · 看热爱变成工作后的难处，也看看别人怎么选",
   },
 ] as const;
 

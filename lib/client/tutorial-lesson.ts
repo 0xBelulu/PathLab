@@ -1,5 +1,5 @@
 import type { CanvasAction, ThoughtBranch } from "@/lib/canvas-interactions";
-import { experiencePage, type ExperiencePage, type ExperienceView } from "@/lib/client/experience-view";
+import { experiencePage, experiencePairs, type ExperiencePage, type ExperienceView } from "@/lib/client/experience-view";
 import type { TutorialTrackId, TutorialTrackScript } from "@/lib/client/tutorial";
 import { applyTutorialAtlasChange, type TutorialAtlasStep } from "@/lib/client/tutorial-atlas";
 import type { AtlasChange } from "@/lib/atlas";
@@ -33,6 +33,7 @@ type LessonAction =
   | { type: "begin" | "ack-entry" | "ack-model" | "ack-split" | "ack-canvas" | "ack-results" | "reset" }
   | { type: "reasoning"; level: string }
   | { type: "branch"; id: string; branches: readonly ThoughtBranch[] }
+  | { type: "ack-story"; cards: readonly TutorialCardStep[] }
   | { type: "navigate"; from: ExperienceView; to: ExperienceView; cards: readonly TutorialCardStep[] }
   | { type: "begin-atlas"; cardCount: number }
   | { type: "atlas-ready" }
@@ -67,10 +68,14 @@ export function reduceTutorialLesson(state: TutorialLesson, action: LessonAction
     case "branch":
       if (state.step !== "explore" || !state.canvasRead || action.branches[state.choices.length]?.id !== action.id) return state;
       return { ...state, choices: [...state.choices, action.id] };
+    case "ack-story":
+      return state.step === "explore" && state.resultsRead && action.cards[state.cardIndex]?.action === "read-story"
+        ? { ...state, cardIndex: state.cardIndex + 1 } : state;
     case "navigate": {
       if (state.step !== "explore" || !state.resultsRead) return state;
       const card = action.cards[state.cardIndex];
-      if (!card || experiencePage(action.from) !== experiencePage(card.from) || experiencePage(action.to) !== card.to) return state;
+      if (!card || card.action === "read-story" ||
+        experiencePage(action.from) !== experiencePage(card.from) || experiencePage(action.to) !== card.to) return state;
       return { ...state, cardIndex: state.cardIndex + 1 };
     }
     case "begin-atlas":
@@ -90,12 +95,14 @@ export function reduceTutorialLesson(state: TutorialLesson, action: LessonAction
 
 type ThoughtAction = Extract<CanvasAction, { type: "respond_thought" }>;
 
-export type TutorialCardStep = {
-  action: "group" | "person" | "back-to-people" | "back-to-groups";
+export type TutorialCardNavigation = {
+  action: "group" | "person" | "read-pair" | "back-to-people" | "back-to-groups";
   from: ExperienceView;
   to: ExperiencePage;
   name?: string;
 };
+
+type TutorialCardStep = TutorialCardNavigation | { action: "read-story"; from: ExperienceView; name: string };
 
 export function tutorialLessonTargets(script: TutorialTrackScript) {
   const [action] = script.recommendedSubmission.actions;
@@ -113,25 +120,42 @@ export function tutorialLessonTargets(script: TutorialTrackScript) {
   if (!branches.length || action.note) throw new Error("示例缺少可选的方向。");
 
   const { groups, items, order } = script.turn1Experiences;
+  const twoLayers = groups.some(({ role }) => role === "mirror") && groups.some(({ role }) => role === "solution");
   const orderedIds = (order ?? []).flatMap((ref) => typeof ref === "string" && ref.startsWith("path:") ? [ref.slice(5)] : []);
+  const groupById = new Map(groups.map((group) => [group.id, group]));
   const peopleByGroup = new Map<string, (typeof items)[number]>();
   for (const item of items) {
     if (!peopleByGroup.has(item.groupId)) peopleByGroup.set(item.groupId, item);
   }
-  const groupId = [...orderedIds, ...groups.map(({ id }) => id)].find((id) => peopleByGroup.has(id) && groups.some((group) => group.id === id));
-  const group = groups.find(({ id }) => id === groupId);
-  const person = group && peopleByGroup.get(group.id);
+  const groupIds = [...new Set([...orderedIds, ...groupById.keys()])].filter((id) => groupById.has(id) && peopleByGroup.has(id));
+  const pairs = experiencePairs(groups, items);
+  const pairedMirror = groupIds.flatMap((id) => groupById.get(id)?.role === "mirror"
+    ? items.filter((item) => item.groupId === id && pairs.has(item.id)) : [])[0];
+  const groupId = pairedMirror?.groupId ?? groupIds[0];
+  const group = groupById.get(groupId);
+  const person = pairedMirror ?? peopleByGroup.get(groupId);
   if (!group || !person) throw new Error("示例缺少可阅读的人物卡片。");
   const groupView = { groupId: group.id };
   const personView = { ...groupView, personId: person.id };
-  const categoryPage = experiencePage(groupView), personPage = experiencePage(personView);
+  const categoryPage = experiencePage(groupView);
   const cards: TutorialCardStep[] = [
     { action: "group", from: {}, to: categoryPage, name: group.title },
-    { action: "person", from: groupView, to: personPage, name: experienceName(person) },
-    { action: "back-to-people", from: personView, to: categoryPage },
-    { action: "back-to-groups", from: groupView, to: "overview" },
+    { action: "person", from: groupView, to: experiencePage(personView), name: experienceName(person) },
   ];
-  return { thought: action, branches, cards };
+  const pairedPerson = pairedMirror && pairs.get(pairedMirror.id);
+  const returnGroup = pairedPerson ? { groupId: pairedPerson.groupId } : groupView;
+  const lastPerson = pairedPerson ? { ...returnGroup, personId: pairedPerson.id } : personView;
+  if (pairedPerson) {
+    cards.push(
+      { action: "read-story", from: personView, name: experienceName(person) },
+      { action: "read-pair", from: personView, to: experiencePage(lastPerson), name: experienceName(pairedPerson) },
+    );
+  }
+  cards.push(
+    { action: "back-to-people", from: lastPerson, to: experiencePage(returnGroup) },
+    { action: "back-to-groups", from: returnGroup, to: "overview" },
+  );
+  return { thought: action, branches, cards, twoLayers };
 }
 
 export type TutorialLessonTargets = ReturnType<typeof tutorialLessonTargets>;

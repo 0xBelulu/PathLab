@@ -469,6 +469,7 @@
   transform: translateY(-2px) rotate(0deg);
 }
 .letter-pair:active:not(:disabled) { transform: translateY(0) rotate(0deg); }
+.letter-pair:disabled { opacity: 1; cursor: default; }
 .letter-pair:focus-visible { outline-offset: 4px; }
 .letter-pair[data-role="solution"] {
   --pair-tilt: .4deg;

@@ -350,6 +350,7 @@ export function ExperienceGallery({
     {person ? <ExperienceDetail item={person} headingRef={headingRef} notebookCard={notebookCard(`person:${person.id}`)}
       pairedPerson={pairedPerson} role={group?.role}
       onReadPair={pairedPerson && !navigationDisabled(`person:${pairedPerson.id}`) ? () => readPerson(pairedPerson) : undefined}
+      highlightPair={pairedPerson && navigation?.highlighted === `person:${pairedPerson.id}`}
       backDisabled={navigationDisabled(`path:${person.groupId}`)} highlightBack={navigation?.highlighted === `path:${person.groupId}`}
       saveAction={notebook?.onSave && !notebook.picking && <button type="button" className="paper-action"
         disabled={notebook.saved.has(`person:${person.id}`)} onClick={() => notebook.onSave?.(`person:${person.id}`)}>

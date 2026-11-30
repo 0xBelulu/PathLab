@@ -36,11 +36,12 @@ export function GroupPage({ group, items, draftPeople, pairs, headingRef, onBack
   </div>;
 }
 
-export function ExperienceDetail({ item, role, pairedPerson, onReadPair, onBack, headingRef, notebookCard, saveAction, backDisabled, highlightBack }: {
+export function ExperienceDetail({ item, role, pairedPerson, onReadPair, onBack, headingRef, notebookCard, saveAction, backDisabled, highlightBack,
+  highlightPair }: {
   item: Experience; onBack: () => void; headingRef: React.RefObject<HTMLHeadingElement | null>;
   role?: ExperienceRole; pairedPerson?: Experience; onReadPair?: () => void;
   notebookCard?: NotebookCardAttributes;
-  saveAction?: ReactNode; backDisabled?: boolean; highlightBack?: boolean;
+  saveAction?: ReactNode; backDisabled?: boolean; highlightBack?: boolean; highlightPair?: boolean;
 }) {
   // 与搜索预览一致过滤非 http(s)/带凭证的链接；离线本机记录可被改写。
   const sourceHref = safeLink(item.source.url);
@@ -61,9 +62,10 @@ export function ExperienceDetail({ item, role, pairedPerson, onReadPair, onBack,
       <h1 tabIndex={-1} ref={headingRef}>{item.title}</h1>
       <p className="letter-intro">{item.summary}</p>
     </header>
-    <div className={pairedPerson && onReadPair ? "letter-notes has-pair" : "letter-notes"}>
+    <div className={pairedPerson ? "letter-notes has-pair" : "letter-notes"}>
       <aside className="letter-relevance"><span>为什么找到这段经历</span><p>{item.relevance}</p></aside>
-      {pairedPerson && onReadPair && <button type="button" className="letter-pair" data-role={role} onClick={onReadPair}
+      {pairedPerson && <button type="button" className="letter-pair" data-role={role} onClick={onReadPair} disabled={!onReadPair}
+        data-tutorial-highlight={highlightPair ? "target" : undefined}
         aria-label={`${role === "mirror" ? "后来走出来了" : "早先的处境"}：${pairedPerson.title}，${pairActionLabel}`}>
         <span className="letter-pair-tape" aria-hidden="true" />
         <span className="letter-pair-head">

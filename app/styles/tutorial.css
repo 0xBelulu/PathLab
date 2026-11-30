@@ -232,10 +232,10 @@ button.tutorial-model:hover:not(:disabled) {
 }
 @media (prefers-reduced-motion: no-preference) {
   /* 脉冲放到伪元素上，只动 transform/opacity，避免无限动画逐帧绘制 box-shadow。 */
-  .tutorial-workbench [data-tutorial-highlight]:not(:disabled, :focus-visible, .conversation-rail button, .postcard, .tutorial-tracks, [data-tutorial-highlight="tick"]) {
+  .tutorial-workbench [data-tutorial-highlight]:not(:disabled, :focus-visible, .conversation-rail button, .postcard, .letter-pair, .tutorial-tracks, [data-tutorial-highlight="tick"]) {
     position: relative;
   }
-  .tutorial-workbench [data-tutorial-highlight]:not(:disabled, :focus-visible, .conversation-rail button, .postcard, .tutorial-tracks, [data-tutorial-highlight="tick"])::after {
+  .tutorial-workbench [data-tutorial-highlight]:not(:disabled, :focus-visible, .conversation-rail button, .postcard, .letter-pair, .tutorial-tracks, [data-tutorial-highlight="tick"])::after {
     content: "";
     position: absolute;
     inset: -5px;

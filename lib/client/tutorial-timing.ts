@@ -23,7 +23,7 @@ function groupDraftBeats(tool: unknown, index: number): DraftBeat[] {
   const complete = new CardDraftTracker();
   complete.append(fn.arguments);
   const groups = new Map(complete.preview?.filter(({ id, title }) => id || title)
-    .map(({ index, id, title }) => [index, { id, title }]));
+    .map(({ index, id, title, role }) => [index, { id, title, role }]));
   if (!groups.size) return [];
 
   const tracker = new CardDraftTracker();

@@ -11,6 +11,7 @@ const { matchesTutorialThought, reduceTutorialLesson, tutorialLessonTargets, tut
 const { applyTutorialAtlasChange } = require("../lib/client/tutorial-atlas.ts");
 const { atlasUuidPattern } = require("../lib/atlas.ts");
 const { paceTutorialFrames } = require("../lib/client/tutorial-timing.ts");
+const { experiencePersonKey } = require("../lib/experiences.ts");
 const { previewCanvasAction } = require("../lib/client/canvas-submissions.ts");
 const { playDebugProbe } = require("../lib/client/debug-probe.ts");
 const localHistory = require("../lib/client/local-history.ts");
@@ -37,10 +38,22 @@ test("the two sampled tracks stream to their saved canvas snapshots without fail
       assert.equal(frames[0].at, 0);
       assert.equal(frames[0].event.type, "run.start");
       assert.equal(frames[0].event.conversationId, id);
+      assert.equal(frames[0].event.operationId, id);
+      assert.equal(frames.filter(({ event }) => event.type === "run.start").length, 1);
       assert.equal(frames.at(-1).event.type, "run.end");
       assert.ok(frames.at(-1).at <= duration);
       assert.ok(frames.every(({ at }, index) => Number.isFinite(at) && (index === 0 || at >= frames[index - 1].at)));
-      assert.ok(frames.every(({ event }) => !event.error && event.type !== "run.stopped" && !event.output?.error));
+      for (const { event } of frames) {
+        assert.ok(!["run.error", "run.stopped", "run.handoff"].includes(event.type));
+        assert.ok(!event.error && !event.resume && !event.output?.error && !event.output?.warnings?.length);
+        assert.ok(event.output?.changes?.every(({ status }) => status === "success") ?? true);
+        if (event.type === "experiences.update") assert.equal(event.conversation.id, id);
+        if (event.type === "model.start") {
+          assert.deepEqual(event.input.messages.filter(({ role }) => role === "system"), [
+            { role: "system", content: "[系统探索指引已精简]" },
+          ]);
+        }
+      }
     }
     const prepared = reduceTutorial(emptyTutorial, { type: "prepare", script });
     assert.equal(prepared.explorations[id].phase, "orient_workspace");
@@ -56,6 +69,10 @@ test("the two sampled tracks stream to their saved canvas snapshots without fail
     assert.equal(first.chat.experiences.thoughts[0].response, undefined);
     const [recommended] = script.recommendedSubmission.actions;
     assert.equal(recommended.type, "respond_thought");
+    assert.ok(!Object.hasOwn(recommended, "note"));
+    const [submission] = script.turn1Frames[0].event.canvasSubmission.items;
+    assert.deepEqual(submission.branches.map(({ id }) => id), recommended.choices);
+    assert.deepEqual(recommended.choices, [id === "tutorial-math" ? "exam" : "work"]);
     assert.ok(previewCanvasAction(first.chat.experiences, recommended));
     assert.equal(matchesTutorialThought(recommended, { ...recommended, choices: [...recommended.choices].reverse() }), true);
     assert.equal(matchesTutorialThought(recommended, { ...recommended, note: "我还有一个问题" }), false);
@@ -74,10 +91,13 @@ test("the two sampled tracks stream to their saved canvas snapshots without fail
     assert.equal(final.chat.experiences.order[0], `thought:${recommended.id}`);
     assert.deepEqual(final.chat.experiences.thoughts[0].response.choices, recommended.choices);
     const math = id === "tutorial-math";
-    assert.equal(final.chat.experiences.groups.length, math ? 3 : 4);
-    assert.equal(final.chat.experiences.items.length, math ? 6 : 10);
-    assert.ok(final.chat.experiences.items.every(({ source, sections }) => /^https?:\/\//.test(source.url) && sections.length > 0));
-    assert.deepEqual(final.chat.experiences.experiments?.[0].inputs.map(({ kind }) => kind), math ? ["range", "range", "range"] : undefined);
+    const { groups, items, experiments } = final.chat.experiences;
+    assert.deepEqual(groups.map(({ role }) => role), math
+      ? ["mirror", "mirror", "solution", "solution"] : ["mirror", "mirror", "solution", "solution", "solution"]);
+    assert.equal(items.length, math ? 6 : 5);
+    assert.equal(new Set(items.map(({ source, personRef }) => experiencePersonKey(source.ref, personRef))).size, 5);
+    assert.ok(items.every(({ source, sections }) => /^https?:\/\//.test(source.url) && sections.length > 0));
+    assert.equal(experiments?.length ?? 0, 0);
 
     state = reduceTutorial(state, { type: "revert", id, at: 3 });
     assert.equal(state.explorations[id].summary.atlas.turn, 1);
@@ -186,8 +206,10 @@ test("tutorial drafts lay out each category and file one person at a time before
   for (const { turn1Frames, turn1Experiences } of Object.values(scripts)) {
     const paced = paceTutorialFrames(turn1Frames);
     const beats = [];
+    const roles = new Map(turn1Experiences.groups.map(({ title, role }) => [title, role]));
     for (const { at, event } of paced) {
       if (event.type !== "model.stream" || event.update.kind !== "card_progress") continue;
+      for (const { title, role } of event.update.paths ?? []) assert.equal(role, roles.get(title));
       const path = event.update.paths?.findLast(({ id, title }) => id || title);
       if (!path) continue;
       const person = path.people.findLast(({ sourceRef, nickname }) => sourceRef && nickname);
@@ -499,10 +521,17 @@ test("either tutorial waits on its completed map until the user exits to the rea
     },
   });
   const renderTutorial = () => tutorial.render(() => tutorial.exports.TutorialWorkbench(entry.props));
+  const galleryHarness = hookHarness("../components/experiences/experience-gallery.tsx");
+  t.after(() => galleryHarness.unmount());
   const composer = () => propsOf(renderTutorial(), "TutorialComposer");
   const tabs = () => propsOf(renderTutorial(), "WorkspaceTabs");
   const guide = () => propsOf(renderTutorial(), "TutorialInstruction");
   const gallery = () => propsOf(renderTutorial(), "ExperienceGallery");
+  const detailPage = () => {
+    const canvas = gallery();
+    const view = galleryHarness.render(() => galleryHarness.exports.ExperienceGallery(canvas));
+    return findElement(view, (node) => node.type?.name === "ExperienceDetail");
+  };
   const atlas = () => propsOf(renderTutorial(), "ExplorationAtlas");
   const sidebar = () => propsOf(renderTutorial(), "ConversationWorkspace");
   const submit = () => composer().onSubmit({ preventDefault: quiet });
@@ -637,6 +666,7 @@ test("either tutorial waits on its completed map until the user exits to the rea
     assert.equal(sidebar().highlightedControl, "collapse-sidebar");
     sidebar().onCollapse();
     assert.equal(guide().cue.kind, "results-intro");
+    assert.equal(guide().cue.twoLayers, true);
     assert.equal(renderTutorial().props["data-tutorial-card-step"], undefined);
     gallery().navigation.onChange(cards[1].from, "control");
     assert.deepEqual(gallery().navigation.view, {});
@@ -646,10 +676,41 @@ test("either tutorial waits on its completed map until the user exits to the rea
     gallery().navigation.onChange(cards[2].from, "notebook");
     assert.equal(guide().cue.kind, "return");
     continueGuide();
+    const math = script.id === "tutorial-math";
+    assert.deepEqual(cards.map(({ action }) => action), math
+      ? ["group", "person", "read-story", "read-pair", "back-to-people", "back-to-groups"]
+      : ["group", "person", "back-to-people", "back-to-groups"]);
+    assert.equal(cards[1].name, math ? "阿渡" : "阿荻");
+    const { groups, items } = script.turn1Experiences;
+    assert.equal(groups.find(({ id }) => id === cards[1].from.groupId).role, "mirror");
     for (const [i, step] of cards.entries()) {
       const nextView = cards[i + 1]?.from ?? {};
-      assert.equal(renderTutorial().props["data-tutorial-card-step"], true);
       assert.deepEqual(gallery().navigation.view, step.from);
+      if (step.action === "read-story") {
+        const tree = renderTutorial();
+        assert.equal(tree.props["data-tutorial-card-step"], undefined);
+        assert.deepEqual(guide().cue, { kind: "story-intro", name: "阿渡" });
+        const note = renderToStaticMarkup(findElement(tree, (node) => node.type?.name === "TutorialInstruction"));
+        assert.match(note, /这是阿渡当年的故事/);
+        assert.match(note, /class="tutorial-action">继续<\/button>/);
+        assert.equal(gallery().navigation.highlighted, undefined);
+        const detail = detailPage();
+        const notes = findElement(detail.type(detail.props), (node) => node.props.className === "letter-notes has-pair");
+        const pair = findElement(notes, (node) => node.props.className === "letter-pair");
+        assert.match(pair.props["aria-label"], /看看 阿渡 是怎么走出来的/);
+        assert.equal(pair.props.disabled, true);
+        assert.equal(pair.props["data-tutorial-highlight"], undefined);
+        gallery().navigation.onChange(cards[i + 2].from, "control");
+        assert.deepEqual(gallery().navigation.view, step.from);
+        tabs().onSelect("map");
+        assert.equal(guide().cue.kind, "return");
+        continueGuide();
+        assert.equal(guide().cue.kind, "story-intro");
+        guide().onAcknowledge();
+        assert.deepEqual(gallery().navigation.view, step.from);
+        continue;
+      }
+      assert.equal(renderTutorial().props["data-tutorial-card-step"], true);
       assert.equal(gallery().navigation.highlighted, step.to);
       assert.equal(guide().cue.step.action, step.action);
       if (step.action === "person") {
@@ -657,7 +718,23 @@ test("either tutorial waits on its completed map until the user exits to the rea
         gallery().navigation.onChange({ ...step.from, personId: "wrong-person" }, "control");
         assert.deepEqual(gallery().navigation.view, step.from);
       }
-      gallery().navigation.onChange(nextView, "control");
+      if (step.action === "read-pair") {
+        const destination = items.find(({ id }) => id === nextView.personId);
+        assert.equal(groups.find(({ id }) => id === destination.groupId).role, "solution");
+        const detail = detailPage();
+        assert.equal(detail.props.item.source.ref, destination.source.ref);
+        assert.equal(detail.props.backDisabled, true);
+        detail.props.onBack();
+        assert.deepEqual(gallery().navigation.view, step.from);
+        const pair = findElement(detail.type(detail.props), (node) => node.props.className === "letter-pair");
+        assert.equal(pair.props.disabled, false);
+        assert.equal(pair.props["data-tutorial-highlight"], "target");
+        assert.match(pair.props["aria-label"], /看看 阿渡 是怎么走出来的/);
+        pair.props.onClick();
+        assert.deepEqual(gallery().navigation.view, nextView);
+      } else {
+        gallery().navigation.onChange(nextView, "control");
+      }
     }
     assert.equal(guide().cue.kind, "summary");
     assert.equal(renderTutorial().props["data-tutorial-card-step"], undefined);

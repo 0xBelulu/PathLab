@@ -143,8 +143,10 @@ export function TutorialWorkbench({ accountId, onExit }: {
           groupCount: experiences?.groups.length ?? 0,
           itemCount: experiences?.items.length ?? 0,
           experimentTitle: experiences?.experiments?.[0]?.title,
+          twoLayers: targets?.twoLayers ?? false,
         }
-        : cardStep ? { kind: "card", step: cardStep } : thoughtStep;
+        : cardStep?.action === "read-story" ? { kind: "story-intro", name: cardStep.name }
+        : cardStep ? { kind: "card", step: cardStep, twoLayers: targets?.twoLayers ?? false } : thoughtStep;
     } else if (phase === "explore") cue = { kind: "summary" };
   }
 
@@ -204,6 +206,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
     }
     if (cue?.kind === "canvas-intro") advance({ type: "ack-canvas" });
     if (cue?.kind === "results-intro") advance({ type: "ack-results" });
+    if (cue?.kind === "story-intro" && targets) advance({ type: "ack-story", cards: targets.cards });
     if (cue?.kind === "atlas" && lesson.step === "atlas") {
       if (cue.progress.kind === "complete") exit();
       else if (cue.failed) prepareAtlas(lesson.id);
