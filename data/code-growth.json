@@ -1,0 +1,150 @@
+{
+  "firstDate": "2026-11-15",
+  "lastDate": "2026-11-30",
+  "lastCommit": "3d449f05dc04083bd4fb50e8277e56a42d80ce4f",
+  "timeZone": "Asia/Shanghai",
+  "sourceExtensions": [
+    ".ts",
+    ".tsx",
+    ".css",
+    ".mjs",
+    ".sql"
+  ],
+  "days": [
+    {
+      "date": "2026-11-15",
+      "commits": 6,
+      "files": 43,
+      "lines": 7055,
+      "added": 7714,
+      "deleted": 659
+    },
+    {
+      "date": "2026-11-16",
+      "commits": 5,
+      "files": 52,
+      "lines": 8830,
+      "added": 3570,
+      "deleted": 1795
+    },
+    {
+      "date": "2026-11-17",
+      "commits": 6,
+      "files": 74,
+      "lines": 12065,
+      "added": 4389,
+      "deleted": 1154
+    },
+    {
+      "date": "2026-11-18",
+      "commits": 1,
+      "files": 74,
+      "lines": 12166,
+      "added": 147,
+      "deleted": 46
+    },
+    {
+      "date": "2026-11-19",
+      "commits": 19,
+      "files": 85,
+      "lines": 15517,
+      "added": 4291,
+      "deleted": 940
+    },
+    {
+      "date": "2026-11-20",
+      "commits": 7,
+      "files": 89,
+      "lines": 17016,
+      "added": 2047,
+      "deleted": 548
+    },
+    {
+      "date": "2026-11-21",
+      "commits": 22,
+      "files": 96,
+      "lines": 19162,
+      "added": 2741,
+      "deleted": 595
+    },
+    {
+      "date": "2026-11-22",
+      "commits": 22,
+      "files": 96,
+      "lines": 17537,
+      "added": 3726,
+      "deleted": 5351
+    },
+    {
+      "date": "2026-11-23",
+      "commits": 17,
+      "files": 106,
+      "lines": 19663,
+      "added": 2652,
+      "deleted": 526
+    },
+    {
+      "date": "2026-11-24",
+      "commits": 8,
+      "files": 134,
+      "lines": 21242,
+      "added": 4369,
+      "deleted": 2790
+    },
+    {
+      "date": "2026-11-25",
+      "commits": 15,
+      "files": 172,
+      "lines": 27093,
+      "added": 7762,
+      "deleted": 1911
+    },
+    {
+      "date": "2026-11-26",
+      "commits": 16,
+      "files": 188,
+      "lines": 30273,
+      "added": 4595,
+      "deleted": 1415
+    },
+    {
+      "date": "2026-11-27",
+      "commits": 19,
+      "files": 242,
+      "lines": 37051,
+      "added": 12983,
+      "deleted": 6205
+    },
+    {
+      "date": "2026-11-28",
+      "commits": 13,
+      "files": 257,
+      "lines": 40801,
+      "added": 6267,
+      "deleted": 2517
+    },
+    {
+      "date": "2026-11-29",
+      "commits": 29,
+      "files": 270,
+      "lines": 45451,
+      "added": 6342,
+      "deleted": 1692
+    },
+    {
+      "date": "2026-11-30",
+      "commits": 14,
+      "files": 280,
+      "lines": 49138,
+      "added": 6418,
+      "deleted": 2670
+    }
+  ],
+  "totals": {
+    "commits": 219,
+    "files": 280,
+    "lines": 49138,
+    "added": 80013,
+    "deleted": 30814
+  }
+}

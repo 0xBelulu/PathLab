@@ -14,6 +14,7 @@ npm.cmd run dev -- --ip 127.0.0.1
 npm.cmd run typecheck
 npm.cmd run check
 npm.cmd run coverage
+npm.cmd run code-growth
 npm.cmd run account -- create <username> [display-name]
 npm.cmd run --silent admin:key
 npm.cmd run deploy:check
@@ -22,6 +23,7 @@ node scripts/kanshan-sprites.mjs
 ```
 
 - There is no lint script, ESLint config, or pre-commit hook; `typecheck` is the static gate, so run checks locally. CI (`.github/workflows/test.yml`) runs `check` plus a real `npm run build` on main pushes and PRs, and the `--multi` smoke run on Ubuntu and Windows.
+- `npm run build` runs `prebuild` → `scripts/code-growth.mjs`, which snapshots `ts/tsx/css/mjs/sql` line counts for each complete Beijing day and writes `data/code-growth.json` for the about page's 02 growth view. Today's partial day is excluded. Shallow clones keep the committed JSON instead of generating incomplete data; set `fetch-depth: 0` when a job should refresh it.
 - `scripts/kanshan-sprites.mjs` regenerates the kanshan mascot animation from the source GIFs in `assets/kanshan/` into one WebP sprite sheet per clip, plus `lib/kanshan-clips.ts` and `app/styles/kanshan-sprites.css` (GIF frame delays are preserved). Run it after replacing a source GIF; runtime never loads GIFs, playback is a composited `steps(1)` transform.
 - `smoke:probe` is self-contained. It starts mock LLM and Zhihu APIs, Wrangler Pages and an isolated local D1 under `.next/pathlab-smoke-*`. It uses generated account passwords and loopback only. Fixture SQL goes through `node:sqlite` when available (Wrangler CLI fallback), and the migrated empty D1 is cached under `node_modules/.cache/pathlab-smoke-d1` keyed by migration files plus Wrangler/miniflare versions; delete that directory to force a fresh migration. `SMOKE_TIMING=1` prints phase timings.
 - Without flags it runs the single configured model; `--multi` covers DeepSeek, a backup DeepSeek alias, and a generic alias plus the admin approval/usage checks. Run a build before using `--serve` to keep a mock workbench running with temporary account credentials.
@@ -40,7 +42,7 @@ node scripts/kanshan-sprites.mjs
 - The Next.js App Router builds a static shell. Pages Functions route `/api/*` to handlers under `lib/server/routes/`. Conversation APIs use the account from the signed `pathlab_session` cookie.
 - `/admin` shows application review and D1 usage summaries. The shared backend key signs in through `/api/admin/session` and uses a separate Cookie scoped to `/api/admin`. Accepted new probe turns are counted in `operations`. Model usage is independent of conversation history and uses a unique ID per upstream call. Each active account gets its own DeepSeek Flash budget in `daily-budget.ts` (`DAILY_MODEL_BUDGET_CNY`, default CNY 3 per day, reset at midnight Beijing time). `GET /api/quota` exposes the signed-in account's remaining percentage and reset time.
 - `app/` holds only routes and static assets: `layout.tsx`, `page.tsx`, `admin/page.tsx`, `fonts.ts`, `fonts/`, `styles/`, `icon.svg`. Client code lives in three sibling trees, imported through the `@/` alias:
-  - `components/` — React components grouped by feature: `ui/` (icons, disclosure, kanshan), `auth/`, `workbench/` (shell, composer panel, history panel, sidebar, tabs, inline call, conversation body), `experiences/`, `canvas/`, `atlas/`, `agent/` (trace inspector, model call, pickers, debug panel), `replay/`.
+  - `components/` — React components grouped by feature: `ui/` (icons, disclosure, kanshan), `auth/`, `workbench/` (shell, composer panel, history panel, sidebar, tabs, inline call, conversation body), `experiences/`, `canvas/`, `atlas/`, `agent/` (trace inspector, model call, pickers, debug panel), `replay/`, `about/` (field-notes page, changelog and git-generated growth chart).
   - `lib/client/` — browser-side state and pure logic, no React: `chat-state.ts` (reducer), `call-utils.ts`, `client-api.ts` (probe NDJSON), `local-history.ts`, `context-assembly.ts`, `usage-stats.ts`, `replay-player.ts`, `model-preferences.ts`, `debug-probe.ts`, `canvas-questions.ts`, `markdown-cjk.ts`, `safe-link.ts`, `examples.ts`, `motion.ts`.
   - `hooks/` — reusable React hooks: `use-replay.ts`, `use-history-sync.ts` (exploration list and offline delete queue), `question-values.ts`.
 - `components/workbench/workbench.tsx` is the client shell: it owns the turn stream, section navigation and composer wiring. `components/workbench/composer-panel.tsx` holds the input area; `components/workbench/inline-call.tsx` renders one model/tool call; `components/workbench/conversation-body.tsx` renders assistant messages and the process disclosure. `components/experiences/experience-gallery.tsx` renders person postcards and saved details; `components/canvas/questions-form.tsx` holds the question form; `lib/client/safe-link.ts` is the link guard.

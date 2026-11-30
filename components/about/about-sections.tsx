@@ -1,4 +1,4 @@
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 
 export function SectionHeading({
   id,
@@ -6,22 +6,51 @@ export function SectionHeading({
   code,
   title,
   subtitle,
+  action,
+  motion,
 }: {
   id: string;
   index: string;
   code: string;
   title: string;
   subtitle: string;
+  action?: ReactNode;
+  motion?: "forward" | "back";
 }) {
   return (
     <header className="about-section-head">
       <p className="about-section-kicker">
         <span className="about-kicker-rule" aria-hidden="true" />
-        <span>{index} · {code}</span>
+        <span
+          key={`${index}-${code}`}
+          className="about-heading-swap is-kicker"
+          data-motion={motion}
+        >
+          {index} · {code}
+        </span>
       </p>
-      <div className="about-section-title-row">
-        <h2 id={id}>{title}</h2>
-        <p className="about-section-sub">{subtitle}</p>
+      <div className={`about-section-title-row${action ? " has-action" : ""}`}>
+        <h2 id={id}>
+          <span key={title} className="about-heading-swap is-title" data-motion={motion}>
+            {title}
+          </span>
+        </h2>
+        {action ? (
+          <div className="about-section-side">
+            <p className="about-section-sub">
+              <span key={subtitle} className="about-heading-swap is-sub" data-motion={motion}>
+                {subtitle}
+              </span>
+            </p>
+            {action}
+          </div>
+        ) : (
+          <p className="about-section-sub">
+            <span key={subtitle} className="about-heading-swap is-sub" data-motion={motion}>
+              {subtitle}
+            </span>
+          </p>
+        )}
       </div>
     </header>
   );

@@ -1,0 +1,269 @@
+"use client";
+
+import { useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import type { CodeGrowth } from "@/lib/code-growth";
+
+const numberFormat = new Intl.NumberFormat("zh-CN");
+
+function shortDate(date: string) {
+  return date.slice(5).replace("-", "/");
+}
+
+export function GrowthPanel({ growth }: { growth: CodeGrowth }) {
+  const [hover, setHover] = useState<number>();
+  const chartRef = useRef<HTMLDivElement>(null);
+  const days = growth.days;
+
+  if (days.length < 2) return null;
+
+  const first = days[0];
+  const last = days[days.length - 1];
+  const maxAdded = Math.max(...days.map((day) => day.added), 1);
+  const maxDeleted = Math.max(...days.map((day) => day.deleted), 1);
+  const lineMin = Math.min(...days.map((day) => day.lines));
+  const lineMax = Math.max(...days.map((day) => day.lines));
+  const netChanges = days.slice(1).map((day, index) => ({
+    day,
+    index: index + 1,
+    delta: day.lines - days[index].lines,
+  }));
+  const maxRise = netChanges.reduce((best, item) => (item.delta > best.delta ? item : best), netChanges[0]);
+  const maxFall = netChanges.reduce((best, item) => (item.delta < best.delta ? item : best), netChanges[0]);
+
+  const chartW = 720;
+  const chartH = 190;
+  const padX = 24;
+  const plotTop = 30;
+  const plotBottom = 176;
+  const zeroY = 122;
+  const step = (chartW - padX * 2) / (days.length - 1);
+  const x = (index: number) => padX + index * step;
+  const lineY = (lines: number) => lineMax === lineMin
+    ? (plotTop + plotBottom) / 2
+    : plotBottom - ((lines - lineMin) / (lineMax - lineMin)) * (plotBottom - plotTop);
+  const linePoints = days.map((day, index) => `${x(index).toFixed(1)} ${lineY(day.lines).toFixed(1)}`);
+  const linePath = `M ${linePoints.join(" L ")}`;
+  const areaPath = `${linePath} L ${x(days.length - 1).toFixed(1)} ${plotBottom} L ${x(0).toFixed(1)} ${plotBottom} Z`;
+  const barWidth = Math.max(4, step * 0.5);
+
+  const hoverDay = hover === undefined ? undefined : days[hover];
+  const hoverLeft = hover === undefined ? 50 : Math.min(88, Math.max(12, (x(hover) / chartW) * 100));
+
+  function handlePointerMove(event: PointerEvent<HTMLDivElement>) {
+    if (event.pointerType !== "mouse") return;
+    const rect = chartRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const ratio = (event.clientX - rect.left) / rect.width;
+    const index = Math.round(ratio * (days.length - 1));
+    setHover(Math.max(0, Math.min(days.length - 1, index)));
+  }
+
+  return (
+    <article className="about-growth-card" aria-labelledby="about-growth-title">
+      <span className="about-tape is-growth" aria-hidden="true" />
+      <header className="about-growth-head">
+        <div className="about-growth-head-main">
+          <span className="about-release-code">
+            GROWTH · {shortDate(growth.firstDate)}–{shortDate(growth.lastDate)}
+          </span>
+          <h3 id="about-growth-title" className="about-growth-title">这页纸的生长</h3>
+        </div>
+        <div className="about-growth-head-stats">
+          <span><i className="is-add" aria-hidden="true" />写入 <b>{numberFormat.format(growth.totals.added)}</b></span>
+          <span><i className="is-del" aria-hidden="true" />删除 <b>{numberFormat.format(growth.totals.deleted)}</b></span>
+          <span><i className="is-line" aria-hidden="true" />累计 <b>{numberFormat.format(last.lines)}</b></span>
+        </div>
+        <div className="about-growth-total">
+          <strong>
+            {numberFormat.format(first.lines)}
+            <i>→</i>
+            {numberFormat.format(last.lines)}
+          </strong>
+          <small>
+            {days.length} 天 · {numberFormat.format(growth.totals.commits)} 次提交
+          </small>
+        </div>
+      </header>
+
+      <figure className="about-growth-figure">
+        <div
+          ref={chartRef}
+          className="about-growth-chart"
+          onPointerMove={handlePointerMove}
+          onPointerLeave={() => setHover(undefined)}
+        >
+          <svg
+            viewBox={`0 0 ${chartW} ${chartH}`}
+            role="img"
+            aria-label={`源码行数从 ${numberFormat.format(first.lines)} 行增长到 ${numberFormat.format(last.lines)} 行；柱形为每日写入与删除，折线为累计行数。`}
+          >
+            <defs>
+              <linearGradient
+                id="aboutGrowthTotalWash"
+                x1="0"
+                y1={plotTop}
+                x2="0"
+                y2={plotBottom}
+                gradientUnits="userSpaceOnUse"
+              >
+                <stop offset="0" stopColor="var(--sage)" stopOpacity=".14" />
+                <stop offset="1" stopColor="var(--sage)" stopOpacity="0" />
+              </linearGradient>
+              <pattern
+                id="aboutGrowthHatch"
+                width="5"
+                height="5"
+                patternTransform="rotate(45)"
+                patternUnits="userSpaceOnUse"
+              >
+                <rect width="5" height="5" fill="var(--accent)" opacity=".12" />
+                <line x1="0" y1="0" x2="0" y2="5" stroke="var(--accent)" strokeWidth="1" opacity=".55" />
+              </pattern>
+            </defs>
+
+            <line
+              className="about-growth-zero"
+              x1={padX}
+              x2={chartW - padX}
+              y1={zeroY}
+              y2={zeroY}
+            />
+
+            <path className="about-growth-total-area" d={areaPath} />
+
+            {days.map((day, index) => {
+              const addedHeight = (day.added / maxAdded) * (zeroY - plotTop - 8);
+              const deletedHeight = (day.deleted / maxDeleted) * (plotBottom - zeroY - 8);
+              return (
+                <g key={day.date}>
+                  <rect
+                    className={`about-growth-add${day.added === maxAdded ? " is-peak" : ""}`}
+                    x={x(index) - barWidth / 2}
+                    y={zeroY - addedHeight}
+                    width={barWidth}
+                    height={addedHeight}
+                    rx={1.5}
+                    style={{ "--bar-index": index } as CSSProperties}
+                  />
+                  <rect
+                    className={`about-growth-del${day.deleted === maxDeleted ? " is-peak" : ""}`}
+                    x={x(index) - barWidth / 2}
+                    y={zeroY}
+                    width={barWidth}
+                    height={deletedHeight}
+                    rx={1.5}
+                    style={{ "--bar-index": index } as CSSProperties}
+                  />
+                </g>
+              );
+            })}
+
+            <line
+              className="about-growth-annotation-line"
+              x1={x(maxRise.index)}
+              x2={x(maxRise.index)}
+              y1={plotTop}
+              y2={lineY(maxRise.day.lines)}
+            />
+            {maxFall.delta < 0 ? (
+              <line
+                className="about-growth-annotation-line"
+                x1={x(maxFall.index)}
+                x2={x(maxFall.index)}
+                y1={plotTop}
+                y2={lineY(maxFall.day.lines)}
+              />
+            ) : null}
+
+            <path className="about-growth-total-halo" d={linePath} pathLength={1} />
+            <path className="about-growth-total-line" d={linePath} pathLength={1} />
+
+            {days.map((day, index) => (
+              <circle
+                key={day.date}
+                className={`about-growth-total-dot${index === days.length - 1 ? " is-last" : ""}`}
+                cx={x(index)}
+                cy={lineY(day.lines)}
+                r={index === days.length - 1 ? 3.6 : 2.4}
+                style={{ "--dot-index": index } as CSSProperties}
+              />
+            ))}
+
+            <circle
+              className="about-growth-annotation-dot"
+              cx={x(maxRise.index)}
+              cy={lineY(maxRise.day.lines)}
+              r={3.4}
+            />
+            {maxFall.delta < 0 ? (
+              <circle
+                className="about-growth-annotation-dot"
+                cx={x(maxFall.index)}
+                cy={lineY(maxFall.day.lines)}
+                r={3.4}
+              />
+            ) : null}
+
+            {hover !== undefined ? (
+              <g>
+                <line
+                  className="about-growth-guide"
+                  x1={x(hover)}
+                  x2={x(hover)}
+                  y1={plotTop}
+                  y2={plotBottom}
+                />
+                <circle
+                  className="about-growth-hover"
+                  cx={x(hover)}
+                  cy={lineY(days[hover].lines)}
+                  r={4}
+                />
+              </g>
+            ) : null}
+          </svg>
+
+          <span
+            className="about-growth-annotation is-down"
+            style={{ left: `${(x(maxFall.index) / chartW) * 100}%` }}
+            aria-hidden="true"
+          >
+            <em>{shortDate(maxFall.day.date)}</em>
+            <b>−{numberFormat.format(Math.abs(maxFall.delta))}</b>
+          </span>
+          <span
+            className="about-growth-annotation is-up"
+            style={{ left: `${(x(maxRise.index) / chartW) * 100}%` }}
+            aria-hidden="true"
+          >
+            <em>{shortDate(maxRise.day.date)}</em>
+            <b>+{numberFormat.format(maxRise.delta)}</b>
+          </span>
+
+          {hoverDay ? (
+            <div
+              className="about-growth-tooltip"
+              style={{ left: `clamp(60px, ${hoverLeft}%, calc(100% - 60px))` }}
+              aria-hidden="true"
+            >
+              <span>{shortDate(hoverDay.date)}</span>
+              <strong className="about-growth-tooltip-delta">
+                <i data-tone="add">+{numberFormat.format(hoverDay.added)}</i>
+                <i data-tone="del">−{numberFormat.format(hoverDay.deleted)}</i>
+              </strong>
+              <span>
+                累计 {numberFormat.format(hoverDay.lines)} 行 · {hoverDay.commits} 次提交
+              </span>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="about-growth-axis" aria-hidden="true">
+          <span>{shortDate(first.date)}</span>
+          <span>{shortDate(days[Math.floor(days.length / 2)].date)}</span>
+          <span>{shortDate(last.date)}</span>
+        </div>
+      </figure>
+    </article>
+  );
+}

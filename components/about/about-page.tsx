@@ -3,7 +3,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Icon } from "@/components/ui/icons";
 import { AlbumLightbox, type AlbumPhoto } from "@/components/about/album-lightbox";
+import { GrowthPanel } from "@/components/about/growth-panel";
 import { SectionHeading, TrailDivider } from "@/components/about/about-sections";
+import { useSlidingIndicator } from "@/hooks/use-sliding-indicator";
+import codeGrowth from "@/data/code-growth.json";
+import type { CodeGrowth } from "@/lib/code-growth";
 
 export type ChangelogEntry = {
   date: string;
@@ -91,6 +95,8 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
   const albumRef = useRef<HTMLElement>(null);
   const logDetailRef = useRef<HTMLDivElement>(null);
   const firstReleaseRef = useRef<HTMLElement>(null);
+  const viewSwitchRef = useRef<HTMLDivElement>(null);
+  const viewIndicatorRef = useRef<HTMLSpanElement>(null);
   const photoTriggers = useRef(new Map<number, HTMLButtonElement>());
   const logTabs = useRef(new Map<number, HTMLButtonElement>());
   const logHeightMotion = useRef<{ fromHeight: number; targetIndex: number } | undefined>(undefined);
@@ -98,7 +104,17 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
   const [reveal, setReveal] = useState<"pending" | "playing">("pending");
   const [seenSections, setSeenSections] = useState<ReadonlySet<RevealSection>>(() => new Set());
   const [selectedLog, setSelectedLog] = useState(0);
+  const [updatesView, setUpdatesView] = useState<"log" | "growth">("log");
+  const [updatesMotion, setUpdatesMotion] = useState<"forward" | "back">();
   const [lightboxIndex, setLightboxIndex] = useState<number>();
+
+  useSlidingIndicator(viewSwitchRef, viewIndicatorRef, '[aria-pressed="true"]', updatesView);
+
+  function chooseUpdatesView(next: "log" | "growth") {
+    if (next === updatesView) return;
+    setUpdatesMotion(next === "growth" ? "forward" : "back");
+    setUpdatesView(next);
+  }
 
   useLayoutEffect(() => {
     heading.current?.focus({ preventScroll: true });
@@ -416,11 +432,41 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
           <SectionHeading
             id="about-updates-title"
             index="02"
-            code="CHANGELOG"
-            title="更新日志"
-            subtitle="实验室最近改动了什么，一页一页记在这里"
+            code={updatesView === "log" ? "CHANGELOG" : "GROWTH"}
+            title={updatesView === "log" ? "更新日志" : "生长记录"}
+            subtitle={
+              updatesView === "log"
+                ? "实验室最近改动了什么，一页一页记在这里"
+                : "同一段日子，换一种读法"
+            }
+            motion={updatesMotion}
+            action={
+              <div className="about-view-switch" role="group" aria-label="切换更新日志视图" ref={viewSwitchRef}>
+                <span
+                  className="sliding-tab-indicator about-view-indicator"
+                  aria-hidden="true"
+                  ref={viewIndicatorRef}
+                />
+                <button
+                  type="button"
+                  aria-pressed={updatesView === "log"}
+                  onClick={() => chooseUpdatesView("log")}
+                >
+                  更新日志
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={updatesView === "growth"}
+                  onClick={() => chooseUpdatesView("growth")}
+                >
+                  生长记录
+                </button>
+              </div>
+            }
           />
-          {activeEntry && activeLogCode ? (
+          {updatesView === "growth" ? (
+            <GrowthPanel growth={codeGrowth as CodeGrowth} />
+          ) : activeEntry && activeLogCode ? (
             <div className="about-journal-layout">
               <aside className="about-journal-rail" aria-label="更新日志期次目录">
                 <div
