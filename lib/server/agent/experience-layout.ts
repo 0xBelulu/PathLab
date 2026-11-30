@@ -5,6 +5,7 @@ import { ApiError, asRecord } from "../http";
 const blockIdPattern = "[a-zA-Z0-9_-]{1,80}";
 const blockId = new RegExp(`^${blockIdPattern}$`);
 const blockRefPattern = `^(question|path|experiment|thought|note|continuation):${blockIdPattern}$`;
+const writableBlockRefPattern = `^(path|experiment|thought|note|continuation):${blockIdPattern}$`;
 const blockRef = new RegExp(blockRefPattern);
 const maxSectionTitleLength = 40;
 
@@ -18,15 +19,15 @@ export const experienceLayoutSchema = {
   description: '同批新增 mirror 和 solution 时，随 groups 提交 layout.place。用两个有标题的 section 先排本批 mirror，再排本批 solution。默认追加在画布末尾，已有卡片保持阅读顺序。如先放整理卡再放实验，可传 place: ["note:plan", "experiment:week"]。',
   properties: {
     place: { type: "array", minItems: 1, items: { anyOf: [
-      { type: "string", pattern: blockRefPattern,
-        description: "用 path:<id>、thought:<id>、note:<id>、experiment:<id> 或 continuation:<id> 引用卡片（历史画布也支持 question:<id>）。id 可以是本次写入的 ref。" },
+      { type: "string", pattern: writableBlockRefPattern,
+        description: "用 path:<id>、thought:<id>、note:<id>、experiment:<id> 或 continuation:<id> 引用卡片。id 可以是本次写入的 ref。" },
       { type: "object", required: ["section"], additionalProperties: false, properties: {
         section: { type: "string", maxLength: maxSectionTitleLength,
           description: "为后续卡片另起一段。两层并存时，用两个贴题的非空标题分别起头，例如「先看看和你处境相似的人」「再看看从这里走出来的人是怎么做的」。有标题的处境或走法段可放在画布开头。留空字符串只在两张卡之间画分隔。" },
       } },
     ] } },
     after: { anyOf: [{ type: "string", pattern: blockRefPattern }, { type: "null" }],
-      description: "插在这张卡之后。省略时放到末尾，null 放到开头。after 指向 place 之外的卡片。" },
+      description: "插在这张卡之后。省略时放到末尾，null 放到开头。after 指向 place 之外的卡片，也可用 question:<id> 定位历史问答。" },
   },
 };
 
@@ -124,54 +125,47 @@ export function ensureExperienceRoleSections(order: ExperienceCanvasEntry[], gro
   ];
 }
 
-const layoutHelp = "请用 layout.place 按顺序列出卡片，例如 [\"question:care\", \"path:nearby\"]。";
+const layoutHelp = "请用 layout.place 按顺序列出卡片，例如 [\"thought:care\", \"path:nearby\"]。";
 
-function legacyLayoutRefs(rows: unknown[]) {
-  return rows.flatMap((raw): unknown[] => {
+function resolveLayoutRef(value: unknown, available: ReadonlySet<ExperienceBlockRef>, aliases: ReadonlyMap<ExperienceBlockRef, ExperienceBlockRef>) {
+  if (!isBlockRef(value)) return;
+  const ref = available.has(value) ? value : aliases.get(value);
+  return ref && available.has(ref) ? ref : undefined;
+}
+
+export function restoreArchivedLayout(value: unknown, order: ExperienceCanvasEntry[], aliases: ReadonlyMap<ExperienceBlockRef, ExperienceBlockRef>) {
+  const input = asRecord(value);
+  if (!Array.isArray(input?.rows) || Object.keys(input).length !== 1) return value;
+  const entries = input.rows.flatMap((raw): unknown[] => {
     const row = asRecord(raw);
     if (typeof row?.full === "string") return [row.full];
     if (Array.isArray(row?.columns) && row.columns.every(Array.isArray)) return row.columns.flat();
     throw new ApiError(400, "invalid_layout", layoutHelp);
   });
+  const firstPaths = entries.indexOf("paths");
+  if (firstPaths === -1) return entries.length ? { place: entries } : undefined;
+  const available = new Set(order.filter((entry) => typeof entry === "string"));
+  const explicit = new Set(entries.map((entry) => resolveLayoutRef(entry, available, aliases)));
+  const omittedPaths = [...available].filter((ref) => ref.startsWith("path:") && !explicit.has(ref));
+  const place = entries.flatMap((entry, index) => entry === "paths" ? (index === firstPaths ? omittedPaths : []) : [entry]);
+  return place.length ? { place } : undefined;
 }
 
 export function placeExperienceBlocks(order: ExperienceCanvasEntry[], value: unknown,
-  groups: ExperienceGroup[], aliases: ReadonlyMap<ExperienceBlockRef, ExperienceBlockRef>, warnings: string[]) {
+  groups: ExperienceGroup[], aliases: ReadonlyMap<ExperienceBlockRef, ExperienceBlockRef>, warnings: string[], archived: boolean) {
   const input = asRecord(value);
-  if (!input) throw new ApiError(400, "invalid_layout", layoutHelp);
-  const rows = Array.isArray(input.rows) && Object.keys(input).length === 1 ? input.rows : undefined;
-  const entries = rows ? legacyLayoutRefs(rows) : input.place;
-  if (!Array.isArray(entries) || (!rows && (!entries.length || Object.keys(input).some((key) => key !== "place" && key !== "after")))) {
+  if (!Array.isArray(input?.place) || !input.place.length || Object.keys(input).some((key) => key !== "place" && key !== "after")) {
     throw new ApiError(400, "invalid_layout", layoutHelp);
   }
   const available = new Set(order.filter((entry) => typeof entry === "string"));
   const moved = new Set<ExperienceBlockRef>();
-  function resolve(value: unknown) {
-    if (!isBlockRef(value)) return;
-    const ref = available.has(value) ? value : aliases.get(value);
-    return ref && available.has(ref) ? ref : undefined;
-  }
-
-  function expandPaths(entries: unknown[]) {
-    const explicit = new Set(entries.map(resolve));
-    return [...available].filter((ref) => ref.startsWith("path:") && !explicit.has(ref));
-  }
-
-  const allPaths = rows && entries.includes("paths") ? expandPaths(entries) : [];
   const sections = new Set<string>();
   const placed: ExperienceCanvasEntry[] = [];
-  for (const entry of entries) {
-    if (rows && entry === "paths") {
-      for (const ref of allPaths) {
-        if (moved.has(ref)) continue;
-        moved.add(ref);
-        placed.push(ref);
-      }
-      continue;
-    }
+  for (const entry of input.place) {
     if (typeof entry === "string") {
-      const ref = resolve(entry);
-      if (!ref || moved.has(ref)) warnings.push(`编排跳过 ${entry}，该卡片不存在或已在本次编排中。`);
+      const ref = resolveLayoutRef(entry, available, aliases);
+      if (!archived && ref?.startsWith("question:")) warnings.push(`编排跳过 ${entry}，历史问答只能作为 after 的定位卡片。`);
+      else if (!ref || moved.has(ref)) warnings.push(`编排跳过 ${entry}，该卡片不存在或已在本次编排中。`);
       else {
         moved.add(ref);
         placed.push(ref);
@@ -200,7 +194,7 @@ export function placeExperienceBlocks(order: ExperienceCanvasEntry[], value: unk
     return typeof next !== "string" || !retitledPaths.has(next);
   });
   const after = input.after;
-  const anchor = resolve(after);
+  const anchor = resolveLayoutRef(after, available, aliases);
   if (after != null && (!anchor || moved.has(anchor))) {
     throw new ApiError(400, "invalid_layout", "layout.after 需要引用一张存在且未列入 place 的卡片。");
   }

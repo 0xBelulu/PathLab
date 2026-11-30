@@ -1,4 +1,4 @@
-import { canonicalToolName, toolNames } from "@/lib/tool-names";
+import { archivedContinuationTool, recordedToolName, toolNames } from "@/lib/tool-names";
 import type { CanvasSubmission } from "@/lib/canvas-interactions";
 import { record, responseMessage, type AssistantText, type Call, type ModelCall } from "@/lib/client/call-utils";
 
@@ -69,11 +69,11 @@ function toolDetail(content: unknown) {
 }
 
 function toolName(rawName: string) {
-  const name = canonicalToolName(rawName);
+  const name = recordedToolName(rawName);
   if (name === toolNames.searchZhihu) return "知乎搜索";
   if (name === toolNames.readCanvas) return "读取画布";
   if (name === toolNames.editCanvas) return "整理画布";
-  if (name === toolNames.offerContinuation) return "继续邀请";
+  if (name === archivedContinuationTool) return "继续邀请";
   return name;
 }
 

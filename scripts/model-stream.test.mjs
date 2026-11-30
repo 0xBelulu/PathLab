@@ -181,7 +181,7 @@ test("live model events publish the first thought and phases immediately and bat
 
   // 验证多 token 在 100ms 窗口内只触发一次增量解析，不随逐 token 重复扫描 JSON。
   const appended = mock.method(CardDraftTracker.prototype, "append");
-  const batched = modelStream("batched", () => {}, true);
+  const batched = modelStream("batched", () => {});
   let partial = '{"groups":[{"title":"测试","people":[{"sourceRef":"s","summary":"';
   for (const ch of "连续流式输出的正文片段") batched.receive({ kind: "tool", index: 0, name: "edit_canvas", arguments: (partial += ch) });
   assert.equal(appended.mock.callCount(), 0);

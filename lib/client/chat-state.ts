@@ -1,4 +1,4 @@
-import { isCanvasEdit, toolNames } from "@/lib/tool-names";
+import { recordedToolName, toolNames } from "@/lib/tool-names";
 import type { ConversationDetail, ConversationSummary, ProbeError, ProbeEvent } from "@/lib/probe-events";
 import type { CanvasSubmission } from "@/lib/canvas-interactions";
 import type { ExperienceCollection, ExperienceDraftPath } from "@/lib/experiences";
@@ -60,7 +60,7 @@ export function reduceTurn(turn: Turn, event: ProbeEvent): Turn {
       const call: Call = event.type === "model.start"
         ? { kind: "model", id: event.id, name: event.model, input: event.input, reasoning: event.reasoning, contextBytes: event.contextBytes,
             historyLength: event.historyLength }
-        : { kind: "tool", id: event.id, modelId: event.modelId, callId: event.callId, name: event.name, input: event.input };
+        : { kind: "tool", id: event.id, modelId: event.modelId, callId: event.callId, name: recordedToolName(event.name), input: event.input };
       return { ...turn, entries: [...turn.entries, call] };
     }
     case "model.finish":
@@ -140,7 +140,7 @@ export function experienceActivity(entries: Turn["entries"], activeModel?: Model
     return "正在找遇到过类似问题的人";
   }
   if (activeModel?.streamPhase === "answer") return "正在回复你的问题";
-  if (activeModel?.drafts || entries.some((entry) => entry.kind === "tool" && isCanvasEdit(entry.name) && !entry.interrupted && entry.durationMs === undefined)) {
+  if (activeModel?.drafts || entries.some((entry) => entry.kind === "tool" && entry.name === toolNames.editCanvas && !entry.interrupted && entry.durationMs === undefined)) {
     return "正在准备画布上的内容";
   }
   if (entries.some((entry) => entry.kind === "tool" && entry.name === toolNames.searchZhihu && resultItems(entry.output)?.length)) {

@@ -16,20 +16,6 @@ const number = { type: "number" };
 const maxControls = 8;
 const controlId = /^[a-z][a-z0-9_]{0,31}$/;
 
-export const questionEditSchema = {
-  type: "object", additionalProperties: false,
-  description: "新建时填写 question。修改未答问题时传 id 和要改的字段。用户提交答案时会在同一画布开启新一轮。",
-  properties: {
-    id: { ...string, description: "仅更新未答的问题时填写已保存的 ID。新建时省略，若需编排请用 ref。" },
-    ref: layoutRefSchema,
-    question: { ...string, maxLength: 300, description: "只问答案会改变下一步的事。比如用户要找周末能做的兼职，可以问「你周末最多能留几个小时？」" },
-    type: { ...string, enum: ["text", "single_choice", "multiple_choice"],
-      description: "可省略。已有选择题沿用原类型，其他情况有选项默认单选、无选项默认文字题。多选填 multiple_choice。" },
-    options: { type: "array", maxItems: 6, items: { ...string, maxLength: 120 },
-      description: "选择题提供 2–6 个不同选项。修改时省略则沿用原选项。文字题可省略。" },
-  },
-};
-
 export const experimentEditSchema = {
   type: "object", additionalProperties: false,
   description: "用少量可调条件帮用户看清一个实际取舍，保持克制精简（通常 2–3 个输入、1–2 个核心输出），默认排在经历卡片下方。比如想试午休够不够去一趟图书馆，调午休时长和往返时间，只显示「能在馆里待多久」。午休 60 分钟、往返 35 分钟，就剩 25 分钟。新增时提供标题、输入和输出。修改时传已有 id 和变动字段，传入的 inputs 或 outputs 会整组替换。",
@@ -68,7 +54,7 @@ export const experimentEditSchema = {
   },
 };
 
-export function saveCanvasQuestion(collection: ExperienceCollection, fields: Record<string, unknown>, path: string) {
+export function restoreCanvasQuestion(collection: ExperienceCollection, fields: Record<string, unknown>, path: string) {
   const existing = collection.questions?.find(({ id }) => id === fields.id);
   if (fields.id !== undefined && !existing) {
     throw new ApiError(404, "question_missing", "找不到该问题 ID。新建时省略 id，可用 ref 参与本次编排。");

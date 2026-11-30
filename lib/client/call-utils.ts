@@ -1,4 +1,4 @@
-import { canonicalToolName, toolNames } from "@/lib/tool-names";
+import { archivedContinuationTool, toolNames } from "@/lib/tool-names";
 import type { CardDraftProgress, ContextBytes, ModelStreamEvent, ProbeError } from "@/lib/probe-events";
 import { asRecord as record } from "@/lib/json";
 import type { ReasoningOption } from "@/lib/model-options";
@@ -104,10 +104,10 @@ export function modelThought(call: ModelCall) {
 }
 
 export function toolLabel(call: ToolCallView) {
-  const name = canonicalToolName(call.name);
+  const { name } = call;
   if (name === toolNames.readCanvas) return "读取画布";
   if (name === toolNames.editCanvas) return record(call.input)?.writeMode === "preview" ? "试运行画布编辑" : "整理画布";
-  if (name === toolNames.offerContinuation) return "留下继续邀请";
+  if (name === archivedContinuationTool) return "留下继续邀请";
   const scope = record(call.input)?.scope ?? record(call.output)?.scope;
   if (scope === "web" || /(?:web|global)/i.test(call.name)) return "全网搜索";
   if (scope === "zhihu" || /zhihu/i.test(call.name)) return "知乎站内搜索";

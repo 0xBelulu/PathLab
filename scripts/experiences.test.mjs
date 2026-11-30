@@ -67,6 +67,11 @@ const {
   withFetch,
   withFetchImpl
 } = createAgentTestEnv(import.meta.url);
+const { restoreCanvasTool } = require("../lib/server/agent/experiences.ts");
+
+function singleDirection(label, request = label) {
+  return { invitation: label, directions: [{ id: "next", label, request }] };
+}
 
 test("experience cards bind actual sources, keep IDs and support partial CRUD and targeted reads", () => {
   const conversation = createConversation("owner", crypto.randomUUID(), "外地工作");
@@ -115,7 +120,7 @@ test("experience cards bind actual sources, keep IDs and support partial CRUD an
 });
 
 
-test("one article can supply distinct people, a question and an experiment in one edit", () => {
+test("an archived edit restores people, questions, experiments and row layouts", () => {
   const conversation = createConversation("owner", crypto.randomUUID(), "工作以后读研");
   const excerpt = "一位物流员工辞职跨考。另一位运营边工作边读非全。";
   const { items: [{ ref }] } = registerSources(conversation.sources, { scope: "zhihu", hasMore: false, items: [{
@@ -125,14 +130,14 @@ test("one article can supply distinct people, a question and an experiment in on
     sections: [{ heading: "经历", text: "一位物流员工辞职跨考。" }] };
   const second = { ...first, personRef: "非全日制运营", nickname: "阿栗", title: "在职读非全", summary: "运营边工作边读非全。",
     sections: [{ heading: "经历", text: "另一位运营边工作边读非全。" }] };
-  const saved = callExperienceTool("edit_canvas", conversation, {
+  const saved = restoreCanvasTool("edit_experiences", conversation, {
     groups: [{ title: "辞职跨考", people: [first] }, { title: "在职读非全", people: [second] }],
     questions: [{ id: "read", question: "读研想拿到什么？", type: "text" }],
     experiments: [{ id: "money", ref: "money", title: "读研账本",
       inputs: [{ id: "savings", kind: "range", label: "存款", min: 50_000, max: 800_000, step: 20_000, initial: 240_000 }],
       outputs: [{ id: "left", label: "余额", operation: "difference", values: ["savings", 200_000] }] }],
     layout: { rows: [{ columns: [["question:read"]] }, { columns: [["paths"]] }, { full: "experiment:money" }] },
-  });
+  }, {});
   const { questions: [question], experiments: [experiment], groups, items } = conversation.experiences;
   assert.equal(saved.warnings, undefined);
   assert.equal(saved.added.length, 2);
@@ -150,10 +155,10 @@ test("one article can supply distinct people, a question and an experiment in on
   assert.throws(() => resolveCanvasAction(conversation.experiences,
     { type: "share_experiment", id: experiment.id, version: experiment.version, values: { savings: 800_001 } }), /不在可选范围内/);
 
-  const retried = callExperienceTool("edit_canvas", conversation, {
+  const retried = restoreCanvasTool("edit_experiences", conversation, {
     groups: [{ id: groups[1].id, people: [second] }, { title: "重复归类", people: [first] }],
     questions: [{ id: crypto.randomUUID(), question: "过时的修改", type: "text" }],
-  });
+  }, {});
   assert.deepEqual(retried.updated, [items[1].id]);
   assert.equal(retried.count, 2);
   assert.equal(retried.groupCount, 2);
@@ -410,7 +415,7 @@ test("two experience layers repair missing or mixed sections without blocking at
   const customMirror = "换个问法就卡住时", customSolution = "错题后来怎么改";
   const labels = (order) => order.map((entry) => entry.section ?? entry);
 
-  const starter = edit({ groups: [legacy], questions: [{ question: "这周能留下多少时间？" }] });
+  const starter = edit({ groups: [legacy], notes: [{ title: "每周时间", content: "先看看一周有多少时间。" }] });
   assert.equal(starter.layoutHint, undefined);
   const collection = conversation.experiences;
   const original = structuredClone(collection);
@@ -431,23 +436,23 @@ test("two experience layers repair missing or mixed sections without blocking at
   assert.deepEqual(saved.changes.filter(({ kind }) => kind === "section").map(({ label }) => label), [defaultMirror, defaultSolution]);
   assert.equal(saved.revision, original.revision + 1);
 
-  const [general, question] = original.order;
+  const [general, note] = original.order;
   const [oldMirror, oldSolution] = collection.order.filter((entry) => typeof entry === "object");
   const reordered = edit({
     writeMode: "atomic",
     remove: [oldMirror.id, oldSolution.id],
-    questions: [{ ref: "next", question: "下一步想试哪种练法？" }],
-    layout: { after: null, place: [question, { section: "换题前的前提" }, general, later,
-      "question:next", { section: customMirror }, homework, early] },
+    notes: [{ ref: "next", title: "下一步练法", content: "先按题型归类。" }],
+    layout: { after: null, place: [note, { section: "换题前的前提" }, general, later,
+      "note:next", { section: customMirror }, homework, early] },
   });
-  const nextQuestion = `question:${collection.questions[1].id}`;
+  const nextNote = `note:${collection.notes[1].id}`;
   assert.equal(reordered.warnings, undefined);
   assert.match(reordered.layoutHint, /自动.*分段/);
-  assert.deepEqual(labels(reordered.order), [question, "换题前的前提", general, customMirror, homework, early, defaultSolution, later, nextQuestion]);
+  assert.deepEqual(labels(reordered.order), [note, "换题前的前提", general, customMirror, homework, early, defaultSolution, later, nextNote]);
 
   const repaired = edit({ writeMode: "atomic", layout: { after: early, place: [{ section: customSolution }, later] } });
   assert.equal(repaired.layoutHint, undefined);
-  assert.deepEqual(labels(repaired.order), [question, "换题前的前提", general, customMirror, homework, early, customSolution, later, nextQuestion]);
+  assert.deepEqual(labels(repaired.order), [note, "换题前的前提", general, customMirror, homework, early, customSolution, later, nextNote]);
   assert.equal(repaired.order[3].id, reordered.order[3].id);
 
   const stableOrder = structuredClone(collection.order);
@@ -480,12 +485,12 @@ test("two experience layers repair missing or mixed sections without blocking at
   const followUp = edit({ writeMode: "atomic", groups: [
     { ...solution, title: "先按题型归类", people: [followUpPerson] },
     { ...mirror, title: "分不清出题条件", people: [followUpPerson] },
-  ], questions: [{ question: "每天能留多少时间？" }] });
+  ], notes: [{ title: "每天留点时间", content: "先试十分钟，再看效果。" }] });
   const [followUpSolution, followUpMirror] = collection.groups.slice(-2).map(({ id }) => `path:${id}`);
-  const finalQuestion = `question:${collection.questions.at(-1).id}`;
+  const finalNote = `note:${collection.notes.at(-1).id}`;
   assert.deepEqual(followUp.order.slice(0, stableOrder.length), stableOrder);
   assert.deepEqual(labels(followUp.order.slice(stableOrder.length)),
-    [defaultMirror, followUpMirror, defaultSolution, followUpSolution, finalQuestion]);
+    [defaultMirror, followUpMirror, defaultSolution, followUpSolution, finalNote]);
   const previousDelivery = structuredClone(collection.order);
   const lastEdit = edit({ thoughts: [{ title: "先试一小步", intro: "试着只做一道变式题。" }] });
   assert.equal(lastEdit.layoutHint, undefined);
@@ -543,7 +548,7 @@ test("notes use stable IDs and versions across previews, edits, layout and targe
   const read = (input) => callExperienceTool("read_canvas", conversation, input);
   const content = "## 今日安排\n\n先做一份往年卷。  \n然后归类错题。\n";
   const noteEdit = { ref: "schedule", title: "复习表", content };
-  edit({ continuations: [{ invitation: "要不要看看练题顺序？", request: "列出练题顺序。" }] });
+  edit({ continuations: [singleDirection("要不要看看练题顺序？", "列出练题顺序。")] });
   const [pending] = experiences.continuations;
   const before = structuredClone(experiences);
   const input = { notes: [noteEdit], layout: { after: null, place: ["note:schedule"] } };
@@ -698,9 +703,10 @@ test("note drafts report their current Markdown field and completed count", () =
 });
 
 
-test("ordinary cards keep the saved order and start a new section at an explicit break", () => {
+test("archived question edits keep saved order and current layouts can anchor on them", () => {
   const conversation = createConversation("owner", "layout", "怎么调整一周的安排？");
-  const saved = callExperienceTool("edit_canvas", conversation, {
+  const archivedEdit = (fields) => restoreCanvasTool("edit_canvas", conversation, fields, {});
+  const saved = archivedEdit({
     questions: [
       { ref: "one", question: "周六能留几个小时？", type: "text" },
       { ref: "two", question: "周日需要往返吗？", type: "text" },
@@ -721,7 +727,22 @@ test("ordinary cards keep the saved order and start a new section at an explicit
   assert.ok(markup.indexOf(`id="canvas-question-${first.id}"`) < markup.indexOf(heading));
   assert.ok(markup.indexOf(heading) < markup.indexOf(`id="canvas-question-${second.id}"`));
 
-  const partial = callExperienceTool("edit_canvas", conversation, {
+  const before = structuredClone(conversation.experiences);
+  const refused = callExperienceTool("edit_canvas", conversation, {
+    questions: [{ id: second.id, question: "能不能改题干？" }],
+    remove: [first.id], layout: { place: [secondRef] },
+  });
+  assert.deepEqual(refused.changes.map(({ kind, status }) => [kind, status]), [["question", "skipped"], ["question", "skipped"]]);
+  assert.match(refused.warnings.at(-1), /只能作为 after/);
+  assert.deepEqual(conversation.experiences, before);
+  const outdatedLayout = callExperienceTool("edit_canvas", conversation, {
+    writeMode: "atomic", notes: [{ title: "本周安排", content: "把空闲时间留在周六。" }], layout: { rows: [{ full: secondRef }] },
+  });
+  assert.equal(outdatedLayout.outcome, "rejected");
+  assert.match(outdatedLayout.warnings[0], /layout\.place/);
+  assert.deepEqual(conversation.experiences, before);
+
+  const partial = archivedEdit({
     questions: [{ id: second.id, question: "周日几点出发？", type: "text" }, { question: "什么时候休息？", type: "text" }],
     layout: { place: [secondRef, "question:missing"] },
   });
@@ -731,11 +752,11 @@ test("ordinary cards keep the saved order and start a new section at an explicit
   assert.deepEqual(conversation.experiences.order, [firstRef, section, spareRef, appendedRef, secondRef]);
   assert.equal(conversation.experiences.questions[1].version, 2);
 
-  callExperienceTool("edit_canvas", conversation, { remove: [first.id] });
+  archivedEdit({ remove: [first.id] });
   assert.deepEqual(conversation.experiences.order, [spareRef, appendedRef, secondRef]);
-  callExperienceTool("edit_canvas", conversation, { continuations: [{
-    invitation: "要不要看看周末只留一段空档的人？", request: "找一些周末只留一段空档的人。",
-  }] });
+  callExperienceTool("edit_canvas", conversation, {
+    continuations: [singleDirection("要不要看看周末只留一段空档的人？", "找一些周末只留一段空档的人。")],
+  });
   const [offer] = conversation.experiences.continuations;
   assert.equal(conversation.experiences.order.at(-1), `continuation:${offer.id}`);
   const withOffer = renderToStaticMarkup(React.createElement(ExperienceGallery, {
@@ -750,10 +771,10 @@ test("ordinary cards keep the saved order and start a new section at an explicit
   const divided = renderToStaticMarkup(React.createElement(ExperienceGallery, { title: "新探索", collection: conversation.experiences }));
   assert.match(divided, /<hr class="canvas-section-break"\/>/);
 
-  resolveCanvasAction(conversation.experiences, { type: "continue_exploration", id: offer.id, version: offer.version, text: "好，继续。" }).apply();
-  callExperienceTool("edit_canvas", conversation, { continuations: [{
-    invitation: "要不要顺便看看工作日的安排？", request: "找一些工作日留出空档的人。",
-  }] });
+  resolveCanvasAction(conversation.experiences, { type: "continue_exploration", id: offer.id, version: offer.version, directionId: "next" }).apply();
+  callExperienceTool("edit_canvas", conversation, {
+    continuations: [singleDirection("要不要顺便看看工作日的安排？", "找一些工作日留出空档的人。")],
+  });
   const secondOffer = conversation.experiences.continuations.at(-1);
   const removedOffers = callExperienceTool("edit_canvas", conversation, { remove: [offer.id, secondOffer.id] });
   assert.deepEqual(conversation.experiences.continuations, [offer]);
@@ -798,6 +819,7 @@ test("continuation directions validate, stage and render with the same rows for 
     { invitation, directions: [directions[0], { ...directions[1], id: " time " }] },
     { invitation, directions: [{ ...directions[0], request: " " }] },
     { directions },
+    { invitation, request: "旧式单条请求。" },
     { invitation, directions, request: "不能同时给旧式请求。" },
     { invitation, directions, ref: "无效" },
   ]) assert.equal(write(fields).changes[0].status, "skipped");
@@ -838,7 +860,7 @@ test("continuation directions validate, stage and render with the same rows for 
   assert.match(render(), /已继续.*算算业余空档.*补充：先留出半天休息/);
   assert.doesNotMatch(render(), /class="continuation-custom"/);
 
-  write({ request: "找些周六出门的经历。", invitation: "周六能去哪？" });
+  restoreCanvasTool("edit_canvas", conversation, { continuations: [{ request: "找些周六出门的经历。", invitation: "周六能去哪？" }] }, {});
   const legacy = collection.continuations.at(-1);
   const legacyAction = { ...action, id: legacy.id };
   const legacyAccepted = resolveCanvasAction(collection, { ...legacyAction, text: "好，继续。" });
@@ -859,9 +881,9 @@ test("continuation replacement and the per-turn limit commit only with the canva
   collection.continuations = [legacy, receipt, { ...legacy, id: "another-pending" }];
   collection.order = collection.continuations.map(({ id }) => `continuation:${id}`);
   const before = structuredClone(collection);
-  const next = { ref: "next", request: "做一个周末安排实验。" };
-  const batch = { questions: [{ ref: "time", question: "周末有多少空闲？" }], continuations: [next],
-    layout: { place: ["continuation:next", "question:time"] } };
+  const next = { ref: "next", ...singleDirection("做一个周末安排实验。") };
+  const batch = { notes: [{ ref: "time", title: "周末有多少空闲？", content: "先留出半天休息。" }], continuations: [next],
+    layout: { place: ["continuation:next", "note:time"] } };
   assert.throws(() => callExperienceTool("offer_continuation", conversation, next, run), { code: "unknown_tool" });
   const legacyCall = { kind: "tool", id: "legacy", modelId: "model", callId: "legacy-call", name: "offer_continuation", input: {}, output: legacy, durationMs: 1 };
   assert.match(renderToStaticMarkup(React.createElement(InlineCall, { call: legacyCall, ended: true })), /留下继续邀请.*还要看看别的经历吗/);
@@ -893,13 +915,13 @@ test("continuation replacement and the per-turn limit commit only with the canva
   assert.equal(result.revision, before.revision + 1);
   assert.equal(run.offeredContinuationId, saved.id);
   assert.deepEqual(collection.continuations, [receipt, saved]);
-  assert.deepEqual(collection.order, [`continuation:${receipt.id}`, `continuation:${saved.id}`, `question:${collection.questions[0].id}`]);
+  assert.deepEqual(collection.order, [`continuation:${receipt.id}`, `continuation:${saved.id}`, `note:${collection.notes[0].id}`]);
   assert.deepEqual(result.changes.filter(({ kind }) => kind === "continuation").map(({ operation, id }) => [operation, id]),
     [["remove", legacy.id], ["remove", "another-pending"], ["add", saved.id]]);
   assert.throws(() => resolveCanvasAction(collection, { type: "continue_exploration", id: legacy.id, version: legacy.version }),
     { code: "continuation_stale" });
   assert.deepEqual(edit({ continuations: [next] }).changes, []);
-  assert.match(edit({ continuations: [{ request: "改做工作日安排。" }] }).warnings[0], /本轮已留下继续邀请/);
+  assert.match(edit({ continuations: [singleDirection("改做工作日安排。")] }).warnings[0], /本轮已留下继续邀请/);
   assert.equal(collection.revision, result.revision);
   assert.deepEqual(collection.continuations, [receipt, saved]);
 });
@@ -961,10 +983,10 @@ test("canvas edit checks leave the title and cards untouched until an atomic bat
   const conversation = createConversation("owner", "edit-checks", "怎么安排休息？");
   const input = {
     title: "周末怎么休息",
-    questions: [{ ref: "shift", type: "text", question: "周末哪天有空？" }],
+    notes: [{ ref: "shift", title: "周末空档", content: "周六下午先留给自己。" }],
     thoughts: [{ ref: "rest", title: "留一点空档", intro: "有一段不用做计划的时间。",
       branches: [{ id: "later", label: "周末", question: "你想留出哪一段时间？", children: [] }] }],
-    layout: { after: null, place: ["question:shift", "thought:rest"] },
+    layout: { after: null, place: ["note:shift", "thought:rest"] },
   };
   const collection = conversation.experiences;
   const before = structuredClone(collection);
@@ -979,7 +1001,7 @@ test("canvas edit checks leave the title and cards untouched until an atomic bat
   } }));
   assert.match(rendered(preview), /试运行通过，画布未改动/);
   assert.deepEqual(writtenCanvasQuestions({ id: "edit", name: "edit_canvas", output: preview }), []);
-  const rejected = edit("atomic", { ...input, layout: { place: ["question:shift", "thought:missing"] } });
+  const rejected = edit("atomic", { ...input, layout: { place: ["note:shift", "thought:missing"] } });
   assert.deepEqual([rejected.outcome, rejected.valid, rejected.revision], ["rejected", false, 0]);
   assert.match(rejected.warnings[0], /thought:missing/);
   assert.match(rendered(rejected), /整批校验未通过，画布未改动/);
@@ -990,7 +1012,7 @@ test("canvas edit checks leave the title and cards untouched until an atomic bat
   assert.equal(saved.revision, 1);
   assert.equal(conversation.title, input.title);
   const [thought] = collection.thoughts;
-  assert.deepEqual(saved.order, ["question:" + collection.questions[0].id, "thought:" + thought.id]);
+  assert.deepEqual(saved.order, ["note:" + collection.notes[0].id, "thought:" + thought.id]);
   assert.deepEqual(thought.branches, [{ id: "later", label: "周末", question: "你想留出哪一段时间？" }]);
   const cardWithThought = (value) => renderToStaticMarkup(React.createElement(ExperienceGallery, {
     title: input.title, collection: { ...collection, thoughts: [value] },
@@ -998,16 +1020,19 @@ test("canvas edit checks leave the title and cards untouched until an atomic bat
   assert.match(cardWithThought(thought), /aria-expanded="false".*thought-branch-reveal.*data-open="false".*你想留出哪一段时间？/);
   assert.match(cardWithThought({ ...thought, response: { choices: ["later"] } }), /thought-branch-question">你想留出哪一段时间？/);
 
-  const partial = edit(undefined, { questions: [{ type: "text", question: "周六能留几个小时？" }], thoughts: [{}] });
-  assert.deepEqual(partial.changes.map(({ status }) => status), ["success", "skipped"]);
-  assert.match(partial.warnings[0], /thoughts\[0\]\.title/);
+  const partial = edit(undefined, { questions: [{ type: "text", question: "周六能留几个小时？" }], thoughts: [{}],
+    notes: [{ title: "另一份安排", content: "留一段空档。" }] });
+  assert.deepEqual(partial.changes.map(({ status }) => status), ["skipped", "skipped", "success"]);
+  assert.match(partial.warnings[0], /历史问答只读/);
+  assert.match(partial.warnings[1], /thoughts\[0\]\.title/);
+  assert.equal(collection.questions, undefined);
   assert.equal(collection.revision, 2);
 });
 
 
 test("short canvas edits preserve existing question options and Thought branches", () => {
   const conversation = createConversation("owner", "short-edits", "怎么安排休息？");
-  const edit = (fields) => callExperienceTool("edit_canvas", conversation, fields);
+  const edit = (fields) => restoreCanvasTool("edit_canvas", conversation, fields, {});
   const collection = conversation.experiences;
   const branches = [{ id: "quiet", label: "安静休息", question: "哪里适合待一会儿？" }];
   edit({

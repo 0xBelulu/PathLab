@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode, Ref } from "react";
-import { canonicalToolName, toolNames } from "@/lib/tool-names";
+import { archivedContinuationTool, toolNames } from "@/lib/tool-names";
 import {
   callState, record, responseMessage, resultItems, statusText,
   toolLabel, toolQuery, type ModelCall, type ToolCallView,
@@ -17,9 +17,9 @@ export function InlineCall({ call, ended, live = false, children, ref }: {
   call: ModelCall | ToolCallView; ended: boolean; live?: boolean; children?: ReactNode; ref?: Ref<HTMLDivElement>;
 }) {
   if (call.kind === "model") return <ModelInlineCall call={call} ended={ended} live={live} />;
-  const name = canonicalToolName(call.name);
+  const { name } = call;
   const canvasTool = name === toolNames.readCanvas || name === toolNames.editCanvas;
-  const continuation = name === toolNames.offerContinuation;
+  const continuation = name === archivedContinuationTool;
   const offer = continuation ? record(call.output ?? call.input) : undefined;
   const search = call.name.startsWith("search_");
   const query = toolQuery(call);

@@ -861,6 +861,48 @@ test("an edge-limited drag and the next folder step work without crypto.randomUU
   harness.unmount();
 });
 
+test("atlas imports saved offsets after history sync using the confirmed slot", async (t) => {
+  const migrationKey = "pathlab:atlas-positions-migrated:existing";
+  const offsets = new Map([["pathlab:atlas-positions:existing", '{"place:old":{"x":16,"y":20}}']]);
+  const events = { addEventListener() {}, removeEventListener() {} };
+  for (const [key, value] of Object.entries({ window: events, document: { ...events, visibilityState: "visible" },
+    localStorage: { getItem: (key) => offsets.get(key), setItem: (key, value) => offsets.set(key, value) } })) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous);
+      else delete globalThis[key];
+    });
+  }
+  const writes = [];
+  let local = emptyAtlasLayout;
+  const harness = hookHarness("../hooks/use-atlas-layout.ts", { mocks: {
+    "@/lib/client/client-api": { api: async (_path, change, method) => {
+      if (method === "POST") writes.push(change);
+      return { version: writes.length, folders: [], placements: writes };
+    } },
+    "@/lib/client/local-history": { emptyAtlasLayout, changeLocalAtlasLayout: async (_account, change) => (local = change(local)) },
+  } });
+  const cached = [{ id: "old", atlas: { slot: 0 }, temporaryAtlasSlot: true }];
+  const confirmed = [{ id: "old", atlas: { slot: 4 } }];
+  const map = (connected, historyReady, places = cached) => harness.render(() =>
+    harness.exports.useAtlasLayout("existing", connected, places, { historyReady }));
+
+  try {
+    await map(false, false).refresh();
+    assert.equal(map(false, false).standalone.length, 1);
+    assert.deepEqual(local.pending, []);
+    await map(true, false).refresh();
+    assert.deepEqual(writes, []);
+    assert.equal(offsets.has(migrationKey), false);
+    await map(true, true, confirmed).refresh();
+    assert.deepEqual(writes.map(({ conversationId, anchorSlot, offset }) => [conversationId, anchorSlot, offset]), [["old", 4, { x: 16, y: 20 }]]);
+    assert.equal(offsets.get(migrationKey), "1");
+  } finally {
+    harness.unmount();
+  }
+});
+
 test("tutorial map and notebook keep edits in memory and reopen with a clean sandbox", async (t) => {
   const access = [];
   const localStorage = new Map([

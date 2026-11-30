@@ -34,24 +34,23 @@ export function recoveryResponse(input, index, toolCall, repeated) {
   let holdStream = false;
   let breakStream = false;
   if (last.role === "user" && last.content.startsWith(interrupted)) {
-    calls = [toolCall("recover-write", "edit_experiences", { questions: [{ question: "你们各自能接受多久？" }] })];
+    calls = [toolCall("recover-write", "edit_canvas", { notes: [{ title: "双方的时间安排", content: "先记下每个人能接受多久。" }] })];
   } else if (last.tool_call_id === "recover-write") {
     content = partial;
     finishReason = "length";
   } else if (last.role === "user" && [disconnected, crashed].some((text) => last.content.startsWith(text))) {
-    calls = [toolCall("recover-before-stream", "edit_canvas", { questions: [{ question: "先确认时间安排。" }] })];
+    calls = [toolCall("recover-before-stream", "edit_canvas", { notes: [{ title: "确认时间安排", content: "先把双方的空档列出来。" }] })];
   } else if (last.tool_call_id === "recover-before-stream") {
     content = "断线期间也会保存完整的回复。";
     holdStream = true;
   } else if (last.role === "user" && last.content.startsWith(retryRequest)) {
-    calls = [toolCall("resume-before-model", "edit_canvas", { questions: [{ question: "如何验证恢复前只写入一次？" }] })];
+    calls = [toolCall("resume-before-model", "edit_canvas", { notes: [{ title: "验证恢复", content: "确认恢复前只写入一次。" }] })];
   } else if (last.tool_call_id === "resume-before-model") {
     checkProtocol(input.messages);
     breakStream = !repeated;
     content = breakStream ? partial : finished;
   } else if (last.role === "user" && last.content.startsWith(retryToolBatch)) {
-    // Leave an old tool call in the durable checkpoint before restarting Wrangler.
-    calls = [toolCall("resume-write", "edit_experiences", { questions: [{ question: "重启后还只有这一张问题卡吗？" }] }),
+    calls = [toolCall("resume-write", "edit_canvas", { notes: [{ title: "验证重启", content: "重启后仍只有这一张整理卡。" }] }),
       toolCall("resume-pending", "search_zhihu", { query: resumeQueries.pending }),
       toolCall("resume-saved", "search_zhihu", { query: resumeQueries.saved })];
   } else if (last.tool_call_id === "resume-saved") {
@@ -117,11 +116,11 @@ export async function verifyRecovery({ origin, cookie, calls, post, request, rea
   const id = failed[0].conversationId;
   const saved = await detail(id);
   assert.equal(saved.status, "ready", "An interrupted run must not keep the conversation locked");
-  assert.equal(saved.experiences.questions.length, 1, "Cards written before the truncation stay saved");
+  assert.equal(saved.experiences.notes.length, 1, "Cards written before the truncation stay saved");
   assert.equal(saved.turns[0].events.filter(({ type }) => type === "assistant.delta").map(({ text }) => text).join(""), partial);
   const continuation = await readProbeStream(origin, cookie, { conversationId: id, message: "继续中断的探索", ...(multi && { modelId: "backup" }) });
   assert.equal(continuation.at(-1).type, "run.end");
-  assert.equal((await detail(id)).experiences.questions.length, 1, "A committed question must not be recreated");
+  assert.equal((await detail(id)).experiences.notes.length, 1, "A committed note must not be recreated");
   console.log("PASS  截断后保留用户原话、已写入卡片、工具错误和半截回复，换模型续聊且复用已写入画布");
 
   for (const [message, followup] of [[disconnected, "继续断线的探索"], [crashed, "继续进程退出的探索"]]) {
@@ -199,7 +198,7 @@ export async function verifyResume({ origin, cookie, otherCookie, calls, resumeS
     assert.equal(resumed.filter(({ type }) => type === "assistant.delta").map(({ text }) => text).join(""), finished);
     const saved = await detail(id);
     assert.deepEqual(saved.turns.map(({ message }) => message), [retryRequest]);
-    assert.equal(saved.experiences.questions.length, 1);
+    assert.equal(saved.experiences.notes.length, 1);
     assert.equal(saved.resumableRunId, undefined);
     assert.equal(await submittedCount(id), 1);
     const replay = await (await request(origin, `/api/conversations?id=${id}&replay=1`, cookie)).json();
@@ -222,8 +221,8 @@ export async function verifyResume({ origin, cookie, otherCookie, calls, resumeS
   await restart();
   const checkpoint = await detail(id);
   assert.equal(checkpoint.resumableRunId, started.runId);
-  assert.equal(checkpoint.experiences.questions.length, 1);
-  assert.equal(checkpoint.turns[0].events.find(({ type, callId }) => type === "tool.start" && callId === "resume-write").name, "edit_experiences");
+  assert.equal(checkpoint.experiences.notes.length, 1);
+  assert.equal(checkpoint.turns[0].events.find(({ type, callId }) => type === "tool.start" && callId === "resume-write").name, "edit_canvas");
   assert.equal(checkpoint.turns[0].events.at(-1).error.code, "run_interrupted");
   const resumed = await readProbeStream(origin, cookie, payload(started));
   assert.deepEqual(resumed[0].resume, { runId: started.runId });
@@ -238,7 +237,7 @@ export async function verifyResume({ origin, cookie, otherCookie, calls, resumeS
   const results = messages.filter(({ role }) => role === "tool");
   assert.deepEqual(results.map(({ tool_call_id }) => tool_call_id), ["resume-write", "resume-pending", "resume-saved"]);
   assert.equal(JSON.parse(results.at(-1).content).items[0].ref, savedRef);
-  assert.equal((await detail(id)).experiences.questions.length, 1);
+  assert.equal((await detail(id)).experiences.notes.length, 1);
   assert.equal(await submittedCount(id), 1);
   console.log("PASS  同轮恢复复用完整模型响应与已提交卡片，并重跑未落盘的并行搜索");
 }

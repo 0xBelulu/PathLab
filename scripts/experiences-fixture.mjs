@@ -129,7 +129,8 @@ export function experiencesResponse(input, index, toolCall) {
   const { items: continuation, maxItems } = fields.continuations;
   assert.equal(maxItems, 1);
   assert.equal(continuation.properties.ref.type, "string");
-  assert.deepEqual(continuation.oneOf.map(({ required }) => required), [["invitation", "directions"], ["request"]]);
+  assert.deepEqual(continuation.required, ["invitation", "directions"]);
+  assert.equal(continuation.properties.request, undefined);
   assert.deepEqual([continuation.properties.directions.minItems, continuation.properties.directions.maxItems], [1, 3]);
   assert.deepEqual(continuation.properties.directions.items.required, ["id", "label", "request"]);
   assert.deepEqual([fields.title.type, fields.title.maxLength], ["string", 20]);
@@ -820,8 +821,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   if (streaming) {
     const questionDraft = canvasStart.findIndex(({ type, update }) => type === "model.stream" && update.kind === "card_progress" &&
       (update.progress.operation === "questions" || update.progress.questions > 0));
-    const savedQuestion = canvasStart.findIndex(({ type, name }) => type === "tool.start" && name === "edit_canvas");
-    assert.ok(questionDraft >= 0 && questionDraft < savedQuestion);
+    assert.equal(questionDraft, -1, "fresh streams skip archived question draft previews");
   }
   assert.equal((await request(origin, `/api/conversations?id=${canvasId}`, cookie)).status, 404);
   const getCanvas = async () => {

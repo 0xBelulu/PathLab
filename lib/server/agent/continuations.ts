@@ -3,7 +3,7 @@ import { continuationSubmission, continuationTextLimit, type CanvasContinuation 
 import type { ExperienceCollection } from "@/lib/experiences";
 import { ApiError, asRecord, requiredText } from "../http";
 import type { ActiveRun } from "./conversations";
-import { layoutRefSchema, validLayoutRef } from "./experience-layout";
+import { layoutRefSchema, syncExperienceOrder, validLayoutRef } from "./experience-layout";
 
 const invitationLimit = 160;
 const directionIdLimit = 48;
@@ -15,10 +15,7 @@ const requestSchema = { type: "string", maxLength: continuationTextLimit,
 
 export const continuationEditSchema = {
   type: "object", additionalProperties: false,
-  oneOf: [
-    { required: ["invitation", "directions"], not: { required: ["request"] } },
-    { required: ["request"], not: { required: ["directions"] } },
-  ],
+  required: ["invitation", "directions"],
   properties: {
     ref: layoutRefSchema,
     invitation: { type: "string", maxLength: invitationLimit, description: "卡面引题，用一句话承接刚交付的内容并点明接下来要探索的取舍。" },
@@ -35,23 +32,25 @@ export const continuationEditSchema = {
         },
       },
     },
-    request: { ...requestSchema, description: "兼容旧式单条邀请，未传 directions 时必填。也可作为缺省的 invitation。" },
   },
 };
 
-function parseOffer(fields: Record<string, unknown>) {
-  if (Object.keys(fields).some((key) => !Object.hasOwn(continuationEditSchema.properties, key))) {
-    throw new ApiError(400, "invalid_continuation", "请检查继续邀请的字段。");
+function parseArchivedOffer(fields: Record<string, unknown>) {
+  const request = requiredText(fields.request, continuationTextLimit, "继续请求");
+  const invitation = fields.invitation === undefined ? request : requiredText(fields.invitation, invitationLimit, "继续邀请");
+  return { invitation, request };
+}
+
+function parseOffer(fields: Record<string, unknown>, archived: boolean) {
+  const single = archived && fields.directions === undefined;
+  if (Object.keys(fields).some((key) => !Object.hasOwn(continuationEditSchema.properties, key) && !(single && key === "request"))) {
+    throw new ApiError(400, "invalid_continuation", "请用 invitation 和 directions 填写继续邀请，每个方向各自填写 request。");
   }
   if (fields.ref !== undefined && !validLayoutRef(fields.ref)) {
     throw new ApiError(400, "invalid_continuation", "ref 需要使用英文字母、数字、下划线或短横线。");
   }
-  if (fields.directions === undefined) {
-    const request = requiredText(fields.request, continuationTextLimit, "继续请求");
-    const invitation = fields.invitation === undefined ? request : requiredText(fields.invitation, invitationLimit, "继续邀请");
-    return { invitation, request };
-  }
-  if (!Array.isArray(fields.directions) || fields.directions.length < 1 || fields.directions.length > 3 || fields.request !== undefined) {
+  if (single) return parseArchivedOffer(fields);
+  if (!Array.isArray(fields.directions) || fields.directions.length < 1 || fields.directions.length > 3) {
     throw new ApiError(400, "invalid_continuation", "请提供 1–3 条继续方向，每条各自填写请求。");
   }
   const invitation = requiredText(fields.invitation, invitationLimit, "继续邀请");
@@ -72,20 +71,38 @@ function parseOffer(fields: Record<string, unknown>) {
   return { invitation, directions };
 }
 
-export function saveContinuation(collection: ExperienceCollection, fields: Record<string, unknown>,
-  run?: Pick<ActiveRun, "offeredContinuationId">) {
-  const offer = parseOffer(fields);
+function existingOffer(collection: ExperienceCollection, offer: Omit<CanvasContinuation, "id" | "version">, run?: Pick<ActiveRun, "offeredContinuationId">) {
   if (run?.offeredContinuationId) {
     const offered = collection.continuations?.find(({ id }) => id === run.offeredContinuationId);
     if (offered?.invitation === offer.invitation && offered.request === offer.request &&
-      JSON.stringify(offered.directions) === JSON.stringify(offer.directions)) return { continuation: offered, replaced: [], added: false };
+      JSON.stringify(offered.directions) === JSON.stringify(offer.directions)) return offered;
     throw new ApiError(409, "continuation_already_offered", "本轮已留下继续邀请。");
   }
+}
+
+export function saveContinuation(collection: ExperienceCollection, fields: Record<string, unknown>,
+  run: Pick<ActiveRun, "offeredContinuationId"> | undefined, archived: boolean) {
+  const offer = parseOffer(fields, archived);
+  const offered = existingOffer(collection, offer, run);
+  if (offered) return { continuation: offered, replaced: [], added: false };
   const continuation: CanvasContinuation = { id: randomUUID(), version: 1, ...offer };
   const replaced = collection.continuations?.filter(({ response }) => response === undefined) ?? [];
   collection.continuations = [...(collection.continuations ?? []).filter(({ response }) => response !== undefined), continuation];
   if (run) run.offeredContinuationId = continuation.id;
   return { continuation, replaced, added: true };
+}
+
+export function restoreStandaloneContinuation(collection: ExperienceCollection, fields: Record<string, unknown>,
+  run: Pick<ActiveRun, "offeredContinuationId">) {
+  const offer = parseArchivedOffer(fields);
+  const offered = existingOffer(collection, offer, run);
+  if (offered) return offered;
+  const continuation = { id: randomUUID(), version: 1, ...offer };
+  (collection.continuations ??= []).push(continuation);
+  collection.order = syncExperienceOrder(collection, collection.order ?? []);
+  collection.revision++;
+  run.offeredContinuationId = continuation.id;
+  return continuation;
 }
 
 export function resolveContinuation(collection: ExperienceCollection, action: Record<string, unknown>) {

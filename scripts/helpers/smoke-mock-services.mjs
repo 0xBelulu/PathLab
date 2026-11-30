@@ -22,19 +22,19 @@ export const prompts = {
 };
 export const answers = {
   [prompts.stopModel]: "第一段已经收到。停止前的正文。",
-  [prompts.stopSearch]: "搜索中止前已写入的问题卡仍保留。",
+  [prompts.stopSearch]: "搜索中止前已写入的整理卡仍保留。",
   [prompts.success]: "材料支持群消息不易查找，迁移意愿仍需验证。",
   [prompts.followUp]: "先试用一份可搜索的商品清单，记录主动从清单发起的询价。",
   [prompts.atlasCards]: "这次的问题已经写在画布上。",
   [prompts.degraded]: "站内两次检索受限，预约需求仍需验证。",
   [prompts.repeatedSearch]: "已完成两批检索。",
   [prompts.liveChunks]: "第一段已经收到。第二段随后到达。",
-  [prompts.rawToolCall]: "已改用正式工具调用写入问题卡。",
+  [prompts.rawToolCall]: "已改用正式工具调用写入整理卡。",
 };
-export const questions = [
-  { id: "direction", type: "single_choice", question: "想优先验证哪个问题？", options: ["商品难找", "交易缺少信任"] },
-  { id: "audience", type: "multiple_choice", question: "想调查哪些人？", options: ["买家", "卖家", "群管理员"] },
-  { id: "constraint", type: "text", question: "还有什么限制？" },
+export const noteDrafts = [
+  { title: "验证什么", content: "分别记录商品难找和交易缺少信任的情况。" },
+  { title: "先找谁聊", content: "先问买家，再问卖家和群管理员。" },
+  { title: "时间限制", content: "这周先聊三个人。" },
 ];
 // 这些提示词由本文件的通用响应脚本负责；experiences-fixture 的 catch-all 分支不得接管。
 const smokePrompts = new Set([...Object.values(prompts), "我想先知道下一步。"]);
@@ -52,13 +52,13 @@ function modelResponse(input, index, deepseek) {
   let rawToolMarkup;
   if (user === prompts.stopSearch && last.role === "user") {
     calls = [
-      toolCall("keep-question", "edit_canvas", { questions }),
+      toolCall("keep-notes", "edit_canvas", { notes: noteDrafts }),
       searchCall("stop-search", "search_zhihu", prompts.stopSearch),
     ];
   } else if (user === prompts.atlasCards && last.role === "user") {
-    calls = [toolCall("atlas-question", "edit_canvas", { title: "验证迁移意愿", questions })];
+    calls = [toolCall("atlas-notes", "edit_canvas", { title: "验证迁移意愿", notes: noteDrafts })];
   } else if (user === prompts.brokenStream && last.role === "user") {
-    calls = [toolCall("unfinished-edit", "edit_canvas", { questions })];
+    calls = [toolCall("unfinished-edit", "edit_canvas", { notes: noteDrafts })];
   } else if (user === prompts.success && last.role === "user") {
     calls = [searchCall("call-zhihu", "search_zhihu", "校园二手 微信群")];
   } else if (user === prompts.degraded && last.role === "user") {
@@ -73,10 +73,10 @@ function modelResponse(input, index, deepseek) {
       return searchCall(`search-${number}`, "search_zhihu", `连续检索 ${number}`);
     });
   } else if (last.role === "user" && last.content.includes("上条回复中的工具调用未被处理")) {
-    calls = [toolCall("reissued", "edit_canvas", { questions })];
+    calls = [toolCall("reissued", "edit_canvas", { notes: noteDrafts })];
   } else if (last.role === "user" && user === prompts.rawToolCall) {
     rawToolMarkup = '<| | DSML | | calls>\n<｜DSML｜ invoke name="edit_canvas">\n' +
-      '<｜DSML｜ parameter name="questions" string="false">[{\"question\":\"先保留这条线索\"}]</｜DSML｜ parameter>\n' +
+      '<｜DSML｜ parameter name="notes" string="false">[{"title":"先保留这条线索","content":"留到下次验证。"}]</｜DSML｜ parameter>\n' +
       '</｜DSML｜ invoke>\n</｜DSML｜ calls>';
   }
   const message = calls.length

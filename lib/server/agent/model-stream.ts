@@ -1,4 +1,4 @@
-import { isCanvasEdit, toolNames } from "@/lib/tool-names";
+import { archivedContinuationTool, recordedToolName, toolNames } from "@/lib/tool-names";
 import type { CardDraftProgress, ModelStreamEvent } from "@/lib/probe-events";
 import { CardDraftTracker } from "@/lib/card-draft-progress";
 import type { ExperienceDraftPath } from "@/lib/experiences";
@@ -6,7 +6,7 @@ import type { ChatStreamDelta } from "../llm-stream";
 
 export type PublishModelStream = (event: ModelStreamEvent) => void;
 
-export function modelStream(id: string, publish: PublishModelStream, experienceMode: boolean) {
+export function modelStream(id: string, publish: PublishModelStream, archived = false) {
   const tools = new Map<number, { tracker: CardDraftTracker; offset: number; latest: string; started: boolean; published?: ExperienceDraftPath[] }>();
   const continuations = new Set<number>();
   const pendingTools = new Set<number>();
@@ -62,15 +62,15 @@ export function modelStream(id: string, publish: PublishModelStream, experienceM
       phase = nextPhase;
       send({ kind: "phase", phase });
     }
-    if (delta.kind !== "tool" || !experienceMode) return;
-    if (delta.name === toolNames.offerContinuation && !continuations.has(delta.index)) {
+    if (delta.kind !== "tool" || !delta.name) return;
+    if (archived && delta.name === archivedContinuationTool && !continuations.has(delta.index)) {
       continuations.add(delta.index);
       send({ kind: "continuation_draft", index: delta.index });
     }
-    if (!isCanvasEdit(delta.name)) return;
+    if ((archived ? recordedToolName(delta.name) : delta.name) !== toolNames.editCanvas) return;
     let tool = tools.get(delta.index);
     if (!tool) {
-      tool = { tracker: new CardDraftTracker(), offset: 0, latest: delta.arguments, started: false };
+      tool = { tracker: new CardDraftTracker(archived), offset: 0, latest: delta.arguments, started: false };
       tools.set(delta.index, tool);
     } else if (tool.latest.length === delta.arguments.length) return;
     else tool.latest = delta.arguments;

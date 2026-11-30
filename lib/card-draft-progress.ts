@@ -61,6 +61,8 @@ export class CardDraftTracker {
   private highSurrogate = false;
   private paths?: ExperienceDraftPath[];
 
+  constructor(private readonly archivedQuestions = true) {}
+
   get preview() { return this.invalid && this.paths ? emptyPreview : this.paths; }
 
   append(chunk: string): CardDraftProgress {
@@ -119,7 +121,7 @@ export class CardDraftTracker {
       return { ...progress, operation, ...(typeof group === "number" && { experiment: group + 1 }),
         ...(experimentField && { experimentField }) };
     }
-    if (operation === "questions") return { ...progress, operation, ...(typeof group === "number" && { question: group + 1 }) };
+    if (this.archivedQuestions && operation === "questions") return { ...progress, operation, ...(typeof group === "number" && { question: group + 1 }) };
     if (operation === "notes") {
       return { ...progress, operation, ...(typeof group === "number" && { note: group + 1 }),
         ...((peopleKey === "title" || peopleKey === "content") && { noteField: peopleKey }) };
@@ -248,7 +250,7 @@ export class CardDraftTracker {
     if (frame.kind === "object" && operation === "experiments" && frame.path.length === 2 && typeof group === "number") {
       this.experiments++;
     }
-    if (frame.kind === "object" && operation === "questions" && frame.path.length === 2 && typeof group === "number") {
+    if (this.archivedQuestions && frame.kind === "object" && operation === "questions" && frame.path.length === 2 && typeof group === "number") {
       this.questions++;
     }
     if (frame.kind === "object" && operation === "thoughts" && frame.path.length === 2 && typeof group === "number") {

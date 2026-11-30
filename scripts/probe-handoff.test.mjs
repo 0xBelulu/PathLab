@@ -69,11 +69,11 @@ const {
   withFetchImpl
 } = createAgentTestEnv(import.meta.url);
 
-async function runSlice(messages, { handoffs, elapsedMs = 0, checkpoint: resumed } = {}) {
+async function runSlice(messages, { handoffs, elapsedMs = 0, checkpoint: resumed, recordedEvents = [] } = {}) {
   const runId = "slice-1";
   const conversation = createConversation("owner", "chat", "本轮提问");
   const started = { type: "run.start", conversationId: conversation.id, runId };
-  const archive = { message: "本轮提问", events: [started] };
+  const archive = { message: "本轮提问", events: [...recordedEvents, started] };
   conversation.history.push(archive);
   conversation.busy = true;
   const run = resumed ?? { modelId: "working", modelCalls: 0, elapsedMs, handoffs,
@@ -153,7 +153,11 @@ test("large resumed tool arguments can fill a slice before another model call", 
 
 test("even a small canvas edit gets its own slice before the next model request", async () => {
   for (const name of ["edit_canvas", "edit_experiences"]) {
-    const { checkpoint } = await runSlice([callsTool(name)]);
+    const { checkpoint } = await runSlice([callsTool("edit_canvas")]);
+    if (name === "edit_experiences") {
+      delete checkpoint.toolBatch.canvasToolVersion;
+      checkpoint.messages.at(-1).tool_calls[0].function.name = name;
+    }
     const result = await runSlice([], { checkpoint });
     assert.equal(result.calls, 0);
     assert.equal(result.terminal.type, "run.handoff");
@@ -162,6 +166,39 @@ test("even a small canvas edit gets its own slice before the next model request"
     assert.deepEqual(result.events.map(({ type }) => type), ["run.start", "tool.start", "tool.finish", "run.handoff"]);
     assert.equal(result.events.find(({ type }) => type === "tool.start").name, name);
     assert.equal(result.events.find(({ type }) => type === "tool.finish").error, undefined);
+  }
+});
+
+test("standalone continuation calls execute for archived batches and stop at the current tool boundary", async () => {
+  const offer = { invitation: "接着找经历？", request: "看看预算相近的人的经历。" };
+  const { checkpoint } = await runSlice([callsTool("edit_canvas")]);
+  delete checkpoint.toolBatch.canvasToolVersion;
+  checkpoint.messages[checkpoint.messages.length - 1] = { role: "assistant", ...callsTool("offer_continuation", offer) };
+  const restored = await runSlice([], { checkpoint });
+  const [saved] = restored.conversation.experiences.continuations;
+  assert.deepEqual(restored.events.find(({ type }) => type === "tool.finish").output, saved);
+  assert.deepEqual([saved.invitation, saved.request], [offer.invitation, offer.request]);
+  assert.deepEqual(restored.conversation.experiences.order, [`continuation:${saved.id}`]);
+
+  const current = await runSlice([callsTool("offer_continuation", offer), { content: "先聊聊搜索方向。" }]);
+  assert.equal(current.events.find(({ type }) => type === "tool.finish").error.code, "unknown_tool");
+  assert.equal(current.conversation.experiences.continuations, undefined);
+});
+
+test("retried model requests keep the canvas contract the original request used", async () => {
+  const id = "pending-model";
+  const input = { model: "fixture", stream: false, messages: [{ role: "user", content: "本轮提问" }] };
+  const recordedEvents = [{ type: "model.start", id, input }];
+  const reply = callsTool("edit_canvas", { questions: [{ question: "还有多少空闲？" }] });
+  for (const current of [false, true]) {
+    const checkpoint = { modelId: "working", modelCalls: 1, pendingModelId: id, messages: [...input.messages],
+      ...(current && { pendingCanvasToolId: id }) };
+    const retried = await runSlice([reply], { checkpoint, recordedEvents });
+    assert.deepEqual(retried.events.findLast(({ type }) => type === "model.start").input, input);
+    assert.equal(retried.checkpoint.toolBatch.canvasToolVersion, current ? 1 : undefined);
+    const executed = await runSlice([], { checkpoint: retried.checkpoint });
+    assert.equal(executed.events.find(({ type }) => type === "tool.finish").output.changes[0].status, current ? "skipped" : "success");
+    assert.equal(executed.conversation.experiences.questions?.length ?? 0, current ? 0 : 1);
   }
 });
 

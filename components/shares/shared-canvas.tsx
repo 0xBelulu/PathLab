@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { CanvasSnapshot, SharedTurn } from "@/lib/canvas-shares";
+import { recordedToolName } from "@/lib/tool-names";
 import { CanvasSubmissionCard } from "@/components/canvas/canvas-submission";
 import { ExperienceGallery } from "@/components/experiences/experience-gallery";
 import { AssistantMessage, ConversationProcess } from "@/components/workbench/conversation-body";
@@ -21,7 +22,8 @@ function SharedConversationTurn({ turn, number }: { turn: SharedTurn; number: nu
       {process.length > 0 && <ConversationProcess showSummary hasReply={Boolean(reply)} elapsedMs={turn.elapsedMs}>
         {process.map((entry) => entry.kind === "assistant" ? <AssistantMessage key={entry.id} text={entry.text} />
           : <InlineCall key={entry.id} ended={turn.status !== "running"}
-            call={entry.kind === "model" ? { ...entry, name: "model", input: undefined } : entry} />)}
+            call={entry.kind === "model" ? { ...entry, name: "model", input: undefined }
+              : { ...entry, name: recordedToolName(entry.name) }} />)}
       </ConversationProcess>}
       {reply && <AssistantMessage text={reply.text} />}
       {turn.questions.map((question, index) => <p key={index} className="assistant-message canvas-question-message">{question}</p>)}

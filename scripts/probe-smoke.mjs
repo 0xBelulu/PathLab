@@ -11,7 +11,7 @@ import { verifyDeletion } from "./deletion-fixture.mjs";
 import { verifyRecovery, verifyResume } from "./recovery-fixture.mjs";
 import { isCanvas, lastUser, seamText } from "./helpers/fixture-llm.mjs";
 import { verifyExperiences } from "./experiences-fixture.mjs";
-import { answers, createModelMock, prompts, questions } from "./helpers/smoke-mock-services.mjs";
+import { answers, createModelMock, noteDrafts, prompts } from "./helpers/smoke-mock-services.mjs";
 import { createSmokeEnvironment } from "./helpers/smoke-environment.mjs";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
@@ -291,11 +291,11 @@ async function readEvents(response, onEvent = () => {}) {
   return events;
 }
 
-async function readProbeStream(origin, cookie, input, onEvent) {
-  return followProbe(origin, cookie, await post(origin, "/api/probe", input, cookie), onEvent, input.streamDetails);
+async function readProbeStream(origin, cookie, input, onEvent, onHandoff) {
+  return followProbe(origin, cookie, await post(origin, "/api/probe", input, cookie), onEvent, input.streamDetails, onHandoff);
 }
 
-async function followProbe(origin, cookie, response, onEvent, streamDetails) {
+async function followProbe(origin, cookie, response, onEvent, streamDetails, onHandoff) {
   const events = [];
   for (;;) {
     const slice = await readEvents(response, onEvent);
@@ -304,6 +304,7 @@ async function followProbe(origin, cookie, response, onEvent, streamDetails) {
     if (handoff?.type !== "run.handoff") return events;
     assert.equal(handoff.runId, slice[0].runId);
     assert.ok(events.filter(({ type }) => type === "run.handoff").length <= 40);
+    await onHandoff?.(slice);
     response = await post(origin, "/api/probe", {
       conversationId: slice[0].conversationId, resume: { runId: handoff.runId }, operationId: randomUUID(), streamDetails,
     }, cookie);
@@ -398,7 +399,7 @@ async function checkStop(origin, cookie, otherCookie, calls) {
     assert.ok(started.contextBytes.user > 0);
     assert.deepEqual(conversation.turns.at(-1).events.find(({ type }) => type === "model.start"), started);
     if (eventType === "tool.start") {
-      assert.equal(conversation.experiences.questions.length, questions.length, "Writes committed before the stop stay saved");
+      assert.equal(conversation.experiences.notes.length, noteDrafts.length, "Writes committed before the stop stay saved");
     }
     calls.length = 0;
     await readProbe(origin, cookie, { message: prompts.followUp, conversationId: target.conversationId });
@@ -418,7 +419,7 @@ async function checkStop(origin, cookie, otherCookie, calls) {
   const path = `/api/conversations?id=${conversationId}`;
   const beforeStop = (await (await request(origin, path, cookie)).json()).conversation;
   assert.equal(beforeStop.resumableRunId, runId);
-  assert.equal(beforeStop.experiences.questions?.length ?? 0, 0);
+  assert.equal(beforeStop.experiences.notes?.length ?? 0, 0);
   assert.equal((await request(origin, "/api/probe", cookie, "DELETE", { conversationId, runId })).status, 200);
   const afterStop = (await (await request(origin, path, cookie)).json()).conversation;
   assert.equal(afterStop.resumableRunId, runId);
@@ -555,9 +556,20 @@ async function main() {
         INSERT INTO canvas_share_parts (token, chunk, body) VALUES (${sql(token)}, 0, ${sql(JSON.stringify(experiences))});`);
       return { token, title, createdAt };
     }
+    const archivedCalls = new Set(["canvas-first", "canvas-experiment", "continue-weekend", "continue-new"]);
+    async function archiveFixtureBatch(slice) {
+      const model = slice.findLast(({ type }) => type === "model.finish");
+      if (!model?.output?.choices?.[0]?.message?.tool_calls?.some(({ id }) => archivedCalls.has(id))) return;
+      // Model these fixtures as batches saved before the tool contract was versioned.
+      await d1(dir, state, `UPDATE conversation_parts SET body = json_remove(body, '$.toolBatch.canvasToolVersion')
+        WHERE conversation_id = '${slice[0].conversationId}' AND section = 'run' AND ordinal = 0 AND chunk = 0
+          AND json_extract(body, '$.toolBatch.modelId') = '${model.id}'`);
+    }
     const verifyPersisted = await verifyExperiences({ origin, cookie, otherCookie: await signIn(origin, other),
       thoughtCookie: extraCookie, continuationCookie: stopCookie, seedLegacyShare,
-      calls, searches, post, request, readProbeStream, followProbe, multi, streaming: deepseek, checkTrace, adminCookie,
+      calls, searches, post, request, multi, streaming: deepseek, checkTrace, adminCookie,
+      readProbeStream: (origin, cookie, input, onEvent) => readProbeStream(origin, cookie, input, onEvent, archiveFixtureBatch),
+      followProbe: (origin, cookie, response, onEvent, streamDetails) => followProbe(origin, cookie, response, onEvent, streamDetails, archiveFixtureBatch),
       removeSnapshot: (id, index) => d1(dir, state,
         `DELETE FROM conversation_parts WHERE conversation_id = '${id}' AND section = 'snapshot' AND ordinal = ${index}`),
       runState: (id) => d1First(state, `WITH checkpoint AS (
@@ -706,7 +718,7 @@ async function main() {
       assert.equal(retried.at(-1).type, "run.end");
       assert.equal(calls[1].input.messages.at(-1).content.includes("上条回复中的工具调用未被处理"), true);
       const retriedDetail = await (await request(origin, `/api/conversations?id=${retried[0].conversationId}`, otherCookie)).json();
-      assert.equal(retriedDetail.conversation.experiences.questions.length, questions.length);
+      assert.equal(retriedDetail.conversation.experiences.notes.length, noteDrafts.length);
       checkTrace(retried, calls.splice(0));
       console.log("PASS  正文里的工具调用被拒绝后自动纠正重试，画布只保留正式写入");
     }

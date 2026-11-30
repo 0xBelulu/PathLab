@@ -8,7 +8,7 @@ import {
 import { api, ApiRequestError } from "@/lib/client/client-api";
 import { changeLocalAtlasLayout, emptyAtlasLayout, type LocalAtlasLayout } from "@/lib/client/local-history";
 
-type AtlasPlaceSeed = { id: string; atlas: { slot: number } };
+type AtlasPlaceSeed = { id: string; atlas: { slot: number }; temporaryAtlasSlot?: true };
 
 function atlasId() {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
@@ -38,6 +38,17 @@ function markLegacyMigrated(key: string) {
   try { localStorage.setItem(key, "1"); } catch { /* 忽略浏览器存储禁用。 */ }
 }
 
+function legacyPlacementChanges(offsets: ReadonlyMap<string, AtlasOffset>, places: readonly AtlasPlaceSeed[], updatedAt: number) {
+  const confirmed = new Map(places.filter(({ temporaryAtlasSlot }) => !temporaryAtlasSlot).map(({ id, atlas }) => [id, atlas.slot]));
+  const changes: AtlasChange[] = [];
+  for (const [key, offset] of offsets) {
+    const conversationId = key.slice(6);
+    const anchorSlot = confirmed.get(conversationId);
+    if (anchorSlot !== undefined) changes.push({ id: atlasId(), action: "movePlace", conversationId, anchorSlot, offset, updatedAt });
+  }
+  return changes;
+}
+
 function compactPending(pending: readonly AtlasChange[], next: AtlasChange): AtlasChange[] {
   if (next.action === "movePlace") {
     return [...pending.filter((item) => !(item.action === "movePlace" && item.conversationId === next.conversationId)), next];
@@ -63,8 +74,9 @@ function latestTimestamp(layout: LocalAtlasLayout) {
 }
 
 export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, connected: boolean, places: readonly T[], {
-  memory, suspended, allowMemoryChange,
-}: { memory?: RefObject<LocalAtlasLayout>; suspended?: RefObject<boolean>; allowMemoryChange?: (change: AtlasChange) => boolean } = {}) {
+  memory, suspended, allowMemoryChange, historyReady,
+}: { memory?: RefObject<LocalAtlasLayout>; suspended?: RefObject<boolean>; allowMemoryChange?: (change: AtlasChange) => boolean;
+  historyReady?: boolean } = {}) {
   const legacyKey = `pathlab:atlas-positions:${accountId}`;
   const migratedKey = `pathlab:atlas-positions-migrated:${accountId}`;
   const [state, setState] = useState(() => memory?.current ?? emptyAtlasLayout);
@@ -121,18 +133,11 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
         try {
           const local = await persist((cached) => {
             if (suspended?.current) return cached;
-            if (cached.version >= 0 || cached.pending.length || isLegacyMigrated(migratedKey)) return cached;
+            if (connected || cached.version >= 0 || cached.pending.length || isLegacyMigrated(migratedKey)) return cached;
             const legacy = readLegacyOffsets(legacyKey);
             if (!legacy.size) return cached;
-            const byId = new Map(placesRef.current.map((place) => [place.id, place]));
-            const now = latestTimestamp(cached);
-            const pending: AtlasChange[] = [];
-            for (const [key, offset] of legacy) {
-              const conversationId = key.slice(6);
-              const place = byId.get(conversationId);
-              if (place) pending.push({ id: atlasId(), action: "movePlace", conversationId, anchorSlot: place.atlas.slot, offset, updatedAt: now });
-            }
-            return pending.length ? { ...cached, pending } : cached;
+            const pending = legacyPlacementChanges(legacy, placesRef.current, latestTimestamp(cached));
+            return pending.length === legacy.size ? { ...cached, pending } : cached;
           }, false);
           if (!connected || suspended?.current) return;
 
@@ -150,21 +155,13 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
           if (suspended?.current) return;
           let snapshot = await api<AtlasSnapshot>("/api/atlas", undefined, "GET", accountId);
           if (suspended?.current) return;
-          if (snapshot.version === 0 && !snapshot.folders.length && !snapshot.placements.length && !isLegacyMigrated(migratedKey)) {
-            const legacy = readLegacyOffsets(legacyKey);
-            const byId = new Map(placesRef.current.map((place) => [place.id, place]));
-            const now = Date.now();
+          if (historyReady && snapshot.version === 0 && !snapshot.folders.length && !snapshot.placements.length && !isLegacyMigrated(migratedKey)) {
+            const changes = legacyPlacementChanges(readLegacyOffsets(legacyKey), placesRef.current, Date.now());
             let seeded = false;
-            for (const [key, offset] of legacy) {
+            for (const change of changes) {
               if (suspended?.current) return;
-              const conversationId = key.slice(6);
-              const place = byId.get(conversationId);
-              if (!place) continue;
-              const migration: AtlasChange = {
-                id: atlasId(), action: "movePlace", conversationId, anchorSlot: place.atlas.slot, offset, updatedAt: now,
-              };
               try {
-                await api("/api/atlas", migration, "POST", accountId);
+                await api("/api/atlas", change, "POST", accountId);
                 seeded = true;
               } catch { /* 单条缺失不影响其余迁移。 */ }
             }
@@ -187,7 +184,7 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
     const task = run().finally(() => { inFlight.current = undefined; });
     inFlight.current = task;
     await task;
-  }, [accountId, connected, legacyKey, memory, migratedKey, persist, suspended]);
+  }, [accountId, connected, historyReady, legacyKey, memory, migratedKey, persist, suspended]);
 
   const latestRefresh = useRef(refresh);
   latestRefresh.current = refresh;

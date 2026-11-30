@@ -11,9 +11,9 @@ export function deletionResponse(input, index, toolCall) {
   let calls = [];
   let holdStream = false;
   if (last.role === "user" && last.content.startsWith(deleting)) {
-    calls = [toolCall("delete-write", "edit_canvas", { questions: [{ ref: "kept", question: "可以先保留哪些线索？" }] })];
+    calls = [toolCall("delete-write", "edit_canvas", { notes: [{ title: "可保留的线索", content: "先记下共同的时间限制。" }] })];
   } else if (last.tool_call_id === "delete-write") {
-    content = "问题卡已经写入，剩余内容还在生成。";
+    content = "整理卡已经写入，剩余内容还在生成。";
     holdStream = true;
   } else return;
   return { holdStream, output: { id: "deletion-" + index, model: input.model, choices: [{ index: 0,

@@ -1,9 +1,9 @@
-import { canonicalToolName, toolNames } from "@/lib/tool-names";
+import { archivedContinuationTool, recordedToolName, toolNames } from "@/lib/tool-names";
 import { thoughtSelection } from "@/lib/canvas-interactions";
 import { experienceRoles, type ExperienceCollection } from "@/lib/experiences";
 import { ApiError } from "../http";
 import { experimentEditSchema } from "./canvas-interactions";
-import { continuationEditSchema } from "./continuations";
+import { continuationEditSchema, restoreStandaloneContinuation } from "./continuations";
 import type { ActiveRun, Conversation } from "./conversations";
 import { editExperiences, maxExplorationTitleLength, maxPeoplePerGroup, personRefSchema } from "./experience-edit";
 import { experienceLayoutSchema, layoutRefSchema } from "./experience-layout";
@@ -91,7 +91,7 @@ export const experienceTools = [
           continuations: { type: "array", maxItems: 1, items: continuationEditSchema,
             description: "从第 2 轮起，交付经历、整理卡或实验且还有深入空间时，通常同批在末尾写一张继续卡，给 2–3 个可执行方向。可用 continuation:<ref> 参与 layout.place。每轮最多新增一张，成功写入时自动替换旧的未回应继续卡。" },
           layout: experienceLayoutSchema,
-          remove: { type: "array", items: string, description: "按正式 ID 删除。支持人物、类别、未提交 Thought、实验、整理卡、未回应继续邀请和分段。用户明确要求或推翻前提、彻底换话题时才轻清理；未提交且过期的其他交互也可清理。话题未变时默认保留未回应继续卡。保留已参考的经历和已提交回执。删除类别会一起删除其中的人物。" },
+          remove: { type: "array", items: string, description: "按正式 ID 删除。支持人物、类别、未提交 Thought、实验、整理卡、未回应继续邀请和分段。用户明确要求或推翻前提、彻底换话题时才轻清理；未提交且过期的 Thought 或继续邀请也可清理。话题未变时默认保留未回应继续卡。保留历史问答、已参考的经历和已提交回执。删除类别会一起删除其中的人物。" },
         },
         additionalProperties: false,
       },
@@ -125,7 +125,7 @@ export const experiencesPrompt = [
   "Thought 自成一段，可用 thought:<id> 或 thought:<ref> 参与阅读顺序。前端会在 Thought 与相邻内容之间补无标题分隔。画布在宽屏按 3 列网格排卡，Thought、实验、整理卡和继续卡自动通栏。",
   "后续新建的推进型 Thought、Experiment、细化经历、整理卡和继续卡默认顺着画布末尾追加。用 layout.place 编排本批卡片时默认省略 after，让已有卡片保持阅读顺序。给原类别小幅补人时就地更新。跨轮引用用【画布状态】中的正式 ID，本次新卡可用 ref。",
   "同批新增 mirror 和 solution 时，随 groups 在同一次 edit_canvas 中传 layout.place，用两个贴题的 section 分别起头，先排本批 mirror，再排本批 solution。每个 section 后紧跟该段首张类别卡。常规经历类别卡连续平排。其他地方只有内容确实进入另一个主题或阶段时，才用 section 另起一段。",
-  "后续轮次按需用 read_canvas 读取内容，复用类别 ID、人物 ID 和已存 nickname。用户明确要求或推翻前提、彻底换话题时才用 remove 轻清理；其他过期未答交互也可清理。保留此前参考过的经历和已提交的回执。没有写入新继续卡、话题方向也没被推翻时，默认保留旧的未回应继续卡，不主动删除。成功写入新继续卡时服务端自动移除旧的未回应继续卡。",
+  "后续轮次按需用 read_canvas 读取内容，复用类别 ID、人物 ID 和已存 nickname。用户明确要求或推翻前提、彻底换话题时才用 remove 轻清理；过期且未提交的 Thought 或继续邀请也可清理。历史问答始终保留。没有写入新继续卡、话题方向也没被推翻时，默认保留旧的未回应继续卡，不主动删除。成功写入新继续卡时服务端自动移除旧的未回应继续卡。",
   "从第 2 轮起，交付主要内容（经历、整理卡或实验）后，通常在同一次 edit_canvas 中于本批末尾加一张 continuations 卡，用 invitation 和 directions 给出 2–3 个分化清楚、可以立即执行的方向。用户明确收尾或确实已无可继续时可以省略。把有空间的话题推进到第 3–5 轮。首轮应用户明确要求直接交付亲历时，也可以同批邀请继续。",
   "让选项通往不同的行动，例如深挖某位当事人的具体做法、按新的限制重新筛选、用整理卡排清执行步骤或对比表、用 Experiment 算时间或成本，或用推进型 Thought 定下可以开始的一步。label 给用户读，request 写明选中后马上做什么。",
   "用户通过继续卡开启第 3 轮时，先兑现所选方向和补充条件。需要对照或执行的方案可以写成整理卡；若仍缺会改变方案的关键条件，直接在对话里轻问一句（或在下一张继续卡留好补充入口），确有数值取舍时再用 Experiment。",
@@ -196,9 +196,14 @@ export function isCanvasCheckpoint(content: unknown) {
   return typeof content === "string" && content.startsWith(canvasCheckpointMark);
 }
 
-export function callExperienceTool(requestedName: string, conversation: Conversation, input?: Record<string, unknown>,
-  run?: Pick<ActiveRun, "offeredContinuationId">) {
-  const name = canonicalToolName(requestedName);
+export function restoreCanvasTool(name: string, conversation: Conversation, input: Record<string, unknown> | undefined,
+  run: Pick<ActiveRun, "offeredContinuationId">) {
+  if (name === archivedContinuationTool) return restoreStandaloneContinuation(conversation.experiences, input ?? {}, run);
+  return callExperienceTool(recordedToolName(name), conversation, input, run, true);
+}
+
+export function callExperienceTool(name: string, conversation: Conversation, input?: Record<string, unknown>,
+  run?: Pick<ActiveRun, "offeredContinuationId">, archived = false) {
   const collection = conversation.experiences;
   if (name === toolNames.readCanvas) {
     if (input?.ids === undefined) return experienceOutline(collection, conversation.title);
@@ -223,7 +228,7 @@ export function callExperienceTool(requestedName: string, conversation: Conversa
   }
   if (name !== toolNames.editCanvas) throw new ApiError(400, "unknown_tool", "模型请求了未注册的画布工具。");
   const writeMode = input?.writeMode;
-  if (writeMode === undefined || writeMode === "partial") return editExperiences(conversation, collection, input, run);
+  if (writeMode === undefined || writeMode === "partial") return editExperiences(conversation, collection, input, run, archived);
   if (writeMode !== "preview" && writeMode !== "atomic") {
     throw new ApiError(400, "invalid_input", "writeMode 需要是 partial、preview 或 atomic。");
   }
@@ -231,7 +236,7 @@ export function callExperienceTool(requestedName: string, conversation: Conversa
   const draft = structuredClone(collection);
   const draftConversation = { ...conversation, experiences: draft };
   const draftRun = run && { offeredContinuationId: run.offeredContinuationId };
-  const result = editExperiences(draftConversation, draft, input, draftRun);
+  const result = editExperiences(draftConversation, draft, input, draftRun, archived);
   const valid = !result.warnings?.length;
   if (writeMode === "atomic" && valid) {
     Object.assign(collection, draft);

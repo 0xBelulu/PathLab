@@ -1,4 +1,4 @@
-import { canonicalToolName, isCanvasEdit, toolNames } from "@/lib/tool-names";
+import { archivedContinuationTool, recordedToolName, toolNames } from "@/lib/tool-names";
 import { randomUUID } from "node:crypto";
 import { readModelUsage } from "@/lib/model-usage";
 import type { ContextBytes, ProbeError, ProbeEvent } from "@/lib/probe-events";
@@ -15,7 +15,7 @@ import { requestModel, type ModelExchange } from "./model-call";
 import { modelStream, type PublishModelStream } from "./model-stream";
 import { deepSeekVisibleLength, deepSeekToolMarkup } from "./deepseek-calls";
 import { registerSources } from "./sources";
-import { callExperienceTool, canvasCheckpoint, experiencesPrompt, experienceTools, isCanvasCheckpoint } from "./experiences";
+import { callExperienceTool, canvasCheckpoint, experiencesPrompt, experienceTools, isCanvasCheckpoint, restoreCanvasTool } from "./experiences";
 
 const modelBudget = 20;
 const maxHandoffs = 40;
@@ -89,18 +89,19 @@ function measureContext(input: { messages: ModelMessage[]; tools?: unknown },
 }
 
 function normalizeToolCalls(message: ModelMessage): ModelMessage {
-  if (message.role !== "assistant" || !message.tool_calls?.some(({ function: { name } }) => canonicalToolName(name) !== name)) return message;
+  if (message.role !== "assistant" || !message.tool_calls?.some(({ function: { name } }) => recordedToolName(name) !== name)) return message;
   return { ...message, tool_calls: message.tool_calls.map((call) => {
     const { name } = call.function;
-    const canonical = canonicalToolName(name);
+    const canonical = recordedToolName(name);
     return canonical === name ? call : { ...call, function: { ...call.function, name: canonical } };
   }) };
 }
 
 export async function callModel(settings: ReturnType<typeof llmSettings>, messages: ModelMessage[],
   run: Pick<ActiveRun, "modelCalls" | "reasoning" | "userTextLength">, emit: Emit, signal: AbortSignal,
-  { owner, historyLength, retry, onStart, onComplete, publishStream, onD1Queries }: {
+  { owner, historyLength, retry, archivedTools, onStart, onComplete, publishStream, onD1Queries }: {
     owner?: string; historyLength?: number; retry?: ModelStart; onStart?: (event: ModelStart) => Promise<void>;
+    archivedTools?: boolean;
     onComplete?: (id: string, message: AssistantMessage) => void; publishStream?: PublishModelStream;
     onD1Queries?: (count: number) => void;
   } = {}) {
@@ -142,7 +143,7 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
     historyLength: retry?.historyLength ?? historyLength, role: "main" };
   if (onStart) await onStart(event);
   else await emit(event);
-  const live = input.stream && publishStream ? modelStream(id, publishStream, true) : undefined;
+  const live = input.stream && publishStream ? modelStream(id, publishStream, archivedTools) : undefined;
   const receiveMessage = async () => {
     signal.throwIfAborted();
     await requestModel(settings, input, signal, exchange, {
@@ -238,7 +239,8 @@ async function callTool(call: ToolCall, batch: NonNullable<ActiveRun["toolBatch"
       signal.throwIfAborted();
       output = registerSources(conversation.sources, results);
     } else {
-      output = callExperienceTool(name, conversation, fields, run);
+      output = batch.canvasToolVersion === undefined ? restoreCanvasTool(name, conversation, fields, run)
+        : callExperienceTool(name, conversation, fields, run);
     }
   } catch (cause) {
     signal.throwIfAborted();
@@ -340,6 +342,11 @@ function previousModelMessages(conversation: Conversation, settings: ReturnType<
   }));
 }
 
+function writesCanvas(message: AssistantMessage, archived: boolean) {
+  return message.tool_calls?.some(({ function: { name } }) => name === toolNames.editCanvas ||
+    (archived && (name === archivedContinuationTool || recordedToolName(name) === toolNames.editCanvas)));
+}
+
 function modelOutputChars(message: AssistantMessage) {
   let chars = (message.content?.length ?? 0) + (message.reasoning_content?.length ?? 0);
   for (const { function: call } of message.tool_calls ?? []) chars += call.arguments.length;
@@ -379,8 +386,7 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
         for (const { function: call } of latest.tool_calls) chars += call.arguments.length;
       }
       // 画布写入和下一次完整模型请求各用一片，避免同一次调用同时承担两份序列化开销。
-      if (modelCalls >= limits.modelCalls || largeSlice() ||
-          latest.tool_calls.some(({ function: call }) => isCanvasEdit(call.name))) return handoff();
+      if (modelCalls >= limits.modelCalls || largeSlice() || writesCanvas(latest, batch.canvasToolVersion === undefined)) return handoff();
       continue;
     }
     const pendingId = run.pendingModelId;
@@ -395,30 +401,34 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
     }
     previous ??= previousModelMessages(conversation, settings);
     const messages = [experiencesSystemMessage, ...previous, ...run.messages];
+    const archivedTools = retry !== undefined && run.pendingCanvasToolId !== retry.id;
     if (!retry) run.modelCalls += 1;
     modelCalls += 1;
     try {
       const { message } = await callModel(settings, messages, run, emit, signal, {
-        owner: conversation.session, historyLength: previous.length, retry, publishStream, onD1Queries,
+        owner: conversation.session, historyLength: previous.length, retry, archivedTools, publishStream, onD1Queries,
         onStart: async (event) => {
           if (event.contextBytes) {
             const { system, history, user, workbench, exchange, tools } = event.contextBytes;
             contextBytes += system + history + user + workbench + exchange + tools;
           }
           run.pendingModelId = event.id;
+          // 随请求保存契约，确保部分重试及部署前的批次按原写入规则执行。
+          run.pendingCanvasToolId = archivedTools ? undefined : event.id;
           await emit(event);
         },
         onComplete: (id, message) => {
           run.pendingModelId = undefined;
+          run.pendingCanvasToolId = undefined;
           run.retriedToolFormat = undefined;
           run.messages.push(message);
-          if (message.tool_calls?.length) run.toolBatch = { modelId: id, results: [] };
+          if (message.tool_calls?.length) run.toolBatch = { modelId: id, results: [], ...(!archivedTools && { canvasToolVersion: 1 }) };
         },
       });
       // 只在模型流完整保存后检查。最终回答直接收尾，重型画布参数留给下一片校验。
       if (message.tool_calls?.length) {
         chars += modelOutputChars(message);
-        if (largeSlice() || message.tool_calls.some(({ function: call }) => isCanvasEdit(call.name))) {
+        if (largeSlice() || writesCanvas(message, archivedTools)) {
           return handoff();
         }
       }
@@ -427,6 +437,7 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
       if (error.code !== "llm_tool_format" || run.retriedToolFormat) throw error;
       run.retriedToolFormat = true;
       run.pendingModelId = undefined;
+      run.pendingCanvasToolId = undefined;
       // 纠正消息进入归档消息，重试前后的请求前缀保持一致。
       run.messages.push({ role: "user", content: "上条回复中的工具调用未被处理。请使用正式工具调用重试。" });
     }

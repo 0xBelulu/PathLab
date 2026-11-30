@@ -1,5 +1,5 @@
 import type { ConversationDetail, ProbeEvent } from "@/lib/probe-events";
-import { canonicalToolName } from "@/lib/tool-names";
+import { recordedToolName } from "@/lib/tool-names";
 import type { Conversation, ModelMessage, Turn } from "./conversations";
 
 function interruptedMessages({ message, events }: ConversationDetail["turns"][number]): ModelMessage[] {
@@ -15,14 +15,14 @@ function interruptedMessages({ message, events }: ConversationDetail["turns"][nu
     } else if (event.type === "tool.finish") {
       const tool = tools.get(event.id);
       tools.delete(event.id);
-      messages.push({ role: "user", content: "【上轮工具执行记录】\n" + JSON.stringify({ name: tool && canonicalToolName(tool.name), input: tool?.input,
+      messages.push({ role: "user", content: "【上轮工具执行记录】\n" + JSON.stringify({ name: tool && recordedToolName(tool.name), input: tool?.input,
         ...(event.error ? { error: event.error } : { output: event.output }) }) });
     } else if (event.type === "model.finish" && event.error) {
       messages.push({ role: "user", content: "【上轮模型调用错误】\n" + JSON.stringify(event.error) });
     }
   }
   for (const { name, input } of tools.values()) {
-    messages.push({ role: "user", content: "【工具结果尚未确认】\n" + JSON.stringify({ name: canonicalToolName(name), input }) +
+    messages.push({ role: "user", content: "【工具结果尚未确认】\n" + JSON.stringify({ name: recordedToolName(name), input }) +
       "\n执行在返回结果前中断，继续前先核对当前人物卡片。" });
   }
   const terminal = events.at(-1);

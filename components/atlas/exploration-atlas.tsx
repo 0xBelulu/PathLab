@@ -29,7 +29,7 @@ type Renaming =
   | { kind: "folderChild"; folderId: string; id: string; draft: string };
 
 export function ExplorationAtlas({
-  items, accountId, headingRef, manageRef, managing, loading, opening, error, offline, memoryLayout, suspended, guide,
+  items, accountId, headingRef, manageRef, managing, loading, opening, error, offline, historyReady, memoryLayout, suspended, guide,
   onManage, onLoadDetail, onOpen, onShare, onRename, onDelete, onTopic,
 }: {
   items: ConversationSummary[];
@@ -41,6 +41,7 @@ export function ExplorationAtlas({
   opening: boolean;
   error: string;
   offline: boolean;
+  historyReady?: boolean;
   onManage: () => void;
   onLoadDetail: (id: string) => Promise<ConversationPreview>;
   onOpen: (id: string) => void;
@@ -65,17 +66,17 @@ export function ExplorationAtlas({
   const placeLabels = useRef(new Map<string, HTMLButtonElement>());
 
   const places = useMemo(() => {
-    const placed = items.filter((item): item is AtlasPlace => item.atlas !== undefined)
+    const placed: (AtlasPlace & { temporaryAtlasSlot?: true })[] = items.filter((item): item is AtlasPlace => item.atlas !== undefined)
       .sort((a, b) => a.atlas.slot - b.atlas.slot);
     // 旧版的本机清单可能仍缺少落点，先显示便签，联网后采用服务端槽位。
     let nextSlot = (placed.at(-1)?.atlas.slot ?? -1) + 1;
     for (const item of [...items].reverse()) {
-      if (!item.atlas) placed.push({ ...item, atlas: { slot: nextSlot++, question: "" } });
+      if (!item.atlas) placed.push({ ...item, atlas: { slot: nextSlot++, question: "" }, temporaryAtlasSlot: true });
     }
     return placed;
   }, [items]);
   const ephemeral = Boolean(memoryLayout);
-  const layout = useAtlasLayout(accountId, !offline, places, { memory: memoryLayout, suspended, allowMemoryChange: guide?.allowChange });
+  const layout = useAtlasLayout(accountId, !offline, places, { memory: memoryLayout, suspended, historyReady, allowMemoryChange: guide?.allowChange });
 
   const wasLoading = useRef(loading);
   useEffect(() => {
