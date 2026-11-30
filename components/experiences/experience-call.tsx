@@ -10,7 +10,7 @@ const fieldNames: Record<string, string> = {
   description: "玩法说明", inputs: "输入", outputs: "反馈", question: "题干", type: "作答方式", options: "选项", items: "问题列表", order: "阅读顺序",
   intro: "引子", branches: "思想分支", content: "正文",
 };
-const kindNames = { title: "探索标题", group: "类别", question: "问题", experiment: "实验", thought: "Thought", note: "整理卡", continuation: "继续邀请", section: "分段", layout: "布局" };
+const kindNames = { title: "探索标题", group: "类别", question: "问题", experiment: "实验", thought: "Thought", note: "参考文档", continuation: "继续邀请", section: "分段", layout: "布局" };
 type ChangeRow = Omit<ExperienceChange, "status"> & {
   status: ExperienceChange["status"] | "valid" | "pending" | "unknown" | "failed";
   count?: number;
@@ -61,7 +61,7 @@ function changeRows(call: ToolCallView, ended: boolean): ChangeRow[] {
   });
   const notes: ChangeRow[] = list(input?.notes).map((raw) => {
     const value = record(raw);
-    return { kind: "note", operation: value?.id === undefined ? "add" : "update", status, label: text(value?.title) || "整理卡" };
+    return { kind: "note", operation: value?.id === undefined ? "add" : "update", status, label: text(value?.title) || "参考文档" };
   });
   const continuations: ChangeRow[] = list(input?.continuations).map((raw) => {
     const value = record(raw);
@@ -94,7 +94,7 @@ export function ExperienceToolPreview({ call, ended }: { call: ToolCallView; end
       ...(questions.length ? [`${questions.length} 个问题`] : []),
       ...(experiments.length ? [`${experiments.length} 个实验`] : []),
       ...(thoughts.length ? [`${thoughts.length} 张 Thought`] : []),
-      ...(notes.length ? [`${notes.length} 张整理卡`] : []),
+      ...(notes.length ? [`${notes.length} 份参考文档`] : []),
       ...(continuations.length ? [`${continuations.length} 个继续邀请`] : []),
     ].join(" · ");
     return <div className="experience-tool-preview">
@@ -109,7 +109,7 @@ export function ExperienceToolPreview({ call, ended }: { call: ToolCallView; end
         {questions.map((item, index) => <li key={"question-" + index}><strong>问题 · {text(item.title) || text(item.question)}</strong></li>)}
         {experiments.map((item, index) => <li key={"experiment-" + index}><strong>实验 · {text(item.title)}</strong></li>)}
         {thoughts.map((item, index) => <li key={"thought-" + index}><strong>Thought · {text(item.title)}</strong></li>)}
-        {notes.map((item, index) => <li key={"note-" + index}><strong>整理卡 · {text(item.title)}</strong></li>)}
+        {notes.map((item, index) => <li key={"note-" + index}><strong>参考文档 · {text(item.title)}</strong></li>)}
         {continuations.map((item, index) => <li key={"continuation-" + index}><strong>继续邀请 · {text(item.invitation)}</strong></li>)}
       </ul>}
       {missing > 0 && <p className="experience-change-warning">{missing}{hasOtherCards ? " 项指定内容未找到" : " 张指定卡片未找到"}</p>}
@@ -138,7 +138,7 @@ export function ExperienceToolPreview({ call, ended }: { call: ToolCallView; end
     : output?.outcome === "rejected" ? "整批校验未通过，画布未改动" : "";
   const totals = [
     ...(typeof output?.count === "number" && (output.count || typeof output.noteCount !== "number") ? [`${output.count} 张人物卡片`] : []),
-    ...(typeof output?.noteCount === "number" ? [`${output.noteCount} 张整理卡`] : []),
+    ...(typeof output?.noteCount === "number" ? [`${output.noteCount} 份参考文档`] : []),
   ].join("、");
   return <div className="experience-tool-preview">
     <p className="experience-change-summary">{batchSummary || summary || (waiting ? "正在整理画布…"

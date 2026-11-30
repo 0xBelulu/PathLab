@@ -148,7 +148,9 @@ export function CanvasContinuationCard({ continuation, disabled, readOnly, submi
     aria-labelledby={heading} data-answered={response !== undefined} {...notebookCard}>
     <header className="continuation-heading">
       <div className="continuation-heading-row">
-        <span className="continuation-caption">{response === undefined ? "接着往下探" : "已继续"}</span>
+        <span className="continuation-caption" data-state={response === undefined ? "open" : "answered"}>
+          {response === undefined ? "接着往下探" : <><Icon name="check" size={12} />已继续</>}
+        </span>
         {response === undefined && !readOnly && <span className="continuation-instruction">点任一条直接暂存，或者在下面自己写</span>}
       </div>
       <h2 id={heading}>{invitation}</h2>

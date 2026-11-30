@@ -84,7 +84,7 @@ export function CanvasDraftCard({ kind }: { kind: CanvasDraft["kind"] }) {
   }
   if (kind === "note") {
     return <section className="canvas-exhibit canvas-note canvas-draft-card" data-kind="note" aria-hidden="true">
-      <span className="canvas-exhibit-caption">方法整理</span>
+      <span className="canvas-exhibit-caption">一份参考</span>
       <span className="canvas-draft-title" />
       <span className="canvas-draft-lines"><i /><i /><i /></span>
     </section>;

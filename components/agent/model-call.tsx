@@ -20,8 +20,8 @@ function draftActivity({ operation, groups, people, group, person, field, sectio
   if (operation === "remove") return "正在生成删除参数";
   if (operation === "layout") return "正在编排画布";
   if (operation === "notes" || (!operation && notes && !groups && !people)) {
-    const activity = noteField === "title" ? "正在写整理卡标题" : noteField === "content" ? "正在写整理卡正文" : "正在写整理卡";
-    return note && note > 1 ? `第 ${note} 张整理卡 · ${activity}` : activity;
+    const activity = noteField === "title" ? "正在写参考文档标题" : noteField === "content" ? "正在写参考文档正文" : "正在写参考文档";
+    return note && note > 1 ? `第 ${note} 份参考文档 · ${activity}` : activity;
   }
   if (operation === "thoughts" || (!operation && thoughts && !experiments && !questions && !groups && !people)) return "正在写 Thought";
   if (operation === "questions" || (!operation && questions && !experiments && !groups && !people)) {
@@ -48,7 +48,7 @@ export function modelDraftActivity(drafts: NonNullable<ModelCall["drafts"]>) {
       operation === "thoughts" || operation === "continuations") {
     return draftActivity(draft.progress);
   }
-  if (operation === "notes" || (!operation && notes && !groups && !people)) return "正在写整理卡";
+  if (operation === "notes" || (!operation && notes && !groups && !people)) return "正在写参考文档";
   if (!operation && thoughts && !experiments && !questions && !groups && !people) return "正在写 Thought";
   if (!operation && questions && !experiments && !groups && !people) return "正在写问题";
   if (operation === "experiments" || (!operation && experiments)) return "正在配置实验";
@@ -86,7 +86,7 @@ export function ModelDraftRows({ drafts }: { drafts?: ModelCall["drafts"] }) {
             {!!progress.questions && <span>已写完 {progress.questions} 个问题草稿</span>}
             {!!progress.experiments && <span>已写完 {progress.experiments} 个实验草稿</span>}
             {!!progress.thoughts && <span>已写完 {progress.thoughts} 张 Thought 草稿</span>}
-            {!!progress.notes && <span>已写完 {progress.notes} 张整理卡草稿</span>}
+            {!!progress.notes && <span>已写完 {progress.notes} 份参考文档草稿</span>}
             <span>参数已生成 {number.format(progress.argumentChars)} 字符</span>
           </p>}
         </div>

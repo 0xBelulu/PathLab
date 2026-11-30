@@ -554,17 +554,17 @@
 .notebook-thought-masthead {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   color: var(--thought-rust);
   font-size: .68rem;
-  font-weight: 500;
+  font-weight: 550;
 }
-.notebook-thought-masthead::after {
+.notebook-thought-masthead::before {
   content: "";
-  inline-size: 16px;
+  inline-size: 14px;
   block-size: 1px;
   background: currentColor;
-  opacity: .55;
+  opacity: .85;
 }
 .notebook-thought-illustration {
   position: relative;

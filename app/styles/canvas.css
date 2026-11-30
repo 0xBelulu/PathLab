@@ -343,6 +343,7 @@ h2.canvas-section-break[data-role="mirror"] { color: var(--ink-soft); font-weigh
   margin-bottom: 8px;
   color: var(--paper-pencil);
   font-size: .76rem;
+  font-weight: 550;
 }
 .canvas-note {
   position: relative;
@@ -376,10 +377,10 @@ h2.canvas-section-break[data-role="mirror"] { color: var(--ink-soft); font-weigh
   align-items: center;
   gap: 8px;
   color: var(--paper-pencil);
-  font-size: .77rem;
+  font-size: .76rem;
   font-weight: 550;
 }
-.note-kicker::before { content: ""; width: 14px; height: 1px; background: currentColor; }
+.note-kicker::before { content: ""; width: 14px; height: 1px; background: currentColor; opacity: .85; }
 .note-revised {
   padding-inline-start: 8px;
   border-inline-start: 1px solid var(--paper-rule);
@@ -882,24 +883,18 @@ h2.canvas-section-break[data-role="mirror"] { color: var(--ink-soft); font-weigh
   align-items: center;
   gap: 8px;
   color: var(--paper-pencil);
-  font-size: .78rem;
+  font-size: .76rem;
   font-weight: 550;
 }
 .continuation-caption::before {
   content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: .75;
-}
-.continuation-caption::after {
-  content: "";
-  width: 20px;
+  width: 14px;
   height: 1px;
   background: currentColor;
-  opacity: .42;
+  opacity: .85;
 }
+.continuation-caption[data-state="answered"] { gap: 6px; }
+.continuation-caption[data-state="answered"]::before { display: none; }
 .continuation-instruction { color: var(--ink-faint); font-size: .78rem; }
 .continuation-heading h2 {
   color: var(--paper-ink);
@@ -1102,17 +1097,17 @@ h2.canvas-section-break[data-role="mirror"] { color: var(--ink-soft); font-weigh
 .thought-masthead {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   color: var(--thought-rust);
   font-size: .76rem;
-  font-weight: 500;
+  font-weight: 550;
 }
-.thought-masthead::after {
+.thought-masthead::before {
   content: "";
-  inline-size: 20px;
+  inline-size: 14px;
   block-size: 1px;
   background: currentColor;
-  opacity: .55;
+  opacity: .85;
 }
 .canvas-thought h2 {
   margin-block: 6px 8px;
@@ -1150,6 +1145,20 @@ h2.canvas-section-break[data-role="mirror"] { color: var(--ink-soft); font-weigh
 }
 .thought-intro { max-width: 36em; font-size: .9rem; line-height: 1.65; }
 .thought-map-caption { color: var(--thought-muted); font-size: .76rem; line-height: 1.5; }
+.thought-map > .thought-map-caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--paper-pencil);
+  font-weight: 550;
+}
+.thought-map > .thought-map-caption::before {
+  content: "";
+  inline-size: 14px;
+  block-size: 1px;
+  background: currentColor;
+  opacity: .85;
+}
 .thought-map > .thought-branches { margin-block-start: 5px; }
 .thought-branches {
   display: grid;
@@ -1234,7 +1243,7 @@ button.thought-choice:focus-visible { outline-color: var(--thought-ink); }
 .thought-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .thought-actions > button { margin-inline-start: auto; border-radius: 3px; background: var(--thought-rust); color: #fff; }
 .thought-actions > button:hover:not(:disabled) { background: #6a3829; }
-.thought-receipt-status { display: flex; align-items: center; gap: 6px; color: var(--thought-rust); font-size: .82rem; font-weight: 650; }
+.thought-receipt-status { display: flex; align-items: center; gap: 6px; color: var(--paper-pencil); font-size: .76rem; font-weight: 550; }
 .thought-note { flex-basis: 100%; white-space: pre-wrap; font-size: .9rem; }
 @container thought (min-width: 385px) {
   .thought-map > .thought-branches { grid-template-columns: repeat(2, minmax(0, 1fr)); }

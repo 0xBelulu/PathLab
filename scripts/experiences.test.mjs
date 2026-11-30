@@ -702,12 +702,12 @@ test("note drafts report their current Markdown field and completed count", () =
   const tracker = new CardDraftTracker();
   const progress = tracker.append('{"notes":[{"title":"复习表","content":"## 安排');
   assert.deepEqual([progress.operation, progress.note, progress.noteField, progress.notes], ["notes", 1, "content", undefined]);
-  assert.equal(modelDraftActivity({ 0: { kind: "cards", progress } }), "正在写整理卡");
+  assert.equal(modelDraftActivity({ 0: { kind: "cards", progress } }), "正在写参考文档");
   const completed = tracker.append('"}]}');
   assert.equal(completed.notes, 1);
   assert.match(renderToStaticMarkup(React.createElement(ModelDraftRows, {
     drafts: { 0: { kind: "cards", progress: { ...progress, notes: 1 } } },
-  })), /正在写整理卡正文.*已写完 1 张整理卡草稿/);
+  })), /正在写参考文档正文.*已写完 1 份参考文档草稿/);
 });
 
 

@@ -16,7 +16,7 @@ function previewCards(collection: ExperienceCollection) {
   for (const item of collection.groups) cards.set(`path:${item.id}`, { kind: "经历", title: item.title });
   for (const item of collection.experiments ?? []) cards.set(`experiment:${item.id}`, { kind: "实验", title: item.title });
   for (const item of collection.thoughts ?? []) cards.set(`thought:${item.id}`, { kind: "想法", title: item.title });
-  for (const item of collection.notes ?? []) cards.set(`note:${item.id}`, { kind: "整理卡", title: item.title });
+  for (const item of collection.notes ?? []) cards.set(`note:${item.id}`, { kind: "参考文档", title: item.title });
   for (const item of collection.continuations ?? []) cards.set(`continuation:${item.id}`, { kind: "继续邀请", title: item.invitation });
   const order = (collection.order ?? []).filter((entry): entry is ExperienceBlockRef => typeof entry === "string");
   const preview = [];
@@ -110,7 +110,7 @@ export function AtlasPlaceDetail({
     [collection.thoughts?.length ?? 0, "张想法卡"],
     [collection.questions?.length ?? 0, "个问题"],
     [collection.experiments?.length ?? 0, "个实验"],
-    [collection.notes?.length ?? 0, "张整理卡"],
+    [collection.notes?.length ?? 0, "份参考文档"],
     [collection.continuations?.length ?? 0, "张继续邀请"],
     [detail.turnCount, "轮对话"],
   ].filter(([count]) => count).map(([count, label]) => `${count} ${label}`) : [];

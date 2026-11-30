@@ -165,7 +165,7 @@ test("inspector assembles each finished turn and marks what the next turn added"
   assert.equal(secondSegments.length, 11);
   assert.match(secondSegments.map(({ label }) => label).join(" "), /历史 · 用户/);
   assert.match(secondSegments.map(({ label }) => label).join(" "), /画布索引/);
-  assert.equal(secondSegments.find(({ kind }) => kind === "tool")?.detail, "1 张整理卡");
+  assert.equal(secondSegments.find(({ kind }) => kind === "tool")?.detail, "1 份参考文档");
   const diff = diffSegments(secondSegments, firstSegments, 5);
   assert.equal(diff.filter(({ diff: state }) => state === "added").length, 5);
 

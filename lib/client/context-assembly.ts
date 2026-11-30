@@ -56,7 +56,7 @@ function toolDetail(content: unknown) {
     if (body?.error) return "调用失败";
     if (Array.isArray(body?.notes) && body.notes.length) {
       const people = Array.isArray(body.items) && body.items.length;
-      return `${people ? `${people} 张人物卡片 · ` : ""}${body.notes.length} 张整理卡`;
+      return `${people ? `${people} 张人物卡片 · ` : ""}${body.notes.length} 份参考文档`;
     }
     if (Array.isArray(body?.items)) return `${body.items.length} 条结果`;
     if (body?.outcome === "rejected") return "整批未写入";

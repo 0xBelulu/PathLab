@@ -87,7 +87,7 @@ export function ExperienceNoteCard({ note, notebookCard, saved, onSave }: {
     <header className="note-head">
       <div className="note-head-main">
         <div className="note-folio">
-          <span className="note-kicker">方法整理</span>
+          <span className="note-kicker">一份参考</span>
           {note.version > 1 && <span className="note-revised">已更新</span>}
         </div>
         <h2 className="note-title">{note.title}</h2>

@@ -309,7 +309,7 @@ export function editExperiences(conversation: Conversation, collection: Experien
     try {
       if (!value) throw new ApiError(400, "invalid_note", `${path} 需要是对象。`);
       if (operation === "update" && !existing) {
-        throw new ApiError(404, "note_missing", `${path}.id 找不到指定的整理卡。新建时省略 id。`);
+        throw new ApiError(404, "note_missing", `${path}.id 找不到指定的参考文档。新建时省略 id。`);
       }
       const title = value.title === undefined ? existing?.title : text(value.title);
       if (!title) throw new ApiError(400, "invalid_note", `${path}.title 需要是非空标题。`);
@@ -327,7 +327,7 @@ export function editExperiences(conversation: Conversation, collection: Experien
       linkLayoutRef("note", value.ref, id);
       changes.push({ kind: "note", operation, status: "success", id, label: title, ...(changed && { fields: changed }) });
     } catch (error) {
-      skip({ kind: "note", operation, label: text(value?.title) || existing?.title || "整理卡",
+      skip({ kind: "note", operation, label: text(value?.title) || existing?.title || "参考文档",
         ...(existing && { id: existing.id }) }, error);
     }
   }
