@@ -620,9 +620,17 @@ test("notes render safe Markdown and can be collected and located in the noteboo
     title: "新探索", collection: { ...collection, notes: [{ ...note, version }] }, shared,
     notebook: shared ? undefined : { picking: false, saved: new Set(saved ? [target] : []), onSaveNote() {} },
   }));
+  const { noteScrollState } = require("../components/experiences/experience-note.tsx");
+  assert.deepEqual(noteScrollState({ scrollHeight: 240, scrollTop: 0, clientHeight: 240 }), { overflows: false, atBottom: false });
+  assert.deepEqual(noteScrollState({ scrollHeight: 241, scrollTop: 0, clientHeight: 240 }), { overflows: false, atBottom: false });
+  assert.deepEqual(noteScrollState({ scrollHeight: 800, scrollTop: 0, clientHeight: 400 }), { overflows: true, atBottom: false });
+  assert.deepEqual(noteScrollState({ scrollHeight: 800, scrollTop: 398, clientHeight: 400 }), { overflows: true, atBottom: true });
+
   const markup = render(false);
   assert.ok(markup.includes(`data-notebook-card="${target}"`));
   assert.ok(markup.includes(`data-notebook-quote="${target}"`));
+  assert.doesNotMatch(markup, /data-expanded=/);
+  assert.match(markup, /class="note-body".*class="note-scroll".*class="note-markdown"/);
   assert.match(markup, /class="note-head".*收进手记/);
   assert.match(markup, /class="note-table"><table><thead><tr><th>时间<\/th><th>做法<\/th>.*<td><strong>重做错题<\/strong><\/td>/);
   assert.doesNotMatch(markup, /已更新/);
