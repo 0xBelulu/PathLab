@@ -58,7 +58,9 @@ export function previewCanvasAction(collection: ExperienceCollection | undefined
     }
     case "continue_exploration": {
       const continuation = collection?.continuations?.find(matches);
-      if (continuation && continuation.response === undefined) return continuationSubmission(continuation, action.text);
+      if (continuation && continuation.response === undefined) {
+        return continuationSubmission(continuation, { directionId: action.directionId?.trim(), text: action.text?.trim() })?.canvasSubmission;
+      }
       break;
     }
   }

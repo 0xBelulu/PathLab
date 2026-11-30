@@ -564,9 +564,10 @@ test("ordinary cards keep the saved order and start a new section at an explicit
   const withOffer = renderToStaticMarkup(React.createElement(ExperienceGallery, {
     title: "新探索", collection: conversation.experiences, canStage: true,
   }));
-  assert.doesNotMatch(withOffer, /canvas-section-break/);
-  assert.match(withOffer, /class="canvas-exhibit canvas-question canvas-continuation"/);
-  assert.match(withOffer, /暂存邀请.*输入你的想法…/);
+  assert.match(withOffer, /<hr class="canvas-section-break"\/><section class="canvas-exhibit canvas-continuation"/);
+  assert.equal((withOffer.match(/class="continuation-row"/g) ?? []).length, 1);
+  assert.match(withOffer, /class="continuation-row-arrow"/);
+  assert.match(withOffer, /暂存想法/);
   callExperienceTool("edit_experiences", conversation, { layout: { after: spareRef, place: [{ section: "" }] } });
   assert.equal(conversation.experiences.order.at(-1), `continuation:${offer.id}`);
   const divided = renderToStaticMarkup(React.createElement(ExperienceGallery, { title: "新探索", collection: conversation.experiences }));
@@ -597,6 +598,71 @@ test("ordinary cards keep the saved order and start a new section at an explicit
   assert.match(experiencesPrompt, /只有内容确实进入另一个主题或阶段时/);
   const editTool = experienceTools.find(({ function: fn }) => fn.name === "edit_experiences");
   assert.match(editTool.function.parameters.properties.remove.description, /继续邀请/);
+});
+
+test("continuation directions validate, stage and render with the same rows for one to three choices", () => {
+  const { previewCanvasAction, restoreTurnInput } = require("../lib/client/canvas-submissions.ts");
+  const { CanvasSubmissionCard } = require("../components/canvas/canvas-submission.tsx");
+  const conversation = createConversation("owner", crypto.randomUUID(), "试排一周");
+  const collection = conversation.experiences;
+  const invitation = "接下来先试哪一步？";
+  const directions = [
+    { id: "time", label: "算算业余空档", hint: "先扣掉通勤", request: "做一个周末时长实验。" },
+    { id: "search", label: "看看周末试错的经历", request: "搜周末低成本试错的案例。" },
+    { id: "filter", label: "按每周两小时重筛", request: "移除不匹配的旧卡再搜。" },
+  ];
+  const write = (fields) => callExperienceTool("offer_continuation", conversation, fields);
+  for (const fields of [
+    { invitation, directions: [] },
+    { invitation, directions: [...directions, directions[0]] },
+    { invitation, directions: [directions[0], { ...directions[1], id: " time " }] },
+    { invitation, directions: [{ ...directions[0], request: " " }] },
+    { directions },
+  ]) assert.throws(() => write(fields), { status: 400 });
+  assert.equal(collection.revision, 0);
+
+  const render = (options = {}) => renderToStaticMarkup(React.createElement(ExperienceGallery, {
+    title: "试排一周", collection, canStage: true, finished: true, ...options,
+  }));
+  for (const count of [1, 2, 3]) {
+    const offer = write({ invitation, directions: directions.slice(0, count) });
+    const markup = render();
+    assert.equal((markup.match(/class="continuation-row-arrow"/g) ?? []).length, count);
+    assert.match(markup, /先扣掉通勤/);
+    assert.doesNotMatch(markup, /做一个周末时长实验/);
+    if (count < 3) callExperienceTool("edit_experiences", conversation, { remove: [offer.id] });
+  }
+  const [offer] = collection.continuations;
+  const action = { type: "continue_exploration", id: offer.id, version: offer.version };
+  assert.throws(() => resolveCanvasAction(collection, action), { status: 400 });
+  assert.throws(() => resolveCanvasAction(collection, { ...action, directionId: "missing" }), { status: 400 });
+  assert.equal(previewCanvasAction(collection, { ...action, directionId: "missing" }), undefined);
+  assert.equal(resolveCanvasAction(collection, { ...action, text: "好" }).message, "好");
+  const selected = { ...action, directionId: "time", text: "先留出半天休息" };
+  assert.equal(resolveCanvasAction(collection, { ...action, directionId: "search" }).message, directions[1].request);
+  const resolved = resolveCanvasAction(collection, selected);
+  assert.equal(resolved.message, "做一个周末时长实验。\n补充：先留出半天休息");
+  const response = { direction: { id: "time", label: "算算业余空档" }, text: selected.text };
+  assert.deepEqual(resolved.canvasSubmission.response, response);
+  assert.deepEqual(restoreTurnInput(collection, { canvasAction: selected }).items, [{ action: selected, preview: resolved.canvasSubmission }]);
+  assert.match(render({ stagedActionFor: () => selected }), /aria-pressed="true" title="取消暂存".*已暂存.*先留出半天休息/);
+  const sharedMarkup = render({ shared: true });
+  assert.match(sharedMarkup, /看看周末试错的经历/);
+  assert.doesNotMatch(sharedMarkup, /class="continuation-row-arrow"|class="continuation-custom"/);
+  assert.match(renderToStaticMarkup(React.createElement(CanvasSubmissionCard, { submission: resolved.canvasSubmission })),
+    /算算业余空档.*补充：先留出半天休息/);
+  resolved.apply();
+  assert.match(render(), /已继续.*算算业余空档.*补充：先留出半天休息/);
+  assert.doesNotMatch(render(), /class="continuation-custom"/);
+
+  const legacy = write({ request: "找些周六出门的经历。", invitation: "周六能去哪？" });
+  const legacyAction = { ...action, id: legacy.id };
+  const legacyAccepted = resolveCanvasAction(collection, { ...legacyAction, text: "好，继续。" });
+  assert.equal(legacyAccepted.message, legacy.request);
+  assert.equal(legacyAccepted.canvasSubmission.response, legacy.request);
+  assert.equal(resolveCanvasAction(collection, { ...legacyAction, text: "我想只看室内" }).message, "我想只看室内");
+  assert.equal(resolveCanvasAction(collection, { ...legacyAction, directionId: legacy.id, text: "只看免费的" }).message,
+    legacy.request + "\n补充：只看免费的");
 });
 
 

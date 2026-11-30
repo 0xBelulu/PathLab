@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useMemo, useState } from "react";
-import { canvasItemTitle, type CanvasSubmission } from "@/lib/canvas-interactions";
+import { canvasItemTitle, continuationResponseText, type CanvasSubmission } from "@/lib/canvas-interactions";
 import type { ProbeError } from "@/lib/probe-events";
 import { flashContextWindow, isDeepSeekFlash } from "@/lib/model-usage";
 import { buildSnapshot, formatContextBytes, initialSnapshot, turnSnapshot, type ContextSegment, type ContextSnapshot } from "@/lib/client/context-assembly";
@@ -35,7 +35,7 @@ function turnMessage(turn: TraceTurn) {
   if (submission?.type === "questions") return submission.message || submission.answers.map(({ question }) => question).join("、");
   if (submission?.type === "batch") return submission.message || submission.items.map(canvasItemTitle).join("、");
   if (submission?.type === "thought" || submission?.type === "experiment") return submission.title;
-  if (submission?.type === "continuation") return submission.response || submission.invitation;
+  if (submission?.type === "continuation") return continuationResponseText(submission.response) || submission.invitation;
   return turn.message;
 }
 

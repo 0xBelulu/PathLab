@@ -233,8 +233,8 @@ function resolveCanvasItem(collection: ExperienceCollection, action: Record<stri
   }
   if (action.type === "continue_exploration") {
     const { continuation, message, canvasSubmission } = resolveContinuation(collection, action);
-    const origin = message === continuation.request ? undefined : "\n\n发起这条补充的画布邀请\n" + continuation.invitation;
-    return { message, canvasSubmission, origin, apply: () => { continuation.response = message; } };
+    const origin = canvasSubmission.accepted ? undefined : "\n\n发起这条补充的画布邀请\n" + continuation.invitation;
+    return { message, canvasSubmission, origin, apply: () => { continuation.response = canvasSubmission.response; } };
   }
   if (action.type !== "share_experiment") throw new ApiError(400, "invalid_canvas_action", "无法识别画布操作。");
   const experiment = collection.experiments?.find(({ id }) => id === action.id);

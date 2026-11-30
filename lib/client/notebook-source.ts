@@ -1,4 +1,4 @@
-import { formatQuestionAnswer } from "@/lib/canvas-interactions";
+import { continuationResponseText, formatQuestionAnswer } from "@/lib/canvas-interactions";
 import { experienceAvatar, experienceName, type ExperienceCollection } from "@/lib/experiences";
 import type { NotebookCardFace, NotebookTarget } from "@/lib/notebook";
 
@@ -56,7 +56,12 @@ export function notebookCardContent(collection: ExperienceCollection | undefined
     }
   } else if (target.startsWith("continuation:")) {
     const card = collection.continuations?.find((item) => item.id === id);
-    if (card) return { title: card.invitation, text: card.response === card.invitation ? "" : card.response ?? "" };
+    if (card) {
+      const labels = card.directions?.map(({ label }) => label) ?? [];
+      const response = card.response && continuationResponseText(card.response);
+      return { title: card.invitation, text: response === card.invitation ? "" : response ?? labels.join("、"),
+        ...(card.response === undefined && labels.length > 0 && { face: { details: details(labels) } }) };
+    }
   }
 }
 

@@ -7,13 +7,21 @@ export type QuestionAnswers = Record<string, QuestionAnswer>;
 
 export type CanvasQuestion = UserQuestion & { version: number; answer?: NonNullable<QuestionAnswer> };
 
-export type CanvasContinuation = {
+export type ContinuationDirection = { id: string; label: string; hint?: string };
+export type ContinuationResponse = string | { direction: Pick<ContinuationDirection, "id" | "label">; text?: string };
+
+export type CanvasContinuationDisplay = {
   id: string;
   version: number;
   invitation: string;
-  request: string;
-  response?: string;
+  directions?: ContinuationDirection[];
+  response?: ContinuationResponse;
 };
+
+export type CanvasContinuation = Omit<CanvasContinuationDisplay, "directions"> & (
+  | { request: string; directions?: never }
+  | { directions: (ContinuationDirection & { request: string })[]; request?: never }
+);
 
 export const continuationTextLimit = 500;
 
@@ -76,7 +84,7 @@ export type CanvasExperiment = {
 
 export type CanvasAction = { id: string; version: number } & (
   | { type: "answer"; answer: QuestionAnswer }
-  | { type: "continue_exploration"; text?: string }
+  | { type: "continue_exploration"; directionId?: string; text?: string }
   | ({ type: "respond_thought" } & ThoughtResponse)
   | { type: "share_experiment"; values: Record<string, number> }
 );
@@ -91,7 +99,7 @@ export type CanvasItemSubmission =
   | QuestionSubmission
   | ({ id: string; version: number } & (
     | { type: "thought"; title: string; branches: SubmittedThoughtBranch[]; note?: string }
-    | { type: "continuation"; invitation: string; response: string; accepted: boolean }
+    | { type: "continuation"; invitation: string; response: ContinuationResponse; accepted: boolean }
     | {
       type: "experiment";
       title: string;
@@ -200,8 +208,26 @@ export function experimentSubmission(experiment: CanvasExperiment, values: Recor
   return { type: "experiment", id: experiment.id, version: experiment.version, title: experiment.title, settings, results };
 }
 
-export function continuationSubmission(continuation: CanvasContinuation, text?: string): Extract<CanvasItemSubmission, { type: "continuation" }> {
+export function continuationResponseText(response: ContinuationResponse) {
+  if (typeof response === "string") return response;
+  return response.text ? `${response.direction.label}\n补充：${response.text}` : response.direction.label;
+}
+
+export function continuationSubmission(continuation: CanvasContinuation, { directionId, text }: {
+  directionId?: string; text?: string;
+}) {
   const { id, version, invitation, request } = continuation;
-  const accepted = text === undefined || confirmsContinuation(text);
-  return { type: "continuation", id, version, invitation, response: accepted ? request : text, accepted };
+  const base = { type: "continuation" as const, id, version, invitation };
+  if (directionId !== undefined) {
+    const directions = continuation.directions ?? [{ id, label: invitation, request }];
+    const selected = directions.find((direction) => direction.id === directionId);
+    if (selected?.request === undefined) return;
+    const response = { direction: { id: selected.id, label: selected.label }, ...(text && { text }) };
+    const message = text ? `${selected.request}\n补充：${text}` : selected.request;
+    return { canvasSubmission: { ...base, response, accepted: true }, message };
+  }
+  if (request !== undefined && (text === undefined || confirmsContinuation(text))) {
+    return { canvasSubmission: { ...base, response: request, accepted: true }, message: request };
+  }
+  if (text) return { canvasSubmission: { ...base, response: text, accepted: false }, message: text };
 }

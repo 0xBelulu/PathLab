@@ -231,7 +231,7 @@ export function ExperienceGallery({
   }
   for (const continuation of continuations) {
     const ref = `continuation:${continuation.id}` as const;
-    blocks.set(ref, <CanvasContinuationCard key={ref + "/" + continuation.version}
+    blocks.set(ref, <CanvasContinuationCard key={ref + "/" + continuation.version + "/" + (continuation.response !== undefined)}
       continuation={continuation} {...interactionProps(continuation)} notebookCard={notebookCard(ref)} />);
   }
   // 旧记录中未列出的卡片仍追加到末尾。
@@ -244,11 +244,13 @@ export function ExperienceGallery({
   }
   function appendCard(ref: ExperienceBlockRef, node: ReactNode, role = roleForBlock(ref)) {
     const kind = ref.startsWith("thought:") ? "thought" : "card";
-    const wide = kind === "thought" || ref.startsWith("experiment:");
+    const continuation = ref.startsWith("continuation:");
+    const wide = kind === "thought" || ref.startsWith("experiment:") || continuation;
     const thoughtBreak = previous && previous !== "section" && (previous === "thought" || kind === "thought");
+    const continuationBreak = previous && previous !== "section" && continuation;
     // A narrow question or general path can share a row with either layer.
     const roleBreak = previousRole && role === oppositeExperienceRole(previousRole);
-    if (thoughtBreak || roleBreak) {
+    if (thoughtBreak || continuationBreak || roleBreak) {
       orderedBlocks.push({ layout: "section", node: <hr key={"section-before-" + ref} className="canvas-section-break" /> });
     }
     orderedBlocks.push({ ref, node, layout: wide ? "wide" : "single" });

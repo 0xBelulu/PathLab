@@ -2,8 +2,8 @@
 
 import { useId, useState } from "react";
 import {
-  continuationTextLimit, evaluateExperiment, formatExperimentValue, formatQuestionAnswer, initialExperimentValues,
-  type CanvasAction, type CanvasContinuation, type CanvasExperiment, type CanvasQuestion, type QuestionDraft,
+  confirmsContinuation, continuationTextLimit, evaluateExperiment, formatExperimentValue, formatQuestionAnswer, initialExperimentValues,
+  type CanvasAction, type CanvasContinuationDisplay, type CanvasExperiment, type CanvasQuestion, type QuestionDraft,
 } from "@/lib/canvas-interactions";
 import { Icon } from "@/components/ui/icons";
 import { QuestionsForm } from "@/components/canvas/questions-form";
@@ -44,38 +44,90 @@ export function CanvasQuestionCard({ question, draft, onDraftChange, disabled, r
   </section>;
 }
 
-export function CanvasContinuationCard({ continuation, disabled, readOnly, submitting, error, stagedAction, onStage, notebookCard }: CanvasInteractionProps & {
-  continuation: Omit<CanvasContinuation, "request">;
+export function CanvasContinuationCard({ continuation, disabled, readOnly, submitting, error, stagedAction, onStage, onUnstage, notebookCard }: CanvasInteractionProps & {
+  continuation: CanvasContinuationDisplay;
 }) {
   const heading = useId();
   const staged = stagedAction?.type === "continue_exploration" ? stagedAction : undefined;
-  const [draft, setDraft] = useState(staged?.text ?? "");
   const { id, version, invitation, response } = continuation;
+  const directions = continuation.directions ?? [{ id, label: invitation, hint: undefined }];
+  const acceptsLegacy = staged && !staged.directionId && !continuation.directions
+    && (!staged.text || confirmsContinuation(staged.text));
+  const selectedId = acceptsLegacy ? id : staged?.directionId?.trim();
+  const stagedText = acceptsLegacy ? "" : staged?.text?.trim() ?? "";
+  const [editedText, setEditedText] = useState<string>();
+  const draft = editedText ?? stagedText;
   const text = draft.trim();
   const unavailable = disabled || submitting;
-  const unchanged = staged !== undefined && (staged.text ?? "") === text;
-  return <section className="canvas-exhibit canvas-question canvas-continuation"
+  const noteStaged = Boolean(text && text === stagedText);
+  const removing = Boolean(staged && !selectedId && !text);
+  const choice = typeof response === "string" ? response : response?.direction.label;
+  const supplement = typeof response === "object" ? response.text : undefined;
+
+  function stage(directionId?: string) {
+    onStage?.({ type: "continue_exploration", id, version, ...(directionId && { directionId }), ...(text && { text }) });
+  }
+
+  return <section className="canvas-exhibit canvas-continuation"
     aria-labelledby={heading} data-answered={response !== undefined} {...notebookCard}>
-    {response !== undefined && <span className="canvas-exhibit-caption"><Icon name="check" size={14} />已继续</span>}
-    <h2 id={heading}>{invitation}</h2>
-    {response !== undefined ? response !== invitation && <p className="canvas-saved-answer">{response}</p>
-      : !readOnly && <form className="questions-form" onSubmit={(event) => {
+    <header className="continuation-heading">
+      <div className="continuation-heading-row">
+        <span className="continuation-caption">{response === undefined ? "接着往下探" : "已继续"}</span>
+        {response === undefined && !readOnly && <span className="continuation-instruction">点任一条直接暂存，或者在下面自己写</span>}
+      </div>
+      <h2 id={heading}>{invitation}</h2>
+    </header>
+    {response !== undefined ? (choice !== invitation || supplement) && <div className="continuation-receipt">
+      <p className="continuation-receipt-choice"><Icon name="check" size={13} /><span>{choice}</span></p>
+      {supplement && <p className="continuation-receipt-note">补充：{supplement}</p>}
+    </div> : <>
+      <ol className="continuation-list" aria-label="可选下一步方向">
+        {directions.map(({ id: directionId, label, hint }, index) => {
+          const selected = selectedId === directionId;
+          const copy = <span className="continuation-row-main">
+            <span className="continuation-row-index" aria-hidden="true">0{index + 1}</span>
+            <span className="continuation-row-copy">
+              <span className="continuation-row-label">{label}</span>
+              {hint && <span className="continuation-row-hint">{hint}</span>}
+            </span>
+          </span>;
+          return <li key={directionId}>{readOnly ? <div className="continuation-row">{copy}</div>
+            : <button type="button" className="continuation-row" disabled={unavailable} aria-pressed={selected}
+              title={selected ? "取消暂存" : undefined}
+              onClick={() => selected ? onUnstage?.(id) : stage(directionId)}>
+              {copy}
+              <span className="continuation-row-tail" aria-hidden="true">
+                {selected ? <span className="continuation-staged-tag"><Icon name="check" size={11} />已暂存</span> : <>
+                  <span className="continuation-row-action-label">暂存这一步</span>
+                  <span className="continuation-row-arrow"><Icon name="arrow" size={13} /></span>
+                </>}
+              </span>
+            </button>}</li>;
+        })}
+      </ol>
+      {!readOnly && <form className="continuation-custom" onSubmit={(event) => {
         event.preventDefault();
-        if (!unavailable && !unchanged) onStage?.({ type: "continue_exploration", id, version, ...(text && { text }) });
+        if (unavailable || noteStaged) return;
+        if (removing) onUnstage?.(id);
+        else if (text) stage(selectedId);
       }}>
-        <StageButton label={text ? "暂存想法" : "暂存邀请"} staged={staged !== undefined} unchanged={unchanged}
-          disabled={disabled} submitting={submitting} />
-        <div className="research-question">
-          <textarea aria-label="输入你的想法" placeholder="输入你的想法…" rows={1} maxLength={continuationTextLimit}
-            disabled={unavailable} value={draft} onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              if (text) event.currentTarget.form?.requestSubmit();
-            }} />
-        </div>
-        {error && <p className="call-error" role="alert">{error}</p>}
+        <textarea className="continuation-note" aria-label={selectedId ? "补充条件" : "自定义下一步"}
+          placeholder={selectedId ? "已暂存上方方向，如需附带具体条件可在这里补充…" : "或者自己写下一步，回车 / 点右侧即可暂存…"}
+          rows={1} maxLength={continuationTextLimit} disabled={unavailable} value={draft}
+          onChange={(event) => setEditedText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            if (text || removing) event.currentTarget.form?.requestSubmit();
+          }} />
+        <button type="submit" className="continuation-custom-action" disabled={unavailable || (!text && !removing)}
+          data-ready={Boolean(text && !noteStaged)} data-staged={noteStaged}>
+          {removing ? "移除暂存" : noteStaged ? <><Icon name="check" size={11} />已暂存</>
+            : <>{selectedId ? "带补充暂存" : "暂存想法"}<Icon name="arrow" size={13} /></>}
+        </button>
       </form>}
+      {error && <p className="call-error" role="alert">{error}</p>}
+    </>}
   </section>;
 }
 

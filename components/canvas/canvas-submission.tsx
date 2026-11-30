@@ -63,9 +63,14 @@ export function CanvasItemDetails({ item }: { item: CanvasItemSubmission }) {
     </>}
     {item.type === "question" && <QuestionAnswerContent {...item} />}
     {item.type === "experiment" && <SubmittedExperiment {...item} />}
-    {item.type === "continuation" && <p className="submitted-text">
+    {item.type === "continuation" && (typeof item.response === "string" ? <p className="submitted-text">
       <span className="submitted-response-label">{item.accepted ? "接受邀请" : "我的想法"}：</span>{item.response}
-    </p>}
+    </p> : <>
+      <ul className="submitted-choices">
+        <li><Icon name="check" size={14} /><span>{item.response.direction.label}</span></li>
+      </ul>
+      {item.response.text && <p className="submitted-text">补充：{item.response.text}</p>}
+    </>)}
   </>;
 }
 
@@ -89,7 +94,8 @@ export function CanvasSubmissionCard({ submission }: { submission: CanvasSubmiss
       </ul>
       {submission.message && <p className="submitted-text submitted-follow-up">{submission.message}</p>}
     </> : type === "continuation" ? <>
-      <p className="submitted-text">{submission.response}</p>
+      {typeof submission.response === "string" ? <p className="submitted-text">{submission.response}</p>
+        : <CanvasItemDetails item={submission} />}
       {!submission.accepted && <p className="submitted-invitation">{submission.invitation}</p>}
     </> : <CanvasItemContent item={submission} />}
   </article>;

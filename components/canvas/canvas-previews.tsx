@@ -82,7 +82,7 @@ export function CanvasDraftCard({ kind }: { kind: CanvasDraft["kind"] }) {
       </div>
     </section>;
   }
-  return <section className="canvas-exhibit canvas-question canvas-continuation canvas-draft-card" data-kind="continuation" aria-hidden="true">
+  return <section className="canvas-exhibit canvas-continuation canvas-draft-card" data-kind="continuation" aria-hidden="true">
     <span className="canvas-exhibit-caption"><Icon name="arrow" size={14} />继续探索</span>
     <span className="canvas-draft-title" />
     <span className="canvas-draft-lines" aria-hidden="true"><i /><i /></span>

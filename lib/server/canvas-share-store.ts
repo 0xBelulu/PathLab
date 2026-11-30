@@ -36,7 +36,11 @@ export async function previewCanvasShare(db: Database, owner: string, id: string
   const { query, revision, groups, items, questions, experiments, thoughts, continuations, order } = saved.experiences;
   const experiences: SharedCanvasContent = {
     query, revision, groups, items, questions, experiments, thoughts, order,
-    continuations: continuations?.map(({ id, version, invitation, response }) => ({ id, version, invitation, response })),
+    continuations: continuations?.map(({ id, version, invitation, directions, request, response }) => ({
+      id, version, invitation,
+      directions: directions?.map(({ id, label, hint }) => ({ id, label, hint })),
+      response: request !== undefined && response === request ? invitation : response,
+    })),
   };
   const turns = shareProcess(readConversationHistory(parts), row.lease_until === 0);
   return { revision: row.revision, snapshot: { title: row.title || newExplorationTitle, experiences, turns } };

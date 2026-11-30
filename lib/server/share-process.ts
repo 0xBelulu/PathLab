@@ -1,4 +1,5 @@
 import type { SharedTurn } from "@/lib/canvas-shares";
+import { canvasItemTitle, continuationResponseText, type CanvasItemSubmission } from "@/lib/canvas-interactions";
 import { modelThought, record, type ToolCall, type ToolCallView } from "@/lib/client/call-utils";
 import { reduceTurn, turnCanvasQuestions, type Turn } from "@/lib/client/chat-state";
 import type { ConversationDetail } from "@/lib/probe-events";
@@ -62,6 +63,13 @@ function toolPreview(call: ToolCall, id: string): ToolCallView | undefined {
   }
 }
 
+function publicCanvasItem<T extends CanvasItemSubmission>(item: T) {
+  if (item.type === "continuation" && item.accepted && typeof item.response === "string") {
+    return { ...item, response: item.invitation };
+  }
+  return item;
+}
+
 export function shareProcess(history: ConversationDetail["turns"], stopped: boolean): SharedTurn[] {
   return history.map(({ message, events }, index) => {
     const turn = events.reduce<Turn>(reduceTurn, { id: index + 1, status: "running", message, entries: [] });
@@ -78,8 +86,18 @@ export function shareProcess(history: ConversationDetail["turns"], stopped: bool
         if (preview) entries.push(preview);
       }
     }
+    const { canvasSubmission } = turn;
+    // The archived user message contains the model-facing request when a direction is accepted.
+    const publicSubmission = canvasSubmission?.type === "batch" ? { ...canvasSubmission, items: canvasSubmission.items.map(publicCanvasItem) }
+      : canvasSubmission?.type === "questions" || !canvasSubmission ? canvasSubmission : publicCanvasItem(canvasSubmission);
+    const items = publicSubmission?.type === "batch" ? publicSubmission.items
+      : publicSubmission?.type === "continuation" ? [publicSubmission] : [];
+    const publicMessage = items.some((item) => item.type === "continuation" && item.accepted)
+      ? [...items.map((item) => item.type === "continuation" ? continuationResponseText(item.response) : canvasItemTitle(item)),
+        publicSubmission?.type === "batch" ? publicSubmission.message : undefined].filter(Boolean).join("\n\n")
+      : message;
     return {
-      message, canvasSubmission: turn.canvasSubmission, entries, elapsedMs: turn.elapsedMs, error: turn.error,
+      message: publicMessage, canvasSubmission: publicSubmission, entries, elapsedMs: turn.elapsedMs, error: turn.error,
       status: turn.status === "running" && stopped && index === history.length - 1 ? "stopped" : turn.status,
       questions: turnCanvasQuestions(visible).map(({ question }) => question),
     };
