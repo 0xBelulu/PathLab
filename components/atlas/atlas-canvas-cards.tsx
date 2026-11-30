@@ -1,4 +1,4 @@
-import type { ComponentProps, CSSProperties, Ref } from "react";
+import { useEffect, useState, type ComponentProps, type CSSProperties, type Ref } from "react";
 import { atlasPlacePosition, type AtlasFolder } from "@/lib/atlas";
 import { newExplorationTitle } from "@/lib/experiences";
 import type { ConversationSummary } from "@/lib/probe-events";
@@ -9,6 +9,31 @@ import { Icon } from "@/components/ui/icons";
 export type AtlasPlace = ConversationSummary & {
   atlas: NonNullable<ConversationSummary["atlas"]>;
 };
+
+/** 收起时多留一帧，略长于 --dur-3（380ms）的退场动画。 */
+const detailExitMs = 400;
+
+function useDetailPresence(open: boolean) {
+  const [present, setPresent] = useState(open);
+
+  useEffect(() => {
+    if (open) {
+      setPresent(true);
+      return;
+    }
+    if (!present) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setPresent(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setPresent(false), detailExitMs);
+    return () => window.clearTimeout(timer);
+  }, [open, present]);
+
+  // 展开当帧就必须渲染详情，父级才能在同一帧量到它并决定展开方向；
+  // present 只负责收起时多留一会儿播退场动画。
+  return { showing: open || present, exiting: present && !open };
+}
 
 type PlaceDetailProps = Omit<
   ComponentProps<typeof AtlasPlaceDetail>,
@@ -52,6 +77,7 @@ export function AtlasPlaceCard({
   const canvasId = `place:${id}`;
   const panelId = `atlas-place-detail-${slot}`;
   const { style: placement, ...position } = atlasPlacePosition(anchorSlot);
+  const { showing: detailPresent, exiting: detailExiting } = useDetailPresence(expanded || editing);
 
   return (
     <div
@@ -59,6 +85,7 @@ export function AtlasPlaceCard({
       {...position}
       data-tone={slot % 5}
       data-canvas-item={canvasId}
+      data-detail-exiting={detailExiting || undefined}
       style={{
         ...placement,
         ...offsetStyle,
@@ -83,7 +110,7 @@ export function AtlasPlaceCard({
         {status === "running" && <span className="atlas-place-status">探索中</span>}
       </button>
       <span className="atlas-merge-hint" aria-hidden="true">合并为新文件夹</span>
-      {(expanded || editing) && (
+      {detailPresent && (
         <AtlasPlaceDetail
           panelId={panelId}
           item={item}
@@ -125,6 +152,7 @@ export function AtlasFolderCard({
   const canvasId = `folder:${folder.id}`;
   const panelId = `atlas-folder-detail-${folder.id}`;
   const { style: placement, ...position } = atlasPlacePosition(folder.anchorSlot);
+  const { showing: detailPresent, exiting: detailExiting } = useDetailPresence(expanded || editing);
 
   return (
     <div
@@ -132,6 +160,7 @@ export function AtlasFolderCard({
       {...position}
       data-folder=""
       data-canvas-item={canvasId}
+      data-detail-exiting={detailExiting || undefined}
       style={{
         ...placement,
         ...offsetStyle,
@@ -167,7 +196,7 @@ export function AtlasFolderCard({
         <span className="atlas-place-text">{folder.title}</span>
       </button>
       <span className="atlas-merge-hint" aria-hidden="true">放进「{folder.title}」</span>
-      {(expanded || editing) && (
+      {detailPresent && (
         <AtlasFolderDetail
           panelId={panelId}
           folder={folder}

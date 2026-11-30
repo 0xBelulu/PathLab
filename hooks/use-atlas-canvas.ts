@@ -59,6 +59,81 @@ function renderedView(node: HTMLElement) {
   };
 }
 
+const detailFlipMargin = 24;
+/** 详情未收窄时的排版宽度，拖动时直接复用，避免每帧反复回流。 */
+const naturalDetailWidths = new WeakMap<HTMLElement, number>();
+
+function mapIsNarrow(area: HTMLElement) {
+  return (area.parentElement ?? area).clientWidth <= 640;
+}
+
+/**
+ * 在视野里按真实空余空间挑一侧展开详情；放得下时不移动地图。
+ * `hysteresis` 供拖动中使用：换边需要明显更多空间，避免在分界线上来回跳。
+ */
+function placeDetail(
+  label: HTMLElement, card: HTMLElement, detail: HTMLElement, view: DOMRect, scale: number,
+  { remeasure = false, bounds = false, hysteresis = false } = {},
+): { side: "left" | "right"; vertical: "above" | "below"; sideChanged: boolean; box?: CanvasRect } {
+  const box = label.getBoundingClientRect();
+  const gap = 12 * scale;
+  const padding = 8;
+  const leftSpace = box.left - view.left - gap - padding;
+  const rightSpace = view.right - box.right - gap - padding;
+  const currentSide = hysteresis ? card.dataset.detailSide : undefined;
+  const side: "left" | "right" = currentSide === "left"
+    ? (rightSpace > leftSpace + detailFlipMargin ? "right" : "left")
+    : currentSide === "right"
+      ? (leftSpace > rightSpace + detailFlipMargin ? "left" : "right")
+      : (rightSpace >= leftSpace ? "right" : "left");
+
+  // 放不下时先收窄详情，而不是推地图；收窄有下限，实在放不下才做最小平移。
+  let layoutWidth = naturalDetailWidths.get(detail);
+  if (remeasure || layoutWidth === undefined) {
+    detail.style.removeProperty("max-width");
+    layoutWidth = detail.offsetWidth;
+    naturalDetailWidths.set(detail, layoutWidth);
+  }
+  const naturalWidth = layoutWidth * scale;
+  const room = Math.max(leftSpace, rightSpace);
+  const width = Math.min(naturalWidth, Math.max(300 * scale, room - 1));
+  const cap = width < naturalWidth ? `${width / scale}px` : "";
+  if (cap) {
+    if (detail.style.maxWidth !== cap) detail.style.maxWidth = cap;
+  } else if (detail.style.maxWidth) {
+    detail.style.removeProperty("max-width");
+  }
+
+  const aboveSpace = box.bottom - view.top - padding;
+  const belowSpace = view.bottom - box.top - padding;
+  const currentVertical = hysteresis ? card.dataset.detailVertical : undefined;
+  const vertical: "above" | "below" = currentVertical === "above"
+    ? (belowSpace > aboveSpace + detailFlipMargin ? "below" : "above")
+    : currentVertical === "below"
+      ? (aboveSpace > belowSpace + detailFlipMargin ? "above" : "below")
+      : (aboveSpace > belowSpace ? "above" : "below");
+
+  const sideChanged = card.dataset.detailSide !== undefined && card.dataset.detailSide !== side;
+  card.dataset.detailSide = side;
+  card.dataset.detailVertical = vertical;
+  if (!bounds) return { side, vertical, sideChanged };
+
+  const height = detail.offsetHeight * scale;
+  const left = side === "right" ? box.right + gap : box.left - gap - width;
+  const top = vertical === "above" ? box.bottom - height : box.top;
+  return {
+    side, vertical, sideChanged,
+    box: { left, right: left + width, top, bottom: top + height },
+  };
+}
+
+/** 换边时重播一次展开动画，让新位置从锚点一侧摊开。 */
+function replayDetailUnfold(detail: HTMLElement) {
+  detail.style.animation = "none";
+  void detail.offsetWidth;
+  detail.style.removeProperty("animation");
+}
+
 function measureOverview(area: HTMLElement, latestCanvasId: string | undefined) {
   const pieces: CanvasRect[] = [];
   let latest: CanvasRect | undefined;
@@ -271,6 +346,7 @@ export function useAtlasCanvas({
       // 合并目标判断需要卡片中心；拖动期间卡片只做 translate，中心可由起点加位移得到。
       const labelBox = moveBounds?.label ?? label.getBoundingClientRect();
       const startCenter = { x: (labelBox.left + labelBox.right) / 2, y: (labelBox.top + labelBox.bottom) / 2 };
+      const detailNode = card.querySelector<HTMLElement>(".atlas-place-detail");
       let next = before;
       let activeTarget: { target: AtlasMergeTarget; node: HTMLElement } | undefined;
 
@@ -291,6 +367,15 @@ export function useAtlasCanvas({
           card.dataset.dragging = "";
           // 只写合成器位移；松手时才提交真实的百分比坐标。
           writeDrag(card, next, before, width);
+          // 展开着拖动时实时换边：只改挂载方向，不在此刻推地图。
+          if (detailNode && !card.hasAttribute("data-detail-exiting")) {
+            const areaNode = viewport.current;
+            if (areaNode && !mapIsNarrow(areaNode)) {
+              const placed = placeDetail(label, card, detailNode, areaNode.getBoundingClientRect(), scale,
+                { hysteresis: true });
+              if (placed.sideChanged) replayDetailUnfold(detailNode);
+            }
+          }
           if (!isPlace || moveBounds) return;
           const areaNode = viewport.current;
           if (!areaNode) return;
@@ -353,23 +438,44 @@ export function useAtlasCanvas({
     const bounds = area.getBoundingClientRect();
     const { x, y, scale } = renderedView(area);
     const first = rectWithMarker(label);
-    const measured = detail?.getBoundingClientRect();
-    // 详情有以中心为原点的入场缩放。把最终尺寸纳入视野，避免展开后裁切边缘。
-    const insetX = detail && measured ? (detail.offsetWidth * scale - measured.width) / 2 : 0;
-    const insetY = detail && measured ? (detail.offsetHeight * scale - measured.height) / 2 : 0;
-    const second = measured ? { left: measured.left - insetX, right: measured.right + insetX,
-      top: measured.top - insetY, bottom: measured.bottom + insetY } : first;
+    const card = label.closest<HTMLElement>("[data-canvas-item]");
+    // 窄屏沿用居中的上下弹层，只有宽屏才在左右两侧里挑空位多的一边。
+    const narrow = mapIsNarrow(area);
+    let second = first;
+    let side: "left" | "right" | undefined;
+    let vertical: "above" | "below" | undefined;
+    if (detail && card && !narrow) {
+      const placed = placeDetail(label, card, detail, bounds, scale, { remeasure: true, bounds: true });
+      second = placed.box!;
+      side = placed.side;
+      vertical = placed.vertical;
+    } else if (detail) {
+      // 详情有以中心为原点的入场缩放。把最终尺寸纳入视野，避免展开后裁切边缘。
+      const measured = detail.getBoundingClientRect();
+      const insetX = (detail.offsetWidth * scale - measured.width) / 2;
+      const insetY = (detail.offsetHeight * scale - measured.height) / 2;
+      second = { left: measured.left - insetX, right: measured.right + insetX,
+        top: measured.top - insetY, bottom: measured.bottom + insetY };
+    }
     const padding = 8;
     const minX = bounds.left + padding, maxX = bounds.right - padding;
     const minY = bounds.top + padding, maxY = bounds.bottom - padding;
     const left = Math.min(first.left, second.left), right = Math.max(first.right, second.right);
     const top = Math.min(first.top, second.top), bottom = Math.max(first.bottom, second.bottom);
+    // 优先让便签和详情一起留在视野里；放不下时至少把详情完整移进来；
+    // 只有详情本身比视野还大，才退而保证靠近便签的一边可见。
     const dx = right - left <= maxX - minX
       ? shiftIntoView(left, right, minX, maxX)
-      : shiftIntoView(second.left, second.right, minX, maxX);
+      : second.right - second.left <= maxX - minX
+        ? shiftIntoView(second.left, second.right, minX, maxX)
+        : side === "left" ? shiftIntoView(second.right, second.right, minX, maxX)
+          : shiftIntoView(second.left, second.left, minX, maxX);
     const dy = bottom - top <= maxY - minY
       ? shiftIntoView(top, bottom, minY, maxY)
-      : shiftIntoView(second.top, second.bottom, minY, maxY);
+      : second.bottom - second.top <= maxY - minY
+        ? shiftIntoView(second.top, second.bottom, minY, maxY)
+        : vertical === "above" ? shiftIntoView(second.bottom, second.bottom, minY, maxY)
+          : shiftIntoView(second.top, second.top, minY, maxY);
     if (dx || dy) setCamera({ scale, x: x + dx, y: y + dy });
   }, [isBusy, setCamera, viewport]);
 
