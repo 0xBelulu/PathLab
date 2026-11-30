@@ -71,7 +71,7 @@ const {
 test("card reads and empty searches keep readable previews", () => {
   const base = { kind: "tool", id: "read", modelId: "model", callId: "tool-call", durationMs: 1 };
   const read = renderToStaticMarkup(React.createElement(InlineCall, { ended: true, call: { ...base,
-    name: "read_experiences", input: { ids: ["saved-card"] }, output: { items: [{ title: "已存经历", sections: [{ heading: "后来", text: "已存详情" }] }], missing: ["missing-card"] } } }));
+    name: "read_canvas", input: { ids: ["saved-card"] }, output: { items: [{ title: "已存经历", sections: [{ heading: "后来", text: "已存详情" }] }], missing: ["missing-card"] } } }));
   assert.match(read, /class="disclosure-toggle inline-call-row" aria-expanded="false"/);
   assert.match(read, /已读取 1 张人物卡片/);
   assert.match(read, /已存经历/);
@@ -84,7 +84,7 @@ test("card reads and empty searches keep readable previews", () => {
   assert.match(search, /本次搜索没有找到结果/);
   assert.doesNotMatch(search, /<pre>|调用参数|工具返回|调用数据/);
   const inspector = renderToStaticMarkup(React.createElement(AgentStatus, { modelUsage: summarizeModelUsage([]), turns: [{ id: 1, message: "读取", status: "done", entries: [{ ...base,
-    name: "read_experiences", input: { ids: ["saved-card"] }, output: { items: [{ sections: [{ heading: "后来", text: "已存详情" }] }] } }] }] }));
+    name: "read_canvas", input: { ids: ["saved-card"] }, output: { items: [{ sections: [{ heading: "后来", text: "已存详情" }] }] } }] }] }));
   assert.doesNotMatch(inspector, /调用参数|工具返回|运行过程/);
 });
 
@@ -149,7 +149,7 @@ test("inspector assembles each finished turn and marks what the next turn added"
     output: { choices: [{ message: { content: "第一答" } }] } };
   const second = { role: "user", content: "第二问\n\n【画布状态】{\"revision\":2}" };
   const secondCall = { role: "assistant", content: null,
-    tool_calls: [{ id: "c2", type: "function", function: { name: "read_experiences", arguments: "{}" } }] };
+    tool_calls: [{ id: "c2", type: "function", function: { name: "read_canvas", arguments: "{}" } }] };
   const secondTool = { role: "tool", tool_call_id: "c2", content: "{\"items\":[]}" };
   const secondModel = { kind: "model", id: "m2", name: "deepseek-flash", historyLength: 4, durationMs: 1,
     input: { messages: [system, first, firstCall, firstTool, firstAnswer, second, secondCall, secondTool], tools },

@@ -11,7 +11,7 @@ export function deletionResponse(input, index, toolCall) {
   let calls = [];
   let holdStream = false;
   if (last.role === "user" && last.content.startsWith(deleting)) {
-    calls = [toolCall("delete-write", "edit_experiences", { questions: [{ ref: "kept", question: "可以先保留哪些线索？" }] })];
+    calls = [toolCall("delete-write", "edit_canvas", { questions: [{ ref: "kept", question: "可以先保留哪些线索？" }] })];
   } else if (last.tool_call_id === "delete-write") {
     content = "问题卡已经写入，剩余内容还在生成。";
     holdStream = true;

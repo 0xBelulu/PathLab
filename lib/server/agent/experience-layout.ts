@@ -15,7 +15,7 @@ export const layoutRefSchema = {
 
 export const experienceLayoutSchema = {
   type: "object", required: ["place"], additionalProperties: false,
-  description: '画布同时存在 mirror 和 solution 时，务必在提交 groups 的同一次调用中传 layout.place。先用有标题的 section 起头放齐 mirror，再用另一个有标题的 section 起头放齐 solution。其他场景可按需用 place 调整阅读顺序，未列出的卡片保留相对顺序。如先问排班再放实验，可传 place: ["question:shift", "experiment:week"]。',
+  description: '同批新增 mirror 和 solution 时，随 groups 提交 layout.place。用两个有标题的 section 先排本批 mirror，再排本批 solution。默认追加在画布末尾，已有卡片保持阅读顺序。如先问排班再放实验，可传 place: ["question:shift", "experiment:week"]。',
   properties: {
     place: { type: "array", minItems: 1, items: { anyOf: [
       { type: "string", pattern: blockRefPattern,
@@ -135,7 +135,7 @@ function legacyLayoutRefs(rows: unknown[]) {
 }
 
 export function placeExperienceBlocks(order: ExperienceCanvasEntry[], value: unknown,
-  groups: ExperienceGroup[], aliases: ReadonlyMap<ExperienceBlockRef, ExperienceBlockRef>, warnings: string[]): ExperienceCanvasEntry[] {
+  groups: ExperienceGroup[], aliases: ReadonlyMap<ExperienceBlockRef, ExperienceBlockRef>, warnings: string[]) {
   const input = asRecord(value);
   if (!input) throw new ApiError(400, "invalid_layout", layoutHelp);
   const rows = Array.isArray(input.rows) && Object.keys(input).length === 1 ? input.rows : undefined;
@@ -187,7 +187,7 @@ export function placeExperienceBlocks(order: ExperienceCanvasEntry[], value: unk
     placed.push({ id, section: title.trim() });
   }
 
-  if (!placed.length) return order;
+  if (!placed.length) return { order, moved };
   const hasBothRoles = groups.some(({ role }) => role === "mirror") && groups.some(({ role }) => role === "solution");
   const retitledPaths = new Set(hasBothRoles ? placed.flatMap((entry, index) => {
     const next = placed[index + 1];
@@ -205,11 +205,12 @@ export function placeExperienceBlocks(order: ExperienceCanvasEntry[], value: unk
   }
   const index = anchor ? remaining.indexOf(anchor) + 1 : after === null ? 0 : remaining.length;
   const next = [...remaining.slice(0, index), ...placed, ...remaining.slice(index)];
-  return pruneEmptySections(next.filter((entry, position) => {
+  const arranged = pruneEmptySections(next.filter((entry, position) => {
     if (typeof entry === "string" || !sections.has(entry.id)) return true;
     const leadingRoleSection = position === 0 && (entry.section || hasBothRoles) && startsRoleSection(groups, next[1]);
     if (typeof next[position + 1] === "string" && (typeof next[position - 1] === "string" || leadingRoleSection)) return true;
     warnings.push("编排跳过分段。分段需要在两张卡之间，或带标题放在画布开头的相似处境或破局走法卡前。");
     return false;
   }), groups);
+  return { order: arranged, moved };
 }

@@ -1,4 +1,4 @@
-import { toolNames } from "@/lib/tool-names";
+import { canonicalToolName, toolNames } from "@/lib/tool-names";
 import { record, type ToolCallView } from "@/lib/client/call-utils";
 import { Icon } from "@/components/ui/icons";
 import type { ExperienceChange } from "@/lib/experiences";
@@ -59,8 +59,12 @@ function changeRows(call: ToolCallView, ended: boolean): ChangeRow[] {
     const value = record(raw);
     return { kind: "thought", operation: value?.id ? "update" : "add", status, label: text(value?.title) || "Thought" };
   });
+  const continuations: ChangeRow[] = list(input?.continuations).map((raw) => {
+    const value = record(raw);
+    return { kind: "continuation", operation: "add", status, label: text(value?.invitation) || text(value?.request) || "继续邀请" };
+  });
   const layout: ChangeRow[] = input?.layout === undefined ? [] : [{ kind: "layout", operation: "update", status, label: "画布编排" }];
-  return title.concat(groups, questions, experiments, thoughts, layout, (["add", "update", "remove"] as const).flatMap((operation) => list(input?.[operation]).map((raw, index) => {
+  return title.concat(groups, questions, experiments, thoughts, continuations, layout, (["add", "update", "remove"] as const).flatMap((operation) => list(input?.[operation]).map((raw, index) => {
     const value = record(raw);
     return { operation, status, label: text(value?.nickname) || text(value?.personLabel) || text(value?.title) ||
       (operation === "remove" ? "待删除的内容" : `第 ${index + 1} 张待${actions[operation]}卡片`) };
@@ -70,7 +74,7 @@ function changeRows(call: ToolCallView, ended: boolean): ChangeRow[] {
 export function ExperienceToolPreview({ call, ended }: { call: ToolCallView; ended: boolean }) {
   const output = record(call.output);
   const waiting = call.durationMs === undefined && !ended && !call.error;
-  if (call.name === toolNames.readExperiences) {
+  if (canonicalToolName(call.name) === toolNames.readCanvas) {
     const items = list(output?.items).map(record).filter((item) => item !== undefined);
     const groups = list(output?.groups).map(record).filter((group) => group !== undefined);
     const questions = list(output?.questions).map(record).filter((question) => question !== undefined);

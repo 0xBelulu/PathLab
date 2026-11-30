@@ -1,10 +1,9 @@
-import { toolNames } from "@/lib/tool-names";
 import { randomUUID } from "node:crypto";
 import { continuationSubmission, continuationTextLimit, type CanvasContinuation } from "@/lib/canvas-interactions";
 import type { ExperienceCollection } from "@/lib/experiences";
 import { ApiError, asRecord, requiredText } from "../http";
 import type { ActiveRun } from "./conversations";
-import { syncExperienceOrder } from "./experience-layout";
+import { layoutRefSchema, validLayoutRef } from "./experience-layout";
 
 const invitationLimit = 160;
 const directionIdLimit = 48;
@@ -14,39 +13,39 @@ const directionHintLimit = 160;
 const requestSchema = { type: "string", maxLength: continuationTextLimit,
   description: "用户选中后交给 Agent 的可直接执行的请求，写清具体对象、约束或预期产出。" };
 
-export const offerContinuationTool = {
-  type: "function" as const,
-  function: {
-    name: toolNames.offerContinuation,
-    description: "交付经历后，话题仍有深入或收敛空间时，在画布末尾留一张继续卡，通常给 2–3 个不同且可直接执行的方向。用户选定或提交自己的想法后再行动；每轮最多新增一张。",
-    parameters: {
-      type: "object", additionalProperties: false,
-      oneOf: [
-        { required: ["invitation", "directions"], not: { required: ["request"] } },
-        { required: ["request"], not: { required: ["directions"] } },
-      ],
-      properties: {
-        invitation: { type: "string", maxLength: invitationLimit, description: "卡面引题，用一句话承接刚交付的内容并点明接下来要探索的取舍。" },
-        directions: {
-          type: "array", minItems: 1, maxItems: 3,
-          description: "各写一个不同的行动，例如顺着某位当事人的做法深挖、按新前提重筛、做时间或成本实验。通常给 2–3 项，只有一条有价值时留一项。",
-          items: {
-            type: "object", required: ["id", "label", "request"], additionalProperties: false,
-            properties: {
-              id: { type: "string", maxLength: directionIdLimit, description: "卡内唯一的短 ID。" },
-              label: { type: "string", maxLength: directionLabelLimit, description: "纸条上的可选方向，用一句话说清要做什么。" },
-              hint: { type: "string", maxLength: directionHintLimit, description: "可选。补一句这个方向会具体看什么。" },
-              request: requestSchema,
-            },
-          },
+export const continuationEditSchema = {
+  type: "object", additionalProperties: false,
+  oneOf: [
+    { required: ["invitation", "directions"], not: { required: ["request"] } },
+    { required: ["request"], not: { required: ["directions"] } },
+  ],
+  properties: {
+    ref: layoutRefSchema,
+    invitation: { type: "string", maxLength: invitationLimit, description: "卡面引题，用一句话承接刚交付的内容并点明接下来要探索的取舍。" },
+    directions: {
+      type: "array", minItems: 1, maxItems: 3,
+      description: "各写一个不同的行动，例如顺着某位当事人的做法深挖、按新前提重筛、做时间或成本实验。通常给 2–3 项，只有一条有价值时留一项。",
+      items: {
+        type: "object", required: ["id", "label", "request"], additionalProperties: false,
+        properties: {
+          id: { type: "string", maxLength: directionIdLimit, description: "卡内唯一的短 ID。" },
+          label: { type: "string", maxLength: directionLabelLimit, description: "纸条上的可选方向，用一句话说清要做什么。" },
+          hint: { type: "string", maxLength: directionHintLimit, description: "可选。补一句这个方向会具体看什么。" },
+          request: requestSchema,
         },
-        request: { ...requestSchema, description: "兼容旧式单条邀请，未传 directions 时必填。也可作为缺省的 invitation。" },
       },
     },
+    request: { ...requestSchema, description: "兼容旧式单条邀请，未传 directions 时必填。也可作为缺省的 invitation。" },
   },
 };
 
 function parseOffer(fields: Record<string, unknown>) {
+  if (Object.keys(fields).some((key) => !Object.hasOwn(continuationEditSchema.properties, key))) {
+    throw new ApiError(400, "invalid_continuation", "请检查继续邀请的字段。");
+  }
+  if (fields.ref !== undefined && !validLayoutRef(fields.ref)) {
+    throw new ApiError(400, "invalid_continuation", "ref 需要使用英文字母、数字、下划线或短横线。");
+  }
   if (fields.directions === undefined) {
     const request = requiredText(fields.request, continuationTextLimit, "继续请求");
     const invitation = fields.invitation === undefined ? request : requiredText(fields.invitation, invitationLimit, "继续邀请");
@@ -58,7 +57,7 @@ function parseOffer(fields: Record<string, unknown>) {
   const invitation = requiredText(fields.invitation, invitationLimit, "继续邀请");
   const directions = fields.directions.map((raw: unknown) => {
     const direction = asRecord(raw);
-    if (!direction || Object.keys(direction).some((key) => !Object.hasOwn(offerContinuationTool.function.parameters.properties.directions.items.properties, key))) {
+    if (!direction || Object.keys(direction).some((key) => !Object.hasOwn(continuationEditSchema.properties.directions.items.properties, key))) {
       throw new ApiError(400, "invalid_continuation", "请检查继续方向的字段。");
     }
     const id = requiredText(direction.id, directionIdLimit, "方向 ID");
@@ -73,21 +72,20 @@ function parseOffer(fields: Record<string, unknown>) {
   return { invitation, directions };
 }
 
-export function offerContinuation(collection: ExperienceCollection, fields: Record<string, unknown>,
+export function saveContinuation(collection: ExperienceCollection, fields: Record<string, unknown>,
   run?: Pick<ActiveRun, "offeredContinuationId">) {
   const offer = parseOffer(fields);
   if (run?.offeredContinuationId) {
     const offered = collection.continuations?.find(({ id }) => id === run.offeredContinuationId);
     if (offered?.invitation === offer.invitation && offered.request === offer.request &&
-      JSON.stringify(offered.directions) === JSON.stringify(offer.directions)) return offered;
+      JSON.stringify(offered.directions) === JSON.stringify(offer.directions)) return { continuation: offered, replaced: [], added: false };
     throw new ApiError(409, "continuation_already_offered", "本轮已留下继续邀请。");
   }
   const continuation: CanvasContinuation = { id: randomUUID(), version: 1, ...offer };
-  (collection.continuations ??= []).push(continuation);
-  collection.order = syncExperienceOrder(collection, collection.order ?? []);
-  collection.revision += 1;
+  const replaced = collection.continuations?.filter(({ response }) => response === undefined) ?? [];
+  collection.continuations = [...(collection.continuations ?? []).filter(({ response }) => response !== undefined), continuation];
   if (run) run.offeredContinuationId = continuation.id;
-  return continuation;
+  return { continuation, replaced, added: true };
 }
 
 export function resolveContinuation(collection: ExperienceCollection, action: Record<string, unknown>) {

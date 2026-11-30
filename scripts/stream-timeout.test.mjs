@@ -95,7 +95,7 @@ test("model streams reset the idle timer on reasoning and tool arguments, but no
     send({ reasoning_content: "整理来源。" });
     await advance(0);
     await advance(45);
-    send({ tool_calls: [{ index: 0, id: "read", type: "function", function: { name: "read_experiences", arguments: "{" } }] });
+    send({ tool_calls: [{ index: 0, id: "read", type: "function", function: { name: "read_canvas", arguments: "{" } }] });
     await advance(0);
     await advance(45);
     send({ tool_calls: [{ index: 0, function: { arguments: "}" } }] }, "tool_calls");

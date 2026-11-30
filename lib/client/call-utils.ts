@@ -1,4 +1,4 @@
-import { toolNames } from "@/lib/tool-names";
+import { canonicalToolName, toolNames } from "@/lib/tool-names";
 import type { CardDraftProgress, ContextBytes, ModelStreamEvent, ProbeError } from "@/lib/probe-events";
 import { asRecord as record } from "@/lib/json";
 import type { ReasoningOption } from "@/lib/model-options";
@@ -39,6 +39,7 @@ function draftFallbackKind(progress?: CardDraftProgress): Exclude<CanvasDraftKin
 }
 
 export function observeCardProgress(state: CanvasDrafts | undefined, progress: CardDraftProgress, revision: number): CanvasDrafts | undefined {
+  if (progress.operation === "continuations" || progress.continuations) state = addContinuationDraft(state, revision);
   const groupsSeen = Boolean(state?.groupsSeen) || progress.operation === "groups";
   const kind = draftFallbackKind(progress);
   if (!kind) {
@@ -54,9 +55,11 @@ export function observeCardProgress(state: CanvasDrafts | undefined, progress: C
 
 export function addContinuationDraft(state: CanvasDrafts | undefined, revision: number): CanvasDrafts {
   const kinds = state?.kinds ?? [];
+  if (state && kinds.some(({ kind }) => kind === "continuation")) {
+    return state.revision === revision ? state : { ...state, revision };
+  }
   return {
-    kinds: kinds.some(({ kind }) => kind === "continuation") ? kinds
-      : [...kinds, { kind: "continuation", beforeGroups: false }],
+    kinds: [...kinds, { kind: "continuation", beforeGroups: false }],
     revision, groupsSeen: Boolean(state?.groupsSeen),
   };
 }
@@ -103,9 +106,10 @@ export function modelThought(call: ModelCall) {
 }
 
 export function toolLabel(call: ToolCallView) {
-  if (call.name === toolNames.readExperiences) return "读取画布";
-  if (call.name === toolNames.editExperiences) return record(call.input)?.writeMode === "preview" ? "试运行画布编辑" : "整理画布";
-  if (call.name === toolNames.offerContinuation) return "留下继续邀请";
+  const name = canonicalToolName(call.name);
+  if (name === toolNames.readCanvas) return "读取画布";
+  if (name === toolNames.editCanvas) return record(call.input)?.writeMode === "preview" ? "试运行画布编辑" : "整理画布";
+  if (name === toolNames.offerContinuation) return "留下继续邀请";
   const scope = record(call.input)?.scope ?? record(call.output)?.scope;
   if (scope === "web" || /(?:web|global)/i.test(call.name)) return "全网搜索";
   if (scope === "zhihu" || /zhihu/i.test(call.name)) return "知乎站内搜索";

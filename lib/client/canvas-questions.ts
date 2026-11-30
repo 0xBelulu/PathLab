@@ -1,10 +1,10 @@
-import { toolNames } from "@/lib/tool-names";
+import { isCanvasEdit } from "@/lib/tool-names";
 import { record, type ToolCall } from "@/lib/client/call-utils";
 
-/** 从 edit_experiences 的回执里还原已写入画布的问题。 */
+/** 从 edit_canvas 的回执里还原已写入画布的问题。 */
 export function writtenCanvasQuestions(call: ToolCall) {
   const output = record(call.output);
-  if (call.name !== toolNames.editExperiences) return [];
+  if (!isCanvasEdit(call.name)) return [];
   const questions = new Map<string, string>();
   for (const raw of Array.isArray(output?.changes) ? output.changes : []) {
     const row = record(raw);

@@ -92,6 +92,7 @@ const hobbyOffer = {
   directions: [{ id: "hobby", label: "看看一起发展爱好的人", request: "找一些和亲友一起发展爱好的人。" }],
 };
 const customContinuation = "我想看只有周末有空的人。";
+const weekendQuestion = "周末通常有连续几小时可以见面？";
 function continuedFrom(content, invitation, label, request) {
   return content.startsWith(request) || content.startsWith(`继续邀请｜${invitation}\n${label}：${request}`);
 }
@@ -118,12 +119,14 @@ const thoughtDraft = {
 export function experiencesResponse(input, index, toolCall) {
   if (!input.messages[0]?.content?.startsWith("你是 PathLab 的探索搭档")) return;
   assert.ok(!Object.hasOwn(input, "max_tokens") && !Object.hasOwn(input, "max_completion_tokens"));
-  assert.deepEqual(input.tools.map(({ function: fn }) => fn.name).sort(), ["edit_experiences", "offer_continuation", "read_experiences", "search_zhihu"]);
-  const continuation = input.tools.find(({ function: fn }) => fn.name === "offer_continuation").function.parameters;
+  assert.deepEqual(input.tools.map(({ function: fn }) => fn.name).sort(), ["edit_canvas", "read_canvas", "search_zhihu"]);
+  const fields = input.tools.find(({ function: fn }) => fn.name === "edit_canvas").function.parameters.properties;
+  const { items: continuation, maxItems } = fields.continuations;
+  assert.equal(maxItems, 1);
+  assert.equal(continuation.properties.ref.type, "string");
   assert.deepEqual(continuation.oneOf.map(({ required }) => required), [["invitation", "directions"], ["request"]]);
   assert.deepEqual([continuation.properties.directions.minItems, continuation.properties.directions.maxItems], [1, 3]);
   assert.deepEqual(continuation.properties.directions.items.required, ["id", "label", "request"]);
-  const fields = input.tools.find(({ function: fn }) => fn.name === "edit_experiences").function.parameters.properties;
   assert.deepEqual([fields.title.type, fields.title.maxLength], ["string", 20]);
   assert.ok(!Object.hasOwn(fields.questions.items.properties, "wait"));
   assert.match(fields.thoughts.items.description, /新建 Thought 时填写 title 和 intro/);
@@ -133,12 +136,14 @@ export function experiencesResponse(input, index, toolCall) {
   assert.equal(leafFields.question.type, "string");
   assert.ok(!Object.hasOwn(leafFields, "children"));
   assert.ok(fields.layout.properties.place && !Object.hasOwn(fields.layout.properties, "rows"));
-  assert.match(fields.layout.description, /务必在提交 groups 的同一次调用中传 layout\.place/);
+  assert.match(fields.layout.description, /同批新增 mirror 和 solution 时，随 groups 提交 layout\.place/);
   assert.match(input.messages[0].content, /默认在画布上给一个有用的探索入口/);
-  assert.match(input.messages[0].content, /开放性的困惑或价值取舍，默认用 edit_experiences 的 thoughts/);
-  assert.match(input.messages[0].content, /空画布首轮先写一张 Thought 或 Question.*只有用户明确说「直接搜经历」/);
-  assert.match(input.messages[0].content, /从第 2 轮起.*offer_continuation.*2–3 个.*第 3–5 轮/);
-  assert.match(input.messages[0].content, /及时 remove 已经过时的未回应继续卡/);
+  assert.match(input.messages[0].content, /空画布首轮.*一张通栏 Thought.*只有用户明确说「直接搜经历」/);
+  assert.match(input.messages[0].content, /方法或困境类宽问题.*Thought 的引子和分层分支/);
+  assert.match(input.messages[0].content, /从第 2 轮起.*同一次 edit_canvas.*经历和 continuations.*2–3 个.*第 3–5 轮/);
+  assert.match(input.messages[0].content, /继续卡开启第 3 轮.*用画布上的 Question、Experiment 或推进型 Thought/);
+  assert.match(input.messages[0].content, /服务端自动移除旧的未回应继续卡/);
+  assert.match(input.messages[0].content, /细化经历和继续卡默认顺着画布末尾追加/);
   assert.match(input.messages[0].content, /只有内容确实进入另一个主题或阶段时/);
   assert.match(input.messages[0].content, /交付亲历结果时要有 solution/);
   assert.match(input.messages[0].content, /开放取舍的亲历用 role: general/);
@@ -164,45 +169,54 @@ export function experiencesResponse(input, index, toolCall) {
     tools = [toolCall("continue-search", "search_zhihu", { query: "卡片样例 异地工作" })];
   } else if (last.tool_call_id === "continue-search") {
     const { items } = JSON.parse(last.content);
-    tools = [toolCall("continue-write", "edit_experiences", { groups: [{ title: "去了外地，轮流见面", people: [card(items[0], 0)] }] })];
+    tools = [toolCall("continue-write", "edit_canvas", {
+      writeMode: "atomic", groups: [{ ref: "visits", title: "去了外地，轮流见面", people: [card(items[0], 0)] }],
+      continuations: [{ ...continuationOffer, ref: "next" }], layout: { place: ["path:visits", "continuation:next"] },
+    })];
   } else if (last.tool_call_id === "continue-write") {
-    tools = [toolCall("continue-offer", "offer_continuation", continuationOffer)];
-  } else if (last.tool_call_id === "continue-offer") {
-    assert.equal(JSON.parse(last.content).invitation, continuationOffer.invitation);
-    tools = [toolCall("continue-repeat", "offer_continuation", continuationOffer),
-      toolCall("continue-extra", "offer_continuation", nextOffer)];
+    const result = JSON.parse(last.content);
+    assert.ok(result.changes.some(({ kind, label }) => kind === "continuation" && label === continuationOffer.invitation));
+    tools = [toolCall("continue-repeat", "edit_canvas", { continuations: [continuationOffer] }),
+      toolCall("continue-extra", "edit_canvas", { continuations: [nextOffer] })];
   } else if (last.tool_call_id === "continue-extra") {
-    const [original, repeated, extra] = ["continue-offer", "continue-repeat", "continue-extra"]
+    const [original, repeated, extra] = ["continue-write", "continue-repeat", "continue-extra"]
       .map((id) => JSON.parse(input.messages.findLast(({ tool_call_id }) => tool_call_id === id).content));
-    assert.deepEqual(repeated, original);
-    assert.equal(extra.error.code, "continuation_already_offered");
+    assert.deepEqual(repeated.changes, []);
+    assert.equal(repeated.revision, original.revision);
+    assert.match(extra.warnings[0], /本轮已留下继续邀请/);
+    assert.equal(extra.revision, original.revision);
     content = "这段经历说到了怎样安排见面。";
   } else if (last.role === "user" && continuedFrom(last.content, continuationOffer.invitation, "接受邀请", continuationOffer.directions[0].request)) {
     assert.match(last.content, /补充：先看加班时怎么改期。/);
-    tools = [toolCall("continue-next", "offer_continuation", nextOffer)];
+    tools = [toolCall("continue-next-search", "search_zhihu", { query: "卡片样例 异地工作" })];
+  } else if (last.tool_call_id === "continue-next-search") {
+    const { items } = JSON.parse(last.content);
+    tools = [toolCall("continue-next", "edit_canvas", {
+      groups: [{ title: "到了期限才重新谈时间表", people: [card(items[2], 2)] }],
+      continuations: [nextOffer],
+    })];
   } else if (last.tool_call_id === "continue-next") {
     content = "轮流安排也是一个可以继续看的方向。";
   } else if (last.role === "user" && continuedFrom(last.content, nextOffer.invitation, "我的想法", customContinuation)) {
     if (last.content.startsWith(customContinuation)) {
       assert.match(last.content, /发起这条补充的画布邀请\n要不要接着看看轮流安排行程的人？/);
     }
-    tools = [toolCall("continue-weekend", "offer_continuation", weekendOffer)];
+    tools = [toolCall("continue-weekend", "edit_canvas", {
+      questions: [{ question: weekendQuestion }], continuations: [weekendOffer],
+    })];
   } else if (last.role === "user" && last.content.startsWith("这个话题先放一放。")) {
-    const obsolete = latestCanvas(input.messages).continuations.find(({ response }) => response === undefined);
-    tools = [toolCall("continue-thought", "edit_experiences", {
-      remove: [obsolete.id],
+    tools = [toolCall("continue-new", "edit_canvas", {
       thoughts: [thoughtDraft], questions: [{ ref: "free_time", question: timeQuestion }],
-      experiments: [{ ...testExperiment, ref: "week" }],
-      layout: { place: ["thought:love", "question:free_time", "experiment:week"] },
-    }),
-      toolCall("continue-new", "offer_continuation", hobbyOffer)];
+      experiments: [{ ...testExperiment, ref: "week" }], continuations: [{ ...hobbyOffer, ref: "next" }],
+      layout: { place: ["thought:love", "question:free_time", "experiment:week", "continuation:next"] },
+    })];
   } else if (last.tool_call_id === "continue-weekend" || last.tool_call_id === "continue-new") {
     content = "先把这些方向留在画布上。";
   } else if (last.role === "user" && last.content.startsWith("测试 Thought 开场")) {
     const title = "给热爱留空间";
     tools = [
-      toolCall("thought-preview", "edit_experiences", { writeMode: "preview", title, thoughts: [thoughtDraft] }),
-      toolCall("thought-reject", "edit_experiences", { writeMode: "atomic", title, thoughts: [
+      toolCall("thought-preview", "edit_canvas", { writeMode: "preview", title, thoughts: [thoughtDraft] }),
+      toolCall("thought-reject", "edit_canvas", { writeMode: "atomic", title, thoughts: [
         { ...thoughtDraft, branches: [...thoughtDraft.branches, { id: "too-many", label: "第四个方向" }] },
       ] }),
     ];
@@ -213,7 +227,7 @@ export function experiencesResponse(input, index, toolCall) {
     const rejected = JSON.parse(last.content);
     assert.deepEqual([rejected.outcome, rejected.valid, rejected.revision], ["rejected", false, 0]);
     assert.match(rejected.warnings[0], /thoughts\[0\]\.branches.*最多可填 3/);
-    tools = [toolCall("thought-create", "edit_experiences", {
+    tools = [toolCall("thought-create", "edit_canvas", {
       writeMode: "atomic", title: "给热爱留空间", thoughts: [thoughtDraft], layout: { after: null, place: ["thought:love"] },
     })];
   } else if (last.tool_call_id === "thought-create") {
@@ -225,15 +239,15 @@ export function experiencesResponse(input, index, toolCall) {
     assert.match(last.content, /把热爱留在日常 → 留在工作之外/);
     assert.deepEqual(thoughts[0].response.paths, [["让热爱指路", "做很久也还想做", "固定留一点时间"], ["把热爱留在日常", "留在工作之外"]]);
     if (last.content.includes(mixedFollowUp)) {
-      assert.equal(questions[0].answer, "周六下午");
+      assert.equal(questions.find(({ question }) => question === timeQuestion).answer, "周六下午");
       assert.match(last.content, /画布问答｜哪段时间是你想留给自己的？\n我的回答：周六下午/);
       assert.match(last.content, /分享实验｜一周还剩多少空档\n我的设置：陪伴：6 小时；往返：本周不往返\n实验结果：已用时间：6 小时；还剩：14 小时/);
       assert.match(last.content, /继续邀请｜要不要看看和亲友一起发展爱好的人？\n接受邀请：找一些和亲友一起发展爱好的人。\n补充：只看周六下午。/);
       assert.match(last.content, /补充消息｜把这些前提合在一起看。/);
     }
     const { id } = thoughts[0];
-    tools = [toolCall("thought-read", "read_experiences", { ids: [id] }),
-      toolCall("thought-locked", "edit_experiences", { thoughts: [{ id, title: "改一个标题", intro: "改一段引子" }], remove: [id] })];
+    tools = [toolCall("thought-read", "read_canvas", { ids: [id] }),
+      toolCall("thought-locked", "edit_canvas", { thoughts: [{ id, title: "改一个标题", intro: "改一段引子" }], remove: [id] })];
   } else if (last.tool_call_id === "thought-locked") {
     const read = input.messages.findLast(({ tool_call_id }) => tool_call_id === "thought-read");
     const { thoughts, missing } = JSON.parse(read.content);
@@ -244,7 +258,7 @@ export function experiencesResponse(input, index, toolCall) {
       [["thought", "update", "skipped"], ["thought", "remove", "skipped"]]);
     content = "可以同时留一点空间给工作里的热爱和工作外的喜欢。";
   } else if (last.role === "user" && last.content.startsWith("测试画布实验")) {
-    tools = [toolCall("canvas-first", "edit_experiences", { questions: [{ question: "每周必须去另一座城吗？",
+    tools = [toolCall("canvas-first", "edit_canvas", { questions: [{ question: "每周必须去另一座城吗？",
       options: ["每周要去", "只在需要时去"] }] })];
   } else if (last.tool_call_id === "canvas-first") {
     assert.ok(JSON.parse(last.content).changes.some(({ kind, status }) => kind === "question" && status === "success"));
@@ -261,7 +275,7 @@ export function experiencesResponse(input, index, toolCall) {
     const { questions } = latestCanvas(input.messages);
     const { items } = JSON.parse(last.content);
     const paired = card(items[0], 0);
-    tools = [toolCall("canvas-experiment", "edit_experiences", {
+    tools = [toolCall("canvas-experiment", "edit_canvas", {
       groups: [
         { ref: "two_cities", role: "mirror", title: "见面计划常被两地工作打乱", people: [
           { ...paired, title: "车程和加班打乱了每月见面的约定", summary: "接下外地工作后，两人约好每月见面，计划常因临时加班而变。",
@@ -305,7 +319,7 @@ export function experiencesResponse(input, index, toolCall) {
     assert.deepEqual(outline.groups.map(({ role }) => role), ["mirror", "solution"]);
     const section = outline.order.find((entry) => entry.section === "试排一周的时间");
     assert.equal(section.section, "试排一周的时间");
-    tools = [toolCall("canvas-update", "edit_experiences", {
+    tools = [toolCall("canvas-update", "edit_canvas", {
       questions: [{ id: question.id, question: "换一个题干", type: "text" }],
       remove: [question.id, section.id], experiments: [{ id: outline.experiments[0].id, title: "给自己留一段时间" }],
     })];
@@ -323,13 +337,13 @@ export function experiencesResponse(input, index, toolCall) {
     if (step === 1) tools = [toolCall("budget-search", "search_zhihu", { query: "卡片样例 异地工作" })];
     else if (step === 19) {
       const { items } = JSON.parse(input.messages.find((message) => message.tool_call_id === "budget-search").content);
-      tools = [toolCall("budget-write", "edit_experiences", { groups: [{ title: "去了外地，轮流见面", people: [card(items[0], 0)] }] })];
+      tools = [toolCall("budget-write", "edit_canvas", { groups: [{ title: "去了外地，轮流见面", people: [card(items[0], 0)] }] })];
     } else if (step === 20) {
       assert.equal(JSON.parse(last.content).groupCount, 1);
       content = "已经整理好一组经历。";
-    } else tools = [toolCall("budget-read-" + step, "read_experiences", {})];
+    } else tools = [toolCall("budget-read-" + step, "read_canvas", {})];
   } else if (truncation && last.tool_call_id === "people-first") {
-    const incomplete = toolCall("people-truncated", "edit_experiences", {});
+    const incomplete = toolCall("people-truncated", "edit_canvas", {});
     incomplete.function.arguments = '{"groups":[';
     tools = [incomplete];
     content = "第一组已经保存，我正在补第二组。";
@@ -339,7 +353,7 @@ export function experiencesResponse(input, index, toolCall) {
       const index = JSON.stringify(latestCanvas(input.messages));
       assert.match(index, /"nickname":"阿舟"/, "the saved nickname must be in the follow-up context");
       assert.ok(index.includes(`"title":"${renamedExplorationTitle}"`));
-      tools = [toolCall("people-read", "read_experiences", {})];
+      tools = [toolCall("people-read", "read_canvas", {})];
     }
     else tools = [toolCall("people-search", "search_zhihu", { query: last.content.startsWith("测试经历空结果") ? "测试经历空结果" : "卡片样例 异地工作" })];
   } else if (last.tool_call_id === "people-search") {
@@ -347,7 +361,7 @@ export function experiencesResponse(input, index, toolCall) {
     if (!items.length) content = "这次还没有找到材料足够的亲历，可以换个具体条件再找找。";
     else {
       content = "我先整理这批值得对照的亲历。";
-      tools = [toolCall("people-first", "edit_experiences", { title: explorationTitle, groups: [
+      tools = [toolCall("people-first", "edit_canvas", { title: explorationTitle, groups: [
         { title: "接了外地工作，两城生活", people: [card(items[0], 0), { ...card(items[0], 0), sourceRef: "unretrieved" }] },
       ] })];
     }
@@ -356,7 +370,7 @@ export function experiencesResponse(input, index, toolCall) {
     const search = input.messages.findLast((message) => message.tool_call_id === "people-search");
     const { items } = JSON.parse(search.content);
     const group = JSON.parse(last.content).changes.find(({ kind }) => kind === "group");
-    tools = [toolCall("people-rest", "edit_experiences", { groups: [
+    tools = [toolCall("people-rest", "edit_canvas", { groups: [
       { id: group.id, people: [card(items[2], 2)] },
       { title: "留下来，在同城重新找", people: [card(items[1], 1)] },
     ] })];
@@ -368,13 +382,13 @@ export function experiencesResponse(input, index, toolCall) {
     assert.ok(items.every((item) => !item.sections && !item.source));
     const target = items.find((item) => item.nickname === "阿舟");
     assert.ok(target, "the provider can resolve the user's nickname to its stable ID");
-    tools = [toolCall("people-detail", "read_experiences", { ids: [target.id] })];
+    tools = [toolCall("people-detail", "read_canvas", { ids: [target.id] })];
   } else if (last.tool_call_id === "people-detail") {
     const { items: [item] } = JSON.parse(last.content);
     assert.ok(item.source.excerpt.endsWith("…（来源节选，全文以检索结果为准）"));
     assert.ok(item.source.excerpt.length < 260);
     const outline = JSON.parse(input.messages.findLast((message) => message.tool_call_id === "people-read").content);
-    tools = [toolCall("people-change", "edit_experiences", { title: "试图覆盖的标题",
+    tools = [toolCall("people-change", "edit_canvas", { title: "试图覆盖的标题",
       update: [{ id: item.id, title: "更新后的周末安排", personLabel: "重新安排见面", tags: ["轮流安排见面"] }],
       remove: [outline.items.find((entry) => entry.nickname === "小禾").id] })];
   } else content = "找到了几位处境值得对照的分享者。点开卡片，读读他们真实经历过的选择与转折。";
@@ -450,7 +464,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
       const { conversation } = await (await request(origin, `/api/conversations?id=${conversationId}`, cookie)).json();
       assert.equal(conversation.title, "新探索");
       assert.equal(conversation.experiences.items.length, 0);
-      assert.ok(!conversation.turns[0].events.some(({ type, name }) => type === "tool.start" && name === "edit_experiences"));
+      assert.ok(!conversation.turns[0].events.some(({ type, name }) => type === "tool.start" && name === "edit_canvas"));
     } finally {
       calls.at(-1).releaseDraft();
     }
@@ -631,7 +645,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.equal(shareTurns[0].entries.at(-1).kind, "assistant");
   const steps = shareTurns[0].entries;
   assert.ok(steps.some((step) => step.kind === "tool" && step.name === "search_zhihu" && step.output.items.length));
-  assert.ok(steps.some((step) => step.kind === "tool" && step.name === "edit_experiences" && step.output.changes.length));
+  assert.ok(steps.some((step) => step.kind === "tool" && step.name === "edit_canvas" && step.output.changes.length));
   const modelSteps = steps.filter(({ kind }) => kind === "model");
   assert.ok(modelSteps.length);
   if (streaming) assert.ok(modelSteps.some(({ streamedThought }) => streamedThought));
@@ -782,14 +796,14 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   const starterCanvas = collectionOf(canvasStart);
   const early = starterCanvas.questions[0];
   assert.equal(canvasStart.at(-1).type, "run.end");
-  assert.deepEqual(canvasStart.filter(({ type }) => type === "tool.start").map(({ name }) => name), ["edit_experiences"]);
+  assert.deepEqual(canvasStart.filter(({ type }) => type === "tool.start").map(({ name }) => name), ["edit_canvas"]);
   assert.equal(starterCanvas.questions.length, 1);
   assert.equal(starterCanvas.groups.length, 0);
   assert.equal(starterCanvas.experiments, undefined);
   if (streaming) {
     const questionDraft = canvasStart.findIndex(({ type, update }) => type === "model.stream" && update.kind === "card_progress" &&
       (update.progress.operation === "questions" || update.progress.questions > 0));
-    const savedQuestion = canvasStart.findIndex(({ type, name }) => type === "tool.start" && name === "edit_experiences");
+    const savedQuestion = canvasStart.findIndex(({ type, name }) => type === "tool.start" && name === "edit_canvas");
     assert.ok(questionDraft >= 0 && questionDraft < savedQuestion);
   }
   assert.equal((await request(origin, `/api/conversations?id=${canvasId}`, cookie)).status, 404);
@@ -844,7 +858,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   if (streaming) {
     const experimentDraft = continued.findIndex(({ type, update }) => type === "model.stream" && update.kind === "card_progress" &&
       (update.progress.operation === "experiments" || update.progress.experiments > 0));
-    const savedExperiment = continued.findIndex(({ type, name }) => type === "tool.start" && name === "edit_experiences");
+    const savedExperiment = continued.findIndex(({ type, name }) => type === "tool.start" && name === "edit_canvas");
     assert.ok(experimentDraft >= 0 && experimentDraft < savedExperiment);
     const roleDraft = continued.find(({ type, update }) => type === "model.stream" && update.kind === "card_progress" &&
       update.paths?.length === 2 && update.paths.every(({ people }) => people.some(({ sourceRef }) => sourceRef === mirrorPerson.source.ref)));
@@ -965,7 +979,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   console.log("PASS  Thought 支持叶子追问、试运行和整批写入，提交开启新轮并锁定，可恢复和回放");
 
   const continuationStart = await probe({
-    mode: "experiences", message: continuationOpening,
+    mode: "experiences", message: continuationOpening, streamDetails: true,
   }, continuationCookie);
   assert.equal(continuationStart.at(-1).type, "run.end");
   const continuationId = continuationStart[0].conversationId;
@@ -974,6 +988,8 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.deepEqual(initialContinuationCanvas.order, ["path:" + initialContinuationCanvas.groups[0].id, "continuation:" + offer.id]);
   assert.equal(offer.response, undefined);
   assert.deepEqual(offer.directions, continuationOffer.directions);
+  if (streaming) assert.ok(continuationStart.some(({ type, update }) => type === "model.stream" &&
+    update.kind === "card_progress" && update.progress.continuations === 1));
   const continuationPreview = await getSharePreview(continuationId, continuationCookie);
   const continuationShare = await publishShare(continuationId, continuationPreview.revision, continuationCookie);
   assert.deepEqual((await getPublicShare(continuationShare)).snapshot.experiences.continuations,
@@ -1001,6 +1017,9 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.deepEqual(afterAccept.continuations[0].response, selectedResponse);
   const nextContinuation = afterAccept.continuations[1];
   assert.deepEqual(nextContinuation.directions, nextOffer.directions);
+  assert.deepEqual(afterAccept.order, [...initialContinuationCanvas.order, `path:${afterAccept.groups[1].id}`, `continuation:${nextContinuation.id}`]);
+  assert.deepEqual(accepted.filter(({ type }) => type === "tool.finish").at(-1).output.changes
+    .map(({ kind }) => kind), ["group", undefined, "continuation"]);
   const custom = { ...actionFor(nextContinuation), text: " " + customContinuation + " " };
   assert.equal((await proceed({ ...custom, text: " " })).status, 400);
   const customized = await readContinuation(await proceed(custom));
@@ -1012,6 +1031,9 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   });
   const afterCustom = collectionOf(customized);
   const pending = afterCustom.continuations[2];
+  const [weekend] = afterCustom.questions;
+  assert.equal(weekend.question, weekendQuestion);
+  assert.deepEqual(afterCustom.order, [...afterAccept.order, `question:${weekend.id}`, `continuation:${pending.id}`]);
   assert.equal(pending.invitation, weekendOffer.request);
   assert.equal(afterCustom.continuations[1].response, custom.text.trim());
   const movedOn = await probe({
@@ -1021,10 +1043,12 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.equal(movedOn[0].canvasSubmission, undefined);
   const afterMove = collectionOf(movedOn);
   const [newThought] = afterMove.thoughts;
-  const [newQuestion] = afterMove.questions;
+  const newQuestion = afterMove.questions.find(({ question }) => question === timeQuestion);
   const [newExperiment] = afterMove.experiments;
   const newOffer = afterMove.continuations.at(-1);
   assert.deepEqual(afterMove.continuations.slice(0, -1), afterCustom.continuations.slice(0, -1));
+  assert.ok(movedOn.some(({ type, output }) => type === "tool.finish" &&
+    output?.changes?.some(({ kind, operation, id }) => kind === "continuation" && operation === "remove" && id === pending.id)));
   assert.equal((await proceed(actionFor(pending))).status, 409);
   assert.equal(newOffer.response, undefined);
   assert.deepEqual(afterMove.order, [...afterCustom.order.filter((ref) => ref !== `continuation:${pending.id}`),
@@ -1057,7 +1081,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
     invitation: newOffer.invitation, response: hobbyResponse, accepted: true });
   const afterMixed = collectionOf(mixedTurn);
   assert.equal(afterMixed.revision, afterMove.revision + 1);
-  assert.equal(afterMixed.questions[0].answer, "周六下午");
+  assert.equal(afterMixed.questions.find(({ id }) => id === newQuestion.id).answer, "周六下午");
   assert.deepEqual(afterMixed.thoughts[0].response, { choices: response.choices, note: response.note });
   assert.deepEqual(afterMixed.continuations.at(-1).response, hobbyResponse);
   assert.deepEqual(afterMixed.experiments, afterMove.experiments);
@@ -1198,7 +1222,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
     assert.equal(restored.revertedAtRevision, restored.revision);
     assert.equal(restored.title, afterReject.title);
     assert.deepEqual(restored.experiences, afterMove);
-    assert.deepEqual([restored.experiences.questions[0].answer, restored.experiences.thoughts[0].response,
+    assert.deepEqual([restored.experiences.questions.find(({ id }) => id === answerAction.id).answer, restored.experiences.thoughts[0].response,
       restored.experiences.continuations.at(-1).response],
       [undefined, undefined, undefined]);
     assert.deepEqual(restored.turns, beforeRevert.turns.slice(0, 4));

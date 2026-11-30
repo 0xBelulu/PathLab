@@ -341,7 +341,7 @@ function checkTrace(events, calls) {
     assert.ok(input.messages.some(({ role, content }) => role === "system" &&
       content.startsWith("你是 PathLab 的探索搭档")));
     const toolNames = input.tools?.map((tool) => tool.function.name).sort();
-    assert.deepEqual(toolNames, ["edit_experiences", "offer_continuation", "read_experiences", "search_zhihu"]);
+    assert.deepEqual(toolNames, ["edit_canvas", "read_canvas", "search_zhihu"]);
     const finish = events.find(({ type, id: otherId }) => type === "model.finish" && id === otherId);
     assert.deepEqual(finish?.output, actual.output, "Inspector must retain the full model response, including assembled deltas");
     assert.ok(finish.durationMs >= 0);

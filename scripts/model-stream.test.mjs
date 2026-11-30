@@ -130,13 +130,22 @@ test("card draft prefixes count closed objects and locate a split, escaped detai
   assert.deepEqual(mixed.append(labSuffix), {
     argumentChars: (labPrefix + labSuffix).length, groups: 1, people: 1, experiments: 2,
   });
+  const delivery = new CardDraftTracker();
+  const deliveryPrefix = '{"groups":[{"people":[{}]}],"continuations":[{"invitation":"下一步';
+  assert.deepEqual(delivery.append(deliveryPrefix), {
+    argumentChars: deliveryPrefix.length, groups: 1, people: 1, operation: "continuations",
+  });
+  const deliverySuffix = '？"}]}';
+  assert.deepEqual(delivery.append(deliverySuffix), {
+    argumentChars: (deliveryPrefix + deliverySuffix).length, groups: 1, people: 1, continuations: 1,
+  });
 });
 
 test("live model events publish the first thought and phases immediately and batch interleaved draft progress", ({ mock }) => {
   mock.timers.enable({ apis: ["setTimeout"] });
   const events = [];
   const stream = modelStream("model", (event) => events.push(event), true);
-  const tool = (index, args, name = "edit_experiences") => stream.receive({ kind: "tool", index, name, arguments: args });
+  const tool = (index, args, name = "edit_canvas") => stream.receive({ kind: "tool", index, name, arguments: args });
 
   stream.receive({ kind: "reasoning", text: "甲" });
   assert.equal(events[0].update.text, "甲");
@@ -174,7 +183,7 @@ test("live model events publish the first thought and phases immediately and bat
   const appended = mock.method(CardDraftTracker.prototype, "append");
   const batched = modelStream("batched", () => {}, true);
   let partial = '{"groups":[{"title":"测试","people":[{"sourceRef":"s","summary":"';
-  for (const ch of "连续流式输出的正文片段") batched.receive({ kind: "tool", index: 0, name: "edit_experiences", arguments: (partial += ch) });
+  for (const ch of "连续流式输出的正文片段") batched.receive({ kind: "tool", index: 0, name: "edit_canvas", arguments: (partial += ch) });
   assert.equal(appended.mock.callCount(), 0);
   mock.timers.tick(100);
   assert.equal(appended.mock.callCount(), 1);

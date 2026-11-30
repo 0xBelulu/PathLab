@@ -21,7 +21,7 @@ export type CardDraftProgress = {
   argumentChars: number;
   groups: number;
   people: number;
-  operation?: "groups" | "update" | "remove" | "questions" | "experiments" | "thoughts" | "layout";
+  operation?: "groups" | "update" | "remove" | "questions" | "experiments" | "thoughts" | "continuations" | "layout";
   group?: number;
   person?: number;
   section?: number;
@@ -32,6 +32,7 @@ export type CardDraftProgress = {
   questions?: number;
   question?: number;
   thoughts?: number;
+  continuations?: number;
 };
 
 export type ModelStreamEvent = {

@@ -77,35 +77,35 @@ test("experience cards bind actual sources, keep IDs and support partial CRUD an
   const card = { sourceRef: ref, title: "一段异地经历", summary: "来源摘要", relevance: "相似的异地条件",
     sections: [{ heading: "当时", text: "作者接受了外地工作。" }] };
   const groupTitle = "去了外地工作";
-  const result = callExperienceTool("edit_experiences", conversation, { groups: [{ title: groupTitle, people: [card, { ...card, sourceRef: "invented" }] }] });
+  const result = callExperienceTool("edit_canvas", conversation, { groups: [{ title: groupTitle, people: [card, { ...card, sourceRef: "invented" }] }] });
   assert.equal(result.added.length, 1);
   assert.equal(result.warnings.length, 1);
   assert.deepEqual(result.changes.filter(({ kind }) => !kind).map(({ operation, status, label }) => ({ operation, status, label })), [
     { operation: "add", status: "success", label: card.title }, { operation: "add", status: "skipped", label: card.title },
   ]);
   const id = result.added[0];
-  const overview = callExperienceTool("read_experiences", conversation);
+  const overview = callExperienceTool("read_canvas", conversation);
   assert.equal(overview.items[0].id, id);
   assert.equal(overview.items[0].sections, undefined);
-  const full = callExperienceTool("read_experiences", conversation, { ids: [id, "missing"] });
+  const full = callExperienceTool("read_canvas", conversation, { ids: [id, "missing"] });
   assert.equal(full.items[0].source.excerpt, excerpt.slice(0, 200) + "…（来源节选，全文以检索结果为准）");
   assert.equal(full.items[0].source.author, "来源作者");
   assert.deepEqual(full.missing, ["missing"]);
-  const upsert = callExperienceTool("edit_experiences", conversation, { groups: [{ title: groupTitle, people: [{ ...card, title: "再次提交同一来源" }] }] });
+  const upsert = callExperienceTool("edit_canvas", conversation, { groups: [{ title: groupTitle, people: [{ ...card, title: "再次提交同一来源" }] }] });
   assert.equal(upsert.changes[0].operation, "update", "upserts report the actual action");
   assert.deepEqual(upsert.changes[0].fields, ["title"]);
   assert.equal(conversation.experiences.items.length, 1);
   assert.equal(conversation.experiences.items[0].id, id);
-  callExperienceTool("edit_experiences", conversation, { update: [{ id, identity: "来源明确的背景" }] });
+  callExperienceTool("edit_canvas", conversation, { update: [{ id, identity: "来源明确的背景" }] });
   assert.equal(conversation.experiences.items[0].identity, "来源明确的背景");
   assert.equal(conversation.experiences.items[0].summary, card.summary);
-  const rebound = callExperienceTool("edit_experiences", conversation, { update: [{ id, sourceRef: "unretrieved" }] });
+  const rebound = callExperienceTool("edit_canvas", conversation, { update: [{ id, sourceRef: "unretrieved" }] });
   assert.equal(rebound.warnings.length, 1);
   assert.equal(conversation.experiences.items[0].source.ref, ref, "edits cannot rebind an old story to a different source");
   const revision = conversation.experiences.revision;
-  assert.throws(() => callExperienceTool("edit_experiences", conversation, { groups: [{ title: groupTitle, people: [card] }], remove: "bad" }), /remove/);
+  assert.throws(() => callExperienceTool("edit_canvas", conversation, { groups: [{ title: groupTitle, people: [card] }], remove: "bad" }), /remove/);
   assert.equal(conversation.experiences.revision, revision, "malformed batches cannot partly mutate before validation");
-  const removal = callExperienceTool("edit_experiences", conversation, { remove: [id] });
+  const removal = callExperienceTool("edit_canvas", conversation, { remove: [id] });
   assert.deepEqual(removal.changes, [{ operation: "remove", status: "success", id, label: "再次提交同一来源" },
     { kind: "group", operation: "remove", status: "success", id: overview.groups[0].id, label: groupTitle }]);
   assert.equal(result.changes[1].label, card.title, "old receipts keep the name at the time of the action");
@@ -125,7 +125,7 @@ test("one article can supply distinct people, a question and an experiment in on
     sections: [{ heading: "经历", text: "一位物流员工辞职跨考。" }] };
   const second = { ...first, personRef: "非全日制运营", nickname: "阿栗", title: "在职读非全", summary: "运营边工作边读非全。",
     sections: [{ heading: "经历", text: "另一位运营边工作边读非全。" }] };
-  const saved = callExperienceTool("edit_experiences", conversation, {
+  const saved = callExperienceTool("edit_canvas", conversation, {
     groups: [{ title: "辞职跨考", people: [first] }, { title: "在职读非全", people: [second] }],
     questions: [{ id: "read", question: "读研想拿到什么？", type: "text" }],
     experiments: [{ id: "money", ref: "money", title: "读研账本",
@@ -142,7 +142,7 @@ test("one article can supply distinct people, a question and an experiment in on
   assert.deepEqual(saved.changes.filter(({ kind }) => kind === "question" || kind === "experiment")
     .map(({ operation, status }) => [operation, status]), [["add", "success"], ["add", "success"]]);
   assert.deepEqual(items.map(({ source, nickname }) => [source.ref, nickname]), [[ref, "阿野"], [ref, "阿栗"]]);
-  assert.equal(callExperienceTool("read_experiences", conversation).items[1].personRef, second.personRef);
+  assert.equal(callExperienceTool("read_canvas", conversation).items[1].personRef, second.personRef);
   assert.equal(experiment.inputs[0].step, "any");
   assert.equal(experiment.inputs[0].initial, 240_000);
   assert.match(resolveCanvasAction(conversation.experiences,
@@ -150,7 +150,7 @@ test("one article can supply distinct people, a question and an experiment in on
   assert.throws(() => resolveCanvasAction(conversation.experiences,
     { type: "share_experiment", id: experiment.id, version: experiment.version, values: { savings: 800_001 } }), /不在可选范围内/);
 
-  const retried = callExperienceTool("edit_experiences", conversation, {
+  const retried = callExperienceTool("edit_canvas", conversation, {
     groups: [{ id: groups[1].id, people: [second] }, { title: "重复归类", people: [first] }],
     questions: [{ id: crypto.randomUUID(), question: "过时的修改", type: "text" }],
   });
@@ -176,25 +176,25 @@ test("person labels and fact tags survive partial edits without overwriting the 
   const { items: [{ ref }] } = registerSources(conversation.sources, { scope: "zhihu", hasMore: false, items: [{
     id: "person", title: "亲历来源", summary: "我去外地工作，每月回去见伴侣。", url: "https://example.com/card-tags", author: "原始作者昵称",
   }] });
-  callExperienceTool("edit_experiences", conversation, { groups: [{ title: "去了外地，每月见面", people: [{ sourceRef: ref, title: "每个月往返的后来",
+  callExperienceTool("edit_canvas", conversation, { groups: [{ title: "去了外地，每月见面", people: [{ sourceRef: ref, title: "每个月往返的后来",
     personLabel: "为工作去外地的人", tags: ["每月见面", " 每月见面 ", "", "外地工作"],
     summary: "一段关于往返的经历。", relevance: "相同的工作安排。", sections: [{ heading: "当时", text: "当事人去了外地工作。" }],
   }] }] });
   const original = structuredClone(conversation.experiences.items[0]);
   assert.deepEqual(original.tags, ["每月见面", "外地工作"]);
-  const outline = callExperienceTool("read_experiences", conversation);
+  const outline = callExperienceTool("read_canvas", conversation);
   assert.equal(outline.items[0].personLabel, original.personLabel);
   assert.deepEqual(outline.items[0].tags, original.tags);
-  callExperienceTool("edit_experiences", conversation, { update: [{ id: original.id, personLabel: "定期回去见面的人" }] });
+  callExperienceTool("edit_canvas", conversation, { update: [{ id: original.id, personLabel: "定期回去见面的人" }] });
   const edited = conversation.experiences.items[0];
   assert.equal(edited.personLabel, "定期回去见面的人");
   assert.deepEqual(edited.tags, original.tags);
   assert.equal(edited.title, original.title);
   assert.deepEqual(edited.source, original.source);
-  const invalid = callExperienceTool("edit_experiences", conversation, { update: [{ id: original.id, tags: "擅自改成字符串" }] });
+  const invalid = callExperienceTool("edit_canvas", conversation, { update: [{ id: original.id, tags: "擅自改成字符串" }] });
   assert.equal(invalid.warnings.length, 1);
   assert.deepEqual(conversation.experiences.items[0].tags, original.tags);
-  callExperienceTool("edit_experiences", conversation, { update: [{ id: original.id, tags: [] }] });
+  callExperienceTool("edit_canvas", conversation, { update: [{ id: original.id, tags: [] }] });
   assert.deepEqual(conversation.experiences.items[0].tags, [], "explicitly clearing tags is supported");
 });
 
@@ -206,33 +206,33 @@ test("reading nicknames and optional gender persist across edits, reads and sour
   }] });
   const card = { sourceRef: ref, title: "每月往返的经历", nickname: " 阿舟 ", personLabel: "每月往返两座城", gender: " male ",
     tags: [], summary: "当事人往返两地。", relevance: "相似处境。", sections: [{ heading: "当时", text: "当事人去了外地工作。" }] };
-  const saved = callExperienceTool("edit_experiences", conversation, { groups: [{ title: "每月往返两座城", people: [card] }] });
+  const saved = callExperienceTool("edit_canvas", conversation, { groups: [{ title: "每月往返两座城", people: [card] }] });
   const id = saved.added[0];
   assert.equal(saved.changes[1].label, "阿舟");
   assert.equal(conversation.experiences.items[0].nickname, "阿舟");
   assert.equal(conversation.experiences.items[0].gender, "male");
   assert.equal(conversation.experiences.items[0].source.author, "作者的原网名");
   assert.match(canvasCheckpoint(conversation.experiences, conversation.title), /"nickname":"阿舟"/);
-  const outline = callExperienceTool("read_experiences", conversation).items[0];
+  const outline = callExperienceTool("read_canvas", conversation).items[0];
   assert.equal(outline.nickname, "阿舟");
   assert.ok(!("gender" in outline) && !("identity" in outline), "the outline stays navigation-only");
-  callExperienceTool("edit_experiences", conversation, { update: [{ id, summary: "更新摘要。" }] });
+  callExperienceTool("edit_canvas", conversation, { update: [{ id, summary: "更新摘要。" }] });
   const { nickname: _nickname, gender: _gender, ...olderAdd } = card;
-  callExperienceTool("edit_experiences", conversation, { groups: [{ id: outline.groupId, people: [olderAdd] }] });
+  callExperienceTool("edit_canvas", conversation, { groups: [{ id: outline.groupId, people: [olderAdd] }] });
   assert.equal(conversation.experiences.items[0].nickname, "阿舟", "upserts without presentation fields preserve the saved name");
   assert.equal(conversation.experiences.items[0].gender, "male");
   for (const gender of [null, "", "unknown", "不清楚", "不知道", "unexpected", {}, 0]) {
-    const result = callExperienceTool("edit_experiences", conversation, { update: [{ id, gender }] });
+    const result = callExperienceTool("edit_canvas", conversation, { update: [{ id, gender }] });
     assert.equal(result.warnings, undefined, "an optional avatar hint must not reject an otherwise valid edit");
     assert.equal(conversation.experiences.items[0].gender, "unknown");
     assert.equal(conversation.experiences.items[0].nickname, "阿舟");
   }
-  callExperienceTool("edit_experiences", conversation, { update: [{ id, gender: "FEMALE", nickname: "小禾" }] });
-  const read = callExperienceTool("read_experiences", conversation, { ids: [id] }).items[0];
+  callExperienceTool("edit_canvas", conversation, { update: [{ id, gender: "FEMALE", nickname: "小禾" }] });
+  const read = callExperienceTool("read_canvas", conversation, { ids: [id] }).items[0];
   assert.equal(read.gender, "female");
   assert.equal(read.nickname, "小禾");
   assert.equal(read.source.author, "作者的原网名");
-  const removed = callExperienceTool("edit_experiences", conversation, { remove: [id] });
+  const removed = callExperienceTool("edit_canvas", conversation, { remove: [id] });
   assert.equal(removed.changes[0].label, "小禾");
   assert.equal(saved.changes[1].label, "阿舟", "renaming does not rewrite earlier receipts");
 });
@@ -305,7 +305,7 @@ test("role sections pair only the same source person and retain stage-specific d
     { section: "先看看和你处境相似的人" }, "path:early",
     { section: "再看看从这里走出来的人是怎么做的" }, "path:later",
   ] } };
-  const saved = callExperienceTool("edit_experiences", conversation, args);
+  const saved = callExperienceTool("edit_canvas", conversation, args);
   assert.equal(saved.warnings, undefined);
   assert.equal(saved.layoutHint, undefined);
   const collection = conversation.experiences;
@@ -316,7 +316,7 @@ test("role sections pair only the same source person and retain stage-specific d
   assert.equal(after.gender, before.gender);
   assert.notEqual(after.id, before.id);
   assert.deepEqual(after.sections, solution.sections);
-  assert.deepEqual(callExperienceTool("read_experiences", conversation).groups, [early, later, general]);
+  assert.deepEqual(callExperienceTool("read_canvas", conversation).groups, [early, later, general]);
   assert.deepEqual(collection.order.map((entry) => entry.section ?? entry), [
     "先看看和你处境相似的人", `path:${early.id}`, "再看看从这里走出来的人是怎么做的", `path:${later.id}`, `path:${general.id}`,
   ]);
@@ -368,7 +368,7 @@ test("role sections pair only the same source person and retain stage-specific d
   const laterSaved = { ...empty, groups: [later], items: [after], order: [laterRef] };
   assert.match(render({}, laterSaved, tracker.preview), new RegExp(`data-role="solution".*${divider}.*data-role="mirror"`));
 
-  const rejected = callExperienceTool("edit_experiences", conversation, {
+  const rejected = callExperienceTool("edit_canvas", conversation, {
     groups: [
       { role: "mirror", title: "重复处境", people: [mirror] },
       { role: "general", title: "重复常规路径", people: [mirror] },
@@ -379,14 +379,14 @@ test("role sections pair only the same source person and retain stage-specific d
   assert.equal(rejected.added.length, 0);
   assert.equal(rejected.warnings.length, 4);
   assert.deepEqual(conversation.experiences.items, [before, after, unpaired, common]);
-  const updated = callExperienceTool("edit_experiences", conversation, { update: [{ id: after.id, nickname: "小禾", gender: "unknown" }] });
+  const updated = callExperienceTool("edit_canvas", conversation, { update: [{ id: after.id, nickname: "小禾", gender: "unknown" }] });
   assert.deepEqual(updated.changes.map(({ id, fields }) => [id, fields]), [
     [after.id, ["nickname", "gender"]], [before.id, ["nickname", "gender"]],
   ]);
-  const retried = callExperienceTool("edit_experiences", conversation, { groups: [{ id: later.id, people: [solution] }] });
+  const retried = callExperienceTool("edit_canvas", conversation, { groups: [{ id: later.id, people: [solution] }] });
   assert.equal(retried.changes[0].id, after.id);
   assert.equal(conversation.experiences.items.find(({ id }) => id === after.id).nickname, "小禾");
-  callExperienceTool("edit_experiences", conversation, { remove: [early.id] });
+  callExperienceTool("edit_canvas", conversation, { remove: [early.id] });
   assert.equal(conversation.experiences.order[0].section, "再看看从这里走出来的人是怎么做的");
   assert.doesNotMatch(render({ groupId: later.id, personId: after.id }), /letter-pair/);
 });
@@ -397,7 +397,7 @@ test("two experience layers repair missing or mixed sections without blocking at
     id: "calculus", title: "高数补课的经过", summary: "阿禾一开始照抄例题，后来把错题按卡点归类。同学试过从作业找练习。",
     url: "https://example.com/calculus",
   }] });
-  const edit = (input) => callExperienceTool("edit_experiences", conversation, input);
+  const edit = (input) => callExperienceTool("edit_canvas", conversation, input);
   const person = { sourceRef, nickname: "阿禾", title: "只会照抄例题", personLabel: "换题就卡住",
     summary: "直到题目换一种问法，才发现自己只记住了步骤。", relevance: "同样卡在变式。",
     sections: [{ heading: "当时", text: "试过多抄几遍例题。" }] };
@@ -462,19 +462,34 @@ test("two experience layers repair missing or mixed sections without blocking at
   for (const group of [mirror, solution, legacy]) {
     const single = createConversation("owner", crypto.randomUUID(), "怎样调整练习？");
     single.sources = conversation.sources;
-    const written = callExperienceTool("edit_experiences", single, { groups: [group] });
+    const written = callExperienceTool("edit_canvas", single, { groups: [group] });
     assert.equal(written.layoutHint, undefined);
     assert.deepEqual(single.experiences.order, [`path:${single.experiences.groups[0].id}`]);
   }
   const blankHeading = createConversation("owner", crypto.randomUUID(), "怎样调整练习？");
   blankHeading.sources = conversation.sources;
-  const withBlank = callExperienceTool("edit_experiences", blankHeading, {
+  const withBlank = callExperienceTool("edit_canvas", blankHeading, {
     groups: [mirror, solution], writeMode: "atomic",
     layout: { after: null, place: [{ section: "" }, "path:early", { section: customSolution }, "path:later"] },
   });
   assert.equal(withBlank.warnings, undefined);
   assert.match(withBlank.layoutHint, /自动.*分段/);
   assert.deepEqual(labels(withBlank.order).filter((entry) => !entry.startsWith("path:")), [defaultMirror, customSolution]);
+
+  const followUpPerson = { ...person, personRef: "同组另一位同学", nickname: "小陆" };
+  const followUp = edit({ writeMode: "atomic", groups: [
+    { ...solution, title: "先按题型归类", people: [followUpPerson] },
+    { ...mirror, title: "分不清出题条件", people: [followUpPerson] },
+  ], questions: [{ question: "每天能留多少时间？" }] });
+  const [followUpSolution, followUpMirror] = collection.groups.slice(-2).map(({ id }) => `path:${id}`);
+  const finalQuestion = `question:${collection.questions.at(-1).id}`;
+  assert.deepEqual(followUp.order.slice(0, stableOrder.length), stableOrder);
+  assert.deepEqual(labels(followUp.order.slice(stableOrder.length)),
+    [defaultMirror, followUpMirror, defaultSolution, followUpSolution, finalQuestion]);
+  const previousDelivery = structuredClone(collection.order);
+  const lastEdit = edit({ thoughts: [{ title: "先试一小步", intro: "试着只做一道变式题。" }] });
+  assert.equal(lastEdit.layoutHint, undefined);
+  assert.deepEqual(collection.order, [...previousDelivery, `thought:${collection.thoughts[0].id}`]);
 });
 
 test("a drafting person hovers until the whole object closes and seeking shows the settled avatar", () => {
@@ -496,7 +511,7 @@ test("a drafting person hovers until the whole object closes and seeking shows t
 
 
 test("card edits show named actions and confirmed outcomes instead of raw JSON", () => {
-  const call = { kind: "tool", id: "edit", modelId: "model", callId: "tool-call", name: "edit_experiences",
+  const call = { kind: "tool", id: "edit", modelId: "model", callId: "tool-call", name: "edit_canvas",
     input: { remove: ["saved-card"] } };
   const render = (updates, ended = true) => renderToStaticMarkup(React.createElement(InlineCall, { call: { ...call, ...updates }, ended }));
   const completed = render({ durationMs: 3, output: { added: ["new-card"], updated: ["edited-card"], removed: ["saved-card"], count: 2, changes: [
@@ -524,7 +539,7 @@ test("card edits show named actions and confirmed outcomes instead of raw JSON",
 
 test("ordinary cards keep the saved order and start a new section at an explicit break", () => {
   const conversation = createConversation("owner", "layout", "怎么调整一周的安排？");
-  const saved = callExperienceTool("edit_experiences", conversation, {
+  const saved = callExperienceTool("edit_canvas", conversation, {
     questions: [
       { ref: "one", question: "周六能留几个小时？", type: "text" },
       { ref: "two", question: "周日需要往返吗？", type: "text" },
@@ -545,7 +560,7 @@ test("ordinary cards keep the saved order and start a new section at an explicit
   assert.ok(markup.indexOf(`id="canvas-question-${first.id}"`) < markup.indexOf(heading));
   assert.ok(markup.indexOf(heading) < markup.indexOf(`id="canvas-question-${second.id}"`));
 
-  const partial = callExperienceTool("edit_experiences", conversation, {
+  const partial = callExperienceTool("edit_canvas", conversation, {
     questions: [{ id: second.id, question: "周日几点出发？", type: "text" }, { question: "什么时候休息？", type: "text" }],
     layout: { place: [secondRef, "question:missing"] },
   });
@@ -555,11 +570,12 @@ test("ordinary cards keep the saved order and start a new section at an explicit
   assert.deepEqual(conversation.experiences.order, [firstRef, section, spareRef, appendedRef, secondRef]);
   assert.equal(conversation.experiences.questions[1].version, 2);
 
-  callExperienceTool("edit_experiences", conversation, { remove: [first.id] });
+  callExperienceTool("edit_canvas", conversation, { remove: [first.id] });
   assert.deepEqual(conversation.experiences.order, [spareRef, appendedRef, secondRef]);
-  const offer = callExperienceTool("offer_continuation", conversation, {
+  callExperienceTool("edit_canvas", conversation, { continuations: [{
     invitation: "要不要看看周末只留一段空档的人？", request: "找一些周末只留一段空档的人。",
-  });
+  }] });
+  const [offer] = conversation.experiences.continuations;
   assert.equal(conversation.experiences.order.at(-1), `continuation:${offer.id}`);
   const withOffer = renderToStaticMarkup(React.createElement(ExperienceGallery, {
     title: "新探索", collection: conversation.experiences, canStage: true,
@@ -568,35 +584,37 @@ test("ordinary cards keep the saved order and start a new section at an explicit
   assert.equal((withOffer.match(/class="continuation-row"/g) ?? []).length, 1);
   assert.match(withOffer, /class="continuation-row-arrow"/);
   assert.match(withOffer, /暂存想法/);
-  callExperienceTool("edit_experiences", conversation, { layout: { after: spareRef, place: [{ section: "" }] } });
+  callExperienceTool("edit_canvas", conversation, { layout: { after: spareRef, place: [{ section: "" }] } });
   assert.equal(conversation.experiences.order.at(-1), `continuation:${offer.id}`);
   const divided = renderToStaticMarkup(React.createElement(ExperienceGallery, { title: "新探索", collection: conversation.experiences }));
   assert.match(divided, /<hr class="canvas-section-break"\/>/);
 
-  const secondOffer = callExperienceTool("offer_continuation", conversation, {
+  resolveCanvasAction(conversation.experiences, { type: "continue_exploration", id: offer.id, version: offer.version, text: "好，继续。" }).apply();
+  callExperienceTool("edit_canvas", conversation, { continuations: [{
     invitation: "要不要顺便看看工作日的安排？", request: "找一些工作日留出空档的人。",
-  });
-  secondOffer.response = secondOffer.request;
-  const removedOffers = callExperienceTool("edit_experiences", conversation, { remove: [offer.id, secondOffer.id] });
-  assert.equal(conversation.experiences.continuations.length, 0);
-  assert.ok(!conversation.experiences.order.includes(`continuation:${offer.id}`));
+  }] });
+  const secondOffer = conversation.experiences.continuations.at(-1);
+  const removedOffers = callExperienceTool("edit_canvas", conversation, { remove: [offer.id, secondOffer.id] });
+  assert.deepEqual(conversation.experiences.continuations, [offer]);
+  assert.ok(conversation.experiences.order.includes(`continuation:${offer.id}`));
   assert.ok(!conversation.experiences.order.includes(`continuation:${secondOffer.id}`));
   assert.deepEqual(removedOffers.changes, [
-    { kind: "continuation", operation: "remove", status: "success", id: offer.id, label: offer.invitation },
+    { kind: "continuation", operation: "remove", status: "skipped", id: offer.id, label: offer.invitation,
+      message: "已提交的继续邀请不能删除。" },
     { kind: "continuation", operation: "remove", status: "success", id: secondOffer.id, label: secondOffer.invitation },
   ]);
   const receiptMarkup = renderToStaticMarkup(React.createElement(InlineCall, {
     ended: true,
-    call: { kind: "tool", id: "remove-offers", modelId: "model", callId: "call-remove", name: "edit_experiences",
+    call: { kind: "tool", id: "remove-offers", modelId: "model", callId: "call-remove", name: "edit_canvas",
       durationMs: 2, input: { remove: [offer.id, secondOffer.id] }, output: removedOffers },
   }));
-  assert.match(receiptMarkup, /删除 2 继续邀请/);
+  assert.match(receiptMarkup, /删除 1 继续邀请/);
   assert.match(receiptMarkup, /继续邀请 · 要不要看看周末只留一段空档的人？/);
   const { experiencesPrompt, experienceTools } = require("../lib/server/agent/experiences.ts");
   assert.ok(experiencesPrompt.startsWith("你是 PathLab 的探索搭档"));
-  assert.match(experiencesPrompt, /不要把用户的注意力当成无限资源/);
+  assert.match(experiencesPrompt, /画布按探索进程自然增量生长/);
   assert.match(experiencesPrompt, /只有内容确实进入另一个主题或阶段时/);
-  const editTool = experienceTools.find(({ function: fn }) => fn.name === "edit_experiences");
+  const editTool = experienceTools.find(({ function: fn }) => fn.name === "edit_canvas");
   assert.match(editTool.function.parameters.properties.remove.description, /继续邀请/);
 });
 
@@ -611,26 +629,29 @@ test("continuation directions validate, stage and render with the same rows for 
     { id: "search", label: "看看周末试错的经历", request: "搜周末低成本试错的案例。" },
     { id: "filter", label: "按每周两小时重筛", request: "移除不匹配的旧卡再搜。" },
   ];
-  const write = (fields) => callExperienceTool("offer_continuation", conversation, fields);
+  const write = (fields) => callExperienceTool("edit_canvas", conversation, { continuations: [fields] });
   for (const fields of [
     { invitation, directions: [] },
     { invitation, directions: [...directions, directions[0]] },
     { invitation, directions: [directions[0], { ...directions[1], id: " time " }] },
     { invitation, directions: [{ ...directions[0], request: " " }] },
     { directions },
-  ]) assert.throws(() => write(fields), { status: 400 });
+    { invitation, directions, request: "不能同时给旧式请求。" },
+    { invitation, directions, ref: "无效" },
+  ]) assert.equal(write(fields).changes[0].status, "skipped");
   assert.equal(collection.revision, 0);
 
   const render = (options = {}) => renderToStaticMarkup(React.createElement(ExperienceGallery, {
     title: "试排一周", collection, canStage: true, finished: true, ...options,
   }));
   for (const count of [1, 2, 3]) {
-    const offer = write({ invitation, directions: directions.slice(0, count) });
+    const written = write({ invitation, directions: directions.slice(0, count) });
+    assert.equal(written.changes.at(-1).status, "success");
+    assert.equal(collection.continuations.length, 1);
     const markup = render();
     assert.equal((markup.match(/class="continuation-row-arrow"/g) ?? []).length, count);
     assert.match(markup, /先扣掉通勤/);
     assert.doesNotMatch(markup, /做一个周末时长实验/);
-    if (count < 3) callExperienceTool("edit_experiences", conversation, { remove: [offer.id] });
   }
   const [offer] = collection.continuations;
   const action = { type: "continue_exploration", id: offer.id, version: offer.version };
@@ -655,7 +676,8 @@ test("continuation directions validate, stage and render with the same rows for 
   assert.match(render(), /已继续.*算算业余空档.*补充：先留出半天休息/);
   assert.doesNotMatch(render(), /class="continuation-custom"/);
 
-  const legacy = write({ request: "找些周六出门的经历。", invitation: "周六能去哪？" });
+  write({ request: "找些周六出门的经历。", invitation: "周六能去哪？" });
+  const legacy = collection.continuations.at(-1);
   const legacyAction = { ...action, id: legacy.id };
   const legacyAccepted = resolveCanvasAction(collection, { ...legacyAction, text: "好，继续。" });
   assert.equal(legacyAccepted.message, legacy.request);
@@ -663,6 +685,61 @@ test("continuation directions validate, stage and render with the same rows for 
   assert.equal(resolveCanvasAction(collection, { ...legacyAction, text: "我想只看室内" }).message, "我想只看室内");
   assert.equal(resolveCanvasAction(collection, { ...legacyAction, directionId: legacy.id, text: "只看免费的" }).message,
     legacy.request + "\n补充：只看免费的");
+});
+
+test("continuation replacement and the per-turn limit commit only with the canvas edit", () => {
+  const conversation = createConversation("owner", "continuation-transaction", "周末怎么安排？");
+  const collection = conversation.experiences;
+  const run = {};
+  const edit = (fields) => callExperienceTool("edit_canvas", conversation, fields, run);
+  const legacy = { id: "old", version: 1, invitation: "还要看看别的经历吗？", request: "搜其他经历。" };
+  const receipt = { ...legacy, id: "answered", response: legacy.request };
+  collection.continuations = [legacy, receipt, { ...legacy, id: "another-pending" }];
+  collection.order = collection.continuations.map(({ id }) => `continuation:${id}`);
+  const before = structuredClone(collection);
+  const next = { ref: "next", request: "做一个周末安排实验。" };
+  const batch = { questions: [{ ref: "time", question: "周末有多少空闲？" }], continuations: [next],
+    layout: { place: ["continuation:next", "question:time"] } };
+  assert.throws(() => callExperienceTool("offer_continuation", conversation, next, run), { code: "unknown_tool" });
+  const legacyCall = { kind: "tool", id: "legacy", modelId: "model", callId: "legacy-call", name: "offer_continuation", input: {}, output: legacy, durationMs: 1 };
+  assert.match(renderToStaticMarkup(React.createElement(InlineCall, { call: legacyCall, ended: true })), /留下继续邀请.*还要看看别的经历吗/);
+  const loader = transpiledRequire(import.meta.url);
+  try {
+    const { shareProcess } = loader.require("../lib/server/share-process.ts");
+    const shared = shareProcess([{ message: "继续", events: [
+      { type: "tool.start", id: legacyCall.id, modelId: legacyCall.modelId, callId: legacyCall.callId, name: legacyCall.name, input: {} },
+      { type: "tool.finish", id: legacyCall.id, output: legacy, durationMs: 1 },
+    ] }], false);
+    assert.match(JSON.stringify(shared), /offer_continuation.*还要看看别的经历吗/);
+    assert.doesNotMatch(JSON.stringify(shared), /搜其他经历/);
+  } finally {
+    loader.restore();
+  }
+
+  const preview = edit({ ...batch, writeMode: "preview" });
+  assert.equal(preview.valid, true);
+  assert.deepEqual(preview.checks.filter(({ kind }) => kind === "continuation").map(({ operation, status }) => [operation, status]),
+    [["remove", "valid"], ["remove", "valid"], ["add", "valid"]]);
+  assert.equal(edit({ ...batch, writeMode: "atomic", layout: { place: ["continuation:missing"] } }).outcome, "rejected");
+  assert.deepEqual(collection, before);
+  assert.deepEqual(run, {});
+  assert.match(edit({ continuations: [next, next] }).warnings[0], /每次最多/);
+  assert.deepEqual(collection, before);
+
+  const result = edit({ ...batch, writeMode: "atomic" });
+  const saved = collection.continuations.at(-1);
+  assert.equal(result.revision, before.revision + 1);
+  assert.equal(run.offeredContinuationId, saved.id);
+  assert.deepEqual(collection.continuations, [receipt, saved]);
+  assert.deepEqual(collection.order, [`continuation:${receipt.id}`, `continuation:${saved.id}`, `question:${collection.questions[0].id}`]);
+  assert.deepEqual(result.changes.filter(({ kind }) => kind === "continuation").map(({ operation, id }) => [operation, id]),
+    [["remove", legacy.id], ["remove", "another-pending"], ["add", saved.id]]);
+  assert.throws(() => resolveCanvasAction(collection, { type: "continue_exploration", id: legacy.id, version: legacy.version }),
+    { code: "continuation_stale" });
+  assert.deepEqual(edit({ continuations: [next] }).changes, []);
+  assert.match(edit({ continuations: [{ request: "改做工作日安排。" }] }).warnings[0], /本轮已留下继续邀请/);
+  assert.equal(collection.revision, result.revision);
+  assert.deepEqual(collection.continuations, [receipt, saved]);
 });
 
 
@@ -705,7 +782,7 @@ test("Thought validation identifies the card, branch and field to fix", () => {
     ] }] }], /thoughts\[1\]\.branches\[0\]\.children\[0\]\.children\[0\]\.children.*第三层/],
   ];
   for (const [branches, message] of cases) {
-    const result = callExperienceTool("edit_experiences", conversation, {
+    const result = callExperienceTool("edit_canvas", conversation, {
       writeMode: "preview", thoughts: [thought, { ...thought, branches }],
     });
     assert.equal(result.valid, false);
@@ -729,17 +806,17 @@ test("canvas edit checks leave the title and cards untouched until an atomic bat
   };
   const collection = conversation.experiences;
   const before = structuredClone(collection);
-  const edit = (writeMode, fields = input) => callExperienceTool("edit_experiences", conversation, { ...fields, writeMode });
+  const edit = (writeMode, fields = input) => callExperienceTool("edit_canvas", conversation, { ...fields, writeMode });
   const preview = edit("preview");
   assert.deepEqual([preview.outcome, preview.valid, preview.revision], ["preview", true, 0]);
   assert.ok(preview.checks.every(({ id, status }) => id === undefined && status === "valid"));
   assert.equal(preview.changes, undefined);
   const rendered = (output) => renderToStaticMarkup(React.createElement(InlineCall, { ended: true, call: {
-    kind: "tool", id: "edit", modelId: "model", callId: "tool-call", name: "edit_experiences", durationMs: 1,
+    kind: "tool", id: "edit", modelId: "model", callId: "tool-call", name: "edit_canvas", durationMs: 1,
     input: { ...input, writeMode: "preview" }, output,
   } }));
   assert.match(rendered(preview), /试运行通过，画布未改动/);
-  assert.deepEqual(writtenCanvasQuestions({ id: "edit", name: "edit_experiences", output: preview }), []);
+  assert.deepEqual(writtenCanvasQuestions({ id: "edit", name: "edit_canvas", output: preview }), []);
   const rejected = edit("atomic", { ...input, layout: { place: ["question:shift", "thought:missing"] } });
   assert.deepEqual([rejected.outcome, rejected.valid, rejected.revision], ["rejected", false, 0]);
   assert.match(rejected.warnings[0], /thought:missing/);
@@ -768,7 +845,7 @@ test("canvas edit checks leave the title and cards untouched until an atomic bat
 
 test("short canvas edits preserve existing question options and Thought branches", () => {
   const conversation = createConversation("owner", "short-edits", "怎么安排休息？");
-  const edit = (fields) => callExperienceTool("edit_experiences", conversation, fields);
+  const edit = (fields) => callExperienceTool("edit_canvas", conversation, fields);
   const collection = conversation.experiences;
   const branches = [{ id: "quiet", label: "安静休息", question: "哪里适合待一会儿？" }];
   edit({
@@ -796,7 +873,7 @@ test("short canvas edits preserve existing question options and Thought branches
 
 test("conversation shows successful question writes and reads archived question receipts", () => {
   const question = { kind: "question", operation: "add", status: "success" };
-  const call = { id: "edit", name: "edit_experiences", output: { changes: [
+  const call = { id: "edit", name: "edit_canvas", output: { changes: [
     { ...question, id: "saved", label: "准备哪天出发？" },
     { ...question, id: "removed", label: "准备去哪里？" },
     { ...question, id: "removed", operation: "remove" },

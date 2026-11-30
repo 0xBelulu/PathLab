@@ -1,4 +1,4 @@
-import { toolNames } from "@/lib/tool-names";
+import { isCanvasEdit, toolNames } from "@/lib/tool-names";
 import type { CardDraftProgress, ModelStreamEvent } from "@/lib/probe-events";
 import { CardDraftTracker } from "@/lib/card-draft-progress";
 import type { ExperienceDraftPath } from "@/lib/experiences";
@@ -67,7 +67,7 @@ export function modelStream(id: string, publish: PublishModelStream, experienceM
       continuations.add(delta.index);
       send({ kind: "continuation_draft", index: delta.index });
     }
-    if (delta.name !== toolNames.editExperiences) return;
+    if (!isCanvasEdit(delta.name)) return;
     let tool = tools.get(delta.index);
     if (!tool) {
       tool = { tracker: new CardDraftTracker(), offset: 0, latest: delta.arguments, started: false };

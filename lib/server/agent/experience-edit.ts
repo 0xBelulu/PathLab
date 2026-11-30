@@ -5,7 +5,8 @@ import {
 } from "@/lib/experiences";
 import { ApiError, asRecord } from "../http";
 import { parseExperiment, saveCanvasQuestion } from "./canvas-interactions";
-import type { Conversation } from "./conversations";
+import { saveContinuation } from "./continuations";
+import type { ActiveRun, Conversation } from "./conversations";
 import { ensureExperienceRoleSections, placeExperienceBlocks, syncExperienceOrder, validLayoutRef } from "./experience-layout";
 import { saveCanvasThought } from "./thoughts";
 
@@ -64,12 +65,15 @@ function parseExperience(conversation: Conversation, value: Record<string, unkno
   };
 }
 
-export function editExperiences(conversation: Conversation, collection: ExperienceCollection, input?: Record<string, unknown>) {
+export function editExperiences(conversation: Conversation, collection: ExperienceCollection, input?: Record<string, unknown>,
+  run?: Pick<ActiveRun, "offeredContinuationId">) {
   const warnings: string[] = [], added: string[] = [], updated: string[] = [], removed: string[] = [];
   const changes: ExperienceChange[] = [];
   const layoutAliases = new Map<ExperienceBlockRef, ExperienceBlockRef>();
+  const savedRoles = new Set<ExperienceBlockRef>(collection.groups.filter(({ role }) => role === "mirror" || role === "solution")
+    .map(({ id }) => `path:${id}` as const));
   let order = collection.order ?? [];
-  for (const field of ["groups", "update", "questions", "experiments", "thoughts", "remove"] as const) {
+  for (const field of ["groups", "update", "questions", "experiments", "thoughts", "continuations", "remove"] as const) {
     if (input?.[field] !== undefined && !Array.isArray(input[field])) {
       throw new ApiError(400, "invalid_input", field + " 需要是数组。");
     }
@@ -123,7 +127,7 @@ export function editExperiences(conversation: Conversation, collection: Experien
         throw new ApiError(400, "invalid_experience", "personRef 请使用不超过 80 字的简短出处标记。");
       }
       if (operation === "update" && !existing) {
-        throw new ApiError(404, "experience_missing", "找不到指定人物，请先 read_experiences。");
+        throw new ApiError(404, "experience_missing", "找不到指定人物，请先 read_canvas。");
       }
       const groupId = group?.id ?? (value.groupId === undefined ? existing?.groupId : text(value.groupId));
       const target = group ?? collection.groups.find(({ id }) => id === groupId);
@@ -188,7 +192,7 @@ export function editExperiences(conversation: Conversation, collection: Experien
     const operation = existing || value?.id !== undefined ? "update" : "add";
     try {
       if (!value || (value.id !== undefined && !existing)) {
-        throw new ApiError(400, "experience_group_missing", "找不到指定类别，请先 read_experiences。");
+        throw new ApiError(400, "experience_group_missing", "找不到指定类别，请先 read_canvas。");
       }
       const role = value.role;
       if (role !== undefined && !isExperienceRole(role)) {
@@ -331,13 +335,37 @@ export function editExperiences(conversation: Conversation, collection: Experien
         changes.push({ kind: "thought", operation: "remove", status: "success", id: thought.id, label: thought.title });
       }
     } else if (continuation) {
-      collection.continuations = collection.continuations?.filter((item) => item.id !== id);
-      changes.push({ kind: "continuation", operation: "remove", status: "success", id: continuation.id, label: continuation.invitation });
+      const removal = { kind: "continuation", operation: "remove", id: continuation.id, label: continuation.invitation } as const;
+      if (continuation.response !== undefined) {
+        skip(removal, new ApiError(409, "continuation_submitted", "已提交的继续邀请不能删除。"));
+      } else {
+        collection.continuations = collection.continuations?.filter((item) => item.id !== id);
+        changes.push({ ...removal, status: "success" });
+      }
     } else if (section && typeof section !== "string") {
       order = order.filter((entry) => entry !== section);
       changes.push({ kind: "section", operation: "remove", status: "success", id: section.id, label: section.section || "无标题分段" });
     } else {
       skip({ operation: "remove", label: "画布内容" }, new ApiError(404, "experience_missing", "找不到指定的画布内容。"));
+    }
+  }
+
+  const continuations = input?.continuations as unknown[] | undefined;
+  if (continuations?.length) {
+    const value = asRecord(continuations[0]);
+    const change = { kind: "continuation", operation: "add",
+      label: text(value?.invitation) || text(value?.request) || "继续邀请" } as const;
+    try {
+      if (continuations.length > 1) throw new ApiError(400, "invalid_continuation", "continuations 每次最多填写一张继续卡。");
+      if (!value) throw new ApiError(400, "invalid_continuation", "continuations[0] 需要是对象。");
+      const { continuation, replaced, added } = saveContinuation(collection, value, run);
+      linkLayoutRef("continuation", value.ref, continuation.id);
+      for (const { id, invitation } of replaced) {
+        changes.push({ kind: "continuation", operation: "remove", status: "success", id, label: invitation });
+      }
+      if (added) changes.push({ ...change, id: continuation.id, label: continuation.invitation, status: "success" });
+    } catch (error) {
+      skip(change, error);
     }
   }
 
@@ -348,14 +376,19 @@ export function editExperiences(conversation: Conversation, collection: Experien
   collection.groups = collection.groups.filter(({ id }) => occupiedGroups.has(id));
   order = syncExperienceOrder(collection, order);
   const beforeLayout = order;
+  let movedSavedRoles = false;
   if (input?.layout !== undefined) {
     try {
-      order = syncExperienceOrder(collection, placeExperienceBlocks(order, input.layout, collection.groups, layoutAliases, warnings));
+      const placement = placeExperienceBlocks(order, input.layout, collection.groups, layoutAliases, warnings);
+      order = syncExperienceOrder(collection, placement.order);
+      movedSavedRoles = [...placement.moved].some((ref) => savedRoles.has(ref));
     } catch (error) {
       skip({ kind: "layout", operation: "update", label: "画布编排" }, error);
     }
   }
-  const sectionedOrder = ensureExperienceRoleSections(order, collection.groups);
+  // An appended delivery gets its own layers. Only an explicit move of saved role cards can regroup them.
+  const sectionedOrder = ensureExperienceRoleSections(order, movedSavedRoles ? collection.groups
+    : collection.groups.filter(({ id }) => !savedRoles.has(`path:${id}`)));
   const layoutHint = sectionedOrder !== order
     ? "已自动为相似处境和破局走法整理分段。可用 layout.place 提供更贴合本话题的小标题。"
     : undefined;

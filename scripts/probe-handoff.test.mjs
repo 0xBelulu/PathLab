@@ -118,7 +118,7 @@ function callsTool(name, args = {}, reasoning_content) {
 }
 
 test("probe hands off after two model calls and completed tool batches", async () => {
-  const result = await runSlice([callsTool("read_experiences"), callsTool("read_experiences")], { handoffs: 3, elapsedMs: 800 });
+  const result = await runSlice([callsTool("read_canvas"), callsTool("read_canvas")], { handoffs: 3, elapsedMs: 800 });
   assert.equal(result.calls, 2);
   assert.equal(result.terminal.type, "run.handoff");
   assert.equal(result.checkpoint.handoffs, 4);
@@ -130,7 +130,7 @@ test("probe hands off after two model calls and completed tool batches", async (
 });
 
 test("probe hands off a heavy model response before executing any of its tools", async () => {
-  for (const message of [callsTool("edit_experiences"), callsTool("read_experiences", {}, "思".repeat(12_000))]) {
+  for (const message of [callsTool("edit_canvas"), callsTool("read_canvas", {}, "思".repeat(12_000))]) {
     const result = await runSlice([message]);
     assert.equal(result.terminal.type, "run.handoff");
     assert.equal(result.checkpoint.handoffs, 1);
@@ -142,7 +142,7 @@ test("probe hands off a heavy model response before executing any of its tools",
 });
 
 test("large resumed tool arguments can fill a slice before another model call", async () => {
-  const { checkpoint } = await runSlice([callsTool("read_experiences", { unused: "字".repeat(12_000) })]);
+  const { checkpoint } = await runSlice([callsTool("read_canvas", { unused: "字".repeat(12_000) })]);
   const result = await runSlice([], { checkpoint });
   assert.equal(result.calls, 0);
   assert.equal(result.terminal.type, "run.handoff");
@@ -152,17 +152,48 @@ test("large resumed tool arguments can fill a slice before another model call", 
 });
 
 test("even a small canvas edit gets its own slice before the next model request", async () => {
-  const { checkpoint } = await runSlice([callsTool("edit_experiences")]);
-  const result = await runSlice([], { checkpoint });
-  assert.equal(result.calls, 0);
-  assert.equal(result.terminal.type, "run.handoff");
-  assert.equal(result.checkpoint.handoffs, 2);
-  assert.equal(result.checkpoint.toolBatch, undefined);
-  assert.deepEqual(result.events.map(({ type }) => type), ["run.start", "tool.start", "tool.finish", "run.handoff"]);
+  for (const name of ["edit_canvas", "edit_experiences"]) {
+    const { checkpoint } = await runSlice([callsTool(name)]);
+    const result = await runSlice([], { checkpoint });
+    assert.equal(result.calls, 0);
+    assert.equal(result.terminal.type, "run.handoff");
+    assert.equal(result.checkpoint.handoffs, 2);
+    assert.equal(result.checkpoint.toolBatch, undefined);
+    assert.deepEqual(result.events.map(({ type }) => type), ["run.start", "tool.start", "tool.finish", "run.handoff"]);
+    assert.equal(result.events.find(({ type }) => type === "tool.start").name, name);
+    assert.equal(result.events.find(({ type }) => type === "tool.finish").error, undefined);
+  }
+});
+
+test("fresh model requests translate archived tool names and pending requests are retried unchanged", async () => {
+  const archivedCall = { id: "old-read", type: "function", function: { name: "read_experiences", arguments: '{"ids":["edit_experiences"]}' } };
+  const messages = [
+    { role: "user", content: "read_experiences" },
+    { role: "assistant", content: null, reasoning_content: "已读取画布", tool_calls: [archivedCall] },
+    { role: "tool", tool_call_id: archivedCall.id, content: '{"revision":1}' },
+  ];
+  const savedRequest = { model: "fixture", messages, stream: false, tools: [{ type: "function", function: { name: "read_experiences" } }] };
+  const sent = [];
+  await withFetch(async (_url, init) => {
+    sent.push(JSON.parse(init.body));
+    return Response.json({ choices: [{ message: { content: "继续探索" } }] });
+  }, async () => {
+    const run = { modelCalls: 2 };
+    const emit = () => {};
+    const signal = new AbortController().signal;
+    await callModel(llmSettings("working"), messages, run, emit, signal);
+    await callModel(llmSettings("working"), messages, run, emit, signal, { retry: { input: savedRequest } });
+  });
+  assert.deepEqual(sent[0].messages, [messages[0], { ...messages[1], tool_calls: [
+    { ...archivedCall, function: { ...archivedCall.function, name: "read_canvas" } },
+  ] }, messages[2]]);
+  assert.deepEqual(sent[0].tools.map(({ function: { name } }) => name).sort(), ["edit_canvas", "read_canvas", "search_zhihu"]);
+  assert.equal(archivedCall.function.name, "read_experiences");
+  assert.deepEqual(sent[1], savedRequest);
 });
 
 test("a light probe and a large final answer complete in one request", async () => {
-  const result = await runSlice([callsTool("read_experiences"), { content: "回答".repeat(12_000) }]);
+  const result = await runSlice([callsTool("read_canvas"), { content: "回答".repeat(12_000) }]);
   assert.equal(result.calls, 2);
   assert.equal(result.terminal.type, "run.end");
   assert.equal(result.checkpoint, undefined);
@@ -170,7 +201,7 @@ test("a light probe and a large final answer complete in one request", async () 
 });
 
 test("the persisted handoff budget ends the loop without exposing a resume ID", async () => {
-  const result = await runSlice([callsTool("edit_experiences")], { handoffs: 40 });
+  const result = await runSlice([callsTool("edit_canvas")], { handoffs: 40 });
   assert.equal(result.terminal.type, "run.error");
   assert.equal(result.terminal.error.code, "handoff_budget");
   assert.equal(result.checkpoint.handoffs, 40);
@@ -390,7 +421,7 @@ test("save failures release the lease via interrupt and record accurate slice di
     messages: [
       { role: "user", content: archive.message },
       { role: "assistant", content: null, tool_calls: [
-        { id: "c1", type: "function", function: { name: "read_experiences", arguments: "{}" } },
+        { id: "c1", type: "function", function: { name: "read_canvas", arguments: "{}" } },
       ] },
     ],
     toolBatch: { modelId: "m1", results: [] },

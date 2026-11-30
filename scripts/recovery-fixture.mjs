@@ -39,17 +39,18 @@ export function recoveryResponse(input, index, toolCall, repeated) {
     content = partial;
     finishReason = "length";
   } else if (last.role === "user" && [disconnected, crashed].some((text) => last.content.startsWith(text))) {
-    calls = [toolCall("recover-before-stream", "edit_experiences", { questions: [{ question: "先确认时间安排。" }] })];
+    calls = [toolCall("recover-before-stream", "edit_canvas", { questions: [{ question: "先确认时间安排。" }] })];
   } else if (last.tool_call_id === "recover-before-stream") {
     content = "断线期间也会保存完整的回复。";
     holdStream = true;
   } else if (last.role === "user" && last.content.startsWith(retryRequest)) {
-    calls = [toolCall("resume-before-model", "edit_experiences", { questions: [{ question: "如何验证恢复前只写入一次？" }] })];
+    calls = [toolCall("resume-before-model", "edit_canvas", { questions: [{ question: "如何验证恢复前只写入一次？" }] })];
   } else if (last.tool_call_id === "resume-before-model") {
     checkProtocol(input.messages);
     breakStream = !repeated;
     content = breakStream ? partial : finished;
   } else if (last.role === "user" && last.content.startsWith(retryToolBatch)) {
+    // Leave an old tool call in the durable checkpoint before restarting Wrangler.
     calls = [toolCall("resume-write", "edit_experiences", { questions: [{ question: "重启后还只有这一张问题卡吗？" }] }),
       toolCall("resume-pending", "search_zhihu", { query: resumeQueries.pending }),
       toolCall("resume-saved", "search_zhihu", { query: resumeQueries.saved })];
@@ -59,7 +60,7 @@ export function recoveryResponse(input, index, toolCall, repeated) {
   } else if (last.role === "user" && last.content.startsWith("继续中断的探索")) {
     checkProtocol(input.messages);
     const serialized = JSON.stringify(input.messages.slice(1, -1));
-    for (const text of [interrupted, partial, "llm_length", "edit_experiences", "上轮运行未完成"]) {
+    for (const text of [interrupted, partial, "llm_length", "edit_canvas", "上轮运行未完成"]) {
       assert.ok(serialized.includes(text), "Missing saved progress " + text);
     }
     content = finished;
@@ -70,7 +71,7 @@ export function recoveryResponse(input, index, toolCall, repeated) {
   } else if (last.role === "user" && last.content.startsWith("继续进程退出的探索")) {
     checkProtocol(input.messages);
     assert.ok(input.messages.some(({ content }) => content?.includes(crashed)));
-    assert.ok(input.messages.some(({ content }) => content?.includes("edit_experiences")));
+    assert.ok(input.messages.some(({ content }) => content?.includes("edit_canvas")));
     assert.ok(JSON.stringify(input.messages).includes("run_interrupted"));
     content = finished;
   } else return;
@@ -222,6 +223,7 @@ export async function verifyResume({ origin, cookie, otherCookie, calls, resumeS
   const checkpoint = await detail(id);
   assert.equal(checkpoint.resumableRunId, started.runId);
   assert.equal(checkpoint.experiences.questions.length, 1);
+  assert.equal(checkpoint.turns[0].events.find(({ type, callId }) => type === "tool.start" && callId === "resume-write").name, "edit_experiences");
   assert.equal(checkpoint.turns[0].events.at(-1).error.code, "run_interrupted");
   const resumed = await readProbeStream(origin, cookie, payload(started));
   assert.deepEqual(resumed[0].resume, { runId: started.runId });
@@ -232,6 +234,7 @@ export async function verifyResume({ origin, cookie, otherCookie, calls, resumeS
   assert.equal(resumeSearches.filter((query) => query === resumeQueries.pending).length, 2);
   const messages = calls[offset + 1].input.messages;
   assert.deepEqual(messages.slice(0, calls[offset].input.messages.length), calls[offset].input.messages);
+  assert.equal(messages.flatMap(({ tool_calls }) => tool_calls ?? []).find(({ id }) => id === "resume-write").function.name, "edit_canvas");
   const results = messages.filter(({ role }) => role === "tool");
   assert.deepEqual(results.map(({ tool_call_id }) => tool_call_id), ["resume-write", "resume-pending", "resume-saved"]);
   assert.equal(JSON.parse(results.at(-1).content).items[0].ref, savedRef);
