@@ -94,6 +94,14 @@ export function ExplorationAtlas({
   const folderEntryById = useMemo(() => new Map(
     layout.folders.map((entry) => [entry.folder.id, entry]),
   ), [layout.folders]);
+  // 入场按卡片在纸面上的先后错峰：文件夹只占一个节拍，条目多少不影响节奏。
+  const entranceOrder = useMemo(() => new Map<string, number>(
+    [
+      ...layout.standalone.map(({ item, anchorSlot }) => ({ canvasId: `place:${item.id}`, anchorSlot })),
+      ...layout.folders.map(({ folder }) => ({ canvasId: `folder:${folder.id}`, anchorSlot: folder.anchorSlot })),
+    ].sort((a, b) => a.anchorSlot - b.anchorSlot)
+      .map(({ canvasId }, index) => [canvasId, index] as const),
+  ), [layout.standalone, layout.folders]);
 
   function handleMerge(draggedConversationId: string, target: AtlasMergeTarget) {
     const folderId = layout.mergeIntoTarget(draggedConversationId, target);
@@ -150,8 +158,6 @@ export function ExplorationAtlas({
     : activeFolderEntry ? `folder:${activeFolderEntry.folder.id}`
       : undefined;
 
-  // 地点按探索先后逐个落位，切到地图时按这个顺序入场。
-  const placeOrder = new Map(places.map((place, index) => [place.id, index]));
   const exploredQuestions = new Set(places.map(({ atlas }) => atlas.question));
   const pendingTopic = onTopic && selectedTopic && !exploredQuestions.has(selectedTopic) ? selectedTopic : undefined;
   const previewSlot = layout.previewSlot((latestPlace?.atlas.slot ?? -1) + 1);
@@ -413,7 +419,7 @@ export function ExplorationAtlas({
                       editing={editing}
                       opening={opening}
                       highlighted={Boolean(guide?.places?.includes(id))}
-                      order={placeOrder.get(id) ?? 0}
+                      order={entranceOrder.get(canvasId) ?? 0}
                       offsetStyle={offsetStyle(offset)}
                       registerLabel={(node) => {
                         if (node) placeLabels.current.set(canvasId, node);
@@ -451,7 +457,6 @@ export function ExplorationAtlas({
                     const editingChildId = renaming?.kind === "folderChild" && renaming.folderId === folder.id ? renaming.id : undefined;
                     const folderGuide = guide?.folder?.id === folder.id ? guide.folder : undefined;
                     const canvasId = `folder:${folder.id}`;
-                    const minOrder = folderItems.reduce((min, child) => Math.min(min, placeOrder.get(child.id) ?? 0), 8);
                     return <AtlasFolderCard
                       key={folder.id}
                       folder={folder}
@@ -460,7 +465,7 @@ export function ExplorationAtlas({
                       editing={editingFolder}
                       opening={opening}
                       highlighted={Boolean(folderGuide && (!expanded || !folderGuide.action))}
-                      order={minOrder}
+                      order={entranceOrder.get(canvasId) ?? 0}
                       offsetStyle={offsetStyle(folder.offset)}
                       registerLabel={(node) => {
                         if (node) placeLabels.current.set(canvasId, node);

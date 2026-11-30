@@ -109,31 +109,23 @@
   to { opacity: 0; transform: scaleX(0); }
 }
 
-/* 已记录的地点：切到地图时按探索顺序一个个钉到纸上，
-   和刘看山招手一样等地图真正显形后才开始。 */
+/* 已记录的地点：切到地图后按卡片顺序一张张弹出，文件夹连同背后的叠纸作为一个整体入场。
+   每张卡片间隔固定，文件夹内的条目数量不影响节奏。 */
 @media (prefers-reduced-motion: no-preference) {
-  .exploration-atlas[data-reveal="playing"] .atlas-place:not([data-preview], .atlas-drag-ghost) .atlas-marker {
-    animation: atlas-place-marker-in 420ms var(--ease-spring) var(--atlas-place-delay, 0ms) both;
+  .exploration-atlas[data-reveal="playing"] .atlas-place:not([data-preview], .atlas-drag-ghost) {
+    animation: atlas-place-in 440ms var(--ease-spring) var(--atlas-place-delay, 0ms) backwards;
   }
   .exploration-atlas[data-reveal="playing"] .atlas-place:not([data-preview], .atlas-drag-ghost) .atlas-marker-ping {
     animation: atlas-place-ping 820ms var(--ease-out) calc(var(--atlas-place-delay, 0ms) + 160ms) both;
   }
-  .exploration-atlas[data-reveal="playing"] .atlas-place:not([data-preview], .atlas-drag-ghost) > .atlas-place-label {
-    animation: atlas-place-label-in 440ms var(--ease-spring) calc(var(--atlas-place-delay, 0ms) + 70ms) backwards;
-  }
 }
 
-@keyframes atlas-place-marker-in {
-  0% { opacity: 0; transform: translateY(-10px) scale(.3); }
-  60% { opacity: 1; transform: translateY(0) scale(1.25); }
+@keyframes atlas-place-in {
+  0% { opacity: 0; transform: translateY(10px) scale(.88); }
   100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 @keyframes atlas-place-ping {
   0% { opacity: .5; transform: scale(.5); }
   70% { opacity: .1; }
   100% { opacity: 0; transform: scale(2.2); }
-}
-@keyframes atlas-place-label-in {
-  0% { opacity: 0; transform: translateY(10px) scale(.88) rotate(-1.2deg); }
-  100% { opacity: 1; transform: translateY(0) scale(1) rotate(0); }
 }
