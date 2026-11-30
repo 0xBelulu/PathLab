@@ -142,7 +142,7 @@ export function createDebugSession(message: string, modelName: string, turnId: n
     { at: 2150, event: { type: "model.finish", id: modelTwo, durationMs: 750, httpStatus: 200, finishReason: "tool_calls",
       output: modelOutput(modelName, {
         role: "assistant", content: "我先整理这位分享者的经历。",
-        tool_calls: [toolCall("debug-call-edit", toolNames.editExperiences, {
+        tool_calls: [toolCall("debug-call-edit", toolNames.editCanvas, {
           title: debugTitle,
           groups: [{ title: groupTitle, people: [{
             sourceRef: source.ref, title: person.title, nickname: person.nickname, personLabel: person.personLabel,
@@ -152,7 +152,7 @@ export function createDebugSession(message: string, modelName: string, turnId: n
         })],
       }, { prompt_tokens: 760, completion_tokens: 220, prompt_cache_hit_tokens: 240, prompt_cache_miss_tokens: 520 }) } },
     { at: 2200, event: { type: "tool.start", id: "debug-tool-edit", modelId: modelTwo, callId: "debug-call-edit",
-      name: toolNames.editExperiences, input: { title: debugTitle, groups: [{ title: groupTitle }] } } },
+      name: toolNames.editCanvas, input: { title: debugTitle, groups: [{ title: groupTitle }] } } },
     { at: 2550, event: { type: "tool.finish", id: "debug-tool-edit", durationMs: 350, output: {
       revision: 1,
       changes: [

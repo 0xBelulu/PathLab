@@ -136,7 +136,7 @@ test("live model events publish the first thought and phases immediately and bat
   mock.timers.enable({ apis: ["setTimeout"] });
   const events = [];
   const stream = modelStream("model", (event) => events.push(event), true);
-  const tool = (index, args, name = "edit_experiences") => stream.receive({ kind: "tool", index, name, arguments: args });
+  const tool = (index, args, name = "edit_canvas") => stream.receive({ kind: "tool", index, name, arguments: args });
 
   stream.receive({ kind: "reasoning", text: "甲" });
   assert.equal(events[0].update.text, "甲");
@@ -174,7 +174,7 @@ test("live model events publish the first thought and phases immediately and bat
   const appended = mock.method(CardDraftTracker.prototype, "append");
   const batched = modelStream("batched", () => {}, true);
   let partial = '{"groups":[{"title":"测试","people":[{"sourceRef":"s","summary":"';
-  for (const ch of "连续流式输出的正文片段") batched.receive({ kind: "tool", index: 0, name: "edit_experiences", arguments: (partial += ch) });
+  for (const ch of "连续流式输出的正文片段") batched.receive({ kind: "tool", index: 0, name: "edit_canvas", arguments: (partial += ch) });
   assert.equal(appended.mock.callCount(), 0);
   mock.timers.tick(100);
   assert.equal(appended.mock.callCount(), 1);

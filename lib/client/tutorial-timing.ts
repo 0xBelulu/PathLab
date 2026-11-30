@@ -2,7 +2,7 @@ import { CardDraftTracker } from "@/lib/card-draft-progress";
 import { record, responseMessage } from "@/lib/client/call-utils";
 import type { DebugFrame } from "@/lib/client/debug-probe";
 import type { ModelStreamEvent, ProbeEvent } from "@/lib/probe-events";
-import { toolNames } from "@/lib/tool-names";
+import { isCanvasEdit } from "@/lib/tool-names";
 
 const minimumGap: Partial<Record<ProbeEvent["type"], number>> = {
   "model.start": 130, "model.finish": 140,
@@ -17,7 +17,7 @@ type DraftBeat = { key: string; hold: number; update: CardUpdate };
 // Recover the visible milestones between the few draft frames in the recording.
 function groupDraftBeats(tool: unknown, index: number): DraftBeat[] {
   const fn = record(record(tool)?.function);
-  if (fn?.name !== toolNames.editExperiences || typeof fn.arguments !== "string") return [];
+  if (!isCanvasEdit(fn?.name) || typeof fn?.arguments !== "string") return [];
   // The recorded JSON can put a category's title after its people. Place the
   // category first so there is already a pocket when the first paper appears.
   const complete = new CardDraftTracker();
@@ -69,7 +69,7 @@ export function paceTutorialFrames(frames: readonly DebugFrame[]): DebugFrame[] 
   function append(event: ProbeEvent, gap: number) {
     if (paced.length) elapsed += gap;
     if (event.type === "tool.start") {
-      toolReadyAt.set(event.id, elapsed + (event.name === toolNames.editExperiences ? 850 : 540));
+      toolReadyAt.set(event.id, elapsed + (isCanvasEdit(event.name) ? 850 : 540));
     }
     if (event.type === "tool.finish") {
       elapsed = Math.max(elapsed, toolReadyAt.get(event.id) ?? 0);

@@ -1,4 +1,4 @@
-import { toolNames } from "@/lib/tool-names";
+import { canonicalToolName, toolNames } from "@/lib/tool-names";
 import { record, type ToolCallView } from "@/lib/client/call-utils";
 import { Icon } from "@/components/ui/icons";
 import type { ExperienceChange } from "@/lib/experiences";
@@ -70,7 +70,7 @@ function changeRows(call: ToolCallView, ended: boolean): ChangeRow[] {
 export function ExperienceToolPreview({ call, ended }: { call: ToolCallView; ended: boolean }) {
   const output = record(call.output);
   const waiting = call.durationMs === undefined && !ended && !call.error;
-  if (call.name === toolNames.readExperiences) {
+  if (canonicalToolName(call.name) === toolNames.readCanvas) {
     const items = list(output?.items).map(record).filter((item) => item !== undefined);
     const groups = list(output?.groups).map(record).filter((group) => group !== undefined);
     const questions = list(output?.questions).map(record).filter((question) => question !== undefined);

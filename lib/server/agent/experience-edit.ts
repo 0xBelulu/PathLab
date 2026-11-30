@@ -123,7 +123,7 @@ export function editExperiences(conversation: Conversation, collection: Experien
         throw new ApiError(400, "invalid_experience", "personRef 请使用不超过 80 字的简短出处标记。");
       }
       if (operation === "update" && !existing) {
-        throw new ApiError(404, "experience_missing", "找不到指定人物，请先 read_experiences。");
+        throw new ApiError(404, "experience_missing", "找不到指定人物，请先 read_canvas。");
       }
       const groupId = group?.id ?? (value.groupId === undefined ? existing?.groupId : text(value.groupId));
       const target = group ?? collection.groups.find(({ id }) => id === groupId);
@@ -188,7 +188,7 @@ export function editExperiences(conversation: Conversation, collection: Experien
     const operation = existing || value?.id !== undefined ? "update" : "add";
     try {
       if (!value || (value.id !== undefined && !existing)) {
-        throw new ApiError(400, "experience_group_missing", "找不到指定类别，请先 read_experiences。");
+        throw new ApiError(400, "experience_group_missing", "找不到指定类别，请先 read_canvas。");
       }
       const role = value.role;
       if (role !== undefined && !isExperienceRole(role)) {

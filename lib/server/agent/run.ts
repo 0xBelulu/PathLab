@@ -1,4 +1,4 @@
-import { toolNames } from "@/lib/tool-names";
+import { canonicalToolName, isCanvasEdit, toolNames } from "@/lib/tool-names";
 import { randomUUID } from "node:crypto";
 import { readModelUsage } from "@/lib/model-usage";
 import type { ContextBytes, ProbeError, ProbeEvent } from "@/lib/probe-events";
@@ -88,6 +88,15 @@ function measureContext(input: { messages: ModelMessage[]; tools?: unknown },
   };
 }
 
+function normalizeToolCalls(message: ModelMessage): ModelMessage {
+  if (message.role !== "assistant" || !message.tool_calls?.some(({ function: { name } }) => canonicalToolName(name) !== name)) return message;
+  return { ...message, tool_calls: message.tool_calls.map((call) => {
+    const { name } = call.function;
+    const canonical = canonicalToolName(name);
+    return canonical === name ? call : { ...call, function: { ...call.function, name: canonical } };
+  }) };
+}
+
 export async function callModel(settings: ReturnType<typeof llmSettings>, messages: ModelMessage[],
   run: Pick<ActiveRun, "modelCalls" | "reasoning" | "userTextLength">, emit: Emit, signal: AbortSignal,
   { owner, historyLength, retry, onStart, onComplete, publishStream, onD1Queries }: {
@@ -101,7 +110,8 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
   const hideToolMarkup = profile.recoverCanvasCalls;
   const fresh = retry ? undefined : {
     model,
-    messages,
+    // Fresh requests use the current registry. Pending requests are retried with their saved input.
+    messages: messages.map(normalizeToolCalls),
     stream: profile.streamProbe ?? false,
     ...profile.requestOptions(reasoning?.id),
     tools: experienceTools,
@@ -370,7 +380,7 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
       }
       // 画布写入和下一次完整模型请求各用一片，避免同一次调用同时承担两份序列化开销。
       if (modelCalls >= limits.modelCalls || largeSlice() ||
-          latest.tool_calls.some(({ function: call }) => call.name === toolNames.editExperiences)) return handoff();
+          latest.tool_calls.some(({ function: call }) => isCanvasEdit(call.name))) return handoff();
       continue;
     }
     const pendingId = run.pendingModelId;
@@ -408,7 +418,7 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
       // 只在模型流完整保存后检查。最终回答直接收尾，重型画布参数留给下一片校验。
       if (message.tool_calls?.length) {
         chars += modelOutputChars(message);
-        if (largeSlice() || message.tool_calls.some(({ function: call }) => call.name === toolNames.editExperiences)) {
+        if (largeSlice() || message.tool_calls.some(({ function: call }) => isCanvasEdit(call.name))) {
           return handoff();
         }
       }

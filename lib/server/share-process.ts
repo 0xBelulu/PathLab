@@ -2,7 +2,7 @@ import type { SharedTurn } from "@/lib/canvas-shares";
 import { modelThought, record, type ToolCall, type ToolCallView } from "@/lib/client/call-utils";
 import { reduceTurn, turnCanvasQuestions, type Turn } from "@/lib/client/chat-state";
 import type { ConversationDetail } from "@/lib/probe-events";
-import { toolNames } from "@/lib/tool-names";
+import { canonicalToolName, toolNames } from "@/lib/tool-names";
 
 function visibleFields(value: unknown, keys: readonly string[]) {
   const row = record(value);
@@ -37,14 +37,15 @@ function editPreview(output: Record<string, unknown>) {
 }
 
 function toolPreview(call: ToolCall, id: string): ToolCallView | undefined {
-  const { name, durationMs, error } = call;
+  const { durationMs, error } = call;
+  const name = canonicalToolName(call.name);
   const input = record(call.input);
   const output = record(call.output);
   const base = { kind: "tool" as const, id, name, durationMs, error };
   switch (name) {
     case toolNames.searchZhihu:
       return { ...base, input: visibleFields(input, ["query"]), output: output && { items: visibleRows(output.items, ["title", "url", "summary"]) } };
-    case toolNames.readExperiences:
+    case toolNames.readCanvas:
       return { ...base, input: undefined, output: output && {
         items: visibleRows(output.items, ["nickname", "title", "personLabel", "groupId", "summary"]),
         groups: visibleRows(output.groups, ["id", "title"]),
@@ -54,7 +55,7 @@ function toolPreview(call: ToolCall, id: string): ToolCallView | undefined {
         continuations: visibleRows(output.continuations, ["invitation"]),
         missing: Array.isArray(output.missing) ? output.missing.map(() => null) : undefined,
       } };
-    case toolNames.editExperiences:
+    case toolNames.editCanvas:
       return { ...base, input: input?.writeMode === "preview" ? { writeMode: "preview" } : undefined,
         output: output && editPreview(output) };
     case toolNames.offerContinuation:

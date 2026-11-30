@@ -52,13 +52,13 @@ function modelResponse(input, index, deepseek) {
   let rawToolMarkup;
   if (user === prompts.stopSearch && last.role === "user") {
     calls = [
-      toolCall("keep-question", "edit_experiences", { questions }),
+      toolCall("keep-question", "edit_canvas", { questions }),
       searchCall("stop-search", "search_zhihu", prompts.stopSearch),
     ];
   } else if (user === prompts.atlasCards && last.role === "user") {
-    calls = [toolCall("atlas-question", "edit_experiences", { title: "验证迁移意愿", questions })];
+    calls = [toolCall("atlas-question", "edit_canvas", { title: "验证迁移意愿", questions })];
   } else if (user === prompts.brokenStream && last.role === "user") {
-    calls = [toolCall("unfinished-edit", "edit_experiences", { questions })];
+    calls = [toolCall("unfinished-edit", "edit_canvas", { questions })];
   } else if (user === prompts.success && last.role === "user") {
     calls = [searchCall("call-zhihu", "search_zhihu", "校园二手 微信群")];
   } else if (user === prompts.degraded && last.role === "user") {
@@ -73,9 +73,9 @@ function modelResponse(input, index, deepseek) {
       return searchCall(`search-${number}`, "search_zhihu", `连续检索 ${number}`);
     });
   } else if (last.role === "user" && last.content.includes("上条回复中的工具调用未被处理")) {
-    calls = [toolCall("reissued", "edit_experiences", { questions })];
+    calls = [toolCall("reissued", "edit_canvas", { questions })];
   } else if (last.role === "user" && user === prompts.rawToolCall) {
-    rawToolMarkup = '<| | DSML | | calls>\n<｜DSML｜ invoke name="edit_experiences">\n' +
+    rawToolMarkup = '<| | DSML | | calls>\n<｜DSML｜ invoke name="edit_canvas">\n' +
       '<｜DSML｜ parameter name="questions" string="false">[{\"question\":\"先保留这条线索\"}]</｜DSML｜ parameter>\n' +
       '</｜DSML｜ invoke>\n</｜DSML｜ calls>';
   }
