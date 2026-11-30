@@ -18,7 +18,7 @@ import type { NotebookEntry } from "@/lib/notebook";
 export function ConversationTurns({
   turns, latest, playbackView = false, visibleStreaming, activeModel, liveDrafts, isThinking, pending, preparingTool,
   experiences, answeredInConversation, canStage, debugMode = false, readOnly = false, connected = true, quotaNotice, busy, stopping,
-  resumableRunId, questionDraftFor, updateQuestionDraft, stagedQuestionAnswerFor, stageCanvasAction,
+  resumableRunId, questionDraftFor, updateQuestionDraft, stagedQuestionAnswerFor, stagedQuestionAnswersFor, stageCanvasAction,
   removeStagedItem, onResume, notebookEnabled, notebookJump, onNotebookSourceMissing,
   canRevert, onRevert,
 }: {
@@ -41,9 +41,10 @@ export function ConversationTurns({
   busy: boolean;
   stopping?: boolean;
   resumableRunId?: string;
-  questionDraftFor: (question: CanvasQuestion) => QuestionDraft;
-  updateQuestionDraft: (question: CanvasQuestion, draft: QuestionDraft) => void;
-  stagedQuestionAnswerFor: (question: CanvasQuestion) => NonNullable<QuestionAnswer> | undefined;
+  questionDraftFor: (question: Pick<CanvasQuestion, "id" | "version">, itemId?: string) => QuestionDraft;
+  updateQuestionDraft: (question: Pick<CanvasQuestion, "id" | "version">, draft: QuestionDraft, itemId?: string) => void;
+  stagedQuestionAnswerFor?: (question: CanvasQuestion) => NonNullable<QuestionAnswer> | undefined;
+  stagedQuestionAnswersFor?: (question: CanvasQuestion) => Record<string, NonNullable<QuestionAnswer>> | undefined;
   stageCanvasAction: (action: CanvasAction) => void;
   removeStagedItem: (id: string) => void;
   onResume?: () => void;
@@ -111,8 +112,11 @@ export function ConversationTurns({
               if (!prompt) return <p key={key} className="assistant-message canvas-question-message">{question}</p>;
               return <ConversationQuestion key={key} question={prompt}
                 answeredInConversation={answeredInConversation.has(prompt.id)}
-                draft={questionDraftFor(prompt)} onDraftChange={(next) => updateQuestionDraft(prompt, next)}
-                stagedAnswer={stagedQuestionAnswerFor(prompt)} disabled={!canStage} onStage={stageCanvasAction} onUnstage={removeStagedItem} />;
+                draftFor={(itemId) => questionDraftFor(prompt, itemId)}
+                onDraftForChange={(itemId, next) => updateQuestionDraft(prompt, next, itemId)}
+                stagedAnswer={stagedQuestionAnswerFor?.(prompt)}
+                stagedAnswers={stagedQuestionAnswersFor?.(prompt)}
+                disabled={!canStage} onStage={stageCanvasAction} onUnstage={removeStagedItem} />;
             })}
             {turn.status === "running" && !(turn === latest && (liveDrafts || isThinking)) && (
               pending ? <p className="working" role="status"><span />

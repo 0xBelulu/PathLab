@@ -736,22 +736,28 @@ test("archived question edits keep saved order and current layouts can anchor on
   assert.ok(markup.indexOf(heading) < markup.indexOf(`id="canvas-question-${second.id}"`));
 
   const before = structuredClone(conversation.experiences);
+  resolveCanvasAction(conversation.experiences, { type: "answer", id: first.id, version: first.version, answer: "留两小时" }).apply();
   const refused = callExperienceTool("edit_canvas", conversation, {
-    questions: [{ id: second.id, question: "能不能改题干？" }],
-    remove: [first.id], layout: { place: [secondRef] },
+    questions: [{ id: first.id, question: "能不能改已提交的题干？" }],
+    remove: [first.id],
   });
   assert.deepEqual(refused.changes.map(({ kind, status }) => [kind, status]), [["question", "skipped"], ["question", "skipped"]]);
-  assert.match(refused.warnings.at(-1), /只能作为 after/);
-  assert.deepEqual(conversation.experiences, before);
+  assert.equal(conversation.experiences.questions[0].question, first.question);
   const outdatedLayout = callExperienceTool("edit_canvas", conversation, {
     writeMode: "atomic", notes: [{ title: "本周安排", content: "把空闲时间留在周六。" }], layout: { rows: [{ full: secondRef }] },
   });
   assert.equal(outdatedLayout.outcome, "rejected");
   assert.match(outdatedLayout.warnings[0], /layout\.place/);
-  assert.deepEqual(conversation.experiences, before);
+  assert.deepEqual(conversation.experiences.notes, before.notes);
 
-  const partial = archivedEdit({
-    questions: [{ id: second.id, question: "周日几点出发？", type: "text" }, { question: "什么时候休息？", type: "text" }],
+  const partial = callExperienceTool("edit_canvas", conversation, {
+    questions: [
+      { id: second.id, question: "周日几点出发？", type: "text" },
+      { title: "日常空档", items: [
+        { id: "rest", question: "什么时候休息？", type: "text" },
+        { id: "block", question: "周六通常怎么排？", type: "single_choice", options: ["留整块时间", "分散安排"] },
+      ] },
+    ],
     layout: { place: [secondRef, "question:missing"] },
   });
   assert.equal(partial.changes.find(({ kind }) => kind === "layout").status, "success");
@@ -759,9 +765,13 @@ test("archived question edits keep saved order and current layouts can anchor on
   const appendedRef = `question:${conversation.experiences.questions[3].id}`;
   assert.deepEqual(conversation.experiences.order, [firstRef, section, spareRef, appendedRef, secondRef]);
   assert.equal(conversation.experiences.questions[1].version, 2);
+  assert.equal(conversation.experiences.questions[3].items.length, 2);
 
-  archivedEdit({ remove: [first.id] });
-  assert.deepEqual(conversation.experiences.order, [spareRef, appendedRef, secondRef]);
+  const answeredSkipped = callExperienceTool("edit_canvas", conversation, { remove: [first.id] });
+  assert.equal(answeredSkipped.changes[0].status, "skipped");
+  const removedSpare = callExperienceTool("edit_canvas", conversation, { remove: [spare.id] });
+  assert.equal(removedSpare.changes[0].status, "success");
+  assert.deepEqual(conversation.experiences.order, [firstRef, section, appendedRef, secondRef]);
   callExperienceTool("edit_canvas", conversation, {
     continuations: [singleDirection("要不要看看周末只留一段空档的人？", "找一些周末只留一段空档的人。")],
   });
@@ -771,10 +781,14 @@ test("archived question edits keep saved order and current layouts can anchor on
     title: "新探索", collection: conversation.experiences, canStage: true,
   }));
   assert.match(withOffer, /<hr class="canvas-section-break"\/><section class="canvas-exhibit canvas-continuation"/);
+  assert.match(withOffer, /data-grouped="true"/);
+  assert.match(withOffer, /class="q-stepper-dots"/);
+  assert.match(withOffer, /class="q-foot"/);
+  assert.equal((withOffer.match(/class="canvas-exhibit canvas-question"/g) ?? []).length, 3);
   assert.equal((withOffer.match(/class="continuation-row"/g) ?? []).length, 1);
   assert.match(withOffer, /class="continuation-row-arrow"/);
   assert.match(withOffer, /暂存想法/);
-  callExperienceTool("edit_canvas", conversation, { layout: { after: spareRef, place: [{ section: "" }] } });
+  callExperienceTool("edit_canvas", conversation, { layout: { after: firstRef, place: [{ section: "" }] } });
   assert.equal(conversation.experiences.order.at(-1), `continuation:${offer.id}`);
   const divided = renderToStaticMarkup(React.createElement(ExperienceGallery, { title: "新探索", collection: conversation.experiences }));
   assert.match(divided, /<hr class="canvas-section-break"\/>/);
@@ -804,8 +818,13 @@ test("archived question edits keep saved order and current layouts can anchor on
   assert.ok(experiencesPrompt.startsWith("你是 PathLab 的探索搭档"));
   assert.match(experiencesPrompt, /画布按探索进程自然增量生长/);
   assert.match(experiencesPrompt, /只有内容确实进入另一个主题或阶段时/);
+  assert.match(experiencesPrompt, /禁止在首轮使用 questions 问题卡/);
+  assert.match(experiencesPrompt, /区分 Thought（启发）与 Question（对齐）/);
   const editTool = experienceTools.find(({ function: fn }) => fn.name === "edit_canvas");
-  assert.equal(editTool.function.parameters.properties.questions, undefined);
+  const questionSchema = editTool.function.parameters.properties.questions;
+  assert.equal(questionSchema.maxItems, 2);
+  assert.equal(questionSchema.items.properties.items.maxItems, 3);
+  assert.match(questionSchema.description, /左右切题和跳过并一次暂存/);
   assert.match(editTool.function.parameters.properties.remove.description, /继续邀请/);
 });
 
@@ -1028,12 +1047,11 @@ test("canvas edit checks leave the title and cards untouched until an atomic bat
   assert.match(cardWithThought(thought), /aria-expanded="false".*thought-branch-reveal.*data-open="false".*你想留出哪一段时间？/);
   assert.match(cardWithThought({ ...thought, response: { choices: ["later"] } }), /thought-branch-question">你想留出哪一段时间？/);
 
-  const partial = edit(undefined, { questions: [{ type: "text", question: "周六能留几个小时？" }], thoughts: [{}],
-    notes: [{ title: "另一份安排", content: "留一段空档。" }] });
-  assert.deepEqual(partial.changes.map(({ status }) => status), ["skipped", "skipped", "success"]);
-  assert.match(partial.warnings[0], /历史问答只读/);
-  assert.match(partial.warnings[1], /thoughts\[0\]\.title/);
-  assert.equal(collection.questions, undefined);
+  const partial = edit(undefined, { questions: [{ title: "周六空档", items: [{ type: "text", question: "周六能留几个小时？" }] }],
+    thoughts: [{}], notes: [{ title: "另一份安排", content: "留一段空档。" }] });
+  assert.deepEqual(partial.changes.map(({ status }) => status), ["success", "skipped", "success"]);
+  assert.match(partial.warnings[0], /thoughts\[0\]\.title/);
+  assert.equal(collection.questions.length, 1);
   assert.equal(collection.revision, 2);
 });
 
@@ -1105,14 +1123,64 @@ test("canvas question can stage a selected option and identifies a staged draft"
   assert.match(render({ draft: { choices: [], custom: "" } }), /<button type="submit" disabled=""/);
   assert.match(render({ draft: { choices: [], custom: "" }, stagedAction: stagedAction("B") }), /<button type="submit" data-remove-staged="true">移除暂存<\/button>/);
   assert.match(render({ draft: { choices: [], custom: "" }, stagedAction: stagedAction("B"), disabled: true }), /<button type="submit" disabled="" data-remove-staged="true">移除暂存<\/button>/);
+  assert.match(render(), /class="question-inline-row"/);
   assert.match(render(), /<button type="submit">/);
   assert.match(render({ stagedAction: stagedAction("B") }), /<button type="submit" disabled="" data-staged="true">已暂存/);
   assert.match(render({ stagedAction: stagedAction("A") }), /<button type="submit">更新暂存/);
   assert.match(render({ disabled: true }), /<button type="submit" disabled=""/);
   assert.match(render({ submitting: true }), /<button type="submit" disabled=""/);
+
+  const second = { id: "q2", question: "考哪一册？", type: "single_choice", options: ["上册", "下册"] };
+  const third = { id: "q3", question: "还有几天考试？", type: "text" };
+  const groupCard = { id: "g1", version: 1, title: "范围与天数", items: [{ id: "q1", question: question.question, type: question.type, options: question.options }, second, third] };
+  const groupedRender = (drafts, stagedAnswers) => renderToStaticMarkup(React.createElement(CanvasQuestionCard, {
+    question: groupCard, disabled: false, submitting: false, onStage() {}, onUnstage() {},
+    draftFor: (itemId) => drafts[itemId] ?? { choices: [], custom: "" },
+    onDraftForChange() {},
+    stagedAnswersFor: stagedAnswers,
+  }));
+  const multiReady = groupedRender({ q1: { choices: ["B"], custom: "" }, q2: { choices: ["上册"], custom: "" } });
+  assert.match(multiReady, /data-grouped="true"/);
+  assert.match(multiReady, /范围与天数/);
+  assert.match(multiReady, /class="q-stepper-dots"/);
+  assert.match(multiReady, /data-filled="true" data-current="true".*>01<\/span>/);
+  assert.match(multiReady, /已答 2 \/ 3 题（未填跳过不暂存）/);
+  assert.match(multiReady, /跳过这题|下一题/);
+  assert.equal((multiReady.match(/type="submit"/g) ?? []).length, 1);
+  assert.match(groupedRender(
+    { q1: { choices: ["B"], custom: "" }, q2: { choices: ["上册"], custom: "" } },
+    { q1: "B", q2: "上册" },
+  ), /<button type="submit" disabled="" data-staged="true">已暂存/);
+  assert.match(groupedRender(
+    { q1: { choices: ["B"], custom: "" }, q2: { choices: ["下册"], custom: "" } },
+    { q1: "B", q2: "上册" },
+  ), /<button type="submit">更新暂存/);
+  assert.match(groupedRender({}, { q1: "B" }), /data-remove-staged="true">移除暂存<\/button>/);
+
+  const groupedAnswered = renderToStaticMarkup(React.createElement(CanvasQuestionCard, {
+    question: { ...groupCard, answers: { q1: "B", q3: "10 天" } }, disabled: false, submitting: false,
+  }));
+  assert.match(groupedAnswered, /data-answered="true" data-grouped="true".*已提交.*已答 2 \/ 3 题/);
+  assert.match(groupedAnswered, /q-answered-cell" data-skipped="true"><h4>考哪一册？<\/h4><p>已跳过（未暂存）<\/p>/);
   assert.match(renderToStaticMarkup(React.createElement(StageButton, {
     label: "暂存想法", staged: true, unchanged: false, remove: true, disabled: false, submitting: false,
   })), /<button type="submit" data-remove-staged="true">移除暂存<\/button>/);
+
+  const { CanvasSubmissionCard } = require("../components/canvas/canvas-submission.tsx");
+  const { resolveCanvasAction } = require("../lib/server/agent/canvas-interactions.ts");
+  const collection = { items: [], groups: [], questions: [structuredClone(groupCard)] };
+  const resolved = resolveCanvasAction(collection, { type: "answer", id: "g1", version: 1, answers: { q1: "B", q3: "10 天" } });
+  assert.match(resolved.message, /画布问答｜范围与天数/);
+  assert.match(resolved.message, /- 考哪一册？：（已跳过）/);
+  resolved.apply();
+  assert.deepEqual(collection.questions[0].answers, { q1: "B", q3: "10 天" });
+  const bubble = renderToStaticMarkup(React.createElement(CanvasSubmissionCard, {
+    submission: { type: "batch", items: [resolved.canvasSubmission] },
+  }));
+  assert.match(bubble, /范围与天数/);
+  assert.match(bubble, /submitted-question-group/);
+  assert.doesNotMatch(bubble, /submitted-question-prompt">考哪一册？/);
+  assert.match(bubble, /已跳过 1 题/);
 });
 
 
@@ -1130,6 +1198,22 @@ test("conversation question keeps options behind a collapsed head and shows a sa
   assert.match(removeStaged, /data-remove-staged="true">移除暂存<\/button>/);
   const answered = renderToStaticMarkup(React.createElement(ConversationQuestion, { ...base, question: { ...question, answer: "B" } }));
   assert.match(answered, /已提交/);
+
+  const multiCard = {
+    id: "g1", version: 1, title: "范围与天数",
+    items: [
+      { id: "scope", question: "考哪一册？", type: "single_choice", options: ["上册", "下册"] },
+      { id: "days", question: "还剩几天？", type: "text" },
+    ],
+  };
+  const multiSidebar = renderToStaticMarkup(React.createElement(ConversationQuestion, {
+    question: multiCard, answeredInConversation: false,
+    draftFor: () => ({ choices: ["上册"], custom: "" }), onDraftForChange() {},
+    stagedAnswers: { scope: "上册" }, disabled: false, onStage() {},
+  }));
+  assert.match(multiSidebar, /已暂存 · 1\/2 题/);
+  assert.match(multiSidebar, /class="cq-items-scroll"/);
+  assert.match(multiSidebar, /考哪一册？.*还剩几天？/);
   assert.match(answered, />B</);
   assert.doesNotMatch(answered, /type="radio"/);
 });

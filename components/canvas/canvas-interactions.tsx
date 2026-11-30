@@ -2,8 +2,10 @@
 
 import { useId, useState } from "react";
 import {
-  confirmsContinuation, continuationTextLimit, evaluateExperiment, formatExperimentValue, formatQuestionAnswer, initialExperimentValues,
-  type CanvasAction, type CanvasContinuationDisplay, type CanvasExperiment, type CanvasQuestion, type QuestionDraft,
+  confirmsContinuation, continuationTextLimit, evaluateExperiment, experimentSubmission, formatExperimentValue, formatQuestionAnswer,
+  initialExperimentValues, isQuestionAnswered, isQuestionGroup, questionAnswerFor, questionCardTitle, questionItems,
+  validExperimentValue, type CanvasAction, type CanvasContinuationDisplay, type CanvasExperiment, type CanvasQuestion,
+  type QuestionAnswer, type QuestionDraft, type UserQuestion,
 } from "@/lib/canvas-interactions";
 import { Icon } from "@/components/ui/icons";
 import { QuestionsForm } from "@/components/canvas/questions-form";
@@ -16,31 +18,105 @@ export type CanvasInteractionProps = {
   notebookCard?: NotebookCardAttributes;
 };
 
-export function CanvasQuestionCard({ question, draft, onDraftChange, disabled, readOnly, submitting, stagedAction, onStage, onUnstage, notebookCard }: Omit<CanvasInteractionProps, "error"> & {
-  question: CanvasQuestion; draft?: QuestionDraft; onDraftChange?: (draft: QuestionDraft) => void;
+export function CanvasQuestionCard({
+  question, draft, onDraftChange, draftFor, onDraftForChange,
+  disabled, readOnly, submitting, stagedAction, stagedAnswersFor,
+  onStage, onUnstage, notebookCard,
+}: Omit<CanvasInteractionProps, "error"> & {
+  question: CanvasQuestion;
+  draft?: QuestionDraft;
+  onDraftChange?: (draft: QuestionDraft) => void;
+  draftFor?: (itemId: string) => QuestionDraft;
+  onDraftForChange?: (itemId: string, draft: QuestionDraft) => void;
+  stagedAnswersFor?: Record<string, NonNullable<QuestionAnswer>>;
 }) {
-  const { id, version, answer } = question;
-  const stagedAnswer = stagedAction?.type === "answer" ? stagedAction.answer ?? undefined : undefined;
-  return <section className="canvas-exhibit canvas-question" id={readOnly ? undefined : "canvas-question-" + id}
-    data-answered={answer !== undefined} tabIndex={-1} aria-label={question.question} {...notebookCard}>
-    {answer !== undefined ? <>
-      <span className="canvas-exhibit-caption"><Icon name="check" size={14} />已提交</span>
-      <div className="canvas-question-body">
-        <h2>{question.question}</h2>
-        <p className="canvas-saved-answer">{formatQuestionAnswer(answer)}</p>
+  const items = questionItems(question);
+  const title = questionCardTitle(question);
+  const answered = isQuestionAnswered(question);
+  const group = isQuestionGroup(question);
+  const resolvedStaged = stagedAnswersFor ?? (stagedAction?.type === "answer"
+    ? (stagedAction.answers
+      ? Object.fromEntries(Object.entries(stagedAction.answers).filter((entry): entry is [string, NonNullable<QuestionAnswer>] => entry[1] != null))
+      : stagedAction.answer != null ? { [question.id]: stagedAction.answer } : undefined)
+    : undefined);
+
+  return <section className="canvas-exhibit canvas-question"
+    id={readOnly ? undefined : "canvas-question-" + question.id}
+    data-answered={answered}
+    data-grouped={items.length > 1 || undefined}
+    tabIndex={-1}
+    aria-label={title}
+    {...notebookCard}>
+    {answered ? <>
+      <div className="q-head-answered">
+        <span className="canvas-exhibit-caption"><Icon name="check" size={14} />已提交</span>
+        {group && items.length > 1 && <>
+          <span className="q-card-title">{title}</span>
+          <span className="q-subhint">
+            已答 {items.filter((item) => questionAnswerFor(question, item.id) !== undefined).length} / {items.length} 题
+          </span>
+        </>}
       </div>
-    </> : <>
-      <span className="canvas-exhibit-caption"><Icon name="question" size={14} />留给你的问题</span>
-      {readOnly ? <div className="canvas-question-body">
-        <h2>{question.question}</h2>
-        {question.type !== "text" && <ul className="shared-question-options">{question.options.map((option) => <li key={option}>{option}</li>)}</ul>}
-      </div> : <QuestionsForm key={version} pending={{ id, questions: [question] }} draft={draft} onDraftChange={onDraftChange}
-        submitting={submitting} disabled={disabled} stagedAnswer={stagedAnswer}
-        onUnstage={() => onUnstage?.(id)}
-        onAnswer={(answers) => {
-          if (answers[id] != null) onStage?.({ type: "answer", id, version, answer: answers[id] });
-        }} />}
-    </>}
+      {items.length === 1 ? <div className="canvas-question-body">
+        <h2>{items[0].question}</h2>
+        <p className="canvas-saved-answer">{formatQuestionAnswer(questionAnswerFor(question, items[0].id))}</p>
+      </div> : <div className="q-answered-grid">
+        {items.map((item) => {
+          const answer = questionAnswerFor(question, item.id);
+          return <div key={item.id} className="q-answered-cell" data-skipped={answer === undefined || undefined}>
+            <h4>{item.question}</h4>
+            <p>{answer !== undefined ? `✓ ${formatQuestionAnswer(answer)}` : "已跳过（未暂存）"}</p>
+          </div>;
+        })}
+      </div>}
+    </> : readOnly ? <>
+      <div className="q-head-answered">
+        <span className="canvas-exhibit-caption"><Icon name="question" size={14} />留给你的问题</span>
+        {group && items.length > 1 && <span className="q-card-title">{title}</span>}
+      </div>
+      {items.length === 1 ? <div className="canvas-question-body">
+        <h2>{items[0].question}</h2>
+        {items[0].type !== "text" && <ul className="shared-question-options">
+          {items[0].options.map((option) => <li key={option}>{option}</li>)}
+        </ul>}
+      </div> : <div className="q-answered-grid">
+        {items.map((item) => <div key={item.id} className="q-answered-cell">
+          <h4>{item.question}</h4>
+          {item.type !== "text" && <ul className="shared-question-options">
+            {item.options.map((option) => <li key={option}>{option}</li>)}
+          </ul>}
+        </div>)}
+      </div>}
+    </> : <QuestionsForm
+      key={`${question.id}@${question.version}`}
+      pending={{ id: question.id, questions: items }}
+      cardTitle={group && title !== items[0]?.question ? title : undefined}
+      headerCaption={<><Icon name="question" size={14} /><span>留给你的问题</span></>}
+      draft={!draftFor ? draft : undefined}
+      onDraftChange={!onDraftForChange ? onDraftChange : undefined}
+      draftFor={draftFor ? (item: UserQuestion) => draftFor(item.id) : undefined}
+      onDraftForChange={onDraftForChange ? (item: UserQuestion, next: QuestionDraft) => onDraftForChange(item.id, next) : undefined}
+      submitting={submitting}
+      disabled={disabled}
+      stagedAnswer={items.length === 1 ? resolvedStaged?.[items[0].id] : undefined}
+      stagedAnswerFor={(item: UserQuestion) => resolvedStaged?.[item.id]}
+      onUnstage={() => onUnstage?.(question.id)}
+      onAnswer={(answers) => {
+        const submitted: Record<string, NonNullable<QuestionAnswer>> = {};
+        for (const item of items) {
+          const val = answers[item.id];
+          if (val != null) submitted[item.id] = val;
+        }
+        if (!Object.keys(submitted).length) {
+          if (resolvedStaged) onUnstage?.(question.id);
+          return;
+        }
+        if (group) {
+          onStage?.({ type: "answer", id: question.id, version: question.version, answers: submitted });
+        } else {
+          onStage?.({ type: "answer", id: question.id, version: question.version, answer: submitted[question.id] });
+        }
+      }} />}
   </section>;
 }
 

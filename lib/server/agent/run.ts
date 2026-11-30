@@ -240,7 +240,7 @@ async function callTool(call: ToolCall, batch: NonNullable<ActiveRun["toolBatch"
       output = registerSources(conversation.sources, results);
     } else {
       output = batch.canvasToolVersion === undefined ? restoreCanvasTool(name, conversation, fields, run)
-        : callExperienceTool(name, conversation, fields, run);
+        : callExperienceTool(name, conversation, fields, run, false, batch.canvasToolVersion);
     }
   } catch (cause) {
     signal.throwIfAborted();
@@ -422,7 +422,7 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
           run.pendingCanvasToolId = undefined;
           run.retriedToolFormat = undefined;
           run.messages.push(message);
-          if (message.tool_calls?.length) run.toolBatch = { modelId: id, results: [], ...(!archivedTools && { canvasToolVersion: 1 }) };
+          if (message.tool_calls?.length) run.toolBatch = { modelId: id, results: [], ...(!archivedTools && { canvasToolVersion: 2 }) };
         },
       });
       // 只在模型流完整保存后检查。最终回答直接收尾，重型画布参数留给下一片校验。

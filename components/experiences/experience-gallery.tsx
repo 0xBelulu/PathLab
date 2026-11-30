@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { oppositeExperienceRole, type Experience, type ExperienceBlockRef, type ExperienceRole,
+import { oppositeExperienceRole, type Experience, type ExperienceBlockRef, type ExperienceCanvasSection, type ExperienceRole,
   type ExperienceDraftPath, type ExperienceGroup } from "@/lib/experiences";
 import type { SharedCanvasContent } from "@/lib/canvas-shares";
 import type { CanvasQuestion, QuestionDraft } from "@/lib/canvas-interactions";
@@ -75,8 +75,8 @@ export function ExperienceGallery({
   activeInteraction?: string; interactionError: string; submitting: boolean;
   onStage?: CanvasInteractionProps["onStage"];
   onUnstage?: CanvasInteractionProps["onUnstage"];
-  questionDraft?: (question: CanvasQuestion) => QuestionDraft;
-  onQuestionDraft?: (question: CanvasQuestion, draft: QuestionDraft) => void;
+  questionDraft?: (question: Pick<CanvasQuestion, "id" | "version">, itemId?: string) => QuestionDraft;
+  onQuestionDraft?: (question: Pick<CanvasQuestion, "id" | "version">, draft: QuestionDraft, itemId?: string) => void;
   stagedActionFor?: (card: Pick<CanvasQuestion, "id" | "version">) => CanvasInteractionProps["stagedAction"];
   thoughtGuide?: ThoughtCardGuide & { id: string };
   navigation?: {
@@ -198,11 +198,20 @@ export function ExperienceGallery({
   }
 
   const blocks = new Map<ExperienceBlockRef, ReactNode>();
-  for (const question of questions) {
-    const ref = `question:${question.id}` as const;
-    blocks.set(ref, <CanvasQuestionCard key={ref} question={question} {...interactionProps(question)} notebookCard={notebookCard(ref)}
-      draft={questionDraft?.(question)}
-      onDraftChange={onQuestionDraft ? (draft) => onQuestionDraft(question, draft) : undefined} />);
+  for (const item of questions) {
+    const ref = `question:${item.id}` as const;
+    blocks.set(ref, <CanvasQuestionCard
+      key={item.id}
+      question={item}
+      disabled={!canStage}
+      readOnly={shared}
+      submitting={submitting && activeInteraction === item.id}
+      stagedAction={!shared ? stagedActionFor?.(item) : undefined}
+      onStage={onStage}
+      onUnstage={onUnstage}
+      draftFor={questionDraft ? (itemId) => questionDraft(item, itemId) : undefined}
+      onDraftForChange={onQuestionDraft ? (itemId, next) => onQuestionDraft(item, next, itemId) : undefined}
+      notebookCard={notebookCard(ref)} />);
   }
   let solutionPosition = 0;
   groups.forEach((category, index) => {
@@ -253,10 +262,10 @@ export function ExperienceGallery({
   function appendCard(ref: ExperienceBlockRef, node: ReactNode, role = roleForBlock(ref)) {
     const kind = ref.startsWith("thought:") ? "thought" : "card";
     const continuation = ref.startsWith("continuation:");
-    const wide = kind === "thought" || ref.startsWith("experiment:") || ref.startsWith("note:") || continuation;
+    const wide = kind === "thought" || ref.startsWith("question:") || ref.startsWith("experiment:") || ref.startsWith("note:") || continuation;
     const thoughtBreak = previous && previous !== "section" && (previous === "thought" || kind === "thought");
     const continuationBreak = previous && previous !== "section" && continuation;
-    // A narrow question or general path can share a row with either layer.
+    // A general path can share a row with either layer.
     const roleBreak = previousRole && role === oppositeExperienceRole(previousRole);
     if (thoughtBreak || continuationBreak || roleBreak) {
       orderedBlocks.push({ layout: "section", node: <hr key={"section-before-" + ref} className="canvas-section-break" /> });
@@ -266,25 +275,37 @@ export function ExperienceGallery({
     if (role === "mirror" || role === "solution") previousRole = role;
     previous = kind;
   }
+  const sequence: (ExperienceBlockRef | { entry: ExperienceCanvasSection; nextRef?: ExperienceBlockRef })[] = [];
   const order = collection.order ?? [];
   for (const [index, entry] of order.entries()) {
     if (typeof entry === "string") {
-      const node = blocks.get(entry);
-      if (node && !seen.has(entry)) {
+      if (blocks.has(entry) && !seen.has(entry)) {
         seen.add(entry);
-        appendCard(entry, node);
+        sequence.push(entry);
       }
       continue;
     }
     const next = order[index + 1];
-    const role = typeof next === "string" ? roleForBlock(next) : undefined;
-    orderedBlocks.push({ layout: "section", roleSection: Boolean(entry.section && (role === "mirror" || role === "solution")), node: entry.section
-      ? <h2 key={entry.id} className="canvas-section-break" data-role={role === "mirror" ? role : undefined}>{entry.section}</h2>
-      : <hr key={entry.id} className="canvas-section-break" /> });
+    sequence.push({ entry, nextRef: typeof next === "string" ? next : undefined });
+  }
+  for (const ref of blocks.keys()) if (!seen.has(ref)) sequence.push(ref);
+
+  for (const step of sequence) {
+    if (typeof step === "string") {
+      appendCard(step, blocks.get(step)!);
+      continue;
+    }
+    const role = step.nextRef ? roleForBlock(step.nextRef) : undefined;
+    orderedBlocks.push({
+      layout: "section",
+      roleSection: Boolean(step.entry.section && (role === "mirror" || role === "solution")),
+      node: step.entry.section
+        ? <h2 key={step.entry.id} className="canvas-section-break" data-role={role === "mirror" ? role : undefined}>{step.entry.section}</h2>
+        : <hr key={step.entry.id} className="canvas-section-break" />,
+    });
     previous = "section";
     previousRole = undefined;
   }
-  for (const [ref, node] of blocks) if (!seen.has(ref)) appendCard(ref, node);
   const fallbacks = draftFallbacks ?? [];
   const fallbacksBefore = fallbacks.filter((entry) => entry.beforeGroups);
   const fallbacksAfter = fallbacks.filter((entry) => !entry.beforeGroups);

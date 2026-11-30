@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import {
   emptyQuestionDraft, questionDraftKey,
-  type CanvasAction, type CanvasQuestion, type QuestionDraft,
+  type CanvasAction, type CanvasQuestion, type QuestionAnswer, type QuestionDraft,
 } from "@/lib/canvas-interactions";
 import { previewCanvasAction, restoreTurnInput, type StagedCanvasItem } from "@/lib/client/canvas-submissions";
 import type { ExperienceCollection } from "@/lib/experiences";
@@ -42,8 +42,8 @@ export function useCanvasStaging({
   const unavailableItems = useMemo(() => new Set(stagedItems.flatMap(({ action }) =>
     previewCanvasAction(liveExperiences, action) ? [] : [action.id])), [liveExperiences, stagedItems]);
 
-  function questionDraftFor(question: CanvasQuestion) {
-    return questionDrafts[questionDraftKey(question)] ?? emptyQuestionDraft;
+  function questionDraftFor(question: Pick<CanvasQuestion, "id" | "version">, itemId?: string) {
+    return questionDrafts[questionDraftKey(question, itemId)] ?? emptyQuestionDraft;
   }
 
   function stagedActionFor(card: Pick<CanvasQuestion, "id" | "version">) {
@@ -52,7 +52,17 @@ export function useCanvasStaging({
 
   function stagedQuestionAnswerFor(question: CanvasQuestion) {
     const staged = stagedActionFor(question);
-    return staged?.type === "answer" ? staged.answer ?? undefined : undefined;
+    return staged?.type === "answer" ? (staged.answer ?? staged.answers?.[question.id] ?? undefined) : undefined;
+  }
+
+  function stagedQuestionAnswersFor(question: CanvasQuestion): Record<string, NonNullable<QuestionAnswer>> | undefined {
+    const staged = stagedActionFor(question);
+    if (staged?.type !== "answer") return undefined;
+    if (staged.answers) {
+      const entries = Object.entries(staged.answers).filter((entry): entry is [string, NonNullable<QuestionAnswer>] => entry[1] != null);
+      return entries.length ? Object.fromEntries(entries) : undefined;
+    }
+    return staged.answer != null ? { [question.id]: staged.answer } : undefined;
   }
 
   function stageCanvasAction(action: CanvasAction) {
@@ -86,9 +96,9 @@ export function useCanvasStaging({
     if (pendingCanvasSend.current?.operationId === operationId) pendingCanvasSend.current = undefined;
   }
 
-  function updateQuestionDraft(question: CanvasQuestion, next: QuestionDraft) {
+  function updateQuestionDraft(question: Pick<CanvasQuestion, "id" | "version">, next: QuestionDraft, itemId?: string) {
     setQuestionDrafts((previous) => {
-      const key = questionDraftKey(question);
+      const key = questionDraftKey(question, itemId);
       const entries = Object.entries(previous).filter(([existing]) => existing !== key);
       entries.push([key, next]);
       // 草稿只增不减会随长会话累积，仅保留最近的草稿。
@@ -113,7 +123,7 @@ export function useCanvasStaging({
 
   return {
     stagedItems, unavailableItems, pendingCanvasSend,
-    questionDraftFor, stagedActionFor, stagedQuestionAnswerFor,
+    questionDraftFor, stagedActionFor, stagedQuestionAnswerFor, stagedQuestionAnswersFor,
     stageCanvasAction, removeStagedItem, confirmCanvasSend, cancelPendingSend,
     updateQuestionDraft, clearStaging, restoreStaging,
   };

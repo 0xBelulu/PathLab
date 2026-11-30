@@ -134,7 +134,10 @@ export function experiencesResponse(input, index, toolCall) {
   assert.deepEqual([continuation.properties.directions.minItems, continuation.properties.directions.maxItems], [1, 3]);
   assert.deepEqual(continuation.properties.directions.items.required, ["id", "label", "request"]);
   assert.deepEqual([fields.title.type, fields.title.maxLength], ["string", 20]);
-  assert.ok(!Object.hasOwn(fields, "questions"));
+  assert.equal(fields.questions.maxItems, 2);
+  assert.equal(fields.questions.items.properties.title.maxLength, 100);
+  assert.deepEqual([fields.questions.items.properties.items.minItems, fields.questions.items.properties.items.maxItems], [1, 3]);
+  assert.match(fields.questions.description, /空画布首轮禁止使用/);
   assert.match(fields.thoughts.items.description, /新建 Thought 时填写 title 和 intro/);
   assert.deepEqual(fields.writeMode.enum, ["partial", "preview", "atomic"]);
   const branch = fields.thoughts.items.properties.branches.items;
@@ -144,16 +147,16 @@ export function experiencesResponse(input, index, toolCall) {
   assert.ok(fields.layout.properties.place && !Object.hasOwn(fields.layout.properties, "rows"));
   assert.match(fields.layout.description, /同批新增 mirror 和 solution 时，随 groups 提交 layout\.place/);
   assert.match(input.messages[0].content, /默认在画布上给一个有用的探索入口/);
-  assert.match(input.messages[0].content, /空画布首轮.*一张通栏 Thought.*只有用户明确说「直接搜经历」/);
+  assert.match(input.messages[0].content, /空画布首轮.*一张通栏 Thought.*禁止在首轮使用 questions.*只有用户明确说「直接搜经历」/);
   assert.match(input.messages[0].content, /方法或困境类宽问题.*Thought 的引子和分层分支/);
-  assert.match(input.messages[0].content, /从第 2 轮起.*经历、整理卡或实验.*通常.*本批末尾.*continuations.*2–3 个.*明确收尾或确实已无可继续时可以省略/);
-  assert.match(input.messages[0].content, /继续卡开启第 3 轮时，先兑现所选方向和补充条件/);
+  assert.match(input.messages[0].content, /从第 2 轮起.*经历、整理卡或实验.*通常.*本批末尾.*continuations.*2–3 个/);
+  assert.match(input.messages[0].content, /继续卡或 Question 开启下一轮时，先兑现已确认的选择与对齐条件/);
   assert.match(input.messages[0].content, /没有写入新继续卡、话题方向也没被推翻时，默认保留旧的未回应继续卡/);
   assert.match(input.messages[0].content, /服务端自动移除旧的未回应继续卡/);
-  assert.match(input.messages[0].content, /不要单独在画布放提问卡片.*在对话里轻问一句.*continuations/);
+  assert.match(input.messages[0].content, /区分 Thought（启发）与 Question（对齐）.*1 张卡片里的 title 与 1–3 个关联小题/);
   assert.match(input.messages[0].content, /不要每轮都附带实验，能靠经历、整理卡或一句话说清时就不放/);
-  assert.match(input.messages[0].content, /notes 整理卡只用来写用户需要留下来反复对照或照着执行.*简短追问留在对话里.*原 id 原地更新/);
-  assert.match(input.messages[0].content, /细化经历、整理卡和继续卡默认顺着画布末尾追加/);
+  assert.match(input.messages[0].content, /notes 整理卡只用来写用户需要留下来反复对照或照着执行.*原 id 原地更新.*日常过渡留在对话里/);
+  assert.match(input.messages[0].content, /对齐 Question、细化经历、实验、整理卡和继续卡默认顺着画布末尾追加/);
   assert.equal(fields.notes.items.properties.content.type, "string");
   assert.match(input.messages[0].content, /只有内容确实进入另一个主题或阶段时/);
   assert.match(input.messages[0].content, /交付亲历结果时要有 solution/);
@@ -821,7 +824,8 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   if (streaming) {
     const questionDraft = canvasStart.findIndex(({ type, update }) => type === "model.stream" && update.kind === "card_progress" &&
       (update.progress.operation === "questions" || update.progress.questions > 0));
-    assert.equal(questionDraft, -1, "fresh streams skip archived question draft previews");
+    const savedQuestion = canvasStart.findIndex(({ type, name }) => type === "tool.start" && name === "edit_canvas");
+    assert.ok(questionDraft >= 0 && questionDraft < savedQuestion);
   }
   assert.equal((await request(origin, `/api/conversations?id=${canvasId}`, cookie)).status, 404);
   const getCanvas = async () => {

@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import {
-  evaluateExperiment, experimentOperations, experimentSubmission, formatExperimentValue, formatQuestionAnswer, initialExperimentValues,
-  validExperimentValue, type CanvasExperiment, type CanvasItemSubmission, type CanvasQuestion, type CanvasSubmission, type ExperimentInput, type ExperimentOutput,
-  type QuestionSubmission,
+  buildGroupQuestionSubmission, evaluateExperiment, experimentOperations, experimentSubmission, formatExperimentValue,
+  formatQuestionAnswer, initialExperimentValues, isQuestionAnswered, isQuestionGroup, questionCardTitle, questionItems,
+  validExperimentValue, type CanvasExperiment, type CanvasItemSubmission, type CanvasQuestion, type CanvasSubmission,
+  type ExperimentInput, type ExperimentOutput, type QuestionAnswer, type QuestionSubmission, type UserQuestion,
 } from "@/lib/canvas-interactions";
 import type { ExperienceCollection } from "@/lib/experiences";
 import { ApiError, asRecord, requiredText } from "../http";
@@ -54,18 +55,14 @@ export const experimentEditSchema = {
   },
 };
 
-export function restoreCanvasQuestion(collection: ExperienceCollection, fields: Record<string, unknown>, path: string) {
-  const existing = collection.questions?.find(({ id }) => id === fields.id);
-  if (fields.id !== undefined && !existing) {
-    throw new ApiError(404, "question_missing", "找不到该问题 ID。新建时省略 id，可用 ref 参与本次编排。");
-  }
-  if (existing?.answer !== undefined) throw new ApiError(409, "question_answered", "已提交的问答不能更改。");
-  const question = fields.question === undefined && existing ? existing.question : requiredText(fields.question, 300, path + ".question");
-  const existingChoice = existing && existing.type !== "text" ? existing : undefined;
-  const options = fields.options === undefined ? existingChoice?.options : fields.options;
+const allowedQuestionCardKeys = new Set(["id", "ref", "title", "items"]);
+
+function validateQuestionItem(fields: Record<string, unknown>, path: string, preservedId?: string): UserQuestion {
+  const question = fields.question === undefined ? undefined : requiredText(fields.question, 300, path + ".question");
+  if (!question) throw new ApiError(400, "invalid_questions", `${path}.question 不能为空。`);
+  const options = fields.options;
   const hasOptions = options !== undefined && !(Array.isArray(options) && options.length === 0);
-  const defaultType = existingChoice?.type ?? (hasOptions ? "single_choice" : "text");
-  const type = fields.type === undefined ? defaultType : fields.type;
+  const type = fields.type === undefined ? (hasOptions ? "single_choice" : "text") : fields.type;
   if (type !== "text" && type !== "single_choice" && type !== "multiple_choice") {
     throw new ApiError(400, "invalid_questions", `${path}.type 请指定 text、single_choice 或 multiple_choice。`);
   }
@@ -74,13 +71,92 @@ export function restoreCanvasQuestion(collection: ExperienceCollection, fields: 
     new Set(options.map((option: string) => option.trim())).size !== options.length)) {
     throw new ApiError(400, "invalid_questions", `${path}.options 需要 2–6 个不重复的选项，每项 1–120 个字符。`);
   }
-  const [parsed] = parseQuestions({ questions: [{ id: existing?.id, question, type, options }] });
-  const next: CanvasQuestion = { ...parsed, version: (existing?.version ?? 0) + 1 };
+  const [parsed] = parseQuestions({ questions: [{ id: fields.id ?? preservedId, question, type, options }] });
+  return parsed;
+}
+
+function parseQuestionItems(rawItems: unknown, path: string): UserQuestion[] {
+  if (!Array.isArray(rawItems) || rawItems.length < 1 || rawItems.length > 3) {
+    throw new ApiError(400, "invalid_questions", `${path}.items 需要 1–3 个具体小题。`);
+  }
+  const usedIds = new Set<string>();
+  return rawItems.map((raw, index) => {
+    const item = asRecord(raw);
+    const itemPath = `${path}.items[${index}]`;
+    if (!item) throw new ApiError(400, "invalid_questions", `${itemPath} 需要是对象，并填写 question。`);
+    const extraKey = Object.keys(item).find((key) => !["id", "question", "type", "options"].includes(key));
+    if (extraKey) {
+      throw new ApiError(400, "invalid_questions", `${itemPath} 包含未知字段「${extraKey}」。`);
+    }
+    const parsed = validateQuestionItem(item, itemPath);
+    if (!usedIds.has(parsed.id)) {
+      usedIds.add(parsed.id);
+      return parsed;
+    }
+    const unique = { ...parsed, id: randomUUID() };
+    usedIds.add(unique.id);
+    return unique;
+  });
+}
+
+export function restoreCanvasQuestion(
+  collection: ExperienceCollection,
+  fields: Record<string, unknown>,
+  path: string,
+  legacyQuestion = false,
+) {
+  const existing = collection.questions?.find(({ id }) => id === fields.id);
+  if (fields.id !== undefined && !existing) {
+    throw new ApiError(404, "question_missing", "找不到该问题 ID。新建时省略 id，可用 ref 参与本次编排。");
+  }
+  if (existing && isQuestionAnswered(existing)) throw new ApiError(409, "question_answered", "已提交的问答不能更改。");
+
+  const updateLegacy = Boolean(existing && !isQuestionGroup(existing) && fields.items === undefined);
+  const allowLegacyCreate = legacyQuestion && fields.items === undefined;
+  if (updateLegacy || allowLegacyCreate) {
+    const legacyExisting = existing && !isQuestionGroup(existing) ? existing : undefined;
+    const question = fields.question === undefined && legacyExisting
+      ? legacyExisting.question : requiredText(fields.question, 300, path + ".question");
+    const existingChoice = legacyExisting && legacyExisting.type !== "text" ? legacyExisting : undefined;
+    const options = fields.options === undefined ? existingChoice?.options : fields.options;
+    const hasOptions = options !== undefined && !(Array.isArray(options) && options.length === 0);
+    const type = fields.type === undefined ? (existingChoice?.type ?? (hasOptions ? "single_choice" : "text")) : fields.type;
+    const parsed = validateQuestionItem({ question, type, options }, path, legacyExisting?.id);
+    const next: CanvasQuestion = { ...parsed, version: (existing?.version ?? 0) + 1 };
+    const changed = legacyExisting && [
+      ...(legacyExisting.question !== next.question ? ["question"] : []),
+      ...(legacyExisting.type !== next.type ? ["type"] : []),
+      ...(JSON.stringify(legacyExisting.type === "text" ? undefined : legacyExisting.options) !==
+        JSON.stringify(next.type === "text" ? undefined : next.options) ? ["options"] : []),
+    ];
+    if (legacyExisting && !changed?.length) return { question: legacyExisting, changed };
+    collection.questions = existing ? collection.questions?.map((item) => item.id === existing.id ? next : item)
+      : [...collection.questions ?? [], next];
+    return { question: next, changed };
+  }
+
+  const extraKey = Object.keys(fields).find((key) => !allowedQuestionCardKeys.has(key));
+  if (extraKey) {
+    throw new ApiError(400, "invalid_questions",
+      `${path} 请使用 title（可选）和 items（1–3 个小题）创建问题卡；未知字段「${extraKey}」。`);
+  }
+  const existingGroup = existing && isQuestionGroup(existing) ? existing : undefined;
+  const title = fields.title === undefined
+    ? existingGroup?.title
+    : (typeof fields.title === "string" && !fields.title.trim() ? undefined : requiredText(fields.title, 100, path + ".title"));
+  if (fields.items === undefined && !existing) {
+    throw new ApiError(400, "invalid_questions", `${path}.items 需要 1–3 个具体小题。`);
+  }
+  const items = fields.items === undefined ? questionItems(existing!) : parseQuestionItems(fields.items, path);
+  const next: CanvasQuestion = {
+    id: existing?.id ?? randomUUID(),
+    version: (existing?.version ?? 0) + 1,
+    ...(title !== undefined && { title }),
+    items,
+  };
   const changed = existing && [
-    ...(existing.question !== next.question ? ["question"] : []),
-    ...(existing.type !== next.type ? ["type"] : []),
-    ...(JSON.stringify(existing.type === "text" ? undefined : existing.options) !==
-      JSON.stringify(next.type === "text" ? undefined : next.options) ? ["options"] : []),
+    ...((existingGroup?.title ?? "") !== (next.title ?? "") ? ["title"] : []),
+    ...(JSON.stringify(questionItems(existing)) !== JSON.stringify(items) ? ["items"] : []),
   ];
   if (existing && !changed?.length) return { question: existing, changed };
   collection.questions = existing ? collection.questions?.map((item) => item.id === existing.id ? next : item)
@@ -190,17 +266,36 @@ function invalidCanvasAction(): never {
 
 function resolveQuestionAnswer(collection: ExperienceCollection, action: Record<string, unknown> | undefined) {
   if (!action || typeof action.id !== "string" || !Number.isInteger(action.version)) invalidCanvasAction();
-  const question = collection.questions?.find(({ id }) => id === action.id);
-  if (!question || question.version !== action.version || question.answer !== undefined) {
+  const card = collection.questions?.find(({ id }) => id === action.id);
+  if (!card || card.version !== action.version || isQuestionAnswered(card)) {
     throw new ApiError(409, "question_stale", "问题已变化或已提交，请同步后检查暂存的回答。");
   }
-  const answer = validateQuestionAnswers({ [question.id]: action.answer }, [question])[question.id];
+  if (isQuestionGroup(card)) {
+    const validated = validateQuestionAnswers(action.answers, card.items);
+    const submitted: Record<string, NonNullable<QuestionAnswer>> = {};
+    for (const item of card.items) {
+      const answer = validated[item.id];
+      if (answer != null) submitted[item.id] = answer;
+    }
+    if (!Object.keys(submitted).length) throw new ApiError(400, "invalid_answers", "请先回答至少一个问题再提交。");
+    const canvasSubmission = buildGroupQuestionSubmission(card, submitted);
+    const lines = card.items.map((item) => {
+      const answer = submitted[item.id];
+      return answer !== undefined
+        ? `- ${item.question}：${formatQuestionAnswer(answer)}`
+        : `- ${item.question}：（已跳过）`;
+    });
+    const message = `画布问答｜${questionCardTitle(card)}\n${lines.join("\n")}`;
+    return { canvasSubmission, message, apply: () => { card.answers = submitted; } };
+  }
+  const rawAnswer = action.answer !== undefined ? action.answer : asRecord(action.answers)?.[card.id];
+  const answer = validateQuestionAnswers({ [card.id]: rawAnswer }, [card])[card.id];
   if (answer == null) throw new ApiError(400, "invalid_answers", "请先填写答案再提交。");
   const canvasSubmission: QuestionSubmission = {
-    type: "question", id: question.id, version: question.version, question: question.question, questionType: question.type, answer,
+    type: "question", id: card.id, version: card.version, question: card.question, questionType: card.type, answer,
   };
-  const message = `画布问答｜${question.question}\n我的回答：${formatQuestionAnswer(answer)}`;
-  return { canvasSubmission, message, apply: () => { question.answer = answer; } };
+  const message = `画布问答｜${card.question}\n我的回答：${formatQuestionAnswer(answer)}`;
+  return { canvasSubmission, message, apply: () => { card.answer = answer; } };
 }
 
 type ResolvedCanvasAction<T extends CanvasSubmission = CanvasSubmission> = {

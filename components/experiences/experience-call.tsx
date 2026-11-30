@@ -7,7 +7,7 @@ const actions = { add: "新建", update: "修改", remove: "删除" };
 const fieldNames: Record<string, string> = {
   title: "故事标题", nickname: "昵称", personLabel: "处境说明", gender: "性别标记", tags: "标签", identity: "人物背景",
   summary: "摘要", relevance: "关联说明", sections: "经历详情", groupId: "所属类别",
-  description: "玩法说明", inputs: "输入", outputs: "反馈", question: "题干", type: "作答方式", options: "选项", order: "阅读顺序",
+  description: "玩法说明", inputs: "输入", outputs: "反馈", question: "题干", type: "作答方式", options: "选项", items: "问题列表", order: "阅读顺序",
   intro: "引子", branches: "思想分支", content: "正文",
 };
 const kindNames = { title: "探索标题", group: "类别", question: "问题", experiment: "实验", thought: "Thought", note: "整理卡", continuation: "继续邀请", section: "分段", layout: "布局" };
@@ -49,7 +49,7 @@ function changeRows(call: ToolCallView, ended: boolean): ChangeRow[] {
   });
   const questions: ChangeRow[] = list(input?.questions).map((raw) => {
     const value = record(raw);
-    return { kind: "question", operation: value?.id ? "update" : "add", status, label: text(value?.question) || "问题" };
+    return { kind: "question", operation: value?.id ? "update" : "add", status, label: text(value?.title) || text(value?.question) || "问题" };
   });
   const experiments: ChangeRow[] = list(input?.experiments).map((raw) => {
     const value = record(raw);
@@ -106,7 +106,7 @@ export function ExperienceToolPreview({ call, ended }: { call: ToolCallView; end
         {typeof item.summary === "string" && <p>{item.summary}</p>}
       </li>)}</ul>}
       {hasOtherCards && <ul className="experience-read-list">
-        {questions.map((item, index) => <li key={"question-" + index}><strong>问题 · {text(item.question)}</strong></li>)}
+        {questions.map((item, index) => <li key={"question-" + index}><strong>问题 · {text(item.title) || text(item.question)}</strong></li>)}
         {experiments.map((item, index) => <li key={"experiment-" + index}><strong>实验 · {text(item.title)}</strong></li>)}
         {thoughts.map((item, index) => <li key={"thought-" + index}><strong>Thought · {text(item.title)}</strong></li>)}
         {notes.map((item, index) => <li key={"note-" + index}><strong>整理卡 · {text(item.title)}</strong></li>)}

@@ -54,14 +54,13 @@ export class CardDraftTracker {
   private people = 0;
   private experiments = 0;
   private questions = 0;
+  private sawQuestionItems = false;
   private thoughts = 0;
   private notes = 0;
   private continuations = 0;
   private argumentChars = 0;
   private highSurrogate = false;
   private paths?: ExperienceDraftPath[];
-
-  constructor(private readonly archivedQuestions = true) {}
 
   get preview() { return this.invalid && this.paths ? emptyPreview : this.paths; }
 
@@ -121,7 +120,14 @@ export class CardDraftTracker {
       return { ...progress, operation, ...(typeof group === "number" && { experiment: group + 1 }),
         ...(experimentField && { experimentField }) };
     }
-    if (this.archivedQuestions && operation === "questions") return { ...progress, operation, ...(typeof group === "number" && { question: group + 1 }) };
+    if (operation === "questions") {
+      const subIndex = field === "items" && typeof person === "number" ? person + 1 : undefined;
+      return {
+        ...progress,
+        operation,
+        ...(subIndex !== undefined ? { question: subIndex } : typeof group === "number" && { question: group + 1 }),
+      };
+    }
     if (operation === "notes") {
       return { ...progress, operation, ...(typeof group === "number" && { note: group + 1 }),
         ...((peopleKey === "title" || peopleKey === "content") && { noteField: peopleKey }) };
@@ -250,7 +256,11 @@ export class CardDraftTracker {
     if (frame.kind === "object" && operation === "experiments" && frame.path.length === 2 && typeof group === "number") {
       this.experiments++;
     }
-    if (this.archivedQuestions && frame.kind === "object" && operation === "questions" && frame.path.length === 2 && typeof group === "number") {
+    if (frame.kind === "object" && operation === "questions" && frame.path.length === 4 && frame.path[2] === "items") {
+      this.sawQuestionItems = true;
+      this.questions++;
+    }
+    if (frame.kind === "object" && operation === "questions" && frame.path.length === 2 && typeof group === "number" && !this.sawQuestionItems) {
       this.questions++;
     }
     if (frame.kind === "object" && operation === "thoughts" && frame.path.length === 2 && typeof group === "number") {

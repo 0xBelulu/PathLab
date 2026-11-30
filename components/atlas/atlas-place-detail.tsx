@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
+import { questionCardTitle } from "@/lib/canvas-interactions";
 import { newExplorationTitle, type ExperienceBlockRef, type ExperienceCollection } from "@/lib/experiences";
 import type { ConversationPreview, ConversationSummary } from "@/lib/probe-events";
 import { Icon } from "@/components/ui/icons";
@@ -11,7 +12,7 @@ const updatedTime = new Intl.DateTimeFormat("zh-CN", {
 
 function previewCards(collection: ExperienceCollection) {
   const cards = new Map<ExperienceBlockRef, { kind: string; title: string }>();
-  for (const item of collection.questions ?? []) cards.set(`question:${item.id}`, { kind: "问题", title: item.question });
+  for (const item of collection.questions ?? []) cards.set(`question:${item.id}`, { kind: "问题", title: questionCardTitle(item) });
   for (const item of collection.groups) cards.set(`path:${item.id}`, { kind: "经历", title: item.title });
   for (const item of collection.experiments ?? []) cards.set(`experiment:${item.id}`, { kind: "实验", title: item.title });
   for (const item of collection.thoughts ?? []) cards.set(`thought:${item.id}`, { kind: "想法", title: item.title });

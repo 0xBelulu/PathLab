@@ -2,47 +2,69 @@
 
 import { useState } from "react";
 import {
-  applyChoice, applyCustom,
+  answerFromDraft, applyChoice, applyCustom, emptyQuestionDraft,
   type QuestionAnswer, type QuestionAnswers, type QuestionDraft, type UserQuestion,
 } from "@/lib/canvas-interactions";
 
-export function useQuestionValues({ pending, draft, onDraftChange }: {
-  pending: { id: string; questions: UserQuestion[] };
+export function useQuestionValues<Q extends UserQuestion = UserQuestion>({ pending, draft, onDraftChange, draftFor, onDraftForChange }: {
+  pending: { id: string; questions: Q[] };
   draft?: QuestionDraft;
   onDraftChange?: (draft: QuestionDraft) => void;
+  draftFor?: (question: Q) => QuestionDraft;
+  onDraftForChange?: (question: Q, draft: QuestionDraft) => void;
 }) {
   const [values, setValues] = useState(() => new Map<string, string | string[]>());
   const [custom, setCustom] = useState(() => new Map<string, string>());
-  const controlled = draft !== undefined && onDraftChange !== undefined && pending.questions.length === 1;
-  const controlledId = controlled ? pending.questions[0].id : undefined;
+  const questionById = new Map(pending.questions.map((item) => [item.id, item]));
+  const singleControlled = draft !== undefined && onDraftChange !== undefined && pending.questions.length === 1;
+  const controlledId = singleControlled ? pending.questions[0].id : undefined;
+
+  function controlledDraft(id: string) {
+    const question = questionById.get(id);
+    if (!question) return;
+    if (draftFor && onDraftForChange) return draftFor(question);
+    if (singleControlled && controlledId === id) return draft;
+  }
+
+  function writeControlled(id: string, next: QuestionDraft) {
+    const question = questionById.get(id);
+    if (!question) return false;
+    if (draftFor && onDraftForChange) {
+      onDraftForChange(question, next);
+      return true;
+    }
+    if (singleControlled && controlledId === id) {
+      onDraftChange!(next);
+      return true;
+    }
+    return false;
+  }
 
   function valueFor(id: string, type: UserQuestion["type"]): string | string[] | undefined {
-    if (controlled && controlledId === id) {
-      if (type === "text") return draft!.custom;
-      return type === "single_choice" ? draft!.choices[0] ?? "" : draft!.choices;
+    const saved = controlledDraft(id);
+    if (saved) {
+      if (type === "text") return saved.custom;
+      return type === "single_choice" ? saved.choices[0] ?? "" : saved.choices;
     }
     return values.get(id);
   }
 
   function customFor(id: string) {
-    if (controlled && controlledId === id) return draft!.custom;
+    const saved = controlledDraft(id);
+    if (saved) return saved.custom;
     return custom.get(id) ?? "";
   }
 
   function setText(id: string, text: string) {
-    if (controlled && controlledId === id) {
-      onDraftChange!({ ...draft!, custom: text });
-      return;
-    }
+    const saved = controlledDraft(id);
+    if (saved && writeControlled(id, { ...saved, custom: text })) return;
     setValues((previous) => new Map(previous).set(id, text));
   }
 
   function setChoice(id: string, option: string, checked?: boolean) {
-    if (controlled && controlledId === id) {
-      const type = pending.questions[0].type;
-      onDraftChange!(applyChoice(draft!, type, option, checked));
-      return;
-    }
+    const saved = controlledDraft(id);
+    const type = questionById.get(id)?.type ?? "single_choice";
+    if (saved && writeControlled(id, applyChoice(saved, type, option, checked))) return;
     if (checked === undefined) {
       setValues((previous) => new Map(previous).set(id, option));
       setCustom((previous) => new Map(previous).set(id, ""));
@@ -55,15 +77,32 @@ export function useQuestionValues({ pending, draft, onDraftChange }: {
 
   function setCustomText(id: string, text: string, single: boolean) {
     const type = single ? "single_choice" as const : "multiple_choice" as const;
-    if (controlled && controlledId === id) {
-      onDraftChange!(applyCustom(draft!, type, text));
-      return;
-    }
+    const saved = controlledDraft(id);
+    if (saved && writeControlled(id, applyCustom(saved, type, text))) return;
     if (single && text.trim()) setValues((previous) => new Map(previous).set(id, ""));
     setCustom((previous) => new Map(previous).set(id, text));
   }
 
+  function clearQuestion(id: string) {
+    if (writeControlled(id, emptyQuestionDraft)) return;
+    setValues((previous) => {
+      if (!previous.has(id)) return previous;
+      const next = new Map(previous);
+      next.delete(id);
+      return next;
+    });
+    setCustom((previous) => {
+      if (!previous.has(id)) return previous;
+      const next = new Map(previous);
+      next.delete(id);
+      return next;
+    });
+  }
+
   function answerFor(id: string, type: UserQuestion["type"]): QuestionAnswer | undefined {
+    const saved = controlledDraft(id);
+    const question = questionById.get(id);
+    if (saved && question) return answerFromDraft(question, saved);
     const value = valueFor(id, type);
     const text = customFor(id).trim();
     if (type !== "text" && text) return { choices: Array.isArray(value) ? value : [], custom: text };
@@ -76,5 +115,5 @@ export function useQuestionValues({ pending, draft, onDraftChange }: {
     return answer === undefined ? [] : [[id, answer] as const];
   });
 
-  return { valueFor, customFor, setText, setChoice, setCustomText, answers: Object.fromEntries(answers) as QuestionAnswers };
+  return { valueFor, customFor, setText, setChoice, setCustomText, clearQuestion, answers: Object.fromEntries(answers) as QuestionAnswers };
 }

@@ -367,4 +367,29 @@ test("revert restores staged canvas actions and editable question drafts", () =>
   const legacy = restoreTurnInput(collection, { canvasAction: { type: "answer_questions", answers: [legacyAnswer] } });
   assert.deepEqual(legacy.items[0].action, actions[0]);
   assert.deepEqual(legacy.questionDrafts["choice@1"], restored.questionDrafts["choice@1"]);
+
+  const groupedCollection = {
+    questions: [{
+      id: "align", version: 2, title: "范围与节奏",
+      items: [
+        { id: "scope", type: "single_choice", question: "先排哪部分？", options: ["上册", "下册"] },
+        { id: "days", type: "text", question: "还剩几天？" },
+        { id: "focus", type: "multiple_choice", question: "优先练什么？", options: ["概念", "真题"] },
+      ],
+    }],
+  };
+  const groupAction = { type: "answer", id: "align", version: 2, answers: { scope: "上册", focus: ["真题"] } };
+  const restoredGroup = restoreTurnInput(groupedCollection, { canvasAction: { type: "submit_canvas", actions: [groupAction] } });
+  assert.deepEqual(restoredGroup.questionDrafts, {
+    "align@2:scope": { choices: ["上册"], custom: "" },
+    "align@2:focus": { choices: ["真题"], custom: "" },
+  });
+  const { ComposerStaging } = require("../components/workbench/composer-panel.tsx");
+  const stagingMarkup = renderToStaticMarkup(React.createElement(ComposerStaging, {
+    items: restoredGroup.items, unavailableItems: new Set(), busy: false, onRemove() {},
+  }));
+  assert.equal((stagingMarkup.match(/class="composer-staged-row"/g) ?? []).length, 1);
+  assert.match(stagingMarkup, /问答 · 已答 2\/3 题/);
+  assert.match(stagingMarkup, /class="submitted-question-group"/);
+  assert.doesNotMatch(stagingMarkup, /还剩几天？/);
 });

@@ -29,7 +29,7 @@ export type ActiveRun = Turn & {
   // 上下文里最后一份画布索引对应的 revision 和标题；变化时在工具结果后追加新的检查点。
   canvasRevision?: number;
   canvasTitle?: string;
-  toolBatch?: { modelId: string; results: ToolResult[]; canvasToolVersion?: 1 };
+  toolBatch?: { modelId: string; results: ToolResult[]; canvasToolVersion?: 1 | 2 };
   resumeModel?: { model: string; endpoint: string; profileId: string };
   pendingModelId?: string;
   pendingCanvasToolId?: string;

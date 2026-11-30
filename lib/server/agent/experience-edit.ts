@@ -3,6 +3,7 @@ import {
   experienceGender, experienceName, isExperienceRole, oppositeExperienceRole, type Experience, type ExperienceBlockKind, type ExperienceBlockRef,
   type ExperienceChange, type ExperienceCollection, type ExperienceGroup, type ExperienceSection,
 } from "@/lib/experiences";
+import { isQuestionAnswered, questionCardTitle } from "@/lib/canvas-interactions";
 import { ApiError, asRecord } from "../http";
 import { parseExperiment, restoreCanvasQuestion } from "./canvas-interactions";
 import { saveContinuation } from "./continuations";
@@ -66,14 +67,14 @@ function parseExperience(conversation: Conversation, value: Record<string, unkno
 }
 
 export function editExperiences(conversation: Conversation, collection: ExperienceCollection, input?: Record<string, unknown>,
-  run?: Pick<ActiveRun, "offeredContinuationId">, archived = false) {
+  run?: Pick<ActiveRun, "offeredContinuationId">, archived = false, legacyQuestions = archived) {
   const warnings: string[] = [], added: string[] = [], updated: string[] = [], removed: string[] = [];
   const changes: ExperienceChange[] = [];
   const layoutAliases = new Map<ExperienceBlockRef, ExperienceBlockRef>();
   const savedRoles = new Set<ExperienceBlockRef>(collection.groups.filter(({ role }) => role === "mirror" || role === "solution")
     .map(({ id }) => `path:${id}` as const));
   let order = collection.order ?? [];
-  for (const field of ["groups", "update", "experiments", "thoughts", "notes", "continuations", "remove", ...(archived ? ["questions"] : [])]) {
+  for (const field of ["groups", "update", "questions", "experiments", "thoughts", "notes", "continuations", "remove"] as const) {
     if (input?.[field] !== undefined && !Array.isArray(input[field])) {
       throw new ApiError(400, "invalid_input", field + " 需要是数组。");
     }
@@ -235,25 +236,20 @@ export function editExperiences(conversation: Conversation, collection: Experien
 
   for (const person of input?.update as unknown[] ?? []) savePerson("update", person);
 
-  if (!archived && input?.questions !== undefined) {
-    skip({ kind: "question", operation: "update", label: "历史问答" },
-      new ApiError(409, "question_read_only", "历史问答只读。请在对话中追问，或使用继续卡的补充栏。"));
-  }
-  const archivedQuestions = archived ? input?.questions as unknown[] | undefined : undefined;
-  for (const [index, raw] of (archivedQuestions ?? []).entries()) {
+  for (const [index, raw] of (input?.questions as unknown[] ?? []).entries()) {
     const path = `questions[${index}]`;
     const value = asRecord(raw);
     const existing = collection.questions?.find(({ id }) => id === value?.id);
     const alias = value && newBlockAlias(value, existing);
     const operation = value?.id === undefined || alias ? "add" : "update";
     try {
-      if (!value) throw new ApiError(400, "invalid_questions", `${path} 需要是对象，并填写 question。`);
-      const { question, changed } = restoreCanvasQuestion(collection, alias ? { ...value, id: undefined } : value, path);
+      if (!value) throw new ApiError(400, "invalid_questions", `${path} 需要是对象，并传入 items。`);
+      const { question, changed } = restoreCanvasQuestion(collection, alias ? { ...value, id: undefined } : value, path, legacyQuestions);
       linkLayoutRef("question", alias ?? value.ref, question.id);
-      changes.push({ kind: "question", operation, status: "success", id: question.id, label: question.question,
+      changes.push({ kind: "question", operation, status: "success", id: question.id, label: questionCardTitle(question),
         ...(changed && { fields: changed }) });
     } catch (error) {
-      skip({ kind: "question", operation, label: text(value?.question) || existing?.question || "问题",
+      skip({ kind: "question", operation, label: text(value?.title) || text(value?.question) || (existing ? questionCardTitle(existing) : "") || "问题",
         ...(existing && { id: existing.id }) }, error);
     }
   }
@@ -356,13 +352,13 @@ export function editExperiences(conversation: Conversation, collection: Experien
       collection.experiments = collection.experiments?.filter((item) => item.id !== id);
       changes.push({ kind: "experiment", operation: "remove", status: "success", id: experiment.id, label: experiment.title });
     } else if (question) {
-      if (!archived || question.answer !== undefined) {
-        skip({ kind: "question", operation: "remove", label: question.question, id: question.id },
-          archived ? new ApiError(409, "question_answered", "已提交的问答不能删除。")
-            : new ApiError(409, "question_read_only", "历史问答只读，不能删除。"));
+      const label = questionCardTitle(question);
+      if (isQuestionAnswered(question)) {
+        skip({ kind: "question", operation: "remove", label, id: question.id },
+          new ApiError(409, "question_answered", "已提交的问答不能删除。"));
       } else {
         collection.questions = collection.questions?.filter((item) => item.id !== id);
-        changes.push({ kind: "question", operation: "remove", status: "success", id: question.id, label: question.question });
+        changes.push({ kind: "question", operation: "remove", status: "success", id: question.id, label });
       }
     } else if (thought) {
       if (thought.response) {
@@ -422,7 +418,7 @@ export function editExperiences(conversation: Conversation, collection: Experien
     try {
       const layout = archived ? restoreArchivedLayout(input.layout, order, layoutAliases) : input.layout;
       if (layout !== undefined) {
-        const placement = placeExperienceBlocks(order, layout, collection.groups, layoutAliases, warnings, archived);
+        const placement = placeExperienceBlocks(order, layout, collection.groups, layoutAliases, warnings);
         order = syncExperienceOrder(collection, placement.order);
         movedSavedRoles = [...placement.moved].some((ref) => savedRoles.has(ref));
       }

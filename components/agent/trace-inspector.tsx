@@ -31,8 +31,8 @@ const submissionKinds: Record<CanvasSubmission["type"], string> = {
 
 function turnMessage(turn: TraceTurn) {
   const submission = turn.canvasSubmission;
-  if (submission?.type === "question") return submission.question;
-  if (submission?.type === "questions") return submission.message || submission.answers.map(({ question }) => question).join("、");
+  if (submission?.type === "question") return canvasItemTitle(submission);
+  if (submission?.type === "questions") return submission.message || submission.answers.map(canvasItemTitle).join("、");
   if (submission?.type === "batch") return submission.message || submission.items.map(canvasItemTitle).join("、");
   if (submission?.type === "thought" || submission?.type === "experiment") return submission.title;
   if (submission?.type === "continuation") return continuationResponseText(submission.response) || submission.invitation;

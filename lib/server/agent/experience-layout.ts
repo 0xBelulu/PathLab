@@ -5,7 +5,6 @@ import { ApiError, asRecord } from "../http";
 const blockIdPattern = "[a-zA-Z0-9_-]{1,80}";
 const blockId = new RegExp(`^${blockIdPattern}$`);
 const blockRefPattern = `^(question|path|experiment|thought|note|continuation):${blockIdPattern}$`;
-const writableBlockRefPattern = `^(path|experiment|thought|note|continuation):${blockIdPattern}$`;
 const blockRef = new RegExp(blockRefPattern);
 const maxSectionTitleLength = 40;
 
@@ -19,15 +18,15 @@ export const experienceLayoutSchema = {
   description: '同批新增 mirror 和 solution 时，随 groups 提交 layout.place。用两个有标题的 section 先排本批 mirror，再排本批 solution。默认追加在画布末尾，已有卡片保持阅读顺序。如先放整理卡再放实验，可传 place: ["note:plan", "experiment:week"]。',
   properties: {
     place: { type: "array", minItems: 1, items: { anyOf: [
-      { type: "string", pattern: writableBlockRefPattern,
-        description: "用 path:<id>、thought:<id>、note:<id>、experiment:<id> 或 continuation:<id> 引用卡片。id 可以是本次写入的 ref。" },
+      { type: "string", pattern: blockRefPattern,
+        description: "用 question:<id>、path:<id>、thought:<id>、note:<id>、experiment:<id> 或 continuation:<id> 引用卡片。id 可以是本次写入的 ref。" },
       { type: "object", required: ["section"], additionalProperties: false, properties: {
         section: { type: "string", maxLength: maxSectionTitleLength,
           description: "为后续卡片另起一段。两层并存时，用两个贴题的非空标题分别起头，例如「先看看和你处境相似的人」「再看看从这里走出来的人是怎么做的」。有标题的处境或走法段可放在画布开头。留空字符串只在两张卡之间画分隔。" },
       } },
     ] } },
     after: { anyOf: [{ type: "string", pattern: blockRefPattern }, { type: "null" }],
-      description: "插在这张卡之后。省略时放到末尾，null 放到开头。after 指向 place 之外的卡片，也可用 question:<id> 定位历史问答。" },
+      description: "插在这张卡之后。省略时放到末尾，null 放到开头。after 需要引用 place 之外的卡片。" },
   },
 };
 
@@ -152,7 +151,7 @@ export function restoreArchivedLayout(value: unknown, order: ExperienceCanvasEnt
 }
 
 export function placeExperienceBlocks(order: ExperienceCanvasEntry[], value: unknown,
-  groups: ExperienceGroup[], aliases: ReadonlyMap<ExperienceBlockRef, ExperienceBlockRef>, warnings: string[], archived: boolean) {
+  groups: ExperienceGroup[], aliases: ReadonlyMap<ExperienceBlockRef, ExperienceBlockRef>, warnings: string[]) {
   const input = asRecord(value);
   if (!Array.isArray(input?.place) || !input.place.length || Object.keys(input).some((key) => key !== "place" && key !== "after")) {
     throw new ApiError(400, "invalid_layout", layoutHelp);
@@ -164,8 +163,7 @@ export function placeExperienceBlocks(order: ExperienceCanvasEntry[], value: unk
   for (const entry of input.place) {
     if (typeof entry === "string") {
       const ref = resolveLayoutRef(entry, available, aliases);
-      if (!archived && ref?.startsWith("question:")) warnings.push(`编排跳过 ${entry}，历史问答只能作为 after 的定位卡片。`);
-      else if (!ref || moved.has(ref)) warnings.push(`编排跳过 ${entry}，该卡片不存在或已在本次编排中。`);
+      if (!ref || moved.has(ref)) warnings.push(`编排跳过 ${entry}，该卡片不存在或已在本次编排中。`);
       else {
         moved.add(ref);
         placed.push(ref);

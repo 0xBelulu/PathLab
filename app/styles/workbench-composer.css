@@ -107,6 +107,16 @@
 .composer-staged-copy .submitted-results strong { color: var(--ink); font-size: .96rem; font-weight: 650; }
 .composer-staged-copy .submitted-results meter { display: none; }
 .composer-staged-copy .submitted-settings { display: grid; gap: 2px; margin: 5px 0 0; padding-top: 4px; border-top: 1px solid var(--preview-divider); color: var(--ink-soft); font-size: .78rem; }
+.composer-staged-copy .submitted-question-group {
+  max-height: 118px;
+  overflow-y: auto;
+  margin-top: 5px;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: #b3a489 transparent;
+}
+.composer-staged-copy .submitted-question-entry { background: rgb(255 253 248 / .68); border-color: rgb(164 156 138 / .24); }
+.composer-staged-copy .submitted-question-prompt { font-size: .72rem; }
 .composer-staged-copy .call-error { margin-top: 4px; font-size: .75rem; }
 .composer-staged-remove {
   flex: none;

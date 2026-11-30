@@ -189,16 +189,16 @@ test("retried model requests keep the canvas contract the original request used"
   const id = "pending-model";
   const input = { model: "fixture", stream: false, messages: [{ role: "user", content: "本轮提问" }] };
   const recordedEvents = [{ type: "model.start", id, input }];
-  const reply = callsTool("edit_canvas", { questions: [{ question: "还有多少空闲？" }] });
+  const reply = callsTool("edit_canvas", { continuations: [{ invitation: "继续看看？", request: "看看旧式单条邀请。" }] });
   for (const current of [false, true]) {
     const checkpoint = { modelId: "working", modelCalls: 1, pendingModelId: id, messages: [...input.messages],
       ...(current && { pendingCanvasToolId: id }) };
     const retried = await runSlice([reply], { checkpoint, recordedEvents });
     assert.deepEqual(retried.events.findLast(({ type }) => type === "model.start").input, input);
-    assert.equal(retried.checkpoint.toolBatch.canvasToolVersion, current ? 1 : undefined);
+    assert.equal(retried.checkpoint.toolBatch.canvasToolVersion, current ? 2 : undefined);
     const executed = await runSlice([], { checkpoint: retried.checkpoint });
     assert.equal(executed.events.find(({ type }) => type === "tool.finish").output.changes[0].status, current ? "skipped" : "success");
-    assert.equal(executed.conversation.experiences.questions?.length ?? 0, current ? 0 : 1);
+    assert.equal(executed.conversation.experiences.continuations?.length ?? 0, current ? 0 : 1);
   }
 });
 

@@ -50,7 +50,7 @@ function toolPreview(call: ToolCall, id: string): ToolCallView | undefined {
       return { ...base, input: undefined, output: output && {
         items: visibleRows(output.items, ["nickname", "title", "personLabel", "groupId", "summary"]),
         groups: visibleRows(output.groups, ["id", "title"]),
-        questions: visibleRows(output.questions, ["question"]),
+        questions: visibleRows(output.questions, ["title", "question"]),
         experiments: visibleRows(output.experiments, ["title"]),
         thoughts: visibleRows(output.thoughts, ["title"]),
         notes: visibleRows(output.notes, ["title"]),

@@ -1,11 +1,19 @@
 import {
-  continuationSubmission, experimentSubmission, questionDraftKey, thoughtSelection,
-  type CanvasAction, type CanvasItemSubmission, type QuestionDraft,
+  buildGroupQuestionSubmission, continuationSubmission, draftFromQuestionAnswer, experimentSubmission,
+  isQuestionAnswered, isQuestionGroup, isQuestionGroupSubmission, questionDraftKey, questionItems, thoughtSelection,
+  type CanvasAction, type CanvasItemSubmission, type QuestionAnswer, type QuestionDraft, type UserQuestion,
 } from "@/lib/canvas-interactions";
 import type { ExperienceCollection } from "@/lib/experiences";
 import type { TurnInput } from "@/lib/probe-events";
 
 export type StagedCanvasItem = { action: CanvasAction; preview: CanvasItemSubmission };
+
+function hasAnswerValue(value: QuestionAnswer | undefined): value is NonNullable<QuestionAnswer> {
+  if (value == null) return false;
+  if (typeof value === "string") return value.trim().length > 0;
+  if (Array.isArray(value)) return value.length > 0;
+  return value.choices.length > 0 || value.custom.trim().length > 0;
+}
 
 export function restoreTurnInput(collection: ExperienceCollection | undefined, input: TurnInput) {
   const { canvasAction } = input;
@@ -20,13 +28,22 @@ export function restoreTurnInput(collection: ExperienceCollection | undefined, i
     if (!preview) continue;
     items.push({ action, preview });
     if (preview.type !== "question") continue;
-    const { answer, questionType } = preview;
-    const question = collection?.questions?.find(({ id }) => id === preview.id);
-    const selectedOption = question?.type === "single_choice" && typeof answer === "string" && question.options.includes(answer);
-    const draft = typeof answer === "string"
-      ? selectedOption ? { choices: [answer], custom: "" } : { choices: [], custom: answer }
-      : Array.isArray(answer) ? { choices: answer, custom: "" } : answer;
-    questionDrafts[questionDraftKey(preview)] = draft;
+    const card = collection?.questions?.find(({ id }) => id === preview.id);
+    const itemsList = card ? questionItems(card) : [];
+    if (isQuestionGroupSubmission(preview)) {
+      for (const entry of preview.items) {
+        if (entry.answer === undefined) continue;
+        const item: UserQuestion = itemsList.find(({ id }) => id === entry.id)
+          ?? (entry.questionType === "text" ? { id: entry.id, question: entry.question, type: "text" }
+            : { id: entry.id, question: entry.question, type: entry.questionType, options: [] });
+        questionDrafts[questionDraftKey(preview, entry.id)] = draftFromQuestionAnswer(item, entry.answer);
+      }
+    } else {
+      const item: UserQuestion = itemsList[0]
+        ?? (preview.questionType === "text" ? { id: preview.id, question: preview.question, type: "text" }
+          : { id: preview.id, question: preview.question, type: preview.questionType, options: [] });
+      questionDrafts[questionDraftKey(preview)] = draftFromQuestionAnswer(item, preview.answer);
+    }
   }
   const message = type === "submit_canvas" || type === "answer_questions" ? canvasAction.message ?? "" : "";
   return { message, items, questionDrafts };
@@ -37,9 +54,22 @@ export function previewCanvasAction(collection: ExperienceCollection | undefined
   const matches = (card: { id: string; version: number }) => card.id === id && card.version === version;
   switch (action.type) {
     case "answer": {
-      const question = collection?.questions?.find(matches);
-      if (question && question.answer === undefined && action.answer != null) {
-        return { type: "question", id, version, question: question.question, questionType: question.type, answer: action.answer };
+      const card = collection?.questions?.find(matches);
+      if (!card || isQuestionAnswered(card)) break;
+      if (isQuestionGroup(card)) {
+        const raw = action.answers;
+        if (!raw || typeof raw !== "object") break;
+        const answers: Record<string, NonNullable<QuestionAnswer>> = {};
+        for (const item of card.items) {
+          const value = raw[item.id];
+          if (hasAnswerValue(value)) answers[item.id] = value;
+        }
+        if (Object.keys(answers).length) return buildGroupQuestionSubmission(card, answers);
+        break;
+      }
+      const answer = action.answer ?? action.answers?.[card.id];
+      if (hasAnswerValue(answer)) {
+        return { type: "question", id, version, question: card.question, questionType: card.type, answer };
       }
       break;
     }

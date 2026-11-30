@@ -5,7 +5,39 @@ export type UserQuestion = { id: string; question: string } & (
 export type QuestionAnswer = string | string[] | { choices: string[]; custom: string } | null;
 export type QuestionAnswers = Record<string, QuestionAnswer>;
 
-export type CanvasQuestion = UserQuestion & { version: number; answer?: NonNullable<QuestionAnswer> };
+export type CanvasLegacyQuestion = UserQuestion & { version: number; answer?: NonNullable<QuestionAnswer> };
+export type CanvasQuestionGroup = {
+  id: string;
+  version: number;
+  title?: string;
+  items: UserQuestion[];
+  answers?: Record<string, NonNullable<QuestionAnswer>>;
+};
+export type CanvasQuestion = CanvasLegacyQuestion | CanvasQuestionGroup;
+
+export function isQuestionGroup(card: Pick<CanvasQuestionGroup, "items"> | Pick<CanvasLegacyQuestion, "question">): card is CanvasQuestionGroup {
+  return "items" in card && Array.isArray(card.items);
+}
+
+export function questionItems(card: CanvasQuestion): UserQuestion[] {
+  return isQuestionGroup(card) ? card.items : [card];
+}
+
+export function isQuestionAnswered(card: CanvasQuestion): boolean {
+  return isQuestionGroup(card) ? card.answers !== undefined : card.answer !== undefined;
+}
+
+export function questionCardTitle(card: CanvasQuestion | Pick<CanvasQuestionGroup, "title" | "items"> | Pick<CanvasLegacyQuestion, "question">): string {
+  if ("items" in card && Array.isArray(card.items)) {
+    const title = card.title?.trim();
+    return title || card.items[0]?.question || "补充几个前提";
+  }
+  return "question" in card ? card.question : "补充几个前提";
+}
+
+export function questionAnswerFor(card: CanvasQuestion, itemId: string): NonNullable<QuestionAnswer> | undefined {
+  return isQuestionGroup(card) ? card.answers?.[itemId] : card.id === itemId ? card.answer : undefined;
+}
 
 export type ContinuationDirection = { id: string; label: string; hint?: string };
 export type ContinuationResponse = string | { direction: Pick<ContinuationDirection, "id" | "label">; text?: string };
@@ -83,7 +115,7 @@ export type CanvasExperiment = {
 };
 
 export type CanvasAction = { id: string; version: number } & (
-  | { type: "answer"; answer: QuestionAnswer }
+  | { type: "answer"; answer?: QuestionAnswer; answers?: QuestionAnswers }
   | { type: "continue_exploration"; directionId?: string; text?: string }
   | ({ type: "respond_thought" } & ThoughtResponse)
   | { type: "share_experiment"; values: Record<string, number> }
@@ -93,7 +125,29 @@ export type CanvasAnswer = Pick<CanvasQuestion, "id" | "version"> & { answer: No
 export type CanvasActionBatch = { type: "submit_canvas"; actions: CanvasAction[]; message?: string };
 export type CanvasActionRequest = CanvasAction | CanvasActionBatch
   | { type: "answer_questions"; answers: CanvasAnswer[]; message?: string };
-export type QuestionSubmission = CanvasAnswer & { type: "question"; question: string; questionType: CanvasQuestion["type"] };
+export type QuestionGroupSubmissionItem = {
+  id: string;
+  question: string;
+  questionType: UserQuestion["type"];
+  answer?: NonNullable<QuestionAnswer>;
+  skipped?: boolean;
+};
+export type QuestionGroupSubmission = {
+  type: "question";
+  id: string;
+  version: number;
+  title: string;
+  items: QuestionGroupSubmissionItem[];
+};
+export type QuestionSubmission =
+  | (CanvasAnswer & { type: "question"; question: string; questionType: UserQuestion["type"] })
+  | QuestionGroupSubmission;
+
+export function isQuestionGroupSubmission(
+  submission: Pick<Extract<QuestionSubmission, { type: "question" }>, "id"> & Partial<QuestionGroupSubmission>,
+): submission is QuestionGroupSubmission {
+  return "items" in submission && Array.isArray(submission.items);
+}
 
 export type CanvasItemSubmission =
   | QuestionSubmission
@@ -113,7 +167,7 @@ export type CanvasSubmission = CanvasItemSubmission
   | { type: "batch"; items: CanvasItemSubmission[]; message?: string };
 
 export function canvasItemTitle(item: CanvasItemSubmission) {
-  if (item.type === "question") return item.question;
+  if (item.type === "question") return isQuestionGroupSubmission(item) ? item.title : item.question;
   if (item.type === "continuation") return item.invitation;
   return item.title;
 }
@@ -121,8 +175,60 @@ export function canvasItemTitle(item: CanvasItemSubmission) {
 export type QuestionDraft = { choices: string[]; custom: string };
 export const emptyQuestionDraft: QuestionDraft = { choices: [], custom: "" };
 
-export function questionDraftKey(question: Pick<CanvasQuestion, "id" | "version">) {
-  return question.id + "@" + question.version;
+export function questionDraftKey(card: Pick<CanvasQuestion, "id" | "version">, itemId?: string) {
+  const base = card.id + "@" + card.version;
+  return itemId && itemId !== card.id ? `${base}:${itemId}` : base;
+}
+
+export function draftFromQuestionAnswer(question: UserQuestion, answer: NonNullable<QuestionAnswer>): QuestionDraft {
+  const selectedOption = question.type === "single_choice" && typeof answer === "string" && question.options.includes(answer);
+  return typeof answer === "string"
+    ? selectedOption ? { choices: [answer], custom: "" } : { choices: [], custom: answer }
+    : Array.isArray(answer) ? { choices: answer, custom: "" } : answer;
+}
+
+export function cardAnswersFromDrafts(card: CanvasQuestion, draftFor: (item: UserQuestion) => QuestionDraft) {
+  const result: Record<string, NonNullable<QuestionAnswer>> = {};
+  for (const item of questionItems(card)) {
+    const answer = answerFromDraft(item, draftFor(item));
+    if (answer != null) result[item.id] = answer;
+  }
+  return result;
+}
+
+export function sameQuestionValue(a: QuestionAnswer | undefined, b: QuestionAnswer | undefined): boolean {
+  if (a === b) return true;
+  if (a == null || b == null) return false;
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+export function sameQuestionAnswers(
+  a: Record<string, NonNullable<QuestionAnswer>> | undefined,
+  b: Record<string, NonNullable<QuestionAnswer>> | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const aKeys = Object.keys(a).sort();
+  const bKeys = Object.keys(b).sort();
+  return aKeys.length === bKeys.length && aKeys.every((key, i) => key === bKeys[i] && sameQuestionValue(a[key], b[key]));
+}
+
+export function buildGroupQuestionSubmission(
+  card: CanvasQuestionGroup,
+  answers: Record<string, NonNullable<QuestionAnswer>>,
+): QuestionGroupSubmission {
+  return {
+    type: "question",
+    id: card.id,
+    version: card.version,
+    title: questionCardTitle(card),
+    items: card.items.map((item) => {
+      const answer = answers[item.id];
+      return answer !== undefined
+        ? { id: item.id, question: item.question, questionType: item.type, answer }
+        : { id: item.id, question: item.question, questionType: item.type, skipped: true };
+    }),
+  };
 }
 
 export function answerFromDraft(question: UserQuestion, draft: QuestionDraft): QuestionAnswer | undefined {

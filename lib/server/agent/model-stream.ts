@@ -70,7 +70,7 @@ export function modelStream(id: string, publish: PublishModelStream, archived = 
     if ((archived ? recordedToolName(delta.name) : delta.name) !== toolNames.editCanvas) return;
     let tool = tools.get(delta.index);
     if (!tool) {
-      tool = { tracker: new CardDraftTracker(archived), offset: 0, latest: delta.arguments, started: false };
+      tool = { tracker: new CardDraftTracker(), offset: 0, latest: delta.arguments, started: false };
       tools.set(delta.index, tool);
     } else if (tool.latest.length === delta.arguments.length) return;
     else tool.latest = delta.arguments;

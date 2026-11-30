@@ -1,4 +1,6 @@
-import { continuationResponseText, formatQuestionAnswer } from "@/lib/canvas-interactions";
+import {
+  continuationResponseText, formatQuestionAnswer, isQuestionAnswered, isQuestionGroup, questionCardTitle,
+} from "@/lib/canvas-interactions";
 import { experienceAvatar, experienceName, type ExperienceCollection } from "@/lib/experiences";
 import { notebookQuoteLimit, type NotebookCardFace, type NotebookTarget } from "@/lib/notebook";
 
@@ -66,6 +68,18 @@ export function notebookCardContent(collection: ExperienceCollection | undefined
   } else if (target.startsWith("question:")) {
     const question = collection.questions?.find((item) => item.id === id);
     if (question) {
+      if (isQuestionGroup(question)) {
+        const answersText = question.items.flatMap((item) => {
+          const answer = question.answers?.[item.id];
+          return answer !== undefined ? [`${item.question}：${formatQuestionAnswer(answer)}`] : [];
+        }).join("；");
+        const subQuestions = question.items.map((item) => item.question);
+        return {
+          title: questionCardTitle(question),
+          text: answersText || subQuestions.join("、"),
+          face: { details: isQuestionAnswered(question) ? [] : details(subQuestions) },
+        };
+      }
       const options = question.type === "text" ? [] : question.options;
       return { title: question.question, text: formatQuestionAnswer(question.answer) || options.join("、"),
         face: { details: question.answer === undefined ? details(options) : [] } };

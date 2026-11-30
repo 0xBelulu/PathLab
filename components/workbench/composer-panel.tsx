@@ -10,7 +10,7 @@ import { KanshanGreeting } from "@/components/ui/kanshan";
 import { ModelPicker, ReasoningPicker } from "@/components/agent/model-pickers";
 import { ComposerLetter, ComposerTextarea } from "@/components/workbench/composer-shell";
 import { examples } from "@/lib/client/examples";
-import { canvasItemTitle, type CanvasItemSubmission } from "@/lib/canvas-interactions";
+import { canvasItemTitle, isQuestionGroupSubmission, type CanvasItemSubmission } from "@/lib/canvas-interactions";
 import type { StagedCanvasItem } from "@/lib/client/canvas-submissions";
 import { CanvasItemDetails } from "@/components/canvas/canvas-submission";
 
@@ -35,11 +35,14 @@ export function ComposerStaging({ items, unavailableItems, error, busy, onRemove
     <ul className="composer-staged-list">
       {items.map(({ preview }) => {
         const title = canvasItemTitle(preview);
+        const questionCountBadge = preview.type === "question" && isQuestionGroupSubmission(preview) && preview.items.length > 1
+          ? `已答 ${preview.items.filter((entry) => entry.answer !== undefined && !entry.skipped).length}/${preview.items.length} 题`
+          : "";
         return <li className="composer-staged-row" key={preview.id}>
           <div className="composer-staged-item-heading">
             <div className="composer-staged-item-title">
               <h3>{title}</h3>
-              <span className="composer-staged-kind">{stagedKindLabels[preview.type]}</span>
+              <span className="composer-staged-kind">{stagedKindLabels[preview.type]}{questionCountBadge ? ` · ${questionCountBadge}` : ""}</span>
             </div>
             <button type="button" className="composer-staged-remove" aria-label={`移除 · ${title}`} disabled={busy}
               onClick={() => onRemove(preview.id)}>移除</button>

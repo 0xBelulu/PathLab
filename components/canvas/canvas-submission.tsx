@@ -1,4 +1,8 @@
-import { canvasItemTitle, formatExperimentValue, type CanvasItemSubmission, type CanvasSubmission, type QuestionSubmission, type SubmittedThoughtBranch } from "@/lib/canvas-interactions";
+import {
+  canvasItemTitle, formatExperimentValue, isQuestionGroupSubmission,
+  type CanvasItemSubmission, type CanvasSubmission, type QuestionAnswer, type QuestionGroupSubmission,
+  type SubmittedThoughtBranch, type UserQuestion,
+} from "@/lib/canvas-interactions";
 import { Icon } from "@/components/ui/icons";
 
 function ThoughtBranches({ branches }: { branches: SubmittedThoughtBranch[] }) {
@@ -10,7 +14,7 @@ function ThoughtBranches({ branches }: { branches: SubmittedThoughtBranch[] }) {
   </ul>;
 }
 
-function QuestionAnswerContent({ answer, questionType }: Pick<QuestionSubmission, "answer" | "questionType">) {
+function QuestionAnswerContent({ answer, questionType }: { answer: NonNullable<QuestionAnswer>; questionType: UserQuestion["type"] }) {
   let choices: string[] = [];
   let text = "";
   if (typeof answer === "string") {
@@ -55,13 +59,29 @@ const submissionLabels = {
   continuation: "回应继续邀请",
 };
 
-export function CanvasItemDetails({ item }: { item: CanvasItemSubmission }) {
+function QuestionGroupDetails({ item, showSkipped = false }: { item: QuestionGroupSubmission; showSkipped?: boolean }) {
+  const answered = item.items.filter((entry) => entry.answer !== undefined && !entry.skipped);
+  const skippedCount = item.items.length - answered.length;
+  return <>
+    <ul className="submitted-question-group">
+      {answered.map((entry) => <li key={entry.id} className="submitted-question-entry">
+        <span className="submitted-question-prompt">{entry.question}</span>
+        <QuestionAnswerContent answer={entry.answer!} questionType={entry.questionType} />
+      </li>)}
+    </ul>
+    {showSkipped && skippedCount > 0 && <p className="submitted-question-skipped">已跳过 {skippedCount} 题</p>}
+  </>;
+}
+
+export function CanvasItemDetails({ item, showSkipped = false }: { item: CanvasItemSubmission; showSkipped?: boolean }) {
   return <>
     {item.type === "thought" && <>
       {item.branches.length > 0 && <ThoughtBranches branches={item.branches} />}
       {item.note && <p className="submitted-text">{item.note}</p>}
     </>}
-    {item.type === "question" && <QuestionAnswerContent {...item} />}
+    {item.type === "question" && (isQuestionGroupSubmission(item)
+      ? <QuestionGroupDetails item={item} showSkipped={showSkipped} />
+      : <QuestionAnswerContent answer={item.answer} questionType={item.questionType} />)}
     {item.type === "experiment" && <SubmittedExperiment {...item} />}
     {item.type === "continuation" && (typeof item.response === "string" ? <p className="submitted-text">
       <span className="submitted-response-label">{item.accepted ? "接受邀请" : "我的想法"}：</span>{item.response}
@@ -77,7 +97,7 @@ export function CanvasItemDetails({ item }: { item: CanvasItemSubmission }) {
 function CanvasItemContent({ item }: { item: CanvasItemSubmission }) {
   return <>
     <h3>{canvasItemTitle(item)}</h3>
-    <CanvasItemDetails item={item} />
+    <CanvasItemDetails item={item} showSkipped />
   </>;
 }
 
