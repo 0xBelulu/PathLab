@@ -125,7 +125,15 @@ export function experiencesResponse(input, index, toolCall) {
   if (!input.messages[0]?.content?.startsWith("你是 PathLab 的探索搭档")) return;
   assert.ok(!Object.hasOwn(input, "max_tokens") && !Object.hasOwn(input, "max_completion_tokens"));
   assert.deepEqual(input.tools.map(({ function: fn }) => fn.name).sort(), ["edit_canvas", "read_canvas", "search_web", "search_zhihu"]);
-  const fields = input.tools.find(({ function: fn }) => fn.name === "edit_canvas").function.parameters.properties;
+  const { description, parameters: { properties: fields } } = input.tools.find(({ function: fn }) => fn.name === "edit_canvas").function;
+  for (const instructions of [input.messages[0].content, description]) {
+    assert.match(instructions, /先单独调用 edit_canvas.*这一步只发工具调用，不输出正文/);
+    assert.match(instructions, /changes 中对应项为 status: "success".*最新【画布状态】.*才能在后续正文/);
+    for (const noWrite of ['outcome: "preview"', 'outcome: "rejected"', 'status: "skipped"']) {
+      assert.ok(instructions.includes(noWrite));
+    }
+  }
+  assert.match(input.messages[0].content, /不要用正文代写尚未成功写入的人物卡.*找不到能通过知乎 sourceRef 绑定的可靠亲历/);
   const { items: continuation, maxItems } = fields.continuations;
   assert.equal(maxItems, 1);
   assert.equal(continuation.properties.ref.type, "string");
@@ -241,11 +249,14 @@ export function experiencesResponse(input, index, toolCall) {
     const rejected = JSON.parse(last.content);
     assert.deepEqual([rejected.outcome, rejected.valid, rejected.revision], ["rejected", false, 0]);
     assert.match(rejected.warnings[0], /thoughts\[0\]\.branches.*最多可填 3/);
+    assert.deepEqual(latestCanvas(input.messages).thoughts ?? [], []);
     tools = [toolCall("thought-create", "edit_canvas", {
       writeMode: "atomic", title: "给热爱留空间", thoughts: [thoughtDraft], layout: { after: null, place: ["thought:love"] },
     })];
   } else if (last.tool_call_id === "thought-create") {
-    assert.deepEqual(JSON.parse(last.content).changes.map(({ kind, status }) => [kind, status]), [["title", "success"], ["thought", "success"]]);
+    const { changes } = JSON.parse(last.content);
+    assert.deepEqual(changes.map(({ kind, status }) => [kind, status]), [["title", "success"], ["thought", "success"]]);
+    assert.deepEqual(latestCanvas(input.messages).thoughts, [{ id: changes[1].id, title: thoughtDraft.title }]);
     content = "我把两种可以同时成立的方向放在画布上了。";
   } else if (last.role === "user" && last.content.startsWith("画布 Thought｜")) {
     const { thoughts, questions } = latestCanvas(input.messages);
@@ -387,10 +398,14 @@ export function experiencesResponse(input, index, toolCall) {
       ] })];
     }
   } else if (last.tool_call_id === "people-first") {
-    assert.equal(JSON.parse(last.content).warnings.length, 1);
+    const { warnings, changes } = JSON.parse(last.content);
+    assert.equal(warnings.length, 1);
+    const people = changes.filter(({ kind }) => kind === undefined);
+    assert.deepEqual(people.map(({ status }) => status), ["success", "skipped"]);
+    assert.ok(latestCanvas(input.messages).items.some(({ id }) => id === people[0].id));
     const search = input.messages.findLast((message) => message.tool_call_id === "people-search");
     const { items } = JSON.parse(search.content);
-    const group = JSON.parse(last.content).changes.find(({ kind }) => kind === "group");
+    const group = changes.find(({ kind }) => kind === "group");
     tools = [toolCall("people-rest", "edit_canvas", { groups: [
       { id: group.id, people: [card(items[2], 2)] },
       { title: "留下来，在同城重新找", people: [card(items[1], 1)] },
