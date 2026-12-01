@@ -68,7 +68,7 @@ function canvasDrafts(collection: SharedCanvasContent, paths: ExperienceDraftPat
 export function ExperienceGallery({
   title, collection, draftPaths, draftFallbacks, draftedTitles, snapshot, paused, activity, finished, failed, canStage, activeInteraction, interactionError, submitting,
   questionDraft, onQuestionDraft, stagedActionFor, onStage, onUnstage, navigation, shared, overviewAction, notebook,
-  thoughtGuide, questionGuide, continuationGuide, tutorialNoteId, orientSlot,
+  thoughtGuide, questionGuide, continuationGuide, tutorialNoteId, tutorialExperimentId, orientSlot,
 }: {
   title: string; collection: SharedCanvasContent; activity?: string; finished: boolean; failed: boolean; canStage?: boolean;
   shared?: boolean; overviewAction?: ReactNode; orientSlot?: ReactNode;
@@ -84,6 +84,7 @@ export function ExperienceGallery({
   questionGuide?: QuestionGuide & { id: string };
   continuationGuide?: { id: string; directionId?: string };
   tutorialNoteId?: string;
+  tutorialExperimentId?: string;
   navigation?: {
     view: ExperienceView;
     allowed?: ExperiencePage | false;
@@ -239,7 +240,7 @@ export function ExperienceGallery({
   for (const experiment of experiments) {
     const ref = `experiment:${experiment.id}` as const;
     blocks.set(ref, <CanvasExperimentCard key={ref + "/" + experiment.version} experiment={experiment}
-      {...interactionProps(experiment)} notebookCard={notebookCard(ref)} />);
+      {...interactionProps(experiment)} notebookCard={notebookCard(ref)} tutorialTarget={tutorialExperimentId === experiment.id} />);
   }
   for (const thought of thoughts) {
     const ref = `thought:${thought.id}` as const;

@@ -9,6 +9,7 @@ export type QuestionGuide = {
   itemId: string;
   option?: string;
   canStage: boolean;
+  advanceAfterOption?: boolean;
 };
 
 export function QuestionStageButton({ answer, stagedAnswer, staged, unchanged, remove, disabled, submitting, className, highlighted }: {
@@ -220,6 +221,7 @@ export function QuestionsForm<Q extends UserQuestion = UserQuestion>({
                   } else {
                     clearAutoAdvance();
                     setChoice(item.id, option, event.target.checked);
+                    if (guide?.advanceAfterOption) scheduleAutoAdvance(item, option);
                   }
                 }}
               />

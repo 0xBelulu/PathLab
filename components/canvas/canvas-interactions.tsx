@@ -215,7 +215,9 @@ export function CanvasContinuationCard({ continuation, disabled, readOnly, submi
   </section>;
 }
 
-export function CanvasExperimentCard({ experiment, disabled, readOnly, submitting, error, stagedAction, onStage, notebookCard }: CanvasInteractionProps & { experiment: CanvasExperiment }) {
+export function CanvasExperimentCard({ experiment, disabled, readOnly, submitting, error, stagedAction, onStage, notebookCard, tutorialTarget }: CanvasInteractionProps & {
+  experiment: CanvasExperiment; tutorialTarget?: boolean;
+}) {
   const heading = useId();
   const staged = stagedAction?.type === "share_experiment" ? stagedAction : undefined;
   const [values, setValues] = useState(() => staged?.values ?? initialExperimentValues(experiment));
@@ -249,16 +251,18 @@ export function CanvasExperimentCard({ experiment, disabled, readOnly, submittin
         })}
       </dl>
       <div className="canvas-experiment-inputs">
-        {experiment.inputs.map((input) => {
+        {experiment.inputs.map((input, index) => {
           const setValue = (value: number) => setValues((current) => ({ ...current, [input.id]: value }));
+          const highlight = tutorialTarget && index === 0 ? "target" : undefined;
           return <label key={input.id}>
             <span>{input.label}</span>
             {input.kind === "range" ? <>
               <span className="canvas-range-value" aria-hidden="true">{formatExperimentValue(values[input.id], input.unit)}</span>
               <input type="range" min={input.min} max={input.max} step={input.step} value={values[input.id]}
+                data-tutorial-highlight={highlight}
                 aria-label={input.label} aria-valuetext={formatExperimentValue(values[input.id], input.unit)}
                 onChange={(event) => setValue(event.currentTarget.valueAsNumber)} />
-            </> : <select value={values[input.id]} onChange={(event) => setValue(Number(event.currentTarget.value))}>
+            </> : <select value={values[input.id]} data-tutorial-highlight={highlight} onChange={(event) => setValue(Number(event.currentTarget.value))}>
               {input.options.map(({ label, value }) => <option key={value} value={value}>{label}</option>)}
             </select>}
           </label>;

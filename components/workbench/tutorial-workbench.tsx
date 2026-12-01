@@ -19,7 +19,7 @@ import { emptyQuestionDraft, type CanvasAction } from "@/lib/canvas-interactions
 import type { Chat } from "@/lib/client/chat-state";
 import { experiencePage, type ExperienceView } from "@/lib/client/experience-view";
 import { emptyAtlasLayout } from "@/lib/client/local-history";
-import { tutorialCompanion, tutorialTimeId, type TutorialExplorationId, type TutorialTrackId } from "@/lib/client/tutorial";
+import { tutorialCompanion, tutorialRiemannId, tutorialTimeId, type TutorialExplorationId, type TutorialTrackId } from "@/lib/client/tutorial";
 import { applyTutorialAtlasChange, tutorialAtlasTargets } from "@/lib/client/tutorial-atlas";
 import {
   emptyTutorialLesson, matchesTutorialSubmission, reduceTutorialLesson, tutorialLessonTargets, tutorialSubmissionStep,
@@ -139,11 +139,13 @@ export function TutorialWorkbench({ accountId, onExit }: {
       cue = sidebarOpen ? sidebarView === "agent" ? { kind: "conversation" } : submissionStep : { kind: "expand-sidebar" };
     } else if (submissionStep || cardStep || phase === "complete") {
       cue = narrow && sidebarOpen ? { kind: "collapse-sidebar" }
-        : turn === 1 && !lesson.canvasRead ? { kind: "canvas-intro" }
+        : turn === 1 && !lesson.canvasRead ? { kind: lesson.id === tutorialRiemannId ? "riemann-sources" : "canvas-intro" }
         : cardStep ? !lesson.resultsRead ? { kind: "results-intro" } : { kind: "card", step: cardStep }
         : submissionStep;
       if (!cue && phase === "complete" && targets) {
-        cue = lesson.notesRead ? { kind: "map-entry" } : { kind: "notes-intro", title: targets.note.title };
+        cue = !lesson.notesRead ? { kind: "notes-intro", title: targets.note.title, hasExperiment: Boolean(targets.experiment) }
+          : targets.experiment && !lesson.experimentRead ? { kind: "experiment-intro" }
+          : { kind: "map-entry" };
       }
     }
   }
@@ -187,9 +189,10 @@ export function TutorialWorkbench({ accountId, onExit }: {
         follow.current = true;
       });
     }
-    if (cue?.kind === "canvas-intro") advance({ type: "ack-canvas" });
+    if (cue?.kind === "canvas-intro" || cue?.kind === "riemann-sources") advance({ type: "ack-canvas" });
     if (cue?.kind === "results-intro") advance({ type: "ack-results" });
     if (cue?.kind === "notes-intro") advance({ type: "ack-notes" });
+    if (cue?.kind === "experiment-intro") advance({ type: "ack-experiment" });
     if (cue?.kind === "atlas" && lesson.step === "atlas") {
       if (cue.progress.kind === "complete") exit();
       else if (cue.failed) prepareAtlas(lesson.id);
@@ -418,10 +421,14 @@ export function TutorialWorkbench({ accountId, onExit }: {
               id: target.action.id,
               itemId: submissionStep?.kind === "question-choice" ? submissionStep.itemId : target.choices.at(-1)!.itemId,
               option: cue?.kind === "question-choice" ? cue.option : undefined,
+              advanceAfterOption: cue?.kind === "question-choice" && cue.multiple &&
+                cue.itemId !== target.choices.at(-1)?.itemId &&
+                cue.option === target.choices.findLast(({ itemId }) => itemId === cue.itemId)?.option,
               canStage: cue?.kind === "stage",
             } : undefined}
             questionDraft={staging.questionDraftFor} onQuestionDraft={staging.updateQuestionDraft}
             tutorialNoteId={cue?.kind === "notes-intro" ? targets?.note.id : undefined}
+            tutorialExperimentId={cue?.kind === "experiment-intro" ? targets?.experiment?.id : undefined}
             stagedActionFor={guidedCanvas ? staging.stagedActionFor : undefined} onStage={stage} onUnstage={staging.removeStagedItem}
             orientSlot={orienting ? <TutorialSplitPane zone="canvas" /> : undefined}
             notebook={notebook.gallery} />

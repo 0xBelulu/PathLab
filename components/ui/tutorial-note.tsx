@@ -79,6 +79,7 @@ export function TutorialNote({
   headingRef,
   docked,
   targetSelector,
+  scrollTarget = true,
 }: {
   title: string;
   children?: ReactNode;
@@ -88,6 +89,7 @@ export function TutorialNote({
   headingRef?: Ref<HTMLHeadingElement>;
   docked?: boolean;
   targetSelector?: string;
+  scrollTarget?: boolean;
 }) {
   const { ref: cardRef, preview, commit: commitTransform, clear: clearTransform } = useDragTransform<HTMLElement>();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -200,7 +202,9 @@ export function TutorialNote({
       targets.forEach((target) => introduced.add(target));
       if (moving.current) return;
 
-      next.scrollIntoView({ block: next.closest(".experience-pane") ? "center" : "nearest", inline: "nearest", behavior: "instant" });
+      if (scrollTarget) {
+        next.scrollIntoView({ block: next.closest(".experience-pane") ? "center" : "nearest", inline: "nearest", behavior: "instant" });
+      }
       if (getComputedStyle(card).position === "relative") return;
       const bounds = cardBounds(card);
       const { localLeft, localTop, viewportLeft, viewportTop } = bounds;
@@ -229,7 +233,7 @@ export function TutorialNote({
       observer.disconnect();
       window.cancelAnimationFrame(frame);
     };
-  }, [pageKey, targetSelector]);
+  }, [pageKey, targetSelector, scrollTarget]);
 
   useLayoutEffect(() => {
     const card = cardRef.current;

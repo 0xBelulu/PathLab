@@ -6,7 +6,7 @@ import { transpiledRequire } from "./helpers/transpile.mjs";
 
 const { require, restore } = transpiledRequire(import.meta.url);
 const tutorialModule = require("../lib/client/tutorial.ts");
-const { emptyTutorial, reduceTutorial, tutorialCompanion, tutorialTimeId, tutorialTracks, tutorialTurnCanvas } = tutorialModule;
+const { emptyTutorial, reduceTutorial, tutorialCompanion, tutorialRiemannId, tutorialTimeId, tutorialTracks, tutorialTurnCanvas } = tutorialModule;
 const { matchesTutorialSubmission, reduceTutorialLesson, tutorialLessonTargets, tutorialModel, tutorialSubmissionStep } = require("../lib/client/tutorial-lesson.ts");
 const { applyTutorialAtlasChange } = require("../lib/client/tutorial-atlas.ts");
 const { atlasUuidPattern } = require("../lib/atlas.ts");
@@ -20,6 +20,7 @@ const clientApi = require("../lib/client/client-api.ts");
 const scripts = {
   "tutorial-math": require("../lib/client/tutorial-scripts/math.json"),
   "tutorial-passion": require("../lib/client/tutorial-scripts/passion.json"),
+  [tutorialRiemannId]: require("../lib/client/tutorial-scripts/riemann.json"),
 };
 restore();
 
@@ -32,13 +33,21 @@ function finishTurn(state, script, turn, pace = (frames) => frames) {
 
 const finalCanvas = (script) => tutorialTurnCanvas(script.turns.at(-1));
 
-test("all seven D1 turns stream cleanly with the recorded card inputs and receipts", () => {
+test("all tutorials stream cleanly with recorded card inputs and receipts", () => {
   for (const { id, prompt } of tutorialTracks) {
     const script = scripts[id];
     const math = id === "tutorial-math";
+    const riemann = id === tutorialRiemannId;
     assert.equal(script.id, id);
     assert.equal(script.starterPrompt, prompt);
-    assert.equal(script.turns.length, math ? 4 : 3);
+    if (riemann) {
+      assert.equal(prompt, "我花了五年去研究黎曼猜想，结果发现被claude证明了");
+      const events = script.turns[0].frames.map(({ event }) => event);
+      assert.match(events.find((event) => event.update?.kind === "reasoning")?.update.text, /I spent five years researching the Riemann Hypothesis/);
+      assert.match(events.filter(({ type }) => type === "assistant.delta").map(({ text }) => text).join(""),
+        /^五年，这个坎听着就不轻。先把事实摆清楚：/);
+    }
+    assert.equal(script.turns.length, math || riemann ? 4 : 3);
     const prepared = reduceTutorial(emptyTutorial, { type: "prepare", script });
     assert.equal(prepared.explorations[id].phase, "orient");
     assert.equal(prepared.explorations[id].summary, undefined);
@@ -101,7 +110,7 @@ test("all seven D1 turns stream cleanly with the recorded card inputs and receip
         assert.equal(start.message, prompt);
         assert.deepEqual(canvas.order, ["thought:" + canvas.thoughts[0].id]);
         assert.equal(canvas.thoughts[0].response, undefined);
-        assert.deepEqual(submission.actions[0].choices, math ? ["time"] : ["shape", "urge", "cost"]);
+        assert.deepEqual(submission.actions[0].choices, riemann ? ["five-years", "goal"] : math ? ["time"] : ["shape", "urge", "cost"]);
       }
       if (!isLast) {
         assert.equal(submission.actions.length, 1);
@@ -111,18 +120,25 @@ test("all seven D1 turns stream cleanly with the recorded card inputs and receip
         assert.deepEqual(JSON.parse(JSON.stringify(receipt)), next.canvasSubmission.items[0]);
       } else {
         assert.equal(submission, undefined);
-        assert.deepEqual(canvas.order.slice(-2), ["note:" + canvas.notes[0].id, "continuation:" + canvas.continuations.at(-1).id]);
-        assert.match(canvas.notes[0].content, math ? /第 4 周/ : /第三列/);
+        const deliverables = ["note:" + canvas.notes[0].id];
+        if (riemann) deliverables.push("experiment:" + canvas.experiments[0].id);
+        deliverables.push("continuation:" + canvas.continuations.at(-1).id);
+        assert.deepEqual(canvas.order.slice(-deliverables.length), deliverables);
+        assert.match(canvas.notes[0].content, riemann ? /四条可走的路/ : math ? /第 4 周/ : /第三列/);
       }
     }
     const experiences = tutorialTurnCanvas(script.turns[1]);
-    assert.deepEqual(experiences.groups.map(({ role }) => role), math
+    assert.deepEqual(experiences.groups.map(({ role }) => role), math || riemann
       ? ["mirror", "mirror", "solution", "solution"] : ["mirror", "mirror", "solution", "solution", "solution"]);
-    assert.equal(experiences.items.length, math ? 9 : 10);
+    assert.equal(experiences.items.length, riemann ? 5 : math ? 9 : 10);
     assert.ok(experiences.items.every(({ source, sections }) => /^https:\/\//.test(source.url) && !source.url.includes("utm_") && sections.length));
-    assert.equal(script.turns[1].submission.actions[0].directionId, math ? "plan" : "inventory");
+    assert.equal(script.turns[1].submission.actions[0].directionId, riemann ? "move-away" : math ? "plan" : "inventory");
     if (math) assert.deepEqual(script.turns[2].submission.actions[0].answers, {
       exam: "期末考", days: "一个月以上", stuff: ["只有课本", "平时作业题"],
+    });
+    if (riemann) assert.deepEqual(script.turns[2].submission.actions[0].answers, {
+      route: ["解析数论：ζ 与 L 函数、零点与素数分布", "自守形式、表示论、Langlands 一侧"],
+      output: "一篇能站住脚、能发的小结果", deadline: "半年内要有产出",
     });
 
     for (let i = script.turns.length - 2; i >= 0; i--) {
@@ -437,7 +453,7 @@ test("the tutorial slider commits clicks and drags on pointerup and supports key
   harness.unmount();
 });
 
-test("either tutorial waits on its completed map until the user exits to the real workbench", async (t) => {
+test("each tutorial waits on its completed map until the user exits to the real workbench", async (t) => {
   const history = { version: 1, conversations: [{ id: "real", title: "已有探索", status: "ready", revision: 1, updatedAt: 1,
     atlas: { slot: 0, question: "已有问题" } }] };
   const existingNotes = { ...emptyNotebook, version: 1, entries: [{ id: "note", kind: "card", title: "已有手记", text: "原内容",
@@ -549,9 +565,11 @@ test("either tutorial waits on its completed map until the user exits to the rea
   const renderTutorial = () => tutorial.render(() => tutorial.exports.TutorialWorkbench(entry.props));
   const galleryHarness = hookHarness("../components/experiences/experience-gallery.tsx");
   const continuationHarness = hookHarness("../components/canvas/canvas-interactions.tsx");
+  const experimentHarness = hookHarness("../components/canvas/canvas-interactions.tsx");
   const questionHarness = hookHarness("../components/canvas/questions-form.tsx", { hooks: ["../hooks/question-values.ts"] });
   t.after(() => galleryHarness.unmount());
   t.after(() => continuationHarness.unmount());
+  t.after(() => experimentHarness.unmount());
   t.after(() => questionHarness.unmount());
   const composer = () => propsOf(renderTutorial(), "TutorialComposer");
   const tabs = () => propsOf(renderTutorial(), "WorkspaceTabs");
@@ -589,7 +607,9 @@ test("either tutorial waits on its completed map until the user exits to the rea
   assert.equal(tabs().highlightTutorialEntry, false);
 
   for (const script of Object.values(scripts)) {
-    if (script.id === "tutorial-passion") {
+    const math = script.id === "tutorial-math";
+    const riemann = script.id === tutorialRiemannId;
+    if (!math) {
       requestCount = requests.length;
       storageCount = storageCalls.length;
       propsOf(root, "WorkspaceTabs").onTutorial();
@@ -600,7 +620,7 @@ test("either tutorial waits on its completed map until the user exits to the rea
     }
     const preferenceCount = preferenceWrites.length;
     const alreadyPlayed = playbacks;
-    const { submissions: [thoughtTarget, continuationTarget, questionTarget], cards, note } = tutorialLessonTargets(script);
+    const { submissions: [thoughtTarget, continuationTarget, questionTarget], cards, note, experiment } = tutorialLessonTargets(script);
     const { action: thought, branches } = thoughtTarget;
     assert.equal(guide().cue.kind, "examples");
     submit();
@@ -652,11 +672,17 @@ test("either tutorial waits on its completed map until the user exits to the rea
 
     assert.equal(sidebar().highlightedControl, "collapse-sidebar");
     sidebar().onCollapse();
-    assert.equal(guide().cue.kind, "canvas-intro");
+    const firstCanvasCue = riemann ? "riemann-sources" : "canvas-intro";
+    assert.equal(guide().cue.kind, firstCanvasCue);
     assert.equal(gallery().thoughtGuide.allowBranch, undefined);
     assert.equal(gallery().thoughtGuide.highlightBranch, undefined);
     gallery().thoughtGuide.onChoose(branches[0].id);
-    assert.equal(guide().cue.kind, "canvas-intro");
+    assert.equal(guide().cue.kind, firstCanvasCue);
+    if (riemann) {
+      tabs().onSelect("map");
+      continueGuide();
+      assert.equal(guide().cue.kind, firstCanvasCue);
+    }
     guide().onAcknowledge();
     for (const branch of branches) {
       const prompt = gallery().thoughtGuide;
@@ -706,11 +732,11 @@ test("either tutorial waits on its completed map until the user exits to the rea
     gallery().navigation.onChange(cards[2].from, "notebook");
     assert.equal(guide().cue.kind, "return");
     continueGuide();
-    const math = script.id === "tutorial-math";
-    assert.deepEqual(cards.map(({ action }) => action), math
+    assert.deepEqual(cards.map(({ action }) => action), math || riemann
       ? ["group", "person", "read-pair", "back-to-people", "back-to-groups"]
       : ["group", "person", "back-to-people", "back-to-groups"]);
-    assert.equal(cards[1].name, math ? "阿米" : "阿砚");
+    assert.equal(cards[1].name, riemann ? "阿庄" : math ? "阿米" : "阿砚");
+    if (riemann) assert.equal(cards[0].name, "一个课题盯了好几年，被同行先发了");
     const { groups, items } = tutorialTurnCanvas(script.turns[1]);
     assert.equal(groups.find(({ id }) => id === cards[1].from.groupId).role, "mirror");
     for (const [i, step] of cards.entries()) {
@@ -735,7 +761,7 @@ test("either tutorial waits on its completed map until the user exits to the rea
         const pair = findElement(detail.type(detail.props), (node) => node.props.className === "letter-pair");
         assert.equal(pair.props.disabled, false);
         assert.equal(pair.props["data-tutorial-highlight"], "target");
-        assert.match(pair.props["aria-label"], /看看 阿米 是怎么走出来的/);
+        assert.ok(pair.props["aria-label"].includes(`看看 ${cards[1].name} 是怎么走出来的`));
         pair.props.onClick();
         assert.deepEqual(gallery().navigation.view, nextView);
       } else {
@@ -770,7 +796,7 @@ test("either tutorial waits on its completed map until the user exits to the rea
     assert.equal(sidebar().highlightedControl, "collapse-sidebar");
     sidebar().onCollapse();
 
-    if (math) {
+    if (questionTarget) {
       const question = questionTarget.action;
       let now = 0;
       let nextTimer = 0;
@@ -800,7 +826,7 @@ test("either tutorial waits on its completed map until the user exits to the rea
         return label.children[0].props;
       };
       assert.equal(sidebar().turnProps.canStage, false);
-      for (const choice of questionTarget.choices) {
+      for (const [i, choice] of questionTarget.choices.entries()) {
         assert.deepEqual(guide().cue, { kind: "question-choice", ...choice });
         const page = form();
         assert.ok(propsWhere(page, (node) => node.props["aria-label"] === "下一题", "question next arrow").disabled);
@@ -809,12 +835,15 @@ test("either tutorial waits on its completed map until the user exits to the rea
         assert.equal(composer().staged.length, 0);
         const targetLabel = propsWhere(page, (node) => node.props["data-tutorial-highlight"] === "target", "guided option");
         assert.equal(targetLabel.children[1].props.children, choice.option);
-        const wrong = choose(page, choice.itemId === "exam" ? "补考" : choice.itemId === "days" ? "4–7 天" : "本校往年卷");
+        const item = gallery().collection.questions[0].items.find(({ id }) => id === choice.itemId);
+        const wrong = choose(page, item.options.find((option) =>
+          !questionTarget.choices.some(({ itemId, option: expected }) => itemId === choice.itemId && expected === option)));
         assert.equal(wrong.disabled, true);
         wrong.onChange({ target: { checked: true } });
         assert.deepEqual(guide().cue, { kind: "question-choice", ...choice });
         choose(page, choice.option).onChange({ target: { checked: true } });
-        if (!choice.multiple) {
+        const next = questionTarget.choices[i + 1];
+        if (next && next.itemId !== choice.itemId) {
           tick(269);
           assert.equal(findProps(form(), (node) => node.props["data-tutorial-highlight"] === "target"), undefined);
           tick(1);
@@ -847,7 +876,7 @@ test("either tutorial waits on its completed map until the user exits to the rea
       browser.window.clearTimeout = quiet;
     }
     assert.equal(playbacks, alreadyPlayed + script.turns.length);
-    const notesIntro = { kind: "notes-intro", title: note.title };
+    const notesIntro = { kind: "notes-intro", title: note.title, hasExperiment: riemann };
     assert.deepEqual(guide().cue, notesIntro);
     assert.equal(guide().chapter, 2);
     assert.equal(gallery().tutorialNoteId, note.id);
@@ -863,7 +892,34 @@ test("either tutorial waits on its completed map until the user exits to the rea
     assert.equal(atlas().guide, undefined);
     continueGuide();
     assert.deepEqual(guide().cue, notesIntro);
+    if (riemann) {
+      propsOf(canvasTree(), "ExperienceNoteCard").onSave();
+      await settle();
+      tabs().onNotebook();
+      const notebook = propsOf(renderTutorial(), "NotebookWindow");
+      assert.deepEqual(notebook.entries.map(({ title }) => title), [note.title]);
+      continueGuide();
+      assert.deepEqual(guide().cue, notesIntro);
+    }
     guide().onAcknowledge();
+    if (riemann) {
+      assert.equal(guide().cue.kind, "experiment-intro");
+      assert.equal(gallery().tutorialExperimentId, experiment.id);
+      assert.equal(tabs().highlightMap, false);
+      const renderExperiment = () => experimentHarness.render(() => experimentHarness.exports.CanvasExperimentCard(
+        propsOf(canvasTree(), "CanvasExperimentCard")));
+      const hoursInput = (tree) => propsWhere(tree, (node) => node.type === "input" &&
+        node.props["data-tutorial-highlight"] === "target", "highlighted hours slider");
+      const baseline = renderToStaticMarkup(renderExperiment());
+      assert.match(baseline, /623\.5 小时/);
+      hoursInput(renderExperiment()).onChange({ currentTarget: { valueAsNumber: 30 } });
+      assert.match(renderToStaticMarkup(renderExperiment()), /467\.6 小时/);
+      assert.equal(composer().canSend, false);
+      tabs().onSelect("map");
+      continueGuide();
+      assert.equal(guide().cue.kind, "experiment-intro");
+      guide().onAcknowledge();
+    }
     assert.equal(guide().cue.kind, "map-entry");
     assert.equal(guide().chapter, 2);
     assert.equal(tabs().highlightMap, true);
@@ -883,7 +939,7 @@ test("either tutorial waits on its completed map until the user exits to the rea
 
     const companion = tutorialCompanion(script.id);
     assert.deepEqual(atlas().items.map(({ id, atlas }) => [id, atlas.slot]).sort(), [
-      ["tutorial-math", 0], ["tutorial-passion", 1], [tutorialTimeId, 2],
+      ["tutorial-math", 0], riemann ? [tutorialRiemannId, 3] : ["tutorial-passion", 1], [tutorialTimeId, 2],
     ]);
     assert.deepEqual((await atlas().onLoadDetail(script.id)).experiences, selectedCanvas);
     assert.deepEqual((await atlas().onLoadDetail(companion)).experiences, finalCanvas(scripts[companion]));
@@ -921,7 +977,7 @@ test("either tutorial waits on its completed map until the user exits to the rea
     companionGallery.notebook.onSave(`person:${companionGallery.collection.items[0].id}`);
     await settle();
     tabs().onNotebook();
-    assert.equal(propsOf(renderTutorial(), "NotebookWindow").entries.length, 1);
+    assert.equal(propsOf(renderTutorial(), "NotebookWindow").entries.length, riemann ? 2 : 1);
     layout.unmount();
     continueGuide();
     assert.equal(guide().cue.progress.kind, "extract");

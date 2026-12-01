@@ -102,6 +102,19 @@
 .tutorial-copy { margin-top: 0; }
 .tutorial-body p + p { margin-top: 5px; }
 .tutorial-body strong { color: var(--ink); font-weight: 620; }
+.tutorial-source-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.tutorial-source-links a {
+  color: var(--paper-note-ink);
+  text-decoration: underline;
+  text-underline-offset: .15em;
+}
 @media (prefers-reduced-motion: no-preference) {
   .tutorial-copy[data-paged="true"] {
     animation: fade-up var(--dur-2) var(--ease-out);
@@ -115,10 +128,23 @@
   gap: 8px 10px;
   margin-top: 12px;
 }
+.tutorial-workbench .conversation.is-empty {
+  justify-content: flex-start;
+  overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+}
+.tutorial-workbench .conversation.is-empty .empty-intro {
+  flex: none;
+  overflow: visible;
+  padding-block-start: clamp(22px, 5dvh, 58px);
+}
+.tutorial-workbench .conversation.is-empty .compose-area {
+  padding-block-end: max(clamp(34px, 6dvh, 76px), env(safe-area-inset-bottom));
+}
 .tutorial-tracks {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: clamp(22px, 3.4vw, 38px);
+  gap: clamp(12px, 2dvh, 20px) clamp(22px, 3.4vw, 38px);
   margin: clamp(22px, 3.4vh, 32px) var(--envelope-inset) 0;
   scroll-margin: 14px;
 }
@@ -143,10 +169,14 @@
   text-align: left;
   rotate: var(--track-tilt);
 }
-.tutorial-track + .tutorial-track {
+.tutorial-track:last-child {
   --track-paper: #eff1e4;
   --track-edge: #c8cdb5;
   --track-tilt: .65deg;
+}
+.tutorial-track:first-child {
+  --track-tilt: 0deg;
+  grid-column: 1 / -1;
 }
 .tutorial-tracks[data-tutorial-highlight] > .tutorial-track:enabled {
   border-color: color-mix(in srgb, var(--tutorial-target-ring) 54%, var(--track-edge));
@@ -312,9 +342,6 @@ button.tutorial-model:hover:not(:disabled) {
   .tutorial-workbench .workbench-layout:has(.tutorial-card) :is(.people-desk, .experience-letter, .atlas-content) {
     padding-bottom: 290px;
   }
-  .tutorial-workbench .workbench-layout:has(.tutorial-card) .conversation.is-empty .compose-area {
-    padding-block-end: clamp(150px, 24vh, 240px);
-  }
 }
 
 .tutorial-workbench[data-tutorial-atlas] .workbench-layout { flex-direction: column; }
@@ -347,9 +374,9 @@ button.tutorial-model:hover:not(:disabled) {
 
 @media (max-width: 520px) {
   .tutorial-workbench .conversation.is-empty .compose-area {
-    --envelope-flap-rise: 42px;
     padding-block: 16px 20px;
   }
+  .tutorial-workbench .conversation.is-empty { --envelope-flap-rise: 42px; }
   .tutorial-workbench .empty-intro { margin-bottom: calc(var(--envelope-flap-rise) + 22px); }
   .tutorial-tracks { grid-template-columns: minmax(0, 1fr); gap: 16px; margin-block-start: 20px; }
   .tutorial-track { rotate: none; }

@@ -102,6 +102,9 @@ test("tutorial instructions only provide reading acknowledgements", () => {
   assert.match(canvasIntro, /画布上出现卡片了/);
   assert.match(canvasIntro, /Agent.*产出/);
   assert.match(canvasIntro, /点击交互/);
+  const sources = renderGuide({ kind: "riemann-sources" });
+  assert.match(sources, /情境设定.*2026 年 12 月 1 日.*Active/);
+  assert.match(sources, /https:\/\/alpo\.ge\/remark\.pdf.*https:\/\/math\.mit\.edu\/~drew\/grh\/.*https:\/\/www\.claymath\.org\/millennium\/riemann-hypothesis\//);
   assert.deepEqual([...canvasIntro.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((entry) => entry[1]), ["我知道了"]);
   const results = renderGuide({ kind: "results-intro" });
   assert.match(results, /素纸便签.*彩色明信片/);
@@ -145,8 +148,10 @@ test("the home composer has real example and reasoning controls alongside the fi
   assert.match(render("intro"), /先点教程便签上的「开始教程」/);
   const entry = render("tutorial-entry");
   assert.match(entry, /点便签上的「我知道了」后即可选择示例/);
-  assert.equal((entry.match(/class="tutorial-track" disabled/g) ?? []).length, 2);
-  assert.match(render("examples"), /aria-label="选择演示问题" data-tutorial-highlight="target".*高数到底要怎么学？.*人一定要找到自己热爱的事吗？/);
+  assert.equal((entry.match(/class="tutorial-track" disabled/g) ?? []).length, 3);
+  const examples = render("examples");
+  assert.match(examples, /aria-label="选择演示问题" data-tutorial-highlight="target".*我花了五年去研究黎曼猜想，结果发现被claude证明了.*高数到底要怎么学？.*人一定要找到自己热爱的事吗？/);
+  assert.doesNotMatch(examples, /推荐案例/);
   const model = render("model", { id: "tutorial-passion" });
   assert.match(model, /<textarea[^>]*>人一定要找到自己热爱的事吗？<\/textarea>/);
   assert.match(model, /<button type="button" class="tutorial-model" data-tutorial-highlight="target">DeepSeek<\/button>/);

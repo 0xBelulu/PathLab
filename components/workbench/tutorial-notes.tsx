@@ -7,9 +7,10 @@ import type { TutorialCardNavigation, TutorialSubmissionStep } from "@/lib/clien
 
 export type TutorialCue =
   | { kind: "intro" | "tutorial-entry" | "examples" | "model" | "reasoning-trigger" | "reasoning-slider" | "loading" | "first-send" |
-      "workspace-split" | "canvas-intro" | "results-intro" | "collapse-sidebar" | "expand-sidebar" | "conversation" | "return" | "map-entry" }
+      "workspace-split" | "canvas-intro" | "riemann-sources" | "results-intro" | "collapse-sidebar" | "expand-sidebar" | "conversation" |
+      "return" | "experiment-intro" | "map-entry" }
   | { kind: "watch"; turn: number }
-  | { kind: "notes-intro"; title: string }
+  | { kind: "notes-intro"; title: string; hasExperiment?: boolean }
   | { kind: "atlas"; progress: TutorialAtlasStep; place: string; companion: string; practice: string; failed: boolean }
   | TutorialSubmissionStep
   | { kind: "card"; step: TutorialCardNavigation };
@@ -121,6 +122,14 @@ function tutorialCopy(cue: TutorialCue): readonly [string, readonly string[]] {
           "这些卡片都可以直接在画布上点击交互，顺着你的问题继续探索。",
         ],
       ];
+    case "riemann-sources":
+      return [
+        "先核对这条消息",
+        [
+          "「我做了五年」是教程的情境设定。2026 年 11 月 20 日，Levent Alpöge 公布了与 Claude 合作的黎曼猜想 Lean 证明。",
+          "独立机器核验已经通过。截至 2026 年 12 月 1 日，Clay 仍将这道题标为 Active。核对完，再到画布上选一个方向。",
+        ],
+      ];
     case "results-intro":
       return [
         "相似的处境和走出来的做法",
@@ -192,7 +201,16 @@ function tutorialCopy(cue: TutorialCue): readonly [string, readonly string[]] {
         "这轮留了一份参考文档",
         [
           `「${cue.title}」默认是固定高度，可以在卡片里滚动。想摊开对照时，点底部的「展开全部」。`,
-          "卡片下方还有继续探索的邀约。这次示例先走到这里。",
+          cue.hasExperiment ? "点右上角「收进手记」，可以把这份计划留在本次演示的手记里，稍后再打开。"
+            : "卡片下方还有继续探索的邀约。这次示例先走到这里。",
+        ],
+      ];
+    case "experiment-intro":
+      return [
+        "算算半年有多少时间能用来推导",
+        [
+          "按每周 40 小时、每月 4.33 周、半年和六成投入算，有 623.5 小时可用于核心推导。",
+          "试着拖动「每周可投入」，或聚焦滑条后用方向键，看看结果怎么变。准备好后点「继续」。",
         ],
       ];
     case "map-entry":
@@ -277,22 +295,29 @@ export function TutorialInstruction({ chapter, cue, error, headingRef, docked, o
   const [title, paragraphs] = tutorialCopy(cue);
   const complete = cue.kind === "atlas" && cue.progress.kind === "complete";
   const acknowledge = cue.kind === "intro" || cue.kind === "tutorial-entry" || cue.kind === "model" ||
-    cue.kind === "workspace-split" || cue.kind === "canvas-intro" || cue.kind === "results-intro" || cue.kind === "notes-intro" || complete ||
+    cue.kind === "workspace-split" || cue.kind === "canvas-intro" || cue.kind === "riemann-sources" || cue.kind === "results-intro" ||
+    cue.kind === "notes-intro" || cue.kind === "experiment-intro" || complete ||
     (cue.kind === "atlas" && cue.failed);
   const chapterLabel = ["开场", "第一节 · 发送", "第二节 · 探索", "第三节 · 整理地图"][chapter];
   const actionLabel = cue.kind === "intro" ? "开始教程"
     : cue.kind === "workspace-split" ? "开始探索"
-    : cue.kind === "results-intro" ? "继续"
+    : cue.kind === "results-intro" || cue.kind === "experiment-intro" ? "继续"
     : complete ? "退出教程"
     : cue.kind === "atlas" && cue.failed ? "重试"
     : "我知道了";
   return <TutorialNote title={title} chapter={chapterLabel} headingRef={headingRef} docked={docked}
+    scrollTarget={cue.kind !== "examples"}
     targetSelector={cue.kind === "notes-intro" ? "[data-tutorial-note]" : "[data-tutorial-highlight]:not(:disabled)"}
     pageKey={cue.kind === "branch" ? cue.branch.id : cue.kind === "card" ? cue.step.action
       : cue.kind === "question-choice" ? `${cue.itemId}:${cue.option}`
       : cue.kind === "atlas" ? cue.failed ? "atlas-retry" : cue.progress.kind : cue.kind}
     actions={acknowledge && <button type="button" className="tutorial-action" onClick={onAcknowledge}>{actionLabel}</button>}>
     {paragraphs.map((text, index) => <p key={index}>{text}</p>)}
+    {cue.kind === "riemann-sources" && <ul className="tutorial-source-links" aria-label="黎曼猜想公开来源">
+      <li><a href="https://alpo.ge/remark.pdf" target="_blank" rel="noreferrer">原始发布</a></li>
+      <li><a href="https://math.mit.edu/~drew/grh/" target="_blank" rel="noreferrer">独立核验</a></li>
+      <li><a href="https://www.claymath.org/millennium/riemann-hypothesis/" target="_blank" rel="noreferrer">Clay 状态</a></li>
+    </ul>}
     {error && <p className="call-error" role="alert">{error}</p>}
   </TutorialNote>;
 }

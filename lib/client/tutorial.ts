@@ -4,7 +4,13 @@ import type { ConversationSummary, ProbeEvent } from "@/lib/probe-events";
 import { reduceChat, type Chat } from "@/lib/client/chat-state";
 import type { DebugFrame } from "@/lib/client/debug-probe";
 
+export const tutorialRiemannId = "tutorial-riemann";
 export const tutorialTracks = [
+  {
+    id: tutorialRiemannId,
+    prompt: "我花了五年去研究黎曼猜想，结果发现被claude证明了",
+    description: "从核对 AI 证明的消息，到把五年的积累整理成一份半年研究计划",
+  },
   {
     id: "tutorial-math",
     prompt: "高数到底要怎么学？",
@@ -29,6 +35,7 @@ const atlasSlots: Record<TutorialExplorationId, number> = {
   "tutorial-math": 0,
   "tutorial-passion": 1,
   [tutorialTimeId]: 2,
+  [tutorialRiemannId]: 3,
 };
 
 type TutorialPhase = "orient" | "playing" | "awaiting_submission" | "complete";
@@ -45,6 +52,7 @@ export type TutorialTrackScript = {
 };
 
 export async function loadTutorialTrack(id: TutorialTrackId): Promise<TutorialTrackScript> {
+  if (id === tutorialRiemannId) return (await import("./tutorial-scripts/riemann.json")).default as TutorialTrackScript;
   const script = id === "tutorial-math"
     ? await import("./tutorial-scripts/math.json")
     : await import("./tutorial-scripts/passion.json");
