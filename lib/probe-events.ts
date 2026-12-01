@@ -50,6 +50,7 @@ export type ModelStreamEvent = {
 
 export type ProbeEvent =
   | { type: "run.start"; conversationId: string; runId?: string; message?: string; canvasSubmission?: CanvasSubmission; operationId?: string;
+      turnRevision?: number; fork?: { branchId: string; turnIndex: number };
       resume?: { runId: string; discardedModelId?: string; handoff?: true } }
   | { type: "model.start"; id: string; model: string; input: unknown; reasoning?: ReasoningOption; role?: "main"; contextBytes?: ContextBytes; historyLength?: number }
   | { type: "model.finish"; id: string; output?: unknown; error?: ProbeError; durationMs: number; httpStatus?: number; finishReason?: string; cache?: PromptCache; cost?: ModelCost | null }
@@ -80,8 +81,13 @@ export type ConversationDetail = ConversationSummary & {
   hasReplay?: boolean;
   revertibleTurns?: number[];
   revertedAtRevision?: number;
+  branchId?: string;
+  turnVersions?: Record<number, TurnVersions>;
+  otherBranches?: { id: string; title: string }[];
   turns: { message: string; events: ProbeEvent[] }[];
 };
+
+export type TurnVersions = { index: number; ids: string[] };
 
 export type TurnInput = { message: string; canvasAction?: never } | { message?: never; canvasAction: CanvasActionRequest };
 export type ConversationRevert = { conversation: ConversationDetail; input: TurnInput };

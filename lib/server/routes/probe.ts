@@ -19,9 +19,26 @@ import { isDeepSeekFlash } from "@/lib/model-usage";
 
 const live = new Map<string, AbortController>();
 
+function readEdit(edit: unknown, conversationId: unknown, canvasAction: unknown) {
+  if (edit === undefined) return;
+  const editTarget = asRecord(edit);
+  const turnIndex = editTarget?.turnIndex;
+  const revision = editTarget?.revision;
+  if (conversationId === undefined || canvasAction !== undefined ||
+      typeof turnIndex !== "number" || !Number.isSafeInteger(turnIndex) || turnIndex < 0 ||
+      typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) {
+    throw new ApiError(400, "invalid_edit", "请提供要编辑的消息轮次和当前探索版本。");
+  }
+  return { turnIndex, revision };
+}
+
 async function prepareRun(session: string, store: ConversationStore, payload: Record<string, unknown>, operationId: string) {
-  const { message, conversationId, modelId, reasoningLevel, canvasAction } = payload;
-  const existing = conversationId === undefined ? undefined : await store.load(conversationId);
+  const { message, conversationId, modelId, reasoningLevel, canvasAction, branchId } = payload;
+  const edit = readEdit(payload.edit, conversationId, canvasAction);
+  const existing = conversationId === undefined ? undefined : await store.load(conversationId, false, edit?.turnIndex);
+  if (existing && branchId !== undefined && branchId !== existing.branchId) {
+    throw new ApiError(409, "conversation_changed", "当前分支已变化，请同步后再发送。");
+  }
   if (canvasAction !== undefined && message !== undefined) {
     throw new ApiError(400, "invalid_canvas_action", "请单独提交画布上的回答、想法或实验结果。");
   }
@@ -33,6 +50,8 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
   const reasoning = selectedReasoning(settings.profile, reasoningLevel);
   if (existing) assertIdle(existing);
   const conversation = existing ?? createConversation(session, operationId, "");
+  const fork = edit && { branchId: randomUUID(), turnIndex: edit.turnIndex };
+  if (edit && fork) store.forkAt(conversation, edit.turnIndex, edit.revision, fork.branchId, input);
   const { title, experiences, revision } = conversation;
   const snapshot: TurnSnapshot = { title, experiences, revision,
     input: submission ? { canvasAction: canvasAction as CanvasActionRequest } : { message: message as string } };
@@ -56,14 +75,15 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
     resumeModel: { model: settings.model, endpoint: settings.endpoint.href, profileId: settings.profileId },
   };
   conversation.modelSelection = { modelId: settings.id, reasoningLevel: reasoning?.id ?? null };
-  const startDetails = { operationId, ...(submission && { message: submission.message, canvasSubmission: submission.canvasSubmission }) };
+  const startDetails = { operationId, turnRevision: revision + 1, ...(fork && { fork }),
+    ...(submission && { message: submission.message, canvasSubmission: submission.canvasSubmission }) };
   return { conversation, run, settings, archive, startDetails, snapshotBody, newTurn: true };
 }
 
 async function prepareResume(store: ConversationStore, payload: Record<string, unknown>) {
-  const { conversationId, resume, message, canvasAction, modelId, reasoningLevel, mode } = payload;
+  const { conversationId, resume, message, canvasAction, modelId, reasoningLevel, mode, edit } = payload;
   const runId = requiredText(asRecord(resume)?.runId, 64, "原运行 ID");
-  if ([message, canvasAction, modelId, reasoningLevel, mode].some((value) => value !== undefined)) {
+  if ([message, canvasAction, modelId, reasoningLevel, mode, edit].some((value) => value !== undefined)) {
     throw new ApiError(400, "invalid_resume", "请单独继续本轮探索，继续时使用原模型和思考档位。");
   }
   const conversation = await store.load(conversationId);

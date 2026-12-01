@@ -6,13 +6,15 @@ import type { Database, Statement } from "../environment";
 import { dissolveUndersizedAtlasFolders } from "../atlas-store";
 import { ApiError } from "../http";
 import { bodyChunks, deserializeConversation, readConversationState, serializeState, type Part, type Row } from "./conversation-codec";
+import { branchNavigation, turnKeys, type BranchRow } from "./conversation-branches";
 import { replayFromParts } from "./conversation-replay";
 import { assertIdle, conversationDetail, type ActiveRun, type Conversation, type TurnSnapshot } from "./conversations";
 
 type ListedRow = Row & { atlas_slot: number; original_question: string | null };
 
 const leaseMs = 30_000;
-const columns = "id, title, updated_at, revision, active_run, lease_until, waiting";
+const columns = "id, title, updated_at, revision, active_run, lease_until, waiting, branch_id, atlas_turn";
+const committed = "EXISTS (SELECT 1 FROM conversations WHERE id = ? AND owner = ? AND commit_id = ?)";
 const hasReplay = `EXISTS (SELECT 1 FROM conversation_parts WHERE conversation_id = conversations.id
   AND section GLOB 'replay-run-*') AS has_replay`;
 // 旧版导图/预演记录没有 experiences 状态段；列表直接过滤，打开时再给出明确报错。
@@ -30,6 +32,18 @@ function summary(row: Row): ConversationSummary {
   };
 }
 
+function changed() {
+  return new ApiError(409, "conversation_changed", "这条探索刚有更新，请同步后重试。");
+}
+
+const tailParts = `((section IN ('message', 'snapshot') AND ordinal >= ?)
+  OR (section GLOB 'event-*' AND CAST(substr(section, 7) AS INTEGER) >= ?)
+  OR (section = 'turn' AND ordinal >= ?)
+  OR (section GLOB 'replay-run-*' AND ordinal > ?)
+  OR section IN (SELECT value FROM json_each(?)))`;
+
+type Fork = { branchId: string; keys: string[]; cut: [number, number, number, number, string] };
+
 export class ConversationStore {
   private row?: Row;
   private parts = new Map<string, string>();
@@ -38,6 +52,8 @@ export class ConversationStore {
   private turnBodies = new WeakMap<Conversation["turns"][number], string>();
   private messageBodies: { value: string; body: string }[] = [];
   private lease?: string;
+  private branches: BranchRow[] = [];
+  private fork?: Fork;
   public queries = 0;
   public lastVerifiedAt = 0;
 
@@ -75,7 +91,7 @@ export class ConversationStore {
   async load(id: unknown, detail = false, snapshotIndex = -1): Promise<Conversation> {
     if (typeof id !== "string") throw new ApiError(404, "conversation_missing", "找不到这条探索记录。");
     this.queries += 1;
-    const [metadata, data] = await this.db.batch([
+    const [metadata, data, branches] = await this.db.batch([
       this.db.prepare(`SELECT ${columns}${detail ? `, ${hasReplay},
         (SELECT json_group_array(ordinal) FROM conversation_parts WHERE conversation_id = conversations.id
           AND section = 'snapshot' AND chunk = 0) AS snapshot_indices` : ""}
@@ -84,10 +100,14 @@ export class ConversationStore {
         WHERE conversation_id = (SELECT id FROM conversations WHERE owner = ? AND id = ?)
           AND section NOT GLOB 'replay-*' AND (section != 'snapshot' OR ordinal = ?)
         ORDER BY section, ordinal, chunk`).bind(this.owner, id, snapshotIndex),
+      ...(detail ? [this.db.prepare(`SELECT id, title, atlas_turn, active_run, lease_until, viewed_at, turn_keys
+        FROM conversation_branches WHERE conversation_id = (SELECT id FROM conversations WHERE owner = ? AND id = ?)
+        ORDER BY viewed_at DESC, id`).bind(this.owner, id)] : []),
     ]);
     const row = metadata.results[0] as Row | undefined;
     if (!row) throw new ApiError(404, "conversation_missing", "找不到这条探索记录。");
     this.row = row;
+    this.branches = (branches?.results ?? []) as BranchRow[];
     this.parts.clear();
     this.messageBodies.length = 0;
     for (const { section, ordinal, body } of data.results as Part[]) {
@@ -105,6 +125,7 @@ export class ConversationStore {
     const conversation = await this.load(id, true);
     return {
       ...conversationDetail(conversation, conversation.busy ? this.row?.active_run ?? undefined : undefined),
+      ...branchNavigation(conversation, this.branches),
       revertibleTurns: this.snapshotIndices(conversation.history.length),
       ...(this.row?.has_replay && { hasReplay: true }),
     };
@@ -144,16 +165,17 @@ export class ConversationStore {
     };
   }
 
-  async replay(id: string): Promise<ProbeReplay> {
+  async replay(id: string, branchId?: string): Promise<ProbeReplay> {
     this.queries += 1;
     const [metadata, data] = await this.db.batch([
-      this.db.prepare("SELECT id FROM conversations WHERE owner = ? AND id = ?").bind(this.owner, id),
+      this.db.prepare("SELECT branch_id FROM conversations WHERE owner = ? AND id = ?").bind(this.owner, id),
       this.db.prepare(`SELECT ordinal, section, body FROM conversation_parts
         WHERE conversation_id = (SELECT id FROM conversations WHERE owner = ? AND id = ?)
           AND section GLOB 'replay-*'
         ORDER BY ordinal, section, chunk`).bind(this.owner, id),
     ]);
     if (!metadata.results.length) throw new ApiError(404, "conversation_missing", "找不到这条探索记录。");
+    if (branchId !== undefined && (metadata.results[0] as Row).branch_id !== branchId) throw changed();
     return replayFromParts(data.results as Part[]);
   }
 
@@ -161,13 +183,98 @@ export class ConversationStore {
     // 回放可能在租约释放后才写入。用已归档的开场事件校验身份，防止同一序号重用后补写旧录制。
     const start = JSON.stringify({ type: "run.start", conversationId: id, runId }).slice(0, -1);
     this.queries += 1;
-    await this.db.batch([...bodyChunks(body)].map(({ offset, text }) => this.db.prepare(`
-      INSERT INTO conversation_parts (conversation_id, section, ordinal, chunk, body)
-      SELECT id, ?, ?, ?, ? FROM conversations WHERE owner = ? AND id = ? AND EXISTS (
-        SELECT 1 FROM conversation_parts WHERE conversation_id = conversations.id AND section = ?
-          AND chunk = 0 AND instr(body, ?) = 1
-      )`)
-      .bind("replay-run-" + runId, order, offset, text, this.owner, id, "event-" + turnIndex, start)));
+    const section = "replay-run-" + runId;
+    const eventSection = "event-" + turnIndex;
+    await this.db.batch([...bodyChunks(body)].flatMap(({ offset, text }) => [
+      this.db.prepare(`INSERT OR IGNORE INTO conversation_parts (conversation_id, section, ordinal, chunk, body)
+        SELECT id, ?, ?, ?, ? FROM conversations WHERE owner = ? AND id = ? AND EXISTS (
+          SELECT 1 FROM conversation_parts WHERE conversation_id = conversations.id AND section = ?
+            AND chunk = 0 AND instr(body, ?) = 1
+        )`).bind(section, order, offset, text, this.owner, id, eventSection, start),
+      this.db.prepare(`INSERT OR IGNORE INTO conversation_branch_parts (conversation_id, branch_id, section, ordinal, chunk, body)
+        SELECT conversation_id, branch_id, ?, ?, ?, ? FROM conversation_branch_parts
+        WHERE conversation_id = (SELECT id FROM conversations WHERE owner = ? AND id = ?)
+          AND section = ? AND chunk = 0 AND instr(body, ?) = 1`).bind(section, order, offset, text, this.owner, id, eventSection, start),
+    ]));
+  }
+
+  private archiveBranch(id: string, keys: string[], now: number, commit: [string, string, string]) {
+    const { branch_id: branchId = "original", title, atlas_turn = 0, active_run, lease_until } = this.row!;
+    return [
+      this.db.prepare(`INSERT INTO conversation_branches (conversation_id, id, title, atlas_turn, active_run, lease_until, viewed_at, turn_keys)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${committed}`)
+        .bind(id, branchId, title, atlas_turn, active_run, lease_until, now, JSON.stringify(keys), ...commit),
+      this.db.prepare(`INSERT INTO conversation_branch_parts (conversation_id, branch_id, section, ordinal, chunk, body)
+        SELECT conversation_id, ?, section, ordinal, chunk, body FROM conversation_parts
+        WHERE conversation_id = ? AND ${committed}`).bind(branchId, id, ...commit),
+    ];
+  }
+
+  async switchBranch(id: string, branchId: string, revision: number) {
+    const conversation = await this.load(id, true);
+    if (conversation.branchId === branchId) return this.detail(id);
+    assertIdle(conversation);
+    if (conversation.revision !== revision) throw changed();
+    const target = this.branches.find((branch) => branch.id === branchId);
+    if (!target) throw new ApiError(404, "branch_missing", "找不到这个消息版本。");
+    const now = Date.now();
+    const token = crypto.randomUUID();
+    const commit: [string, string, string] = [id, this.owner, token];
+    this.queries += 1;
+    const [result] = await this.db.batch([
+      this.db.prepare(`UPDATE conversations SET branch_id = ?, title = ?, updated_at = ?, revision = revision + 1,
+        commit_id = ?, atlas_turn = ?, active_run = ?, lease_until = ?, waiting = 0
+        WHERE id = ? AND owner = ? AND revision = ? AND (active_run IS NULL OR lease_until <= ?)`)
+        .bind(branchId, target.title, now, token, target.atlas_turn, target.active_run, target.lease_until, id, this.owner, revision, now),
+      ...this.archiveBranch(id, turnKeys(conversation.history), now, commit),
+      this.db.prepare(`DELETE FROM conversation_parts WHERE conversation_id = ? AND ${committed}`).bind(id, ...commit),
+      this.db.prepare(`INSERT INTO conversation_parts (conversation_id, section, ordinal, chunk, body)
+        SELECT conversation_id, section, ordinal, chunk, body FROM conversation_branch_parts
+        WHERE conversation_id = ? AND branch_id = ? AND ${committed}`).bind(id, branchId, ...commit),
+      this.db.prepare(`DELETE FROM conversation_branches WHERE conversation_id = ? AND id = ? AND ${committed}`).bind(id, branchId, ...commit),
+      this.db.prepare(`UPDATE accounts SET history_version = history_version + 1 WHERE id = ? AND ${committed}`).bind(this.owner, ...commit),
+    ]);
+    if (!result.meta.changes) throw changed();
+    const detail = await this.detail(id);
+    if (detail.branchId !== branchId) throw changed();
+    return detail;
+  }
+
+  private cutAt(conversation: Conversation, target: number) {
+    const body = this.parts.get(`snapshot:${target}`);
+    if (target >= conversation.history.length || !body) {
+      throw new ApiError(409, "snapshot_missing", "这条消息缺少轮前画布快照。");
+    }
+    const snapshot = JSON.parse(body) as TurnSnapshot;
+    const stopSections = conversation.history.slice(target).flatMap(({ events }) =>
+      events.flatMap((event) => event.type === "run.start" ? ["replay-stop-" + event.runId] : []));
+    const firstRemoved = conversation.turns.findIndex((turn, index) => (turn.historyIndex ?? index) >= target);
+    const keepTurns = firstRemoved < 0 ? conversation.turns.length : firstRemoved;
+    const cut: Fork["cut"] = [target, target, keepTurns, snapshot.revision, JSON.stringify(stopSections)];
+    return { snapshot, keepTurns, cut };
+  }
+
+  forkAt(conversation: Conversation, target: number, revision: number, newBranchId: string, message: string) {
+    assertIdle(conversation);
+    if (conversation.revision !== revision) throw changed();
+    const { snapshot, keepTurns, cut } = this.cutAt(conversation, target);
+    if (snapshot.input.message === undefined) throw new ApiError(400, "invalid_edit", "请选择一条文字消息来编辑。");
+    if (snapshot.input.message.trim() === message) throw new ApiError(400, "unchanged_message", "修改消息内容后再发送。");
+    this.fork = { branchId: newBranchId, keys: turnKeys(conversation.history), cut };
+    // 尾部统一在事务中移除，后续增量保存从共同前缀开始比较。
+    for (const key of this.parts.keys()) {
+      const [section, ordinal] = key.split(":");
+      if ((section === "message" || section === "snapshot") && Number(ordinal) >= target ||
+          section.startsWith("event-") && Number(section.slice(6)) >= target ||
+          section === "turn" && Number(ordinal) >= keepTurns) this.parts.delete(key);
+    }
+    conversation.branchId = newBranchId;
+    conversation.revertedAtRevision = undefined;
+    conversation.title = snapshot.title;
+    conversation.experiences = snapshot.experiences;
+    conversation.history.length = target;
+    conversation.turns.length = keepTurns;
+    conversation.run = undefined;
   }
 
   async claim(conversation: Conversation, operationId: string, submitted = false) {
@@ -239,11 +346,19 @@ export class ConversationStore {
 
     const token = crypto.randomUUID();
     const now = Date.now();
-    const guard = "EXISTS (SELECT 1 FROM conversations WHERE id = ? AND owner = ? AND commit_id = ?)";
+    const guard = committed;
+    const fork = this.fork;
     const changes = [this.db.prepare(`UPDATE conversations SET revision = revision + 1,
       title = ?, updated_at = ?, waiting = 0, active_run = ?, lease_until = ?, commit_id = ?
+      ${fork ? ", branch_id = ?, atlas_turn = CASE WHEN atlas_turn >= ? THEN -1 ELSE atlas_turn END" : ""}
       WHERE id = ? AND owner = ? AND active_run = ? AND lease_until > ?`)
-      .bind(title, now, finished ? null : this.lease, finished ? null : now + leaseMs, token, id, this.owner, this.lease, now)];
+      .bind(title, now, finished ? null : this.lease, finished ? null : now + leaseMs, token,
+        ...(fork ? [fork.branchId, fork.cut[0]] : []), id, this.owner, this.lease, now)];
+    if (fork) {
+      changes.push(...this.archiveBranch(id, fork.keys, now, [id, this.owner, token]),
+        this.db.prepare(`DELETE FROM conversation_parts WHERE conversation_id = ? AND ${guard} AND ${tailParts}`)
+          .bind(id, id, this.owner, token, ...fork.cut));
+    }
     for (const key of new Set([...this.parts.keys(), ...next.keys()])) {
       const body = next.get(key);
       if (this.parts.get(key) === body) continue;
@@ -262,6 +377,7 @@ export class ConversationStore {
     this.queries += 1;
     const [result] = await this.db.batch(changes);
     if (!result.meta.changes) throw new ApiError(409, "operation_interrupted", "操作已停止或超时。");
+    this.fork = undefined;
     next.delete(snapshotKey);
     this.parts = next;
     this.lastVerifiedAt = now;
@@ -304,17 +420,8 @@ export class ConversationStore {
   async revert(id: string, target: number, revision: number): Promise<ConversationRevert> {
     const conversation = await this.load(id, true, target);
     assertIdle(conversation);
-    const conflict = () => new ApiError(409, "conversation_changed", "这条探索刚有更新，请同步后再撤回。");
-    if (conversation.revision !== revision) throw conflict();
-    const body = this.parts.get(`snapshot:${target}`);
-    if (target >= conversation.history.length || !body) {
-      throw new ApiError(409, "snapshot_missing", "该轮次缺少画布快照，暂不支持撤回。");
-    }
-    const snapshot = JSON.parse(body) as TurnSnapshot;
-    const stopSections = conversation.history.slice(target).flatMap(({ events }) =>
-      events.flatMap((event) => event.type === "run.start" ? ["replay-stop-" + event.runId] : []));
-    const firstRemovedTurn = conversation.turns.findIndex((turn, index) => (turn.historyIndex ?? index) >= target);
-    const keepTurns = firstRemovedTurn < 0 ? conversation.turns.length : firstRemovedTurn;
+    if (conversation.revision !== revision) throw changed();
+    const { snapshot, keepTurns, cut } = this.cutAt(conversation, target);
     const now = Date.now();
     const token = crypto.randomUUID();
     const guard = "EXISTS (SELECT 1 FROM conversations WHERE id = ? AND owner = ? AND commit_id = ?)";
@@ -332,13 +439,8 @@ export class ConversationStore {
         .bind(restored.title, now, token, target, id, this.owner, revision, now),
       // 每段录制的 ordinal 是开场事件落盘后的会话版本。同轮接力与后续轮次的版本均大于轮前版本。
       this.db.prepare(`DELETE FROM conversation_parts WHERE conversation_id = ? AND ${guard} AND (
-        section IN ('state', 'run')
-        OR (section IN ('message', 'snapshot') AND ordinal >= ?)
-        OR (section GLOB 'event-*' AND CAST(substr(section, 7) AS INTEGER) >= ?)
-        OR (section = 'turn' AND ordinal >= ?)
-        OR (section GLOB 'replay-run-*' AND ordinal > ?)
-        OR section IN (SELECT value FROM json_each(?))
-      )`).bind(id, ...commit, target, target, keepTurns, snapshot.revision, JSON.stringify(stopSections)),
+        section IN ('state', 'run') OR ${tailParts}
+      )`).bind(id, ...commit, ...cut),
       this.db.prepare(`UPDATE accounts SET history_version = history_version + 1 WHERE id = ? AND ${guard}`)
         .bind(this.owner, ...commit),
       // 回放标记与更新在同一事务读取，避免把并发新轮的录制带入返回值。
@@ -347,8 +449,8 @@ export class ConversationStore {
         INSERT INTO conversation_parts (conversation_id, section, ordinal, chunk, body)
         SELECT ?, 'state', 0, ?, ? WHERE ${guard}`).bind(id, offset, text, ...commit)),
     ]);
-    if (!result.meta.changes) throw conflict();
-    return { conversation: { ...conversationDetail(restored), revertibleTurns: this.snapshotIndices(target),
+    if (!result.meta.changes) throw changed();
+    return { conversation: { ...conversationDetail(restored), ...branchNavigation(restored, this.branches), revertibleTurns: this.snapshotIndices(target),
       ...((replay.results[0] as Pick<Row, "has_replay"> | undefined)?.has_replay && { hasReplay: true }) },
       input: snapshot.input };
   }

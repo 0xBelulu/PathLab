@@ -454,6 +454,67 @@ async function checkAtlasGrowth(origin, cookie) {
   console.log("PASS  首条消息同步进入记录和地图，后续写卡、并行提交及删除后槽位稳定");
 }
 
+async function checkMessageBranches(origin, cookie, calls) {
+  const [{ conversationId: id }] = await readProbe(origin, cookie, { message: prompts.followUp });
+  const detailPath = `/api/conversations?id=${id}`;
+  const detail = async () => (await (await request(origin, detailPath, cookie)).json()).conversation;
+  const tape = async (branchId) => {
+    const response = await request(origin, detailPath + "&replay=1&branchId=" + branchId, cookie);
+    assert.equal(response.status, 200);
+    return (await response.json()).runs.map(({ runId, turnIndex }) => [runId, turnIndex]);
+  };
+  const choose = async (branchId, revision) => {
+    const response = await post(origin, "/api/conversations", { id, revision, branchId }, cookie);
+    assert.equal(response.status, 200, await response.clone().text());
+    return (await response.json()).conversation;
+  };
+  await readProbe(origin, cookie, { conversationId: id, message: prompts.atlasCards });
+  await readProbe(origin, cookie, { conversationId: id, message: prompts.followUp });
+  const original = await detail();
+  const originalTape = await tape(original.branchId);
+  assert.ok(original.experiences.notes.length > 0);
+  assert.equal(original.turns.length, 3);
+  assert.ok(originalTape.some(([, index]) => index === 2));
+
+  const edit = { conversationId: id, branchId: original.branchId, edit: { turnIndex: 1, revision: original.revision } };
+  const unchanged = await post(origin, "/api/probe", { ...edit, message: prompts.atlasCards }, cookie);
+  assert.equal(unchanged.status, 400);
+  calls.length = 0;
+  const [started] = await readProbe(origin, cookie, { ...edit, message: prompts.followUp });
+  const edited = await detail();
+  assert.equal(started.fork.branchId, edited.branchId);
+  assert.deepEqual(edited.turns.map(({ message }) => message), [prompts.followUp, prompts.followUp]);
+  assert.deepEqual(edited.turnVersions[1], { index: 1, ids: [original.branchId, edited.branchId] });
+  assert.equal(edited.experiences.notes?.length ?? 0, 0);
+  assert.deepEqual(calls[0].input.messages.filter(({ role }) => role === "user").map(({ content }) => seamText(content)),
+    [prompts.followUp, prompts.followUp]);
+  assert.deepEqual(await tape(edited.branchId), [originalTape[0], [started.runId, 1]]);
+  assert.equal((await request(origin, detailPath + "&replay=1&branchId=" + original.branchId, cookie)).status, 409);
+  assert.equal((await post(origin, "/api/probe", { conversationId: id, branchId: original.branchId, message: prompts.followUp }, cookie)).status, 409);
+
+  const restored = await choose(original.branchId, edited.revision);
+  assert.deepEqual(restored.experiences, original.experiences);
+  assert.deepEqual(restored.turns, original.turns);
+  assert.deepEqual(await tape(original.branchId), originalTape);
+  const thirdEdit = { ...edit, edit: { ...edit.edit, revision: restored.revision }, message: prompts.publicFact };
+  await readProbe(origin, cookie, thirdEdit);
+  const third = await detail();
+  assert.deepEqual(third.turnVersions[1], { index: 2, ids: [original.branchId, edited.branchId, third.branchId] });
+  const reverted = await post(origin, "/api/conversations", { id, revision: third.revision, targetTurnIndex: 1 }, cookie);
+  assert.equal(reverted.status, 200, await reverted.clone().text());
+  const { conversation, input } = await reverted.json();
+  assert.deepEqual(input, { message: prompts.publicFact });
+  assert.deepEqual(conversation.turns.map(({ message }) => message), [prompts.followUp]);
+  assert.deepEqual(new Set(conversation.otherBranches.map(({ id }) => id)), new Set([original.branchId, edited.branchId]));
+  const reopened = await choose(edited.branchId, conversation.revision);
+  assert.equal((await detail()).branchId, reopened.branchId);
+  assert.deepEqual(reopened.turns, edited.turns);
+  assert.deepEqual(await tape(edited.branchId), [originalTape[0], [started.runId, 1]]);
+  assert.equal((await request(origin, "/api/conversations", cookie, "DELETE", { id })).status, 200);
+  calls.length = 0;
+  console.log("PASS  编辑保留多个版本、对话和画布同步切换、分支回放、撤回后保留其他分支");
+}
+
 async function checkStreaming(origin, cookie, calls) {
   const prompt = prompts.liveChunks;
   for (const modelId of ["deepseek", "backup"]) {
@@ -510,7 +571,7 @@ async function main() {
       await writeFile(join(dir, "out", "index.html"), "<!doctype html><title>PathLab fixture</title>");
       await cp(join(project, "public", "_routes.json"), join(dir, "out", "_routes.json"));
     }
-    const accountsReady = Promise.all(Array.from({ length: 7 }, () => accountFixture()));
+    const accountsReady = Promise.all(Array.from({ length: 8 }, () => accountFixture()));
     mock.listen(0, host);
     await once(mock, "listening");
     const reservation = createServer().listen(0, host);
@@ -534,7 +595,7 @@ async function main() {
     ]);
     if (!warm) await cacheDatabase(state, cacheDir);
     const accounts = await accountsReady;
-    const [account, other, extra, stop, recovery, deletion, resume] = accounts;
+    const [account, other, extra, stop, recovery, deletion, resume, branching] = accounts;
     const seed = accounts.map(({ id, username, hash }, index) =>
       `INSERT INTO accounts (id, username, name, password_hash, status, created_at)
        VALUES ('${id}', '${username}', 'Fixture ${index + 1}', '${hash}', 'active', ${Date.now()});`).join("\n");
@@ -816,6 +877,7 @@ async function main() {
     assert.ok(diagnostics.some(({ source, code, runId }) => source === "client" && code === "stream_closed" && runId === "smoke-client-run"));
     assert.ok(diagnostics.some(({ source, code, d1Queries }) => source === "server" && code === "daily_quota_exhausted" && d1Queries > 0));
     console.log("PASS  轻量状态同步接口与服务端/浏览器断连诊断持久化、后台鉴权查询");
+    await checkMessageBranches(origin, await signIn(origin, branching), calls);
   } finally {
     await stopApp(app);
     mock.closeAllConnections();

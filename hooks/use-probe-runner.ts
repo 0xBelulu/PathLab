@@ -24,6 +24,8 @@ export type LocalRun = {
 
 export type StreamTurnPayload = {
   conversationId?: string;
+  branchId?: string;
+  edit?: { turnIndex: number; revision: number };
   resume?: { runId: string };
   message?: string;
   canvasAction?: CanvasAction | CanvasActionBatch;
@@ -53,7 +55,7 @@ export function useProbeRunner({
   pendingCanvasSend, confirmCanvasSend, cancelPendingSend,
   draft, stagedItems,
   downloadConversation, reconcile, restore,
-  chat, stopState, hasReplaySession,
+  chat, stopState, hasReplaySession, onForkAccepted,
 }: {
   accountId: string;
   suspended?: RefObject<boolean>;
@@ -91,6 +93,7 @@ export function useProbeRunner({
   chat: Chat;
   stopState: { stopping: boolean };
   hasReplaySession: () => boolean;
+  onForkAccepted: () => void;
 }) {
   function accountApi<T>(path: string, body?: object, method?: string, options?: { signal?: AbortSignal; timeoutMs?: number }) {
     return api<T>(path, body, method, accountId, options);
@@ -132,7 +135,11 @@ export function useProbeRunner({
           if (!started) {
             started = true;
             if (sendingCanvas) confirmCanvasSend(update.operationId);
-            if (update.message) {
+            if (update.fork && payload.message) {
+              turnId = nextTurn.current = update.fork.turnIndex + 1;
+              onForkAccepted();
+              dispatch({ type: "submit-fork", id: turnId, message: payload.message, branchId: update.fork.branchId });
+            } else if (update.message) {
               turnId = ++nextTurn.current;
               dispatch({ type: "submit", id: turnId, message: update.message });
             }
@@ -178,17 +185,18 @@ export function useProbeRunner({
         if (localRun.current !== request) return;
       }
       const message = error instanceof ProbeRequestError ? error.message : "读取调用结果失败，请检查连接。";
-      if (!started && payload.message && error instanceof ProbeRequestError && error.code.startsWith("daily_quota_")) {
+      if (!started && !payload.edit && payload.message && error instanceof ProbeRequestError && error.code.startsWith("daily_quota_")) {
         const rejectedDraft = payload.message;
         setCanvasDraft((current) => current || rejectedDraft);
       }
       const recovery = probeRecovery(error, started, Boolean(payload.resume) || started || Boolean(retry));
       recovering = !request.stopRequested && Boolean(recovery);
+      if (error instanceof ProbeRequestError && error.code === "conversation_changed") syncCanvasChanges = true;
       if (sendingCanvas && !recovering && error instanceof ProbeRequestError) {
         cancelPendingSend(operationId);
-        syncCanvasChanges = error.code.endsWith("_stale") || error.code === "conversation_busy";
+        syncCanvasChanges ||= error.code.endsWith("_stale") || error.code === "conversation_busy";
       }
-      if (request.stopRequested && (started || !answering)) dispatch({ type: "event", id: turnId, event: { type: "run.stopped" } });
+      if (request.stopRequested && (started || (!answering && !payload.edit))) dispatch({ type: "event", id: turnId, event: { type: "run.stopped" } });
       if (recovering) {
         request.recovery.duplicate = error instanceof ProbeRequestError && error.code === "operation_duplicate";
         recoveryPlan.current = request.recovery;
@@ -199,7 +207,7 @@ export function useProbeRunner({
         setRecovering(true);
         setSidebarOpen(true);
         setLoadError("连接中断，正在检查能否继续本轮…");
-      } else if (!request.stopRequested && payload.resume) setLoadError(message);
+      } else if (!request.stopRequested && (payload.resume || payload.edit)) setLoadError(message);
       else if (!request.stopRequested && answering) setAnswerError(message);
       else if (!request.stopRequested) {
         setSidebarOpen(true);
@@ -221,7 +229,7 @@ export function useProbeRunner({
             if (viewAttempt === detailRequest.current && viewId.current === undefined && nextTurn.current === id && !sending.current) restore(detail);
           }).catch(() => {});
         } else {
-          void reconcile(target);
+          void reconcile(target, Boolean(syncCanvasChanges && !started));
         }
       }
       void refreshHistory();
@@ -231,7 +239,7 @@ export function useProbeRunner({
   function resendSubmission(submission: RetryProbeSubmission) {
     const { payload, turnId } = submission;
     let id = turnId;
-    if (payload.message && !chat.turns.some((turn) => turn.id === turnId && turn.status === "running" && turn.message === payload.message)) {
+    if (!payload.edit && payload.message && !chat.turns.some((turn) => turn.id === turnId && turn.status === "running" && turn.message === payload.message)) {
       id = ++nextTurn.current;
       dispatch({ type: "submit", id, message: payload.message });
     }

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { createAgentTestEnv } from "./helpers/agent-test-env.mjs";
@@ -589,6 +590,7 @@ function conversationStoreTestDatabase() {
     CREATE TABLE operations (owner TEXT NOT NULL, id TEXT NOT NULL, conversation_id TEXT NOT NULL, submitted_at INTEGER, PRIMARY KEY (owner, id));
     INSERT INTO accounts (id) VALUES ('acct');
   `);
+  sqlite.exec(readFileSync(new URL("../migrations/0020_conversation_branches.sql", import.meta.url), "utf8"));
   const db = {
     prepare(sql) {
       const stmt = sqlite.prepare(sql);
@@ -657,4 +659,29 @@ test("a stopped run cannot write replay after its turn is reverted and replaced"
   const replacementTape = { runId: nextRunId, startedAt: 2, turnIndex: 0, message: "重新提问", frames: [] };
   await newStore.saveReplay(id, nextRunId, replacement.revision, JSON.stringify(replacementTape), 0);
   assert.deepEqual(await newStore.replay(id), { version: 1, runs: [replacementTape] });
+});
+
+test("a recording that arrives after an edit stays with the branch containing its original run", async () => {
+  const { ConversationStore, db } = conversationStoreTestDatabase();
+  const original = new ConversationStore(db, "acct");
+  const id = "late-branch-replay";
+  const conversation = createConversation("acct", id, "");
+  const runId = await original.claim(conversation, "old-operation", true);
+  const snapshot = JSON.stringify({ title: conversation.title, experiences: conversation.experiences,
+    revision: 0, input: { message: "原来的输入" } });
+  conversation.history.push({ message: "原来的输入", events: [{ type: "run.start", conversationId: id, runId }, { type: "run.end" }] });
+  await original.save(conversation, true, snapshot);
+
+  const editing = new ConversationStore(db, "acct");
+  const fork = await editing.load(id, false, 0);
+  editing.forkAt(fork, 0, fork.revision, "edited", "新版本");
+  const newRunId = await editing.claim(fork, "new-operation", true);
+  fork.history.push({ message: "新版本", events: [{ type: "run.start", conversationId: id, runId: newRunId }, { type: "run.end" }] });
+  await editing.save(fork, true, snapshot);
+
+  const tape = { runId, startedAt: 1, turnIndex: 0, message: "原来的输入", frames: [] };
+  await original.saveReplay(id, runId, conversation.revision, JSON.stringify(tape), 0);
+  assert.deepEqual(await editing.replay(id, "edited"), { version: 1, runs: [] });
+  await editing.switchBranch(id, "original", fork.revision);
+  assert.deepEqual(await editing.replay(id, "original"), { version: 1, runs: [tape] });
 });

@@ -1,5 +1,5 @@
 import { recordedToolName, toolNames } from "@/lib/tool-names";
-import type { ConversationDetail, ConversationSummary, ProbeError, ProbeEvent } from "@/lib/probe-events";
+import type { ConversationDetail, ConversationSummary, ProbeError, ProbeEvent, TurnVersions } from "@/lib/probe-events";
 import type { CanvasSubmission } from "@/lib/canvas-interactions";
 import type { ExperienceCollection, ExperienceDraftPath } from "@/lib/experiences";
 import { readModelUsage } from "@/lib/model-usage";
@@ -16,6 +16,7 @@ export type Turn = {
   message: string;
   canvasSubmission?: CanvasSubmission;
   revertible?: boolean;
+  versions?: TurnVersions;
   status: "running" | "done" | "stopped" | "error";
   elapsedMs?: number;
   error?: ProbeError;
@@ -25,11 +26,14 @@ export type Turn = {
 export type Chat = { turns: Turn[]; conversationId?: string; activeRunId?: string; resumableRunId?: string;
   experiences?: ExperienceCollection; hasReplay?: boolean;
   revertedAtRevision?: number;
+  branchId?: string;
+  otherBranches?: ConversationDetail["otherBranches"];
   titleInfo?: Pick<ConversationSummary, "title" | "revision">;
   draftPaths?: Record<number, ExperienceDraftPath[]>; draftedTitles?: Record<string, string>; canvasDrafts?: CanvasDrafts };
 
 export type Action =
   | { type: "submit"; id: number; message: string }
+  | { type: "submit-fork"; id: number; message: string; branchId: string }
   | { type: "event"; id: number; event: ProbeEvent }
   | { type: "restore"; detail: ConversationDetail }
   | { type: "rename"; conversation: ConversationSummary }
@@ -172,16 +176,19 @@ export function reduceChat(chat: Chat, action: Action): Chat {
     return { ...chat, titleInfo: { title, revision } };
   }
   if (action.type === "restore") {
-    const { title, revision, revertedAtRevision } = action.detail;
+    const { title, revision, revertedAtRevision, branchId, turnVersions, otherBranches } = action.detail;
     const sameConversation = chat.conversationId === action.detail.id;
-    if (sameConversation && (chat.revertedAtRevision ?? 0) > (revertedAtRevision ?? 0)) return chat;
-    const sameHistory = sameConversation && chat.revertedAtRevision === revertedAtRevision;
+    if (sameConversation && (chat.titleInfo?.revision ?? -1) > revision) return chat;
+    const sameHistory = sameConversation && (chat.branchId ?? "original") === (branchId ?? "original")
+      && chat.revertedAtRevision === revertedAtRevision;
     const revertible = new Set(action.detail.revertibleTurns);
     return {
       conversationId: action.detail.id,
       titleInfo: sameHistory && chat.titleInfo && chat.titleInfo.revision > revision
         ? chat.titleInfo : { title, revision },
       revertedAtRevision,
+      branchId,
+      otherBranches,
       activeRunId: action.detail.activeRunId,
       resumableRunId: action.detail.resumableRunId,
       hasReplay: action.detail.hasReplay,
@@ -189,11 +196,19 @@ export function reduceChat(chat: Chat, action: Action): Chat {
       experiences: sameHistory && (chat.experiences?.revision ?? -1) > (action.detail.experiences?.revision ?? -1)
         ? chat.experiences : action.detail.experiences,
       turns: action.detail.turns.map(({ message, events }, index) => {
-        let turn = events.reduce<Turn>(reduceTurn, { id: index + 1, message, status: "running", entries: [], revertible: revertible.has(index) });
+        let turn = events.reduce<Turn>(reduceTurn, { id: index + 1, message, status: "running", entries: [],
+          revertible: revertible.has(index), versions: turnVersions?.[index] });
         const last = events.at(-1);
         if (last?.type === "run.handoff") turn = { ...turn, status: "stopped", elapsedMs: last.elapsedMs };
         return sameHistory ? retainStreamedThought(turn, chat.turns[index]) : turn;
       }),
+    };
+  }
+  if (action.type === "submit-fork") {
+    const prefix = chat.turns.slice(0, action.id - 1);
+    return {
+      conversationId: chat.conversationId, branchId: action.branchId,
+      turns: [...prefix, { id: action.id, message: action.message, status: "running", entries: [] }],
     };
   }
   if (action.type === "submit") {

@@ -86,6 +86,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const [reverting, setReverting] = useState(false);
   const [revertError, setRevertError] = useState("");
   const revertInFlight = useRef(false);
+  const [editTarget, setEditTarget] = useState<{ id: string; branchId?: string; revision: number; turnIndex: number; draft: string }>();
   const [retrySubmission, setRetrySubmission] = useState<RetryProbeSubmission>();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarView, setSidebarView] = useState<SidebarView>("conversation");
@@ -130,7 +131,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     invalidateHistory } = history;
   const playback = useReplay({
     connected, accountId, conversationId: liveChat.conversationId, hasReplay: liveChat.hasReplay,
-    revertedAtRevision: liveChat.revertedAtRevision,
+    revertedAtRevision: liveChat.revertedAtRevision, branchId: liveChat.branchId,
     isBusy: () => busyRef.current || revertInFlight.current, getSidebar: () => replayUi.current,
     sending, viewId, viewRevision, deletedConversations, follow,
     setHistoryOpen, setSidebarView, setSidebarOpen, replayToggle, replayControl,
@@ -162,6 +163,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const canStage = inResearch && !readOnly && !debugMode && !busy && Boolean(chat.conversationId);
   const canRevert = connected && !busy && !readOnly && !debugMode && !stopping && !recovering &&
     latest?.status !== "running" && !liveChat.activeRunId;
+  const editing = editTarget?.id === liveChat.conversationId && editTarget?.branchId === liveChat.branchId ? editTarget : undefined;
   const favoritesEnabled = section === "canvas" && !readOnly && !debugMode && Boolean(liveChat.conversationId) && !isDebugConversation(liveChat.conversationId);
   const liveExperiences = liveChat.experiences;
   busyRef.current = busy;
@@ -225,6 +227,12 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     reconcile: sync.reconcile,
     restore,
     chat, stopState: { stopping },
+    onForkAccepted: () => {
+      setEditTarget(undefined);
+      staging.clearStaging();
+      setCanvasDraft("");
+      follow.current = true;
+    },
     hasReplaySession: () => Boolean(playback.session.current),
   });
   resumeStreamRef.current = (turnCount, conversationId, runId, remainingAttempts) => {
@@ -309,6 +317,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     setStopping(false);
     setSidebarOpen(conversation.status === "running" || !window.matchMedia("(max-width: 850px)").matches);
     setCanvasDraft("");
+    setEditTarget(undefined);
     setAnswerError("");
     setSidebarView("conversation");
     follow.current = true;
@@ -405,6 +414,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     }
     await runner.streamTurn(id, {
       message, conversationId, modelId: model.id, reasoningLevel: reasoningLevel ?? undefined,
+      ...(conversationId && { branchId: liveChat.branchId ?? "original" }),
       ...(!conversationId && { mode: "experiences" }),
     }, false);
   }
@@ -412,7 +422,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const message = draft.trim();
-    if (!canSend || busy || sending.current || revertInFlight.current || playback.session.current) return;
+    if (!canSend || editing || busy || sending.current || revertInFlight.current || playback.session.current) return;
     if (inResearch && staging.stagedItems.length) {
       if (!latest || !chat.conversationId || staging.unavailableItems.size) return;
       setAnswerError("");
@@ -420,6 +430,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       follow.current = true;
       const actions = staging.stagedItems.map(({ action }) => action);
       void runner.streamTurn(latest.id, { conversationId: chat.conversationId,
+        branchId: liveChat.branchId ?? "original",
         canvasAction: { type: "submit_canvas", actions, ...(message && { message }) },
         modelId: model?.id, reasoningLevel: reasoningLevel ?? undefined }, true);
       return;
@@ -472,6 +483,60 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     setRevertTarget({ id, turnIndex, revision, laterTurns: liveChat.turns.length - turnIndex - 1 });
   }
 
+  function requestEdit(turnIndex: number) {
+    const id = liveChat.conversationId;
+    const turn = liveChat.turns[turnIndex];
+    if (!id || viewId.current !== id || !canRevert || sending.current || revertInFlight.current ||
+        playback.session.current || !turn?.revertible || turn.canvasSubmission) return;
+    setLoadError("");
+    follow.current = false;
+    setEditTarget({ id, branchId: liveChat.branchId, revision: Math.max(viewRevision.current, titleInfo?.revision ?? -1), turnIndex, draft: turn.message });
+  }
+
+  function submitEdit() {
+    if (!editing || !canSend || !canRevert || !model || sending.current || revertInFlight.current || playback.session.current) return;
+    const { id, branchId, revision, turnIndex } = editing;
+    const message = editing.draft.trim();
+    if (!message || message === liveChat.turns[turnIndex]?.message.trim()) return;
+    ++detailRequest.current;
+    void runner.streamTurn(turnIndex + 1, { message, conversationId: id, branchId: branchId ?? "original", edit: { revision, turnIndex },
+      modelId: model.id, reasoningLevel: reasoningLevel ?? undefined }, false);
+  }
+
+  async function switchBranch(branchId: string) {
+    const id = liveChat.conversationId;
+    if (!id || viewId.current !== id || !canRevert || sending.current || revertInFlight.current || playback.session.current) return;
+    const revision = Math.max(viewRevision.current, titleInfo?.revision ?? -1);
+    const attempt = ++detailRequest.current;
+    const current = () => viewId.current === id && detailRequest.current === attempt && !deletedConversations.current.has(id);
+    revertInFlight.current = true;
+    setReverting(true);
+    setLoadError("");
+    try {
+      const { conversation } = await api<{ conversation: ConversationDetail }>("/api/conversations", { id, revision, branchId }, "POST", accountId);
+      void saveLocalConversation(accountId, conversation).catch(() => setLocalError("无法保存到本机，联网后仍可查看。"));
+      if (!current() || conversation.revision < viewRevision.current) return;
+      runner.cancelCurrentRequests();
+      setRetrySubmission(undefined);
+      setEditTarget(undefined);
+      setCanvasDraft("");
+      setAnswerError("");
+      staging.clearStaging();
+      const saved = pendingModel(id) ?? conversation.modelSelection ?? browserSelection.current;
+      setSelection(saved && concreteSelection(saved, modelCatalog.models));
+      follow.current = false;
+      sync.applyDetail(conversation);
+      void refreshHistory();
+    } catch (error) {
+      if (!current()) return;
+      setLoadError(error instanceof Error ? error.message : "暂时无法切换版本，请重试。");
+      void sync.reconcile(id, true);
+    } finally {
+      revertInFlight.current = false;
+      setReverting(false);
+    }
+  }
+
   async function confirmRevert() {
     const target = revertTarget;
     if (!target || revertInFlight.current || sending.current || playback.session.current) return;
@@ -495,6 +560,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       if (current() && conversation.revision >= viewRevision.current) {
         runner.cancelCurrentRequests();
         setRetrySubmission(undefined);
+        setEditTarget(undefined);
         setLoadError("");
         staging.restoreStaging(conversation.experiences, input);
         sync.applyDetail(conversation);
@@ -529,6 +595,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     runner.cancelCurrentRequests();
     setRetrySubmission(undefined);
     setRevertTarget(undefined);
+    setEditTarget(undefined);
     ++detailRequest.current;
     viewId.current = conversationId;
     viewRevision.current = -1;
@@ -674,7 +741,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
           onOpen={(id) => { void sync.openConversation(id, "atlas"); }} onTopic={startAtlasTopic} />}
         <main className="workbench-main" id="workbench-main" ref={workspaceMain} tabIndex={-1} hidden={atlasOpen || favorites.open} aria-busy={busy}>
           {inResearch && <div className="experience-pane">
-            <ExperienceGallery key={playback.view ? "replay-" + playback.view.pass : `live-${chat.revertedAtRevision ?? 0}`}
+            <ExperienceGallery key={playback.view ? "replay-" + playback.view.pass : `live-${chat.branchId ?? "original"}-${chat.revertedAtRevision ?? 0}`}
               collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [], order: [] }}
               title={playback.view ? chat.titleInfo?.title ?? newExplorationTitle : explorationTitle}
               draftPaths={draftPaths}
@@ -706,16 +773,23 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               setSidebarOpen(true);
               window.requestAnimationFrame(() => conversationCollapse.current?.focus());
             }} onSelect={(next) => next === "conversation" ? setSidebarView("conversation") : openAgentStatus()}
-            modelUsage={modelUsage} agentKey={playback.view ? "replay-" + playback.view.pass : chat.conversationId}
+            modelUsage={modelUsage} agentKey={playback.view ? "replay-" + playback.view.pass : `${chat.conversationId ?? ""}-${chat.branchId ?? "original"}`}
+            otherBranches={readOnly || debugMode ? undefined : chat.otherBranches}
+            branchMenuDisabled={!canRevert} onSwitchBranch={(id) => { void switchBranch(id); }}
             turnProps={{ ...progress, turns: chat.turns, playbackView: Boolean(playback.view),
               experiences, canStage, debugMode, readOnly, connected, quotaNotice, busy, stopping, resumableRunId: chat.resumableRunId,
-              ...staging, ...favorites.turnProps, onResume: resumeTurn, canRevert, onRevert: requestRevert }}>
+              ...staging, ...favorites.turnProps, onResume: resumeTurn, canRevert, onRevert: requestRevert, onEdit: requestEdit,
+              onSwitchBranch: (id) => { void switchBranch(id); }, edit: editing && {
+                turnIndex: editing.turnIndex, draft: editing.draft, error: loadError, canSubmit: canSend && canRevert,
+                onChange: (draft) => { setEditTarget({ ...editing, draft }); setLoadError(""); },
+                onCancel: () => { setEditTarget(undefined); setLoadError(""); }, onSubmit: submitEdit,
+              } }}>
             <ComposerPanel
               inResearch={inResearch} atlasOpen={atlasOpen} opening={opening} readOnly={readOnly}
               busy={busy} hasCanvas={hasCanvas} pending={pending} connected={connected}
               checkingConnection={checkingConnection} connectionError={connectionError} sessionExpired={sessionExpired}
-              loadError={loadError} hasConversation={Boolean(chat.conversationId)} recovering={recovering}
-              canSend={canSend} canStop={canStop} visibleStopping={visibleStopping} sendBlockedReason={sendBlockedReason}
+              loadError={editing && !recovering ? "" : loadError} hasConversation={Boolean(chat.conversationId)} recovering={recovering}
+              canSend={canSend && !editing} canStop={canStop} visibleStopping={visibleStopping} sendBlockedReason={sendBlockedReason}
               composerNotice={composerNotice} preferencesReady={preferencesReady} zhihuReady={zhihuReady}
               letterEntering={letterEntering} modelCatalog={modelCatalog} model={model} reasoningOptions={reasoningOptions}
               reasoningLevel={reasoningLevel} invalidReasoning={invalidReasoning} selection={selection}
@@ -727,7 +801,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               onDraftChange={setDraft} onSubmit={submit} onStop={() => { void runner.stopRun(); }}
               onLetterSettled={() => setLetterEntering(false)}
               onReconcile={() => { if (chat.conversationId) sync.retryProgress(chat.conversationId); }}
-              onResume={!recovering && !quotaNotice && chat.resumableRunId ? resumeTurn : undefined}
+              onResume={!editing && !recovering && !quotaNotice && chat.resumableRunId ? resumeTurn : undefined}
               onResend={!quotaNotice && retrySubmission ? () => {
                 if (busy || sending.current || playback.session.current) return;
                 follow.current = true;

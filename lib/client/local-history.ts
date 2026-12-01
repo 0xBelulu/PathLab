@@ -12,7 +12,7 @@ export const emptyAtlasLayout: LocalAtlasLayout = { version: -1, folders: [], pl
 
 export type HistoryManifest = { version: number; conversations: ConversationSummary[] };
 type CachedManifest = HistoryManifest & { removed?: string[]; pendingDeletes?: string[] };
-type CachedReplay = { revision: number; replay: ProbeReplay };
+type CachedReplay = { revision: number; replay: ProbeReplay; branchId?: string };
 type Store = "accounts" | "history" | "details";
 export const activeAccountKey = "pathlab:password-account";
 const offlineSignOut = "signed-out";
@@ -136,12 +136,12 @@ export async function changeLocalAtlasLayout(account: string, change: (current: 
   return next;
 }
 
-export async function localReplay(account: string, id: string, revertedAtRevision = 0) {
+export async function localReplay(account: string, id: string, revertedAtRevision = 0, branchId = "original") {
   const cached = await read<CachedReplay>("details", [account, id, "replay"]);
-  if (cached && cached.revision >= revertedAtRevision) return cached.replay;
+  if (cached && (cached.branchId ?? "original") === branchId && cached.revision >= revertedAtRevision) return cached.replay;
 }
 
-export async function saveLocalReplay(account: string, id: string, revision: number, replay: ProbeReplay) {
+export async function saveLocalReplay(account: string, id: string, revision: number, replay: ProbeReplay, branchId = "original") {
   const transaction = (await database()).transaction(["history", "details"], "readwrite");
   const done = completion(transaction);
   const details = transaction.objectStore("details");
@@ -152,8 +152,9 @@ export async function saveLocalReplay(account: string, id: string, revision: num
     value(details.get([account, id])) as Promise<ConversationDetail | undefined>,
   ]);
   if (!history?.removed?.includes(id) && (!previous || previous.revision <= revision) &&
+      (!conversation || (conversation.branchId ?? "original") === branchId) &&
       (conversation?.revertedAtRevision === undefined || revision >= conversation.revertedAtRevision)) {
-    details.put({ revision, replay } satisfies CachedReplay, key);
+    details.put({ revision, replay, branchId } satisfies CachedReplay, key);
   }
   await done;
 }

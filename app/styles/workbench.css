@@ -410,11 +410,20 @@
   letter-spacing: .1em;
 }
 .turn + .turn .turn-index { top: 41px; }
-.turn-user { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.turn-revert {
+.turn-user { display: flex; flex-direction: column; min-width: 0; pointer-events: none; }
+.turn-user > * { pointer-events: auto; }
+.turn-actions, .turn-edit-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  align-self: flex-end;
+  padding-top: 4px;
+}
+.turn-versions { display: flex; align-items: center; gap: 2px; border-inline-end: 1px solid var(--line); padding-inline-end: 3px; }
+.turn-prev { transform: rotate(180deg); }
+.turn-actions button, .turn-edit-actions button {
   display: grid;
   place-items: center;
-  align-self: flex-end;
   width: 32px;
   height: 32px;
   padding: 0;
@@ -423,21 +432,36 @@
   background: transparent;
   color: var(--ink);
   cursor: pointer;
-  transition: color var(--dur-1) var(--ease-out);
+  transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
 }
-.turn-revert[aria-disabled="true"] {
+.turn-actions button[aria-disabled="true"], .turn-edit-actions button:disabled {
   color: var(--ink-faint);
   cursor: not-allowed;
 }
-.turn-revert[aria-disabled="false"]:is(:hover, :focus-visible) {
+.turn-actions button[aria-disabled="false"]:is(:hover, :focus-visible), .turn-edit-actions button:enabled:is(:hover, :focus-visible) {
+  background-color: var(--accent-wash);
   color: var(--accent);
 }
 @media (hover: hover) and (pointer: fine) {
-  .turn-user:not(:hover):not(:focus-within) .turn-revert { opacity: 0; }
+  .turn-user:not(:hover):not(:focus-within):not([data-actions-open]) .turn-actions { opacity: 0; }
 }
-@media (pointer: coarse) {
-  .turn-revert { width: 44px; height: 44px; }
+@media (hover: none), (pointer: coarse) {
+  .turn-user:not(:focus-within):not([data-actions-open]) .turn-actions { opacity: 0; pointer-events: none; }
+  .turn-actions button, .turn-edit-actions button { width: 44px; height: 44px; }
 }
+.turn-edit { display: grid; justify-items: end; align-self: flex-end; width: min(100%, 600px); }
+.turn-edit textarea {
+  width: 100%; padding: 11px 17px; resize: vertical; border: 1px solid var(--line);
+  border-radius: 16px 16px 5px 16px; background: #f8f5ee; color: var(--ink); font: inherit; line-height: 1.7;
+}
+.branch-menu { position: relative; margin-inline-start: auto; }
+.branch-menu summary { display: grid; place-items: center; list-style: none; cursor: pointer; }
+.branch-menu summary::-webkit-details-marker { display: none; }
+.branch-menu-options {
+  position: absolute; z-index: 3; inset-block-start: calc(100% + 4px); inset-inline-end: 0; display: grid; gap: 4px;
+  width: min(250px, 68vw); padding: 8px; border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-xs);
+}
+.branch-menu-options button { text-align: start; overflow-wrap: anywhere; }
 .revert-dialog-copy { display: grid; gap: 12px; padding: 18px 22px; }
 .revert-dialog-copy strong { color: var(--error); }
 .revert-dialog .revert-dialog-actions { justify-content: flex-end; }

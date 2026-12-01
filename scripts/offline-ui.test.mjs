@@ -303,24 +303,40 @@ test("a reverted detail replaces the canvas and invalidates earlier replay write
     await localHistory.saveLocalReplay("account", conversation.id, 9, currentReplay);
     await localHistory.saveLocalConversation("account", { ...detail, revision: 10 });
     assert.deepEqual(await localHistory.localReplay("account", conversation.id), currentReplay);
+
+    const branch = { ...conversation, branchId: "fork", revision: 11,
+      experiences: { ...conversation.experiences, revision: 1 }, turns: [{ message: "另一种问法", events: [] }],
+      turnVersions: { 0: { index: 1, ids: ["original", "fork"] } } };
+    const switched = reduceChat(chat, { type: "restore", detail: branch });
+    assert.equal(switched.experiences, branch.experiences);
+    assert.deepEqual(switched.turns[0].versions, branch.turnVersions[0]);
+    await localHistory.saveLocalConversation("account", branch);
+    assert.equal(await localHistory.localReplay("account", conversation.id, undefined, "fork"), undefined);
+    await localHistory.saveLocalReplay("account", conversation.id, 11, oldReplay, "fork");
+    await localHistory.saveLocalReplay("account", conversation.id, 12, currentReplay, "original");
+    assert.deepEqual(await localHistory.localReplay("account", conversation.id, undefined, "fork"), oldReplay);
   } finally { globalThis.indexedDB = previous; }
 });
 
-test("the undo icon stays visible in the markup for unavailable turns and is hidden in replay", () => {
+test("message actions use named icons, respect available versions, and are hidden in replay", () => {
   const { ConversationTurns } = require("../components/workbench/conversation-turns.tsx");
   const turns = [
-    { id: 1, message: "旧消息", status: "done", entries: [], revertible: false },
+    { id: 1, message: "旧消息", status: "done", entries: [], revertible: false,
+      versions: { index: 0, ids: ["original", "fork"] } },
     { id: 2, message: "画布提交", status: "done", entries: [], revertible: true,
       canvasSubmission: { type: "question", id: "question", version: 1, question: "去哪？", questionType: "text", answer: "回家" } },
   ];
   const render = (options = {}) => renderToStaticMarkup(React.createElement(ConversationTurns,
-    { turns, connected: true, canRevert: true, ...options }));
+    { turns, connected: true, canRevert: true, onEdit() {}, onSwitchBranch() {}, ...options }));
   const markup = render();
-  assert.match(markup, /class="user-message"[^>]*>旧消息<\/p><button[^>]*aria-disabled="true"[^>]*title="该轮次缺少画布快照，暂不支持撤回"><svg/);
+  assert.match(markup, /aria-label="上一个版本" aria-disabled="true"[^>]*><svg/);
+  assert.match(markup, /aria-label="下一个版本" aria-disabled="false"[^>]*><svg/);
+  assert.match(markup, /aria-label="编辑消息"[^>]*aria-disabled="true"[^>]*><svg/);
+  assert.match(markup, /class="turn-revert"[^>]*aria-disabled="true"[^>]*title="该轮次缺少画布快照，暂不支持撤回"><svg/);
   assert.match(markup, /class="canvas-submission"[\s\S]*?<button[^>]*aria-disabled="false"[^>]*title="撤回至此"><svg/);
   assert.doesNotMatch(markup, />该轮次缺少画布快照，暂不支持撤回</);
   assert.doesNotMatch(render({ canRevert: false }), /aria-disabled="false"/);
-  assert.doesNotMatch(render({ playbackView: true }), /class="turn-revert"/);
+  assert.doesNotMatch(render({ playbackView: true }), /class="turn-actions"/);
 });
 
 test("the empty exploration canvas gives a next step without an empty original question", () => {

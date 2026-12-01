@@ -8,6 +8,7 @@ import { ConversationTurns } from "@/components/workbench/conversation-turns";
 import { SidebarViewTabs } from "@/components/workbench/sidebar-view-tabs";
 import { WorkspaceSidebar } from "@/components/workbench/workspace-sidebar";
 import type { SidebarView } from "@/hooks/use-replay";
+import type { ConversationDetail } from "@/lib/probe-events";
 import type { ModelCall } from "@/lib/client/call-utils";
 import { experienceActivity, visibleDraftPaths, type Chat } from "@/lib/client/chat-state";
 import { completedModelCalls, contextTokens, summarizeModelUsage } from "@/lib/client/usage-stats";
@@ -43,7 +44,8 @@ export function useTurnPresentation(chat: Chat, visibleStreaming: boolean, pendi
 
 export function ConversationWorkspace({
   inResearch, sidebarOpen, sidebarView, follow, conversationToggle, conversationCollapse,
-  stagedCount, onCollapse, onExpand, onSelect, turnProps, modelUsage, agentKey, ephemeral, highlightedControl, orientSlot, children,
+  stagedCount, onCollapse, onExpand, onSelect, turnProps, modelUsage, agentKey, ephemeral, highlightedControl, orientSlot,
+  otherBranches, branchMenuDisabled, onSwitchBranch, children,
 }: {
   inResearch: boolean; sidebarOpen: boolean; sidebarView: SidebarView; follow: RefObject<boolean>;
   conversationToggle: RefObject<HTMLButtonElement | null>; conversationCollapse: RefObject<HTMLButtonElement | null>;
@@ -52,10 +54,14 @@ export function ConversationWorkspace({
   modelUsage: ComponentProps<typeof AgentStatus>["modelUsage"];
   highlightedControl?: "collapse-sidebar" | "expand-sidebar" | "conversation";
   agentKey?: string; ephemeral?: boolean; orientSlot?: ReactNode; children: ReactNode;
+  otherBranches?: ConversationDetail["otherBranches"];
+  branchMenuDisabled?: boolean;
+  onSwitchBranch?: (id: string) => void;
 }) {
   const conversationTab = useRef<HTMLButtonElement>(null);
   const agentTab = useRef<HTMLButtonElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
+  const branchMenu = useRef<HTMLDetailsElement>(null);
   const agentOpen = sidebarView === "agent";
   const { turns } = turnProps;
 
@@ -81,6 +87,16 @@ export function ConversationWorkspace({
       {(inResearch || agentOpen) && <header className="panel-heading workspace-sidebar-heading">
         <SidebarViewTabs view={sidebarView} conversationRef={conversationTab} agentRef={agentTab} onSelect={onSelect}
           highlightConversation={highlightedControl === "conversation"} />
+        {!agentOpen && Boolean(otherBranches?.length) && <details className="branch-menu" ref={branchMenu}>
+          <summary className="icon-button" aria-label="切换其他分支" title="切换其他分支"><Icon name="branch" size={17} /></summary>
+          <div className="branch-menu-options paper-surface" aria-label="其他分支">
+            {otherBranches?.map(({ id, title }, index) => <button key={id} type="button" className="paper-action"
+              disabled={branchMenuDisabled} onClick={() => {
+                if (branchMenu.current) branchMenu.current.open = false;
+                onSwitchBranch?.(id);
+              }}>{title}{otherBranches.some((branch, i) => i !== index && branch.title === title) ? ` · ${index + 1}` : ""}</button>)}
+          </div>
+        </details>}
         <button type="button" className="icon-button sidebar-collapse" ref={conversationCollapse}
           aria-label={inResearch ? "收起侧栏" : "关闭 Agent 状态"} aria-expanded
           data-tutorial-highlight={highlightedControl === "collapse-sidebar" ? "target" : undefined}

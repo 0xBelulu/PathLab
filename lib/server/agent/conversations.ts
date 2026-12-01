@@ -41,6 +41,7 @@ export type Conversation = {
   session: string;
   updatedAt: number;
   revision: number;
+  branchId?: string;
   revertedAtRevision?: number;
   title: string;
   busy: boolean;

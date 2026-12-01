@@ -15,12 +15,13 @@ type ReplaySession = {
 };
 
 export function useReplay({
-  connected, accountId, conversationId, hasReplay, revertedAtRevision, isBusy, getSidebar, sending, viewId, viewRevision, deletedConversations, follow,
+  connected, accountId, conversationId, branchId = "original", hasReplay, revertedAtRevision, isBusy, getSidebar, sending, viewId, viewRevision, deletedConversations, follow,
   setHistoryOpen, setSidebarView, setSidebarOpen, replayToggle, replayControl,
 }: {
   connected: boolean;
   accountId: string;
   conversationId?: string;
+  branchId?: string;
   hasReplay?: boolean;
   revertedAtRevision?: number;
   isBusy: () => boolean;
@@ -63,22 +64,22 @@ export function useReplay({
       let downloaded = false;
       if (connected) {
         try {
-          replay = await api<ProbeReplay>(conversationPath(id) + "&replay=1", undefined, "GET", accountId,
+          replay = await api<ProbeReplay>(conversationPath(id) + "&replay=1&branchId=" + encodeURIComponent(branchId), undefined, "GET", accountId,
             { signal: attempt.controller.signal });
           downloaded = true;
         } catch (error) {
           if (!current()) return;
-          if (error instanceof ApiRequestError && [401, 403, 404].includes(error.status)) throw error;
-          replay = await localReplay(accountId, id, revertedAtRevision).catch(() => undefined);
+          if (error instanceof ApiRequestError && [401, 403, 404, 409].includes(error.status)) throw error;
+          replay = await localReplay(accountId, id, revertedAtRevision, branchId).catch(() => undefined);
           if (!replay) throw error;
         }
       } else {
-        replay = await localReplay(accountId, id, revertedAtRevision).catch(() => undefined);
+        replay = await localReplay(accountId, id, revertedAtRevision, branchId).catch(() => undefined);
         if (!replay) throw new Error("这段回放尚未保存到本机，联网后可查看。");
       }
       if (!current()) return;
       if (replay.version !== 1 || !replay.runs.length) throw new Error("这条探索暂无可播放的录制。");
-      if (downloaded) void saveLocalReplay(accountId, id, revision, replay).catch(() => {});
+      if (downloaded) void saveLocalReplay(accountId, id, revision, replay, branchId).catch(() => {});
       attempt.player = replayPlayer(replayTimeline(replay), (steps, reset) => {
         if (!current()) return;
         if (reset) follow.current = true;

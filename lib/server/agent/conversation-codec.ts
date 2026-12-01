@@ -8,6 +8,8 @@ export type Row = {
   active_run: string | null; lease_until: number | null; waiting: number;
   has_replay?: number;
   snapshot_indices?: string;
+  branch_id?: string;
+  atlas_turn?: number;
 };
 export type Part = { section: string; ordinal: number; body: string };
 type Entries<T> = T extends Map<infer K, infer V> ? [K, V][] : never;
@@ -89,6 +91,7 @@ export function deserializeConversation(parts: Map<string, string>, id: string, 
   const conversation: Conversation = {
     ...rest, ...(checkpoint && { run: JSON.parse(checkpoint) as ActiveRun }),
     id, session: owner, title: row.title, updatedAt: row.updated_at,
+    branchId: row.branch_id ?? "original",
     revision: row.revision, busy: Boolean(row.active_run && row.lease_until && row.lease_until > Date.now()),
     sources: new Map([...(legacySources ?? []), ...partSources]),
     history: readConversationHistory(parts, rememberEvent, rememberMessage),
