@@ -17,6 +17,8 @@ export const tutorialModel: ModelOptions = {
   ],
 };
 
+export type TutorialCheckpoint = "thought" | "context" | "compare" | "questions";
+
 export type TutorialLesson =
   | { step: "intro" }
   | { step: "tutorial-entry" }
@@ -24,7 +26,8 @@ export type TutorialLesson =
   | { step: "model"; id: TutorialTrackId }
   | { step: "reasoning" | "first-send"; id: TutorialTrackId; level: string }
   | { step: "explore"; id: TutorialTrackId; splitRead: boolean; canvasRead: boolean; choices: string[];
-    resultsRead: boolean; cardIndex: number; notesRead: boolean; experimentRead?: true }
+    resultsRead: boolean; cardIndex: number; notesRead: boolean; experimentRead?: true;
+    checkpointsRead?: Partial<Record<TutorialCheckpoint, true>> }
   | { step: "atlas"; id: TutorialTrackId; progress: TutorialAtlasStep };
 
 export const emptyTutorialLesson: TutorialLesson = { step: "intro" };
@@ -33,6 +36,7 @@ type LessonAction =
   | { type: "example" | "launch"; id: TutorialTrackId }
   | { type: "revisit"; id: TutorialTrackId; completed: number; cardCount: number }
   | { type: "begin" | "ack-entry" | "ack-model" | "ack-split" | "ack-canvas" | "ack-results" | "ack-notes" | "ack-experiment" | "reset" }
+  | { type: "ack-checkpoint"; checkpoint: TutorialCheckpoint }
   | { type: "reasoning"; level: string }
   | { type: "branch"; id: string; branches: readonly ThoughtBranch[] }
   | { type: "navigate"; from: ExperienceView; to: ExperienceView; cards: readonly TutorialCardNavigation[] }
@@ -72,6 +76,9 @@ export function reduceTutorialLesson(state: TutorialLesson, action: LessonAction
       return state.step === "explore" && !state.notesRead ? { ...state, notesRead: true } : state;
     case "ack-experiment":
       return state.step === "explore" && state.notesRead && !state.experimentRead ? { ...state, experimentRead: true } : state;
+    case "ack-checkpoint":
+      return state.step === "explore" && !state.checkpointsRead?.[action.checkpoint]
+        ? { ...state, checkpointsRead: { ...state.checkpointsRead, [action.checkpoint]: true } } : state;
     case "branch":
       if (state.step !== "explore" || !state.canvasRead || action.branches[state.choices.length]?.id !== action.id) return state;
       return { ...state, choices: [...state.choices, action.id] };

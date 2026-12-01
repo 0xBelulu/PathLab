@@ -707,6 +707,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
     assert.equal(playbacks, alreadyPlayed);
     assert.equal(guide().chapter, 2);
     assert.equal(guide().cue.kind, "workspace-split");
+    assert.equal(guide().track, script.id);
     assert.ok(gallery().orientSlot);
     assert.ok(sidebar().orientSlot);
     tabs().onSelect("map");
@@ -738,6 +739,13 @@ test("each tutorial waits on its completed map until the user exits to the real 
       assert.equal(guide().cue.kind, firstCanvasCue);
     }
     guide().onAcknowledge();
+    if (riemann) {
+      assert.deepEqual(guide().cue, { kind: "checkpoint", checkpoint: "thought" });
+      assert.equal(gallery().thoughtGuide.allowBranch, undefined);
+      gallery().thoughtGuide.onChoose(branches[0].id);
+      assert.equal(guide().cue.checkpoint, "thought");
+      guide().onAcknowledge();
+    }
     for (const branch of branches) {
       const prompt = gallery().thoughtGuide;
       assert.equal(prompt.highlightBranch, branch.id);
@@ -793,6 +801,30 @@ test("each tutorial waits on its completed map until the user exits to the real 
     for (const [i, step] of cards.entries()) {
       const nextView = cards[i + 1]?.from ?? {};
       assert.deepEqual(gallery().navigation.view, step.from);
+      if (step.action === "read-pair" || (!math && !riemann && step.action === "back-to-people")) {
+        assert.deepEqual(guide().cue, { kind: "checkpoint", checkpoint: "context" });
+        assert.equal(detailPage().props.backDisabled, true);
+        assert.equal(detailPage().props.onReadPair, undefined);
+        gallery().navigation.onChange(nextView);
+        assert.deepEqual(gallery().navigation.view, step.from);
+        guide().onAcknowledge();
+      }
+      if ((math || riemann) && step.action === "back-to-people") {
+        const early = cards[i - 1].from;
+        assert.deepEqual(guide().cue, { kind: "checkpoint", checkpoint: "compare" });
+        assert.equal(detailPage().props.backDisabled, true);
+        detailPage().props.onReadPair();
+        assert.deepEqual(gallery().navigation.view, early);
+        assert.deepEqual(guide().cue, { kind: "checkpoint", checkpoint: "compare", early: true });
+        tabs().onSelect("map");
+        continueGuide();
+        assert.deepEqual(gallery().navigation.view, early);
+        detailPage().props.onReadPair();
+        assert.deepEqual(gallery().navigation.view, step.from);
+        detailPage().props.onReadPair();
+        guide().onAcknowledge();
+        assert.deepEqual(gallery().navigation.view, step.from);
+      }
       assert.equal(renderTutorial().props["data-tutorial-card-step"], true);
       assert.equal(gallery().navigation.highlighted, step.to);
       assert.equal(guide().cue.step.action, step.action);
@@ -849,6 +881,11 @@ test("each tutorial waits on its completed map until the user exits to the real 
 
     if (questionTarget) {
       const question = questionTarget.action;
+      assert.deepEqual(guide().cue, { kind: "checkpoint", checkpoint: "questions" });
+      assert.equal(gallery().questionGuide.option, undefined);
+      gallery().onStage(question);
+      assert.equal(composer().staged.length, 0);
+      guide().onAcknowledge();
       let now = 0;
       let nextTimer = 0;
       const timers = new Map();

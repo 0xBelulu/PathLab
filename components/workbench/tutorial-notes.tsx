@@ -2,14 +2,18 @@
 
 import type { Ref } from "react";
 import { TutorialNote } from "@/components/ui/tutorial-note";
+import { tutorialRiemannId, type TutorialTrackId } from "@/lib/client/tutorial";
 import type { TutorialAtlasStep } from "@/lib/client/tutorial-atlas";
-import type { TutorialCardNavigation, TutorialSubmissionStep } from "@/lib/client/tutorial-lesson";
+import type { TutorialCheckpoint, TutorialCardNavigation, TutorialSubmissionStep } from "@/lib/client/tutorial-lesson";
+
+type NoteCopy = readonly [string, readonly string[]];
 
 export type TutorialCue =
   | { kind: "intro" | "tutorial-entry" | "examples" | "model" | "reasoning-trigger" | "reasoning-slider" | "loading" | "first-send" |
       "workspace-split" | "canvas-intro" | "riemann-sources" | "results-intro" | "collapse-sidebar" | "expand-sidebar" | "conversation" |
       "return" | "experiment-intro" | "map-entry" }
   | { kind: "watch"; turn: number }
+  | { kind: "checkpoint"; checkpoint: TutorialCheckpoint; early?: true }
   | { kind: "notes-intro"; title: string; hasExperiment?: boolean }
   | { kind: "atlas"; progress: TutorialAtlasStep; place: string; companion: string; practice: string; failed: boolean; publicEntry?: boolean }
   | TutorialSubmissionStep
@@ -33,11 +37,8 @@ const cardCopy: Record<TutorialCardNavigation["action"], readonly [string, (name
     (name) => [`读完这段后，点高亮的「看看 ${name} 是怎么走出来的」，对照读同一位当事人后来的做法。`],
   ],
   "back-to-people": [
-    "读一篇带原出处的经历",
-    () => [
-      "顶部写着为什么找到这段经历。整段经历可以收藏，读到想留的话也可以划词摘录。文末有知乎原文与作者信息。",
-      "读完后点高亮的「返回人物卡片」。",
-    ],
+    "读完这段经历，回到画布",
+    () => ["先点高亮的「返回人物卡片」。"],
   ],
   "back-to-groups": [
     "回到总画布",
@@ -45,7 +46,131 @@ const cardCopy: Record<TutorialCardNavigation["action"], readonly [string, (name
   ],
 };
 
-function tutorialCopy(cue: TutorialCue): readonly [string, readonly string[]] {
+function riemannCheckpointCopy({ checkpoint, early }: Extract<TutorialCue, { kind: "checkpoint" }>): NoteCopy {
+  switch (checkpoint) {
+    case "thought":
+      return ["念头卡帮你选个方向", [
+        "一个困惑往往有好几条路可以走。Agent 第一轮通常会给一张念头卡，帮你找到一个想往下探的方向。",
+        "这次演示先跟着高亮的选项走，看看从「这五年到底积下了什么」出发，会找到什么。",
+      ]];
+    case "context":
+      return ["这是阿庄当时的处境", ["博士期间，他在一个课题上做了四年，最后被同行抢先发表了。先读读这段，准备好后点「继续」。"]];
+    case "compare":
+      return early
+        ? ["再看看阿庄当时的处境", ["点高亮的卡片，可以再读他后来的做法。对照完了，点「继续」也会回到那一篇。"]]
+        : ["这是阿庄后来的做法", [
+          "后来带研究组时，他会给慢一些、风险高一些的课题留出位置。",
+          "阿庄在两边都有卡片。用你刚才点过的跳转卡，可以来回对照他的处境和后来的做法。看完点「继续」。",
+        ]];
+    case "questions":
+      return ["挑题前，先聊聊你的条件", [
+        "你选了和 Agent 一起挑题。为了挑出适合你的题，它准备了三个问题，想了解你做过哪些方向、想交什么成果、还有多少时间。",
+        "点「继续」，我们一题一题来。",
+      ]];
+  }
+}
+
+function mathExplorationCopy(cue: TutorialCue): NoteCopy | undefined {
+  switch (cue.kind) {
+    case "workspace-split":
+      return ["高数快考试了，第一天该复习什么？", [
+        "时间紧，先做什么很重要。右侧可以看 Agent 怎么找考前的真实经历，左侧画布会把这些经历和接下来的复习安排放在一起。",
+        "点「开始探索」，先看看你卡在哪儿。",
+      ]];
+    case "canvas-intro":
+      return ["用念头卡选一个卡点", [
+        "概念没懂、懂了却写不出题、复习时间不够，都可能让人觉得高数学不下去。Agent 第一轮通常先给一张念头卡，帮你选个方向。",
+        "这次演示先跟着高亮走，看看选了「时间不够，只想先过关」以后，Agent 会找到哪些经验。",
+      ]];
+    case "watch":
+      if (cue.turn === 2) return ["看看别人把时间花在哪儿", ["你选了先过关。Agent 正在找同样赶着复习的人，看看他们一开始卡在哪儿，后来怎么分配时间。"]];
+      if (cue.turn === 3) return ["先弄清楚这场考试", ["你选了排一张考前清单。Agent 会先问你考哪一场、还剩多久、手上有哪些材料。"]];
+      if (cue.turn === 4) return ["按你的回答排四周", ["你要准备期末考，还有一个月以上，手头有课本和平时作业题。Agent 正在按这些条件排复习清单。"]];
+      break;
+    case "results-intro":
+      return ["第二轮，找到了也在赶着复习的人", [
+        "你选了「时间不够，只想先过关」。Agent 找到了处境相似的人，也找到了他们后来是怎么复习的。",
+        "点「继续」，我们先看看离考试只剩五天的阿米。",
+      ]];
+    case "checkpoint":
+      if (cue.checkpoint === "context") return ["这是阿米当时的处境", [
+        "离考试只剩五天，他从教材第一章翻起。一天过去，他弄懂了几个小节，题还一道没做。先读读这段，看完点「继续」。",
+      ]];
+      if (cue.checkpoint === "compare") return cue.early
+        ? ["再看看阿米第一天怎么复习", ["点高亮的卡片，可以再读他后来怎么安排时间。对照完了，点「继续」也会回到那一篇。"]]
+        : ["阿米后来把时间留给了什么？", [
+          "他用短网课过了一遍重点，接下来把下午留给课后作业，考前还匀出半天做了一套模拟卷。",
+          "用高亮的跳转卡，可以来回对照他的两种复习安排。看完点「继续」。",
+        ]];
+      if (cue.checkpoint === "questions") return ["排清单之前，先把考试条件对齐", [
+        "你选了让 Agent 帮你排考前清单。它准备了三个问题，先确认考哪一场、还剩多久、手上有哪些材料。",
+        "点「继续」，我们一题一题来。",
+      ]];
+      break;
+    case "card":
+      if (cue.step.action === "read-pair") return ["只剩几天，阿米接下来怎么学？", ["点高亮的卡片，看看他后来怎么安排复习。"]];
+      if (cue.step.action === "back-to-people") return ["读完阿米的经历，回到画布", ["先点高亮的「返回人物卡片」。"]];
+      break;
+    case "continuation":
+      return ["回到主画布，给自己的考试排个计划", [
+        "阿米只剩五天。轮到你排计划时，先看看自己还有多少时间。Agent 在底部留了一张邀请卡，可以接着问。",
+        `点高亮的「${cue.label}」，把这个方向暂存到侧栏。`,
+      ]];
+    case "notes-intro":
+      return ["用课本和作业题开始的四周清单", [
+        "你选的是期末考，还有一个月以上，手上有课本和平时作业题。Agent 按这些答案排了一份四周清单，第一周就用手头的题摸底，再分题型练，最后做计时模拟。",
+      ]];
+    case "map-entry":
+      return ["第二节的探索快结束了", ["接下来我们去地图。点顶栏高亮的「地图」，看看这场期末复习的探索落在了哪里。"]];
+  }
+}
+
+function passionExplorationCopy(cue: TutorialCue): NoteCopy | undefined {
+  switch (cue.kind) {
+    case "workspace-split":
+      return ["一想到就想去做，真做起来还愿意继续吗？", [
+        "带着这个问题看看别人的尝试。右侧能看到 Agent 找经历的过程，左侧画布会放上找到的经历。",
+        "点「开始探索」，先想想你说的热爱是什么样。",
+      ]];
+    case "canvas-intro":
+      return ["用念头卡想想你要的热爱", [
+        "「热爱」可以是一想到就想做，也可以是一件做久了舍不得放下的事。Agent 第一轮通常会给一张念头卡，帮你从一个角度开始。",
+        "这次先跟着高亮展开「我想要的『热爱』具体长什么样」，再选里面的两个方向。",
+      ]];
+    case "watch":
+      if (cue.turn === 2) return ["带着两条线索找经历", ["你选了「想到就想去做的冲动」和「被它占掉大把时间也不后悔」。Agent 正在找别人怎么发现自己愿意把时间花在哪些事上。"]];
+      if (cue.turn === 3) return ["从自己做过的小事里找线索", ["你选了先盘点自己不烦和受不了的事。Agent 会把这个方向整理成一份可以照着想的清单。"]];
+      break;
+    case "results-intro":
+      return ["第二轮，看看别人从哪儿找线索", [
+        "你选了「想到就想去做的冲动」和「被它占掉大把时间也不后悔」。Agent 找到了一直在找那种心动的人，也找到了从下班后的一点小事慢慢做起来的人。",
+        "点「继续」，我们先看看阿砚是怎么试的。",
+      ]];
+    case "checkpoint":
+      if (cue.checkpoint === "context") return ["阿砚每周留了五个小时试试", [
+        "工作变得重复后，阿砚也想找一件能让自己提起劲的事。他试过陶艺，也试着写文章。读读看，做哪件事时他忘了时间？",
+        "看完点「继续」。",
+      ]];
+      break;
+    case "card":
+      if (cue.step.action === "back-to-people") return ["读完阿砚的经历，回到画布", ["先点高亮的「返回人物卡片」。"]];
+      break;
+    case "continuation":
+      return ["回到主画布，找找你自己的线索", [
+        "阿砚是从亲手试过的小事里找到线索的。Agent 在底部留了一张邀请卡，你也可以先想想平时做过的事。",
+        `点高亮的「${cue.label}」，把这个方向暂存到侧栏。`,
+      ]];
+    case "notes-intro":
+      return ["哪些小事值得再试一次？", [
+        "你选了先盘点自己不烦和受不了的事。Agent 把它整理成三列：做着不烦的、做完有点小得意的、绝对受不了的。",
+        "先想一个具体动作，比如把一堆乱记录理顺。你会把它放在哪一列？",
+      ]];
+    case "map-entry":
+      return ["第二节的探索快结束了", ["接下来我们去地图。点顶栏高亮的「地图」，看看这条从寻找热爱走到三列盘点的探索落在了哪里。"]];
+  }
+}
+
+function tutorialCopy(cue: TutorialCue, riemann: boolean): NoteCopy {
   switch (cue.kind) {
     case "intro":
       return [
@@ -103,6 +228,10 @@ function tutorialCopy(cue: TutorialCue): readonly [string, readonly string[]] {
         ],
       ];
     case "workspace-split":
+      if (riemann) return ["做了五年的题被别人先解了，接下来怎么办？", [
+        "这次我们一起看看，这五年攒下的东西还能用在哪儿。右侧可以看 Agent 怎么找线索，左侧画布会放上它找到的东西。",
+        "点「开始探索」，看看第一轮会给出哪些方向。",
+      ]];
       return [
         "先看一眼探索页的左右分工",
         [
@@ -127,10 +256,16 @@ function tutorialCopy(cue: TutorialCue): readonly [string, readonly string[]] {
         "先核对这条消息",
         [
           "「我做了五年」是教程的情境设定。2026 年 11 月 20 日，Levent Alpöge 公布了与 Claude 合作的黎曼猜想 Lean 证明。",
-          "独立机器核验已经通过。截至 2026 年 12 月 1 日，Clay 仍将这道题标为 Active。核对完，再到画布上选一个方向。",
+          "独立机器核验已经通过。截至 2026 年 12 月 1 日，Clay 仍将这道题标为 Active。",
         ],
       ];
+    case "checkpoint":
+      return riemannCheckpointCopy(cue);
     case "results-intro":
+      if (riemann) return ["第二轮，找到了处境相似的人", [
+        "Agent 顺着你刚才选的方向，找到了处境相似的人，也找到了他们后来是怎么走出来的。",
+        "点「继续」，我们先看看其中一位的经历。",
+      ]];
       return [
         "相似的处境和走出来的做法",
         [
@@ -183,6 +318,10 @@ function tutorialCopy(cue: TutorialCue): readonly [string, readonly string[]] {
         ],
       ];
     case "continuation":
+      if (riemann) return ["回到主画布，接着看看还有哪些题", [
+        "Agent 在画布底部留了一张邀请卡，帮你接着往下探。换个题的话，这五年攒下的东西还能用在哪儿？",
+        `点高亮的「${cue.label}」，把这个方向暂存到侧栏。`,
+      ]];
       return ["选一个方向接着探", [`点画布底部高亮的「${cue.label}」。点选后会直接暂存到侧栏。`]];
     case "question-choice":
       return ["先把条件对齐", [`点高亮的「${cue.option}」。`,
@@ -193,10 +332,15 @@ function tutorialCopy(cue: TutorialCue): readonly [string, readonly string[]] {
         ["在侧栏核对刚才暂存的内容，再点高亮的发送箭头。"],
       ];
     case "card": {
+      if (riemann && cue.step.action === "read-pair") return ["想知道他是怎么走出来的吗？", ["点高亮的卡片一探究竟。"]];
+      if (riemann && cue.step.action === "back-to-people") return ["读完阿庄的经历，回到画布", ["先点高亮的「返回人物卡片」。"]];
       const [title, build] = cardCopy[cue.step.action];
       return [title, build(cue.step.name)];
     }
     case "notes-intro":
+      if (riemann) return ["接下来半年，可以做出什么？", [
+        "在你回答了问题后，Agent 给你准备了一份参考文档。里面有四条可以考虑的研究路线，还有一张半年时间表。",
+      ]];
       return [
         "这轮留了一份参考文档",
         [
@@ -206,6 +350,10 @@ function tutorialCopy(cue: TutorialCue): readonly [string, readonly string[]] {
         ],
       ];
     case "experiment-intro":
+      if (riemann) return ["试算半年能用来推导的时间", [
+        "Agent 也给你准备了一个实验。如果每周能投入的时间少一点，半年还剩多少小时可以用来做核心推导？",
+        "试着拖动「每周可投入」，也可以聚焦滑条后按方向键。看完变化，点「继续」。",
+      ]];
       return [
         "算算半年有多少时间能用来推导",
         [
@@ -214,6 +362,7 @@ function tutorialCopy(cue: TutorialCue): readonly [string, readonly string[]] {
         ],
       ];
     case "map-entry":
+      if (riemann) return ["第二节的探索快结束了", ["接下来我们去地图。点顶栏高亮的「地图」，看看刚才做出的半年研究计划落在了哪里。"]];
       return ["去地图整理这条探索", ["点顶栏高亮的「地图」，看看这条探索落在了哪里。"]];
     case "atlas":
       return tutorialAtlasCopy(cue);
@@ -289,19 +438,22 @@ export function TutorialSplitPane({ zone, question }: { zone: "canvas" | "agent"
   );
 }
 
-export function TutorialInstruction({ chapter, cue, error, headingRef, docked, onAcknowledge }: {
-  chapter: 0 | 1 | 2 | 3; cue: TutorialCue; error?: string; headingRef?: Ref<HTMLHeadingElement>; docked?: boolean; onAcknowledge: () => void;
+export function TutorialInstruction({ chapter, cue, track, error, headingRef, docked, onAcknowledge }: {
+  chapter: 0 | 1 | 2 | 3; cue: TutorialCue; track?: TutorialTrackId; error?: string; headingRef?: Ref<HTMLHeadingElement>; docked?: boolean; onAcknowledge: () => void;
 }) {
-  const [title, paragraphs] = tutorialCopy(cue);
+  const exampleCopy = track === "tutorial-math" ? mathExplorationCopy(cue)
+    : track === "tutorial-passion" ? passionExplorationCopy(cue) : undefined;
+  const [title, paragraphs] = exampleCopy ?? tutorialCopy(cue, track === tutorialRiemannId);
   const complete = cue.kind === "atlas" && cue.progress.kind === "complete";
   const acknowledge = cue.kind === "intro" || cue.kind === "tutorial-entry" || cue.kind === "model" ||
     cue.kind === "workspace-split" || cue.kind === "canvas-intro" || cue.kind === "riemann-sources" || cue.kind === "results-intro" ||
-    cue.kind === "notes-intro" || cue.kind === "experiment-intro" || complete ||
+    cue.kind === "notes-intro" || cue.kind === "experiment-intro" || cue.kind === "checkpoint" || complete ||
     (cue.kind === "atlas" && cue.failed);
   const chapterLabel = ["开场", "第一节 · 发送", "第二节 · 探索", "第三节 · 整理地图"][chapter];
   const actionLabel = cue.kind === "intro" ? "开始教程"
     : cue.kind === "workspace-split" ? "开始探索"
-    : cue.kind === "results-intro" || cue.kind === "experiment-intro" ? "继续"
+    : cue.kind === "results-intro" || cue.kind === "experiment-intro" || cue.kind === "checkpoint" ||
+      (track && cue.kind === "notes-intro") ? "继续"
     : complete ? "退出教程"
     : cue.kind === "atlas" && cue.failed ? "重试"
     : "我知道了";
@@ -309,6 +461,7 @@ export function TutorialInstruction({ chapter, cue, error, headingRef, docked, o
     scrollTarget={cue.kind !== "examples"}
     targetSelector={cue.kind === "notes-intro" ? "[data-tutorial-note]" : "[data-tutorial-highlight]:not(:disabled)"}
     pageKey={cue.kind === "branch" ? cue.branch.id : cue.kind === "card" ? cue.step.action
+      : cue.kind === "checkpoint" ? cue.checkpoint
       : cue.kind === "question-choice" ? `${cue.itemId}:${cue.option}`
       : cue.kind === "atlas" ? cue.failed ? "atlas-retry" : cue.progress.kind : cue.kind}
     actions={acknowledge && <button type="button" className="tutorial-action" onClick={onAcknowledge}>{actionLabel}</button>}>

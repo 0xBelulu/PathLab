@@ -24,6 +24,7 @@ import { tutorialCompanion, tutorialRiemannId, tutorialTimeId, type TutorialExpl
 import { applyTutorialAtlasChange, tutorialAtlasTargets } from "@/lib/client/tutorial-atlas";
 import {
   emptyTutorialLesson, matchesTutorialSubmission, reduceTutorialLesson, tutorialLessonTargets, tutorialSubmissionStep,
+  type TutorialCheckpoint,
 } from "@/lib/client/tutorial-lesson";
 import type { ConversationPreview } from "@/lib/probe-events";
 import { shareCanvasSnapshot } from "@/lib/share-snapshot";
@@ -109,7 +110,19 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
   const submissionStep = target && !cardStep ? tutorialSubmissionStep(target, turn, choices,
     staging.unavailableItems.size ? [] : staging.stagedItems.map(({ action }) => action),
     (itemId) => target.kind === "question" ? staging.questionDraftFor(target.action, itemId) : emptyQuestionDraft) : undefined;
-  const atCardStep = cardStep && experiencePage(galleryView) === experiencePage(cardStep.from);
+  const previousCard = lesson.step === "explore" ? targets?.cards[lesson.cardIndex - 1] : undefined;
+  const pairStep = previousCard?.action === "read-pair" ? previousCard : undefined;
+  let checkpoint: TutorialCheckpoint | undefined;
+  if (lesson.step === "explore") {
+    if (cardStep?.action === "read-pair") checkpoint = "context";
+    else if (cardStep?.action === "back-to-people") checkpoint = pairStep ? "compare" : "context";
+    else if (turn === 1 && lesson.id === tutorialRiemannId && lesson.canvasRead) checkpoint = "thought";
+    else if (submissionStep?.kind === "question-choice") checkpoint = "questions";
+    if (checkpoint && lesson.checkpointsRead?.[checkpoint]) checkpoint = undefined;
+  }
+  const mirrorView = checkpoint === "compare" ? pairStep?.from : undefined;
+  const readingMirror = mirrorView !== undefined && experiencePage(galleryView) === experiencePage(mirrorView);
+  const atCardStep = cardStep && (readingMirror || experiencePage(galleryView) === experiencePage(cardStep.from));
   const onHome = section === "start" && !favorites.open && !historyOpen;
   const openingLesson = lesson.step === "intro" || lesson.step === "tutorial-entry";
   const atlasStep = lesson.step === "atlas" ? lesson.progress : undefined;
@@ -149,6 +162,7 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
     } else if (submissionStep || cardStep || phase === "complete") {
       cue = narrow && sidebarOpen ? { kind: "collapse-sidebar" }
         : turn === 1 && !lesson.canvasRead ? { kind: lesson.id === tutorialRiemannId ? "riemann-sources" : "canvas-intro" }
+        : checkpoint ? { kind: "checkpoint", checkpoint, ...(readingMirror ? { early: true } : {}) }
         : cardStep ? !lesson.resultsRead ? { kind: "results-intro" } : { kind: "card", step: cardStep }
         : submissionStep;
       if (!cue && phase === "complete" && targets) {
@@ -159,9 +173,10 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
     }
   }
 
-  const allowedPage = nearGuide
-    ? cue?.kind === "card" ? cue.step.to : phase !== "complete" ? false : undefined
-    : undefined;
+  const highlightedPage = cue?.kind === "card" ? cue.step.to
+    : cue?.kind === "checkpoint" && cue.checkpoint === "compare" && mirrorView && cardStep
+      ? experiencePage(readingMirror ? cardStep.from : mirrorView) : undefined;
+  const allowedPage = nearGuide ? highlightedPage ?? (phase !== "complete" ? false : undefined) : undefined;
   const canRevert = phase === "complete" && !busy && lesson.step === "examples" && Boolean(script && turn > 1);
   const atlasGuide = lesson.step === "atlas" && !atlasFinished ? {
     ...tutorialAtlasTargets(lesson.progress, lesson.id), allowChange: practiceAtlasChange,
@@ -200,6 +215,10 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
     }
     if (cue?.kind === "canvas-intro" || cue?.kind === "riemann-sources") advance({ type: "ack-canvas" });
     if (cue?.kind === "results-intro") advance({ type: "ack-results" });
+    if (cue?.kind === "checkpoint") {
+      if (cue.checkpoint === "compare" && readingMirror && activeId && cardStep) setCanvasView(activeId, cardStep.from);
+      advance({ type: "ack-checkpoint", checkpoint: cue.checkpoint });
+    }
     if (cue?.kind === "notes-intro") advance({ type: "ack-notes" });
     if (cue?.kind === "experiment-intro") advance({ type: "ack-experiment" });
     if (cue?.kind === "atlas" && lesson.step === "atlas") {
@@ -224,7 +243,9 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
       return;
     }
     replay.dispatch({ type: "open", id: guidedId });
-    setCanvasView(guidedId, cardStep?.from ?? overview);
+    const savedView = views[guidedId];
+    setCanvasView(guidedId, mirrorView && savedView && experiencePage(savedView) === experiencePage(mirrorView)
+      ? mirrorView : cardStep?.from ?? overview);
     if (guided?.phase === "orient") {
       setSidebarView("conversation");
       setSidebarOpen(true);
@@ -411,7 +432,7 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
             title={title} activity={canvasActivity} draftPaths={draftPaths} draftFallbacks={chat.canvasDrafts?.kinds}
             draftedTitles={chat.draftedTitles} finished={!playing && progress.latest?.status === "done"}
             failed={false} interactionError="" submitting={false} canStage={canStage && !cardStep}
-            navigation={{ view: galleryView, allowed: allowedPage, highlighted: cue?.kind === "card" ? cue.step.to : undefined, onChange: changeView }}
+            navigation={{ view: galleryView, allowed: allowedPage, highlighted: highlightedPage, onChange: changeView }}
             thoughtGuide={target?.kind === "thought" ? {
               id: target.action.id, choices, onChoose: chooseBranch,
               allowBranch: cue?.kind === "branch" ? cue.branch.id : undefined,
@@ -463,7 +484,7 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
         </ConversationWorkspace>
       </main>
       {!historyOpen && cue && <TutorialInstruction chapter={openingLesson ? 0 : lesson.step === "explore" ? 2 : lesson.step === "atlas" ? 3 : 1}
-        cue={cue} headingRef={guideHeading} docked={tutorialAtlasOpen && cue.kind === "atlas"} onAcknowledge={acknowledge}
+        cue={cue} track={guidedId} headingRef={guideHeading} docked={tutorialAtlasOpen && cue.kind === "atlas"} onAcknowledge={acknowledge}
         error={homeSample?.status === "failed" ? replay.error : undefined} />}
       {historyOpen && <HistoryPanel items={historyItems} activeId={activeId} loading={false} error="" disabled={false} readOnly={false}
         notice="本次演示的临时探索"

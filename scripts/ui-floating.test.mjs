@@ -65,11 +65,25 @@ test("TutorialNote renders a draggable expanded card without an initial offset",
   assert.match(docked, /<aside class="tutorial-card"[^>]*data-docked="true"[^>]*aria-description="使用方向键移动便签"[^>]*tabindex="0"/);
 });
 
-function renderGuide(cue, chapter = 2) {
+function renderGuide(cue, chapter = 2, track) {
   return renderToStaticMarkup(React.createElement(TutorialInstruction, {
-    chapter, cue, onAcknowledge() {},
+    chapter, cue, track, onAcknowledge() {},
   }));
 }
+
+test("math and passion guides carry their opening questions through the recorded choices and results", () => {
+  const mathGuide = (cue) => renderGuide(cue, 2, math.id);
+  assert.match(mathGuide({ kind: "workspace-split" }), /第一天该复习什么/);
+  assert.match(mathGuide({ kind: "results-intro" }), /时间不够，只想先过关.*阿米/);
+  assert.match(mathGuide({ kind: "checkpoint", checkpoint: "questions" }), /考前清单.*考哪一场、还剩多久、手上有哪些材料/);
+  assert.match(mathGuide({ kind: "notes-intro" }), /期末考.*一个月以上.*课本和平时作业题.*四周清单/);
+
+  const passionGuide = (cue) => renderGuide(cue, 2, sampled.id);
+  assert.match(passionGuide({ kind: "workspace-split" }), /真做起来还愿意继续吗/);
+  assert.match(passionGuide({ kind: "results-intro" }), /想到就想去做的冲动.*大把时间也不后悔.*阿砚/);
+  assert.match(passionGuide({ kind: "checkpoint", checkpoint: "context" }), /每周留了五个小时.*陶艺.*写文章.*继续/);
+  assert.match(passionGuide({ kind: "notes-intro" }), /先盘点.*做着不烦的.*做完有点小得意.*绝对受不了/);
+});
 
 test("tutorial instructions only provide reading acknowledgements", () => {
   const intro = renderGuide({ kind: "intro" }, 0);
