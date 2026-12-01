@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { api, ApiRequestError } from "@/lib/client/client-api";
 import { changeLocalFavorites, emptyFavorites, favoriteEntries, type LocalFavorites } from "@/lib/client/local-history";
-import { favoriteSourceKey, type FavoriteCapture, type FavoriteChange, type FavoriteEntry, type FavoritesSnapshot } from "@/lib/favorites";
+import {
+  favoriteSourceKey, type FavoriteCapture, type FavoriteChange, type FavoriteEntry, type FavoriteSaveResult, type FavoritesReadResult,
+} from "@/lib/favorites";
 
 export function useFavorites(accountId: string, connected: boolean, open: boolean, {
   ephemeral = false, suspended,
@@ -17,6 +19,7 @@ export function useFavorites(accountId: string, connected: boolean, open: boolea
   const inFlight = useRef<Promise<void> | undefined>(undefined);
   const retry = useRef(false);
   const memoryOnly = useRef(false);
+  const resolvedIds = useRef(new Map<string, string>());
   const entries = useMemo(() => favoriteEntries(state), [state]);
 
   const commit = useCallback((change: (local: LocalFavorites) => LocalFavorites) => {
@@ -66,7 +69,12 @@ export function useFavorites(accountId: string, connected: boolean, open: boolea
           for (const change of local.pending) {
             if (suspended?.current) return;
             try {
-              await api("/api/favorites", change.entry ?? { id: change.id }, change.entry ? "POST" : "DELETE", accountId);
+              if (change.entry) {
+                const { id } = await api<FavoriteSaveResult>("/api/favorites", change.entry, "POST", accountId);
+                if (id && id !== change.id) resolvedIds.current.set(change.id, id);
+              } else {
+                await api("/api/favorites", { id: change.id }, "DELETE", accountId);
+              }
             } catch (problem) {
               if (!(problem instanceof ApiRequestError) || ![400, 404, 413].includes(problem.status)) throw problem;
               rejected = problem.message;
@@ -74,14 +82,20 @@ export function useFavorites(accountId: string, connected: boolean, open: boolea
             acknowledged.set(change.id, change);
           }
           if (suspended?.current) return;
-          const snapshot = await api<FavoritesSnapshot>("/api/favorites", undefined, "GET", accountId);
-          await commit((cached) => ({
-            ...(snapshot.version >= cached.version ? snapshot : cached),
-            pending: cached.pending.filter((change) => {
+          const path = local.version < 0 ? "/api/favorites" : `/api/favorites?version=${local.version}`;
+          const snapshot = await api<FavoritesReadResult>(path, undefined, "GET", accountId);
+          await commit((cached) => {
+            const entriesChanged = "entries" in snapshot && snapshot.version > cached.version;
+            if (!entriesChanged && !acknowledged.size && !resolvedIds.current.size) return cached;
+            const pending = cached.pending.flatMap((change) => {
               const sent = acknowledged.get(change.id);
-              return !sent || Boolean(sent.entry) !== Boolean(change.entry);
-            }),
-          }));
+              if (sent && Boolean(sent.entry) === Boolean(change.entry)) return [];
+              const id = !change.entry && resolvedIds.current.get(change.id);
+              return [id ? { id } : change];
+            });
+            if (!entriesChanged && pending.length === cached.pending.length && pending.every((change, index) => change === cached.pending[index])) return cached;
+            return { ...(entriesChanged ? snapshot : cached), pending };
+          });
           setLoading(false);
           setError(rejected);
         } catch {
@@ -131,7 +145,10 @@ export function useFavorites(accountId: string, connected: boolean, open: boolea
   }
 
   async function remove(id: string) {
-    await commit((cached) => ({ ...cached, pending: [...cached.pending.filter((item) => item.id !== id), { id }] }));
+    await commit((cached) => {
+      const canonicalId = resolvedIds.current.get(id) ?? id;
+      return { ...cached, pending: [...cached.pending.filter((item) => item.id !== id && item.id !== canonicalId), { id: canonicalId }] };
+    });
     void latestRefresh.current();
   }
 

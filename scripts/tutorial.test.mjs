@@ -564,7 +564,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
     "@/lib/client/client-api": { ...clientApi, async api(path) {
       requests.push(path);
       if (path === "/api/conversations") return history;
-      if (path === "/api/favorites") return existingNotes;
+      if (path === "/api/favorites" || path.startsWith("/api/favorites?version=")) return existingNotes;
       if (path === "/api/quota") return { status: "available", resetAt: Date.now() + 10000 };
       assert.fail(`Unexpected account request: ${path}`);
     } },
@@ -1250,6 +1250,69 @@ test("tutorial map and favorites keep edits in memory and reopen with a clean sa
   assert.deepEqual(emptyFavorites.entries, []);
   assert.deepEqual(access, []);
   assert.deepEqual(localStorage, savedStorage);
+});
+
+test("live favorites retain an undo queued during a duplicate save and use conditional reads", async (t) => {
+  const quiet = () => {};
+  const browser = {
+    window: { setInterval: quiet, clearInterval: quiet, addEventListener: quiet, removeEventListener: quiet },
+    document: { visibilityState: "hidden", addEventListener: quiet, removeEventListener: quiet },
+  };
+  for (const [key, value] of Object.entries(browser)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous);
+      else delete globalThis[key];
+    });
+  }
+  const capture = { conversationId: "exploration", target: "note:example", title: "一段整理", exploration: "示例", kind: "note", text: "", body: "正文" };
+  const canonical = { ...capture, id: "canonical", createdAt: 1 };
+  const posted = Promise.withResolvers();
+  const acknowledge = Promise.withResolvers();
+  const requests = [];
+  let cached = { ...emptyFavorites, version: 0 };
+  let version = 1;
+  const harness = hookHarness("../hooks/use-favorites.ts", { mocks: {
+    "@/lib/client/local-history": { ...localHistory, async changeLocalFavorites(_account, change) {
+      return cached = change(cached);
+    } },
+    "@/lib/client/client-api": { ...clientApi, async api(path, body, method) {
+      requests.push([method, path, body?.id]);
+      if (method === "POST") {
+        posted.resolve(body.id);
+        return acknowledge.promise;
+      }
+      if (method === "DELETE") {
+        assert.equal(body.id, canonical.id);
+        version = 2;
+        return { ok: true };
+      }
+      if (path === `/api/favorites?version=${version}`) return { version, unchanged: true };
+      return { version, entries: version === 1 ? [canonical] : [] };
+    } },
+  } });
+  const render = (connected) => harness.render(() => harness.exports.useFavorites("account", connected, true));
+  await render(false).refresh();
+  const added = await render(false).add(capture);
+  await render(false).refresh();
+  const sync = render(true).refresh();
+  assert.equal(await posted.promise, added.id);
+  await render(true).remove(added.id);
+  assert.deepEqual(render(true).entries, []);
+  acknowledge.resolve({ ok: true, id: canonical.id });
+  await sync;
+  assert.deepEqual(render(true).entries, []);
+  assert.equal(render(true).pendingCount, 0);
+  const previous = cached;
+  await render(true).refresh();
+  assert.equal(cached, previous);
+  assert.deepEqual(requests, [
+    ["POST", "/api/favorites", added.id], ["GET", "/api/favorites?version=0", undefined],
+    ["DELETE", "/api/favorites", canonical.id], ["GET", "/api/favorites?version=1", undefined],
+    ["GET", "/api/favorites?version=2", undefined],
+  ]);
+  harness.unmount();
 });
 
 test("group filing reveals saved portraits when animationend is missing", (t) => {

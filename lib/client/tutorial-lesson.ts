@@ -1,6 +1,6 @@
-import { questionItems, type CanvasAction, type ContinuationDirection, type QuestionDraft, type ThoughtBranch } from "@/lib/canvas-interactions";
+import { emptyQuestionDraft, questionItems, type CanvasAction, type ContinuationDirection, type QuestionDraft, type ThoughtBranch } from "@/lib/canvas-interactions";
 import { experiencePage, experiencePairs, type ExperiencePage, type ExperienceView } from "@/lib/client/experience-view";
-import { tutorialTurnCanvas, type TutorialTrackId, type TutorialTrackScript } from "@/lib/client/tutorial";
+import { tutorialCompanion, tutorialRiemannId, tutorialTimeId, tutorialTurnCanvas, type TutorialState, type TutorialTrackId, type TutorialTrackScript } from "@/lib/client/tutorial";
 import { applyTutorialAtlasChange, type TutorialAtlasStep } from "@/lib/client/tutorial-atlas";
 import type { AtlasChange } from "@/lib/atlas";
 import { experienceName } from "@/lib/experiences";
@@ -32,11 +32,15 @@ export type TutorialLesson =
 
 export const emptyTutorialLesson: TutorialLesson = { step: "intro" };
 
+type LessonAcknowledgement =
+  | { type: "begin" | "ack-entry" | "ack-model" | "ack-canvas" | "ack-results" | "ack-notes" | "ack-experiment" }
+  | { type: "ack-checkpoint"; checkpoint: TutorialCheckpoint };
+
 type LessonAction =
   | { type: "example" | "launch"; id: TutorialTrackId }
   | { type: "revisit"; id: TutorialTrackId; completed: number; cardCount: number }
-  | { type: "begin" | "ack-entry" | "ack-model" | "ack-split" | "ack-canvas" | "ack-results" | "ack-notes" | "ack-experiment" | "reset" }
-  | { type: "ack-checkpoint"; checkpoint: TutorialCheckpoint }
+  | LessonAcknowledgement
+  | { type: "ack-split" | "reset" }
   | { type: "reasoning"; level: string }
   | { type: "branch"; id: string; branches: readonly ThoughtBranch[] }
   | { type: "navigate"; from: ExperienceView; to: ExperienceView; cards: readonly TutorialCardNavigation[] }
@@ -203,6 +207,114 @@ export type TutorialSubmissionStep =
   | ({ kind: "question-choice" } & QuestionChoice)
   | { kind: "stage"; card: "thought" | "question" }
   | { kind: "send"; nextTurn: number };
+
+export type TutorialCue =
+  | { kind: "intro" | "tutorial-entry" | "examples" | "model" | "reasoning-trigger" | "reasoning-slider" | "loading" | "first-send" |
+      "workspace-split" | "canvas-intro" | "riemann-sources" | "results-intro" | "collapse-sidebar" | "expand-sidebar" | "conversation" |
+      "return" | "experiment-intro" | "map-entry" }
+  | { kind: "watch"; turn: number }
+  | { kind: "checkpoint"; checkpoint: TutorialCheckpoint; early?: true }
+  | { kind: "notes-intro"; title: string; hasExperiment?: boolean }
+  | { kind: "atlas"; progress: TutorialAtlasStep; place: string; companion: string; practice: string; failed: boolean; publicEntry?: boolean }
+  | TutorialSubmissionStep
+  | { kind: "card"; step: TutorialCardNavigation };
+
+export function tutorialAcknowledgement(cue: TutorialCue | undefined, track?: TutorialTrackId): {
+  label: string;
+  action: LessonAcknowledgement | { type: "play-first" } | { type: "retry-atlas" } | { type: "exit" };
+} | undefined {
+  switch (cue?.kind) {
+    case "intro": return { label: "开始教程", action: { type: "begin" } };
+    case "tutorial-entry": return { label: "我知道了", action: { type: "ack-entry" } };
+    case "model": return { label: "我知道了", action: { type: "ack-model" } };
+    case "workspace-split": return { label: "开始探索", action: { type: "play-first" } };
+    case "canvas-intro":
+    case "riemann-sources": return { label: "我知道了", action: { type: "ack-canvas" } };
+    case "results-intro": return { label: "继续", action: { type: "ack-results" } };
+    case "checkpoint": return { label: "继续", action: { type: "ack-checkpoint", checkpoint: cue.checkpoint } };
+    case "notes-intro": return { label: track ? "继续" : "我知道了", action: { type: "ack-notes" } };
+    case "experiment-intro": return { label: "继续", action: { type: "ack-experiment" } };
+    case "atlas":
+      if (cue.progress.kind === "complete") return { label: "退出教程", action: { type: "exit" } };
+      if (cue.failed) return { label: "重试", action: { type: "retry-atlas" } };
+  }
+}
+
+export function resolveTutorialGuide({ lesson, activeId, explorations, section, obscured, publicEntry, view, canStage, targets,
+  stagedActions, questionDraft, busy, sampleStatus, reasoningOpen, narrow, sidebarOpen, sidebarView, atlasFailed }: TutorialState & {
+  lesson: TutorialLesson; section: "start" | "map" | "canvas"; obscured: boolean; publicEntry: boolean; view: ExperienceView;
+  canStage: boolean; targets?: ReturnType<typeof tutorialLessonTargets>; stagedActions: readonly CanvasAction[];
+  questionDraft: (card: AnswerAction, itemId: string) => QuestionDraft;
+  busy: boolean; sampleStatus?: "loading" | "ready" | "failed"; reasoningOpen: boolean;
+  narrow: boolean; sidebarOpen: boolean; sidebarView: "conversation" | "agent"; atlasFailed: boolean;
+}) {
+  const active = activeId ? explorations[activeId] : undefined;
+  const phase = active?.phase;
+  const turn = active?.chat.turns.length ?? 0;
+  const explore = lesson.step === "explore" ? lesson : undefined;
+  const guided = explore && explorations[explore.id];
+  const choices = explore?.choices ?? [];
+  const cardStep = guided?.phase === "awaiting_submission" && guided.chat.turns.length === 2 && explore
+    ? targets?.cards[explore.cardIndex] : undefined;
+  const target = canStage ? targets?.submissions[turn - 1] : undefined;
+  const submissionStep = target && !cardStep ? tutorialSubmissionStep(target, turn, choices, stagedActions,
+    (itemId) => target.kind === "question" ? questionDraft(target.action, itemId) : emptyQuestionDraft) : undefined;
+  const previousCard = explore && targets?.cards[explore.cardIndex - 1];
+  const pair = previousCard?.action === "read-pair" ? previousCard : undefined;
+  const candidate = cardStep?.action === "read-pair" ? "context"
+    : cardStep?.action === "back-to-people" ? pair ? "compare" : "context"
+    : turn === 1 && explore?.id === tutorialRiemannId && explore.canvasRead ? "thought"
+    : submissionStep?.kind === "question-choice" ? "questions" : undefined;
+  const checkpoint = candidate && !explore?.checkpointsRead?.[candidate] ? candidate : undefined;
+  const mirrorView = checkpoint === "compare" ? pair?.from : undefined;
+  const page = experiencePage(view);
+  const readingMirror = mirrorView !== undefined && experiencePage(mirrorView) === page;
+  const nearGuide = Boolean(active && explore && activeId === explore.id && section === "canvas" && !obscured &&
+    (cardStep ? readingMirror || experiencePage(cardStep.from) === page : page === "overview"));
+  const onHome = section === "start" && !obscured;
+  const canChoose = onHome && !busy && (lesson.step === "examples" || sampleStatus === "failed");
+  const canAdjust = onHome && sampleStatus !== "failed" && (lesson.step === "reasoning" || lesson.step === "first-send");
+  const opening = lesson.step === "intro" || lesson.step === "tutorial-entry";
+  const chapter: 0 | 1 | 2 | 3 = opening ? 0 : explore ? 2 : lesson.step === "atlas" ? 3 : 1;
+
+  let cue: TutorialCue | undefined;
+  if (lesson.step === "atlas") {
+    cue = lesson.progress.kind === "complete" || (section === "map" && !obscured) ? {
+      kind: "atlas", progress: lesson.progress, failed: atlasFailed, publicEntry,
+      place: explorations[lesson.id]?.summary?.title ?? "",
+      companion: explorations[tutorialCompanion(lesson.id)]?.summary?.title ?? "",
+      practice: explorations[tutorialTimeId]?.summary?.title ?? "",
+    } : { kind: "return" };
+  } else if (!explore) {
+    if (!onHome) cue = { kind: "return" };
+    else if (opening) cue = { kind: lesson.step };
+    else if (canChoose) cue = { kind: "examples" };
+    else if (lesson.step === "model") cue = { kind: "model" };
+    else if (lesson.step === "reasoning") cue = { kind: reasoningOpen ? "reasoning-slider" : "reasoning-trigger" };
+    else if (lesson.step === "first-send") cue = { kind: sampleStatus === "ready" && !busy ? "first-send" : "loading" };
+  } else if (!nearGuide) cue = { kind: "return" };
+  else if (phase === "orient") cue = { kind: "workspace-split" };
+  else if (phase === "playing") cue = { kind: "watch", turn };
+  else if (submissionStep?.kind === "send") {
+    cue = sidebarOpen ? sidebarView === "agent" ? { kind: "conversation" } : submissionStep : { kind: "expand-sidebar" };
+  } else if (submissionStep || cardStep || phase === "complete") {
+    if (narrow && sidebarOpen) cue = { kind: "collapse-sidebar" };
+    else if (turn === 1 && !explore.canvasRead) cue = { kind: explore.id === tutorialRiemannId ? "riemann-sources" : "canvas-intro" };
+    else if (checkpoint) cue = { kind: "checkpoint", checkpoint, ...(readingMirror ? { early: true } : {}) };
+    else if (cardStep) cue = explore.resultsRead ? { kind: "card", step: cardStep } : { kind: "results-intro" };
+    else if (submissionStep) cue = submissionStep;
+    else if (phase === "complete" && targets) {
+      cue = !explore.notesRead ? { kind: "notes-intro", title: targets.note.title, hasExperiment: Boolean(targets.experiment) }
+        : targets.experiment && !explore.experimentRead ? { kind: "experiment-intro" } : { kind: "map-entry" };
+    }
+  }
+
+  const highlightedPage = cue?.kind === "card" ? cue.step.to
+    : cue?.kind === "checkpoint" && cue.checkpoint === "compare" && mirrorView && cardStep
+      ? experiencePage(readingMirror ? cardStep.from : mirrorView) : undefined;
+  const allowedPage: ExperiencePage | false | undefined = nearGuide ? highlightedPage ?? (phase !== "complete" ? false : undefined) : undefined;
+  return { cue, chapter, canChoose, canAdjust, target, choices, cardStep, submissionStep, mirrorView, readingMirror, highlightedPage, allowedPage };
+}
 
 function sameChoices(expected: string[], actual: string[]) {
   return expected.length === actual.length && expected.every((choice) => actual.includes(choice));

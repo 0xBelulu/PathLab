@@ -61,6 +61,16 @@
 }
 .sources a { color: var(--pl-sage); font-weight: 650; text-underline-offset: 3px; }
 .sources a:hover, .sources a:focus-visible { color: var(--pl-rust); }
+.copy .referenceLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-block-start: 14px;
+  color: var(--pl-sage);
+  font-weight: 650;
+  text-underline-offset: 3px;
+}
+.copy .referenceLink:hover { color: var(--pl-rust); }
 .resume { margin-block: 0; max-width: 26em; }
 .resume > div { padding-block: 14px; border-top: 1px solid var(--pl-rule); }
 .resume dt { color: var(--pl-ink); font: 600 clamp(1.1rem, 1.7vw, 1.34rem)/1.5 var(--pl-serif-cn); }

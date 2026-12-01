@@ -3,21 +3,9 @@
 import type { Ref } from "react";
 import { TutorialNote } from "@/components/ui/tutorial-note";
 import { tutorialRiemannId, type TutorialTrackId } from "@/lib/client/tutorial";
-import type { TutorialAtlasStep } from "@/lib/client/tutorial-atlas";
-import type { TutorialCheckpoint, TutorialCardNavigation, TutorialSubmissionStep } from "@/lib/client/tutorial-lesson";
+import { tutorialAcknowledgement, type TutorialCardNavigation, type TutorialCue } from "@/lib/client/tutorial-lesson";
 
 type NoteCopy = readonly [string, readonly string[]];
-
-export type TutorialCue =
-  | { kind: "intro" | "tutorial-entry" | "examples" | "model" | "reasoning-trigger" | "reasoning-slider" | "loading" | "first-send" |
-      "workspace-split" | "canvas-intro" | "riemann-sources" | "results-intro" | "collapse-sidebar" | "expand-sidebar" | "conversation" |
-      "return" | "experiment-intro" | "map-entry" }
-  | { kind: "watch"; turn: number }
-  | { kind: "checkpoint"; checkpoint: TutorialCheckpoint; early?: true }
-  | { kind: "notes-intro"; title: string; hasExperiment?: boolean }
-  | { kind: "atlas"; progress: TutorialAtlasStep; place: string; companion: string; practice: string; failed: boolean; publicEntry?: boolean }
-  | TutorialSubmissionStep
-  | { kind: "card"; step: TutorialCardNavigation };
 
 const cardCopy: Record<TutorialCardNavigation["action"], readonly [string, (name?: string) => readonly string[]]> = {
   group: [
@@ -444,19 +432,8 @@ export function TutorialInstruction({ chapter, cue, track, error, headingRef, do
   const exampleCopy = track === "tutorial-math" ? mathExplorationCopy(cue)
     : track === "tutorial-passion" ? passionExplorationCopy(cue) : undefined;
   const [title, paragraphs] = exampleCopy ?? tutorialCopy(cue, track === tutorialRiemannId);
-  const complete = cue.kind === "atlas" && cue.progress.kind === "complete";
-  const acknowledge = cue.kind === "intro" || cue.kind === "tutorial-entry" || cue.kind === "model" ||
-    cue.kind === "workspace-split" || cue.kind === "canvas-intro" || cue.kind === "riemann-sources" || cue.kind === "results-intro" ||
-    cue.kind === "notes-intro" || cue.kind === "experiment-intro" || cue.kind === "checkpoint" || complete ||
-    (cue.kind === "atlas" && cue.failed);
+  const acknowledgement = tutorialAcknowledgement(cue, track);
   const chapterLabel = ["开场", "第一节 · 发送", "第二节 · 探索", "第三节 · 整理地图"][chapter];
-  const actionLabel = cue.kind === "intro" ? "开始教程"
-    : cue.kind === "workspace-split" ? "开始探索"
-    : cue.kind === "results-intro" || cue.kind === "experiment-intro" || cue.kind === "checkpoint" ||
-      (track && cue.kind === "notes-intro") ? "继续"
-    : complete ? "退出教程"
-    : cue.kind === "atlas" && cue.failed ? "重试"
-    : "我知道了";
   return <TutorialNote title={title} chapter={chapterLabel} headingRef={headingRef} docked={docked}
     scrollTarget={cue.kind !== "examples"}
     targetSelector={cue.kind === "notes-intro" ? "[data-tutorial-note]" : "[data-tutorial-highlight]:not(:disabled)"}
@@ -464,7 +441,7 @@ export function TutorialInstruction({ chapter, cue, track, error, headingRef, do
       : cue.kind === "checkpoint" ? cue.checkpoint
       : cue.kind === "question-choice" ? `${cue.itemId}:${cue.option}`
       : cue.kind === "atlas" ? cue.failed ? "atlas-retry" : cue.progress.kind : cue.kind}
-    actions={acknowledge && <button type="button" className="tutorial-action" onClick={onAcknowledge}>{actionLabel}</button>}>
+    actions={acknowledgement && <button type="button" className="tutorial-action" onClick={onAcknowledge}>{acknowledgement.label}</button>}>
     {paragraphs.map((text, index) => <p key={index}>{text}</p>)}
     {cue.kind === "riemann-sources" && <ul className="tutorial-source-links" aria-label="黎曼猜想公开来源">
       <li><a href="https://alpo.ge/remark.pdf" target="_blank" rel="noreferrer">原始发布</a></li>

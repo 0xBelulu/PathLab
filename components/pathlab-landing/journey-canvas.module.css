@@ -332,7 +332,7 @@
   padding-block-end: clamp(11px, 2.3cqw, 18px);
   border-block-end: 1px solid #d9cfbd;
 }
-.referenceHead h3 {
+.referenceHead :is(h1, h3) {
   margin-block-start: 4px;
   color: var(--pl-forest);
   font: 600 clamp(1.3rem, 4.2cqw, 2rem)/1.32 var(--pl-serif-cn);
@@ -377,14 +377,14 @@
   font-size: clamp(.87rem, 2.28cqw, 1rem);
   line-height: 1.69;
 }
-.referenceReading h4 {
+.referenceReading :is(h2, h4) {
   margin: 1.3em 0 .48em;
   padding-block-end: .3em;
   border-block-end: 1px dashed #dcd0bc;
   color: var(--pl-forest);
   font: 600 clamp(1rem, 2.9cqw, 1.3rem)/1.4 var(--pl-serif-cn);
 }
-.referenceReading h4:first-child { margin-block-start: 0; }
+.referenceReading :is(h2, h4):first-child { margin-block-start: 0; }
 .referenceReading :is(ol, ul) { margin: 0; padding-inline-start: 1.35em; }
 .referenceReading li + li { margin-block-start: .22em; }
 .referenceReading > ol:first-of-type > li:first-child {
@@ -411,22 +411,25 @@
   text-align: start;
 }
 .referenceTable td:first-child { min-inline-size: 4em; font-weight: 650; }
+.referencePage { width: min(100%, 850px); margin-inline: auto; padding: 28px var(--pl-gutter) 48px; }
+.referencePage .referenceReading { font-size: 1rem; }
+.referencePage .referenceBack { display: inline-block; margin-block-end: 16px; color: var(--pl-sage); text-underline-offset: 3px; }
 
 @media (min-width: 1080px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   :global([data-scroll-motion="on"]) .reference {
     block-size: min(calc(100svh - var(--pl-header-height) - 20px), var(--reference-height, 505px));
   }
   :global([data-scroll-motion="on"]) .referenceFavorite {
-    --guide-p: clamp(0, calc((var(--reference-scroll-p, 0) - var(--reference-guide-start-at)) / (var(--reference-guide-end-at) - var(--reference-guide-start-at))), 1);
+    --guide-p: clamp(0, calc((var(--pl-scene-p, 0) - var(--reference-guide-start-at)) / (var(--reference-guide-end-at) - var(--reference-guide-start-at))), 1);
     --guide-x: -76px;
     --guide-y: -18px;
     --tip-x: 48%;
     display: block;
     position: relative;
   }
-  :global([data-scroll-motion="on"]) .reference:not([inert]) { pointer-events: auto; }
+  :global([data-scroll-motion="on"]) .reference[data-reference-readable] { pointer-events: auto; }
   :global([data-scroll-motion="on"]) .referenceReading {
-    --reveal: clamp(0, calc((var(--reference-scroll-p, 0) - var(--reference-open-at)) / (var(--reference-reveal-end-at) - var(--reference-open-at))), 1);
+    --reveal: clamp(0, calc((var(--pl-scene-p, 0) - var(--reference-open-at)) / (var(--reference-reveal-end-at) - var(--reference-open-at))), 1);
     --feather: 32px;
     --edge: calc((100% + var(--feather)) * var(--reveal) - var(--feather));
     mask-image: linear-gradient(to bottom, #000 var(--edge), transparent calc(var(--edge) + var(--feather)));
@@ -436,7 +439,7 @@
     scrollbar-width: thin;
     scrollbar-color: #aa9c83 transparent;
   }
-  :global([data-scroll-motion="on"]) .reference[data-reference-ready] .referenceReading {
+  :global([data-scroll-motion="on"]) .reference[data-reference-readable] .referenceReading {
     mask-image: none;
     overflow-y: auto;
   }

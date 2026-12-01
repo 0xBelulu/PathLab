@@ -6,9 +6,8 @@ import { Icon } from "@/components/ui/icons";
 import { KanshanGreeting } from "@/components/ui/kanshan";
 import { ComposerSendButton, ComposerStaging } from "@/components/workbench/composer-panel";
 import { ComposerLetter, ComposerTextarea } from "@/components/workbench/composer-shell";
-import type { TutorialCue } from "@/components/workbench/tutorial-notes";
 import type { StagedCanvasItem } from "@/lib/client/canvas-submissions";
-import { tutorialModel, tutorialReasoningTarget } from "@/lib/client/tutorial-lesson";
+import { tutorialModel, tutorialReasoningTarget, type TutorialCue } from "@/lib/client/tutorial-lesson";
 import { tutorialTracks, type TutorialTrackId } from "@/lib/client/tutorial";
 
 export function TutorialComposer({

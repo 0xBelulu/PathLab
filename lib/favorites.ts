@@ -16,6 +16,8 @@ export type FavoriteCapture = {
 
 export type FavoriteEntry = FavoriteCapture & { id: string; createdAt: number };
 export type FavoritesSnapshot = { version: number; entries: FavoriteEntry[] };
+export type FavoritesReadResult = FavoritesSnapshot | { version: number; unchanged: true };
+export type FavoriteSaveResult = { ok: true; id: string | null };
 export type FavoriteChange = { id: string; entry?: FavoriteEntry };
 
 export const favoriteQuoteLimit = 2400;

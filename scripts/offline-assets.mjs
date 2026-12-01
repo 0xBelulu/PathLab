@@ -12,7 +12,7 @@ async function assetPaths(directory) {
     .sort();
 }
 
-const pages = { "/": "index.html", "/app": "app.html" };
+const pages = { "/": "index.html", "/app": "app.html", "/research-plan": "research-plan.html" };
 const [buildAssets, landingAssets] = await Promise.all([assetPaths("_next/static"), assetPaths("pathlab")]);
 const portraits = (await readdir(new URL("avatars/", root))).filter((file) => /\.(png|svg)$/.test(file)).sort();
 const publicAssets = ["/kanshan/idle.png", "/kanshan/working.png", "/kanshan/finished.webp", "/kanshan/atlas.webp",
@@ -42,7 +42,7 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin || url.pathname.startsWith("/api/") || request.method !== "GET") return;
-  const page = url.pathname === "/app/" ? "/app" : url.pathname;
+  const page = url.pathname.endsWith("/") ? url.pathname.slice(0, -1) || "/" : url.pathname;
   if (request.mode === "navigate" && pages.has(page)) {
     const fallback = () => caches.open(name).then((cache) => cache.match(page));
     event.respondWith(fetch(request).then((response) => response.ok ? response : fallback(), fallback));

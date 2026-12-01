@@ -568,8 +568,9 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.equal(detail.hasReplay, true);
   assert.deepEqual(detail.experiences, collection);
   const favoritesPath = "/api/favorites";
-  const favoritesList = async (owner) => {
-    const response = await request(origin, favoritesPath, owner);
+  const favoritesList = async (owner, version) => {
+    const path = version === undefined ? favoritesPath : `${favoritesPath}?version=${version}`;
+    const response = await request(origin, path, owner);
     assert.equal(response.status, 200, await response.clone().text());
     assert.equal(response.headers.get("Cache-Control"), "no-store");
     return response.json();
@@ -589,14 +590,33 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.equal((await post(origin, favoritesPath, { ...explorationFavorite, target: "exploration:other" }, cookie)).status, 400);
   const favorites = [quoteFavorite, explorationFavorite, personFavorite];
   const captures = await Promise.all(favorites.map((entry) => post(origin, favoritesPath, entry, cookie)));
-  for (const response of captures) assert.equal(response.status, 200, await response.clone().text());
-  assert.equal((await post(origin, favoritesPath, { ...explorationFavorite, id: randomUUID() }, cookie)).status, 200);
+  for (const [index, response] of captures.entries()) {
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual(await response.json(), { ok: true, id: favorites[index].id });
+  }
   const savedFavorites = await favoritesList(cookie);
   assert.deepEqual(savedFavorites.entries, favorites);
+  const duplicate = { ...quoteFavorite, id: randomUUID() };
+  const saveDuplicate = () => post(origin, favoritesPath, duplicate, cookie).then((response) => response.json());
+  assert.deepEqual(await saveDuplicate(), { ok: true, id: quoteFavorite.id });
+  assert.deepEqual(await saveDuplicate(), { ok: true, id: quoteFavorite.id });
+  assert.deepEqual(await favoritesList(cookie, savedFavorites.version), { version: savedFavorites.version, unchanged: true });
   assert.deepEqual((await favoritesList(otherCookie)).entries, []);
-  assert.equal((await request(origin, favoritesPath, cookie, "DELETE", { id: quoteFavorite.id })).status, 200);
-  assert.equal((await post(origin, favoritesPath, quoteFavorite, cookie)).status, 200);
-  const favoritesAfterUndo = await favoritesList(cookie);
+  const removeFavorite = (id) => request(origin, favoritesPath, cookie, "DELETE", { id });
+  assert.equal((await removeFavorite(duplicate.id)).status, 200);
+  const removed = await favoritesList(cookie, savedFavorites.version);
+  assert.deepEqual(removed.entries, [explorationFavorite, personFavorite]);
+  const readded = { ...quoteFavorite, id: randomUUID() };
+  assert.deepEqual(await (await post(origin, favoritesPath, readded, cookie)).json(), { ok: true, id: readded.id });
+  assert.deepEqual(await saveDuplicate(), { ok: true, id: null });
+  assert.deepEqual(await (await post(origin, favoritesPath, quoteFavorite, cookie)).json(), { ok: true, id: null });
+  assert.equal((await removeFavorite(duplicate.id)).status, 200);
+  assert.deepEqual((await favoritesList(cookie)).entries, [readded, explorationFavorite, personFavorite]);
+  const removedBeforeSave = { ...readded, id: randomUUID() };
+  assert.equal((await removeFavorite(removedBeforeSave.id)).status, 200);
+  assert.deepEqual(await (await post(origin, favoritesPath, removedBeforeSave, cookie)).json(), { ok: true, id: null });
+  assert.equal((await removeFavorite(readded.id)).status, 200);
+  const favoritesAfterUndo = await favoritesList(cookie, removed.version);
   assert.ok(favoritesAfterUndo.version > savedFavorites.version);
   assert.deepEqual(favoritesAfterUndo.entries, [explorationFavorite, personFavorite]);
   const previewPath = `/api/conversations?id=${id}&preview=1`;

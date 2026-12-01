@@ -80,7 +80,7 @@ type TutorialExploration = {
   summary?: ConversationSummary & { atlas: NonNullable<ConversationSummary["atlas"]> };
 };
 
-type TutorialState = {
+export type TutorialState = {
   activeId?: TutorialExplorationId;
   explorations: Partial<Record<TutorialExplorationId, TutorialExploration>>;
 };

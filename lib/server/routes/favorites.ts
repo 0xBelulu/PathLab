@@ -1,5 +1,6 @@
 import {
-  favoriteBodyLimit, favoritePortraitPattern, favoriteQuoteLimit, favoriteSourceKey, favoriteTargetPattern, type FavoriteEntry,
+  favoriteBodyLimit, favoritePortraitPattern, favoriteQuoteLimit, favoriteSourceKey, favoriteTargetPattern,
+  type FavoriteEntry, type FavoriteSaveResult, type FavoritesReadResult,
 } from "@/lib/favorites";
 import { serverEnvironment } from "../environment";
 import { ApiError, guard, json, readJson, requiredText } from "../http";
@@ -15,13 +16,22 @@ function requireId(value: unknown) {
 export function GET(request: Request) {
   return guard(async () => {
     const owner = await requireSession(request);
+    const parameter = new URL(request.url).searchParams.get("version");
+    const known = parameter === null ? null : Number(parameter);
+    if (parameter !== null && (!/^\d+$/.test(parameter) || !Number.isSafeInteger(known))) {
+      throw new ApiError(400, "invalid_input", "收藏版本无效。");
+    }
     const { DB } = serverEnvironment();
     const [versions, items] = await DB.batch([
       DB.prepare("SELECT favorites_version AS version FROM accounts WHERE id = ?").bind(owner),
-      DB.prepare(`SELECT entry FROM favorites WHERE owner = ? AND entry IS NOT NULL ORDER BY created_at DESC, id DESC`).bind(owner),
+      DB.prepare(`SELECT f.entry FROM accounts AS a CROSS JOIN favorites AS f ON f.owner = a.id
+        WHERE a.id = ? AND (? IS NULL OR ? <> a.favorites_version) AND f.entry IS NOT NULL
+        ORDER BY f.created_at DESC, f.id DESC`).bind(owner, known, known),
     ]);
     const version = (versions.results[0] as { version: number } | undefined)?.version ?? 0;
-    return json({ version, entries: (items.results as { entry: string }[]).map(({ entry }) => JSON.parse(entry)) });
+    const result: FavoritesReadResult = version === known ? { version, unchanged: true }
+      : { version, entries: (items.results as { entry: string }[]).map(({ entry }) => JSON.parse(entry)) };
+    return json(result);
   });
 }
 
@@ -53,13 +63,24 @@ export function POST(request: Request) {
       ...(typeof portrait === "string" && { portrait }),
     };
     const { DB } = serverEnvironment();
-    const saved = await DB.prepare(`INSERT INTO favorites (owner, id, source_key, entry, created_at)
-      SELECT owner, ?, ?, ?, ? FROM conversations WHERE owner = ? AND id = ? ON CONFLICT DO NOTHING`)
-      .bind(entry.id, favoriteSourceKey(entry), JSON.stringify(entry), createdAt, owner, conversationId).run();
-    if (!saved.meta.changes && !await DB.prepare("SELECT 1 FROM conversations WHERE owner = ? AND id = ?").bind(owner, conversationId).first()) {
-      throw new ApiError(404, "favorite_source_missing", "原探索已不存在，这条收藏未同步。");
-    }
-    return json({ ok: true });
+    const key = favoriteSourceKey(entry);
+    // 归并后的编号指向当次保存的收藏。取消后保留映射，迟到的请求不会作用于后来重新收藏的记录。
+    const [, resolved] = await DB.batch([
+      DB.prepare(`INSERT INTO favorites (owner, id, source_key, entry, created_at, canonical_id)
+        SELECT c.owner, ?, CASE WHEN saved.id IS NULL THEN ? END, CASE WHEN saved.id IS NULL THEN ? END, ?, saved.id
+        FROM conversations AS c LEFT JOIN favorites AS saved ON saved.owner = c.owner AND saved.source_key = ?
+        WHERE c.owner = ? AND c.id = ? ON CONFLICT DO NOTHING`)
+        .bind(entry.id, key, JSON.stringify(entry), createdAt, key, owner, conversationId),
+      DB.prepare(`SELECT saved.id FROM conversations AS c
+        LEFT JOIN favorites AS submitted ON submitted.owner = c.owner AND submitted.id = ?
+        LEFT JOIN favorites AS saved ON saved.owner = c.owner AND saved.id = COALESCE(submitted.canonical_id, submitted.id)
+          AND saved.source_key = ?
+        WHERE c.owner = ? AND c.id = ?`).bind(entry.id, key, owner, conversationId),
+    ]);
+    const row = resolved.results[0] as { id: string | null } | undefined;
+    if (!row) throw new ApiError(404, "favorite_source_missing", "原探索已不存在，这条收藏未同步。");
+    const result: FavoriteSaveResult = { ok: true, id: row.id };
+    return json(result);
   });
 }
 
@@ -68,9 +89,11 @@ export function DELETE(request: Request) {
     const owner = await requireSession(request);
     const { id } = await readJson(request);
     // 保留删除标记，避免离线设备迟到的保存把同一条收藏重新写回来。
-    await serverEnvironment().DB.prepare(`INSERT INTO favorites (owner, id, created_at) VALUES (?, ?, ?)
+    const submittedId = requireId(id);
+    await serverEnvironment().DB.prepare(`INSERT INTO favorites (owner, id, created_at)
+      VALUES (?, COALESCE((SELECT canonical_id FROM favorites WHERE owner = ? AND id = ?), ?), ?)
       ON CONFLICT (owner, id) DO UPDATE SET source_key = NULL, entry = NULL WHERE favorites.entry IS NOT NULL`)
-      .bind(owner, requireId(id), Date.now()).run();
+      .bind(owner, owner, submittedId, submittedId, Date.now()).run();
     return json({ ok: true });
   });
 }
