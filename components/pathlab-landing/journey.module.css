@@ -360,34 +360,12 @@
     --core-work-run: calc(2.85 + var(--work-extension));
     --takeaway-run: 1.5;
     --map-run: 1.35;
-    /* Spend the extra scroll distance on the original canvas cues, including the first click. */
-    --scroll-distance: calc(var(--pl-scene-p, 0) * (var(--ask-run) + var(--core-work-run) + var(--takeaway-run) + var(--map-run) - 1));
     --work-window: calc(var(--ask-run) + var(--core-work-run) - 1.35);
-    --work-travel: clamp(0, calc(var(--scroll-distance) - 1.35), var(--work-window));
-    --distance: calc(var(--scroll-distance) - var(--work-extension) * var(--work-travel) / var(--work-window));
-    --ask-p: calc(var(--distance) / 2.86);
-    --gather: clamp(0, calc((var(--ask-p) - .045) * 9.1), 1);
-    /* Fade unselected cards early before their horizontal edges meet the chosen card. */
-    --discard: clamp(0, calc(var(--gather) * 2.4), 1);
-    --envelope-in: clamp(0, calc((var(--ask-p) - .163) * 21), 1);
-    --insert: clamp(0, calc((var(--ask-p) - .218) * 13.8), 1);
-    --paper-out: clamp(0, calc((var(--ask-p) - .293) * 34.5), 1);
-    --send: clamp(0, calc((var(--distance) - 1.07) * 6.4), 1);
-    --canvas-in: clamp(0, calc((var(--distance) - 1.17) * 7), 1);
     --reference-open-at: .7365;
     --reference-reveal-end-at: .8002;
     --reference-guide-start-at: .8257;
     --reference-guide-end-at: .8697;
     --reference-close-at: .8805;
-    --reference-in: clamp(0, calc(1 + (var(--pl-scene-p, 0) - var(--reference-open-at)) * 32), 1);
-    --map-cue: calc(var(--distance) - var(--takeaway-run));
-    --canvas-close: clamp(0, calc((var(--map-cue) - 4.13) * 5), 1);
-    --map-in: clamp(0, calc((var(--map-cue) - 4.24) * 6), 1);
-    --pin-a: clamp(0, calc((var(--map-cue) - 4.31) * 9), 1);
-    --pin-b: clamp(0, calc((var(--map-cue) - 4.38) * 9), 1);
-    --pin-c: clamp(0, calc((var(--map-cue) - 4.45) * 9), 1);
-    --pin-d: clamp(0, calc((var(--map-cue) - 4.51) * 9), 1);
-    --pin-in: clamp(0, calc((var(--map-cue) - 4.57) * 9), 1);
   }
   :global([data-pathlab][data-scroll-motion="on"]) .journey {
     display: grid;
@@ -416,6 +394,12 @@
     top: var(--copy-top);
   }
   :global([data-pathlab][data-scroll-motion="on"]) .visual {
+    /* Each visual inherits only its own scroll updates. Keep the original canvas pacing. */
+    --pl-scene-p: 0;
+    --scroll-distance: calc(var(--pl-scene-p) * (var(--ask-run) + var(--core-work-run) + var(--takeaway-run) + var(--map-run) - 1));
+    --work-travel: clamp(0, calc(var(--scroll-distance) - 1.35), var(--work-window));
+    --distance: calc(var(--scroll-distance) - var(--work-extension) * var(--work-travel) / var(--work-window));
+    --map-cue: calc(var(--distance) - var(--takeaway-run));
     grid-area: 1 / 2 / 5 / 3;
     position: sticky;
     top: 0;
@@ -427,21 +411,50 @@
     margin: 0;
     padding: 0;
     pointer-events: none;
+    will-change: opacity;
   }
-  /* Preserve the layers across the crossfades. */
-  :global([data-pathlab][data-scroll-motion="on"]) .visual { will-change: opacity; }
-  :global([data-pathlab][data-scroll-motion="on"]) .askVisual { z-index: 5; opacity: calc(1 - var(--send)); }
+  /* The bounds include the crossfades so each visual settles in both scroll directions. */
+  :global([data-pathlab][data-scroll-motion="on"]) .askVisual {
+    --progress-to: .19;
+    --ask-p: calc(var(--distance) / 2.86);
+    --gather: clamp(0, calc((var(--ask-p) - .045) * 9.1), 1);
+    --discard: clamp(0, calc(var(--gather) * 2.4), 1);
+    --envelope-in: clamp(0, calc((var(--ask-p) - .163) * 21), 1);
+    --insert: clamp(0, calc((var(--ask-p) - .218) * 13.8), 1);
+    --paper-out: clamp(0, calc((var(--ask-p) - .293) * 34.5), 1);
+    --send: clamp(0, calc((var(--distance) - 1.07) * 6.4), 1);
+    z-index: 5;
+    opacity: calc(1 - var(--send));
+  }
   :global([data-pathlab][data-scroll-motion="on"]) :is(.canvasVisual, .referenceVisual) {
+    --canvas-in: clamp(0, calc((var(--distance) - 1.17) * 7), 1);
+    --reference-in: clamp(0, calc(1 + (var(--pl-scene-p) - var(--reference-open-at)) * 32), 1);
+    --canvas-close: clamp(0, calc((var(--map-cue) - 4.13) * 5), 1);
     z-index: 3;
     padding-block-start: var(--pl-header-height);
   }
   :global([data-pathlab][data-scroll-motion="on"]) .canvasVisual {
+    --progress-from: .13;
+    --progress-to: var(--reference-open-at);
     opacity: calc(var(--canvas-in) * (1 - var(--reference-in)));
   }
   :global([data-pathlab][data-scroll-motion="on"]) .referenceVisual {
+    --progress-from: .705;
+    --progress-to: .925;
     opacity: calc(var(--reference-in) * (1 - var(--canvas-close)));
   }
-  :global([data-pathlab][data-scroll-motion="on"]) .mapVisual { z-index: 2; opacity: var(--map-in); }
+  :global([data-pathlab][data-scroll-motion="on"]) .mapVisual {
+    --progress-from: .88;
+    --progress-to: .97;
+    --map-in: clamp(0, calc((var(--map-cue) - 4.24) * 6), 1);
+    --pin-a: clamp(0, calc((var(--map-cue) - 4.31) * 9), 1);
+    --pin-b: clamp(0, calc((var(--map-cue) - 4.38) * 9), 1);
+    --pin-c: clamp(0, calc((var(--map-cue) - 4.45) * 9), 1);
+    --pin-d: clamp(0, calc((var(--map-cue) - 4.51) * 9), 1);
+    --pin-in: clamp(0, calc((var(--map-cue) - 4.57) * 9), 1);
+    z-index: 2;
+    opacity: var(--map-in);
+  }
   :global([data-pathlab][data-scroll-motion="on"]) .pickStage {
     height: min(76svh, 580px);
     --notes-top: 7%;
@@ -459,28 +472,30 @@
     --pad-y: clamp(14px, 1.85vw, 24px);
   }
   :global([data-pathlab][data-scroll-motion="on"]) .notes li {
-    --slot-x: 0%;
+    --slot-x: 0;
     --slot-y: 0px;
     position: absolute;
     inset: auto;
     width: 47.5%;
     min-height: clamp(94px, 15cqw, 118px);
-    left: calc(var(--slot-x) * (1 - var(--gather)) + 26.5% * var(--gather));
-    top: calc(var(--notes-top) + var(--slot-y) * (1 - var(--gather)));
+    left: calc(var(--slot-x) * 1%);
+    top: calc(var(--notes-top) + var(--slot-y));
+    /* The note list fills the pick stage, so cqw measures the original slot width. */
+    translate: calc((26.5 - var(--slot-x)) * 1cqw * var(--gather)) calc(-1 * var(--slot-y) * var(--gather));
     rotate: calc(var(--tilt) * (1 - var(--gather)));
     scale: calc(1 - var(--discard) * .05);
     opacity: calc(1 - var(--discard));
     /* 纸张每帧位移/缩放/旋转，合成层避免反复栅格化纸纹背景。 */
     will-change: transform;
   }
-  :global([data-pathlab][data-scroll-motion="on"]) .notes li:nth-child(even) { --slot-x: 53%; }
+  :global([data-pathlab][data-scroll-motion="on"]) .notes li:nth-child(even) { --slot-x: 53; }
   :global([data-pathlab][data-scroll-motion="on"]) .notes li:nth-child(n+3) { --slot-y: var(--first-row-step); }
   :global([data-pathlab][data-scroll-motion="on"]) .notes li:nth-child(n+5) { --slot-y: calc(var(--first-row-step) + var(--row-step)); }
   :global([data-pathlab][data-scroll-motion="on"]) .notes .chosen {
     z-index: 2;
     /* One paper and one text node all the way into the input. Only the
        paper treatment dissolves there; the drafted question remains. */
-    left: calc((var(--slot-x) * (1 - var(--gather)) + 26.5% * var(--gather)) * (1 - var(--insert)) + (clamp(12px, 2.5cqw, 20px) + var(--input-pad) - var(--pad-x)) * var(--insert));
+    left: calc((var(--slot-x) * 1% * (1 - var(--gather)) + 26.5% * var(--gather)) * (1 - var(--insert)) + (clamp(12px, 2.5cqw, 20px) + var(--input-pad) - var(--pad-x)) * var(--insert));
     top: calc(var(--notes-top) * (1 - var(--insert)) + (var(--envelope-top) + var(--flap) + var(--input-pad) - var(--pad-y)) * var(--insert));
     width: calc(47.5% + 38% * var(--insert));
     translate: calc(50cqw * var(--send)) calc(-112px * var(--send));

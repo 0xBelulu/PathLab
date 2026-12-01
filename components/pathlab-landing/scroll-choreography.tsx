@@ -7,6 +7,7 @@ const DESKTOP = '(min-width: 920px) and (min-height: 600px) and (hover: hover) a
 const ATLAS = '(min-width: 851px) and (min-height: 500px) and (prefers-reduced-motion: no-preference)';
 const JOURNEY = '(min-width: 1080px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)';
 type Scene = { element: HTMLElement; hero: boolean; pinned: boolean; value: number; target: number };
+type JourneyVisual = { element: HTMLElement; from: number; to: number; progress?: number };
 
 export default function ScrollChoreography() {
   const anchor = useRef<HTMLSpanElement>(null);
@@ -17,11 +18,19 @@ export default function ScrollChoreography() {
     const desktop = window.matchMedia(DESKTOP);
     const atlas = window.matchMedia(ATLAS);
     const journey = window.matchMedia(JOURNEY);
-    const reference = root.querySelector<HTMLElement>('[data-journey-reference]');
-    const referenceStage = reference?.closest<HTMLElement>('[data-pl-stage="journey"]');
-    const canvasPaper = referenceStage?.querySelector<HTMLElement>('[data-journey-canvas] [data-paper]');
+    const journeyStage = root.querySelector<HTMLElement>('[data-pl-stage="journey"]');
+    const visuals = Array.from(
+      journeyStage?.querySelectorAll<HTMLElement>('[data-journey-view]') ?? [],
+      (element): JourneyVisual => ({ element, from: 0, to: 1 }),
+    );
+    const referenceVisual = visuals.find(({ element }) => element.dataset.journeyView === 'reference');
+    const reference = referenceVisual?.element.querySelector<HTMLElement>('[data-journey-reference]');
+    const canvasPaper = journeyStage?.querySelector<HTMLElement>('[data-journey-canvas] [data-paper]');
     let referenceRevealEndAt = 0;
     let referenceCloseAt = 1;
+    let referenceReadable: boolean | undefined;
+    let canvasHeight: number | undefined;
+    let referenceHeight: number | undefined;
     let scenes: Scene[] = [];
     let frame = 0;
     let lastTime = 0;
@@ -39,6 +48,31 @@ export default function ScrollChoreography() {
     const onLayout = () => invalidate(true);
     const onVisibility = () => { if (!document.hidden) onLayout(); };
 
+    function syncReferenceHeight() {
+      if (!reference || !referenceVisual || canvasHeight === undefined || canvasHeight === referenceHeight) return;
+      const { progress, from, to } = referenceVisual;
+      if (progress === undefined || progress <= from || progress >= to) return;
+      reference.style.setProperty('--reference-height', `${canvasHeight}px`);
+      referenceHeight = canvasHeight;
+    }
+
+    function updateJourney(progress: number) {
+      for (const visual of visuals) {
+        const next = Math.min(visual.to, Math.max(visual.from, progress));
+        if (next === visual.progress) continue;
+        visual.progress = next;
+        visual.element.style.setProperty('--pl-scene-p', next.toFixed(5));
+      }
+      // The reference paper can use the latest measured height as soon as it fades in.
+      syncReferenceHeight();
+      const readable = progress >= referenceRevealEndAt && progress < referenceCloseAt;
+      if (reference && readable !== referenceReadable) {
+        referenceReadable = readable;
+        reference.toggleAttribute('data-reference-readable', readable);
+        reference.inert = !readable;
+      }
+    }
+
     function tick(now: number) {
       frame = 0;
       const delta = lastTime ? now - lastTime : 16;
@@ -49,8 +83,7 @@ export default function ScrollChoreography() {
         // Read geometry for every scene before writing any styles.
         for (const scene of scenes) {
           const rect = scene.element.getBoundingClientRect();
-          const isJourney = scene.element.dataset.plStage === 'journey';
-          const span = isJourney
+          const span = scene.element === journeyStage
             ? Math.max(0, rect.height - viewport)
             : scene.pinned ? rect.height - (scene.element.firstElementChild?.clientHeight ?? rect.height) : 0;
           scene.target = scene.pinned && span > 0
@@ -62,12 +95,8 @@ export default function ScrollChoreography() {
       for (const scene of scenes) {
         const next = immediate ? scene.target : easeToward(scene.value, scene.target, delta, scene.hero ? 82 : 74);
         if (scene.value !== next || immediate) {
-          scene.element.style.setProperty('--pl-scene-p', next.toFixed(5));
-          if (reference && scene.element === referenceStage && journey.matches) {
-            const readable = next >= referenceRevealEndAt && next < referenceCloseAt;
-            reference.toggleAttribute('data-reference-readable', readable);
-            reference.inert = !readable;
-          }
+          if (scene.element !== journeyStage) scene.element.style.setProperty('--pl-scene-p', next.toFixed(5));
+          else if (journey.matches) updateJourney(next);
           scene.value = next;
         }
         needsAnotherFrame ||= next !== scene.target;
@@ -92,8 +121,9 @@ export default function ScrollChoreography() {
       if (typeof ResizeObserver !== 'undefined') {
         observer = new ResizeObserver((entries) => {
           for (const entry of entries) {
-            if (entry.target === canvasPaper && reference && journey.matches) {
-              reference.style.setProperty('--reference-height', `${entry.borderBoxSize[0].blockSize}px`);
+            if (entry.target === canvasPaper) {
+              canvasHeight = entry.borderBoxSize?.[0]?.blockSize;
+              syncReferenceHeight();
             }
             if (entry.target === root) onLayout();
           }
@@ -115,7 +145,7 @@ export default function ScrollChoreography() {
       if (frame) cancelAnimationFrame(frame);
       frame = lastTime = 0;
       for (const { element } of scenes) element.style.removeProperty('--pl-scene-p');
-      reference?.style.removeProperty('--reference-height');
+      canvasHeight = undefined;
       scenes = [];
 
       started = false;
@@ -127,29 +157,54 @@ export default function ScrollChoreography() {
       else delete root.dataset.scrollMotion;
       if (atlas.matches) root.dataset.atlasScroll = 'on';
       else delete root.dataset.atlasScroll;
-      if (reference && referenceStage && journey.matches) {
-        const timings = getComputedStyle(referenceStage);
+      if (journeyStage && journey.matches) {
+        for (const visual of visuals) {
+          const style = getComputedStyle(visual.element);
+          visual.from = Number(style.getPropertyValue('--progress-from') || '0');
+          visual.to = Number(style.getPropertyValue('--progress-to') || '1');
+        }
+        const timings = getComputedStyle(journeyStage);
         referenceRevealEndAt = Number(timings.getPropertyValue('--reference-reveal-end-at'));
         referenceCloseAt = Number(timings.getPropertyValue('--reference-close-at'));
-      } else resetReferenceInteraction();
+      } else resetJourney();
       // Sample after the layout flags are set so the pin distance is accurate.
       if (desktop.matches || atlas.matches) {
         if (started) onLayout();
         else start();
       } else stop();
     }
-    function resetReferenceInteraction() {
+    function resetJourney() {
+      for (const visual of visuals) {
+        visual.element.style.removeProperty('--pl-scene-p');
+        visual.progress = undefined;
+      }
+      referenceReadable = referenceHeight = undefined;
       if (!reference) return;
       reference.inert = false;
       reference.removeAttribute('data-reference-readable');
+      reference.style.removeProperty('--reference-height');
     }
     reconcile();
     // Align fresh deep links after layout in both the sticky and static versions.
     // Reload and history navigation keep the browser's restored scroll position.
     const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
-    if (navigation?.type === 'navigate' && window.location.hash) {
-      const target = document.getElementById(window.location.hash.slice(1));
-      if (target && root.contains(target)) target.scrollIntoView({ block: 'start', behavior: 'instant' });
+    const initialHash = window.location.hash;
+    let deepLinkFrame = 0;
+    if (navigation?.type === 'navigate' && initialHash) {
+      const target = document.getElementById(initialHash.slice(1));
+      if (target && root.contains(target)) {
+        if (journey.matches && journeyStage?.contains(target)) {
+          // Let the new sticky grid render once before correcting the native fragment scroll.
+          deepLinkFrame = window.requestAnimationFrame(() => {
+            deepLinkFrame = window.requestAnimationFrame(() => {
+              deepLinkFrame = 0;
+              if (window.location.hash !== initialHash) return;
+              target.scrollIntoView({ block: 'start', behavior: 'instant' });
+              if (started) onLayout();
+            });
+          });
+        } else target.scrollIntoView({ block: 'start', behavior: 'instant' });
+      }
     }
     desktop.addEventListener('change', reconcile);
     atlas.addEventListener('change', reconcile);
@@ -158,9 +213,10 @@ export default function ScrollChoreography() {
       desktop.removeEventListener('change', reconcile);
       atlas.removeEventListener('change', reconcile);
       journey.removeEventListener('change', reconcile);
+      if (deepLinkFrame) window.cancelAnimationFrame(deepLinkFrame);
       delete root.dataset.scrollMotion;
       delete root.dataset.atlasScroll;
-      resetReferenceInteraction();
+      resetJourney();
       stop();
     };
   }, []);
