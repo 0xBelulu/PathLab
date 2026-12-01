@@ -1,5 +1,6 @@
 export const toolNames = {
   searchZhihu: "search_zhihu",
+  searchWeb: "search_web",
   readCanvas: "read_canvas",
   editCanvas: "edit_canvas",
 } as const;

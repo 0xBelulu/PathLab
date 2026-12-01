@@ -11,7 +11,7 @@ import { verifyDeletion } from "./deletion-fixture.mjs";
 import { verifyRecovery, verifyResume } from "./recovery-fixture.mjs";
 import { isCanvas, lastUser, seamText } from "./helpers/fixture-llm.mjs";
 import { verifyExperiences } from "./experiences-fixture.mjs";
-import { answers, createModelMock, noteDrafts, prompts } from "./helpers/smoke-mock-services.mjs";
+import { answers, createModelMock, noteDrafts, prompts, publicFactQuery } from "./helpers/smoke-mock-services.mjs";
 import { createSmokeEnvironment } from "./helpers/smoke-environment.mjs";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
@@ -339,10 +339,12 @@ function checkTrace(events, calls) {
     assert.ok(contextBytes.workbench >= 0);
     assert.equal(Object.values(contextBytes).reduce((sum, bytes) => sum + bytes, 0),
       input.messages.reduce((sum, message) => sum + jsonBytes(message), jsonBytes(input.tools)));
-    assert.ok(input.messages.some(({ role, content }) => role === "system" &&
-      content.startsWith("你是 PathLab 的探索搭档")));
+    const system = input.messages[0];
+    assert.equal(system.role, "system");
+    assert.ok(system.content.startsWith("你是 PathLab 的探索搭档"));
+    assert.match(system.content, /\n当前北京时间日期：\d{4}-\d{2}-\d{2}$/);
     const toolNames = input.tools?.map((tool) => tool.function.name).sort();
-    assert.deepEqual(toolNames, ["edit_canvas", "read_canvas", "search_zhihu"]);
+    assert.deepEqual(toolNames, ["edit_canvas", "read_canvas", "search_web", "search_zhihu"]);
     const finish = events.find(({ type, id: otherId }) => type === "model.finish" && id === otherId);
     assert.deepEqual(finish?.output, actual.output, "Inspector must retain the full model response, including assembled deltas");
     assert.ok(finish.durationMs >= 0);
@@ -663,6 +665,34 @@ async function main() {
     assertPrefix(normalCalls.at(-1).input.messages, continuedCalls[0].input.messages, "follow-up turn");
     checkTrace(continued, continuedCalls);
     console.log("PASS  追问沿用先前会话；其他登录会话无法访问");
+
+    const searchesBeforeFact = searches.length;
+    const fact = await readProbe(origin, cookie, { message: prompts.publicFact });
+    checkTrace(fact, calls.splice(0));
+    assert.deepEqual(searches.slice(searchesBeforeFact), ["/zhihu/global_search"]);
+    assert.deepEqual(fact.filter(({ type }) => type === "tool.start").map(({ name, input }) => [name, input]),
+      [["search_web", { query: publicFactQuery }]]);
+    const factResult = fact.findIndex(({ type }) => type === "tool.finish");
+    assert.ok(factResult >= 0 && factResult < fact.findIndex(({ type }) => type === "assistant.delta"));
+    const { scope, items: [factSource] } = fact[factResult].output;
+    assert.equal(scope, "web");
+    assert.equal(factSource.id, "fixture-web-1");
+    assert.ok(factSource.ref && factSource.author);
+    const { conversationId: factId } = fact[0];
+    const factPreview = await request(origin, `/api/shares?conversationId=${factId}`, cookie);
+    assert.equal(factPreview.status, 200);
+    const { revision: factRevision } = await factPreview.json();
+    const factShare = await post(origin, "/api/shares", { conversationId: factId, revision: factRevision }, cookie);
+    assert.equal(factShare.status, 200);
+    const { share: { token: factToken } } = await factShare.json();
+    const sharedFact = await request(origin, `/api/shared-canvas?token=${factToken}`);
+    assert.equal(sharedFact.status, 200);
+    const { snapshot: { turns: [sharedTurn] } } = await sharedFact.json();
+    const { input: sharedInput, output: sharedOutput } = sharedTurn.entries.find(({ name }) => name === "search_web");
+    const { title, url, summary } = factSource;
+    assert.deepEqual(sharedInput, { query: publicFactQuery });
+    assert.deepEqual(sharedOutput, { items: [{ title, url, summary }] });
+    console.log("PASS  首轮纯文字核查调用全网搜索，公开分享仅展示检索词和结果摘要");
 
     let sawPendingTimeout = false;
     const degraded = await readProbe(origin, cookie, { message: prompts.degraded }, (event) => {

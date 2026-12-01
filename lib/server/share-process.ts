@@ -45,6 +45,7 @@ function toolPreview(call: ToolCall, id: string): ToolCallView | undefined {
   const base = { kind: "tool" as const, id, name, durationMs, error };
   switch (name) {
     case toolNames.searchZhihu:
+    case toolNames.searchWeb:
       return { ...base, input: visibleFields(input, ["query"]), output: output && { items: visibleRows(output.items, ["title", "url", "summary"]) } };
     case toolNames.readCanvas:
       return { ...base, input: undefined, output: output && {

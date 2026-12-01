@@ -89,6 +89,28 @@ test("card reads and empty searches keep readable previews", () => {
 });
 
 
+test("web search has a live activity message and readable context labels", () => {
+  const { experienceActivity } = require("../lib/client/chat-state.ts");
+  const query = "图书馆 延长开放时间 公告";
+  const search = { kind: "tool", id: "search", name: "search_web", modelId: "m1", callId: "c1", input: { query } };
+  assert.equal(experienceActivity([search]), "正在全网查证公开信息");
+  assert.equal(experienceActivity([{ ...search, interrupted: true }]), "正在看你的问题");
+  const output = { scope: "web", items: [{ title: "开放时间公告", url: "https://example.com/notice" }] };
+  assert.equal(experienceActivity([{ ...search, durationMs: 1, output }]), "正在看你的问题");
+  const preview = renderToStaticMarkup(React.createElement(InlineCall, { ended: true, call: { ...search, durationMs: 1, output } }));
+  assert.match(preview, /全网搜索/);
+  assert.match(preview, /开放时间公告/);
+
+  const messages = [
+    { role: "system", content: "规则" }, { role: "user", content: "查查这条消息。" },
+    { role: "assistant", content: null, tool_calls: [{ id: "c1", function: { name: "search_web", arguments: JSON.stringify({ query }) } }] },
+    { role: "tool", tool_call_id: "c1", content: JSON.stringify(output) },
+  ];
+  const segments = contextSegments({ kind: "model", id: "m2", name: "fixture", historyLength: 0, input: { messages } });
+  assert.equal(segments.find(({ kind }) => kind === "call")?.detail, "全网搜索");
+  assert.equal(segments.find(({ kind }) => kind === "tool")?.label, "工具结果 · 全网搜索");
+});
+
 test("usage stays partial for older calls and the inspector shows context in K", () => {
   const call = { kind: "model", id: "flash", name: "deepseek-flash", input: {}, durationMs: 1,
     usage: { input: 24_000, output: 800, hit: 20_000, miss: 4_000 },

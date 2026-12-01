@@ -11,6 +11,7 @@ export const prompts = {
   stopModel: "测试中止模型",
   stopSearch: "测试中止搜索",
   success: "测试校园二手交易想法",
+  publicFact: "听说遥桥市最近把市图书馆周末开放时间延到晚上十点了，真的假的？只要一句话。",
   followUp: "继续说说如何验证迁移意愿",
   atlasCards: "把这次探索的问题写到画布上",
   degraded: "测试自习室预约想法",
@@ -24,6 +25,7 @@ export const answers = {
   [prompts.stopModel]: "第一段已经收到。停止前的正文。",
   [prompts.stopSearch]: "搜索中止前已写入的整理卡仍保留。",
   [prompts.success]: "材料支持群消息不易查找，迁移意愿仍需验证。",
+  [prompts.publicFact]: "市图书馆公告显示，周末开放时间已延长到晚上十点。",
   [prompts.followUp]: "先试用一份可搜索的商品清单，记录主动从清单发起的询价。",
   [prompts.atlasCards]: "这次的问题已经写在画布上。",
   [prompts.degraded]: "站内两次检索受限，预约需求仍需验证。",
@@ -36,6 +38,7 @@ export const noteDrafts = [
   { title: "先找谁聊", content: "先问买家，再问卖家和群管理员。" },
   { title: "时间限制", content: "这周先聊三个人。" },
 ];
+export const publicFactQuery = "遥桥市图书馆 周末 延长开放时间 公告";
 // 这些提示词由本文件的通用响应脚本负责；experiences-fixture 的 catch-all 分支不得接管。
 const smokePrompts = new Set([...Object.values(prompts), "我想先知道下一步。"]);
 function isSmokePrompt(input) {
@@ -61,6 +64,11 @@ function modelResponse(input, index, deepseek) {
     calls = [toolCall("unfinished-edit", "edit_canvas", { notes: noteDrafts })];
   } else if (user === prompts.success && last.role === "user") {
     calls = [searchCall("call-zhihu", "search_zhihu", "校园二手 微信群")];
+  } else if (user === prompts.publicFact && last.role === "user") {
+    calls = [searchCall("verify-public-fact", "search_web", publicFactQuery)];
+  } else if (user === prompts.publicFact) {
+    assert.equal(last.tool_call_id, "verify-public-fact");
+    assert.equal(JSON.parse(last.content).scope, "web");
   } else if (user === prompts.degraded && last.role === "user") {
     calls = [searchCall("call-empty", "search_zhihu", "自习室预约空结果")];
   } else if (user === prompts.degraded && last.tool_call_id === "call-empty") {
@@ -180,6 +188,16 @@ export function createModelMock({ calls, searches, resumeSearches, deepseek }) {
         searches.push(url.pathname);
         assert.equal(request.headers.authorization, "Bearer pathlab-test-zhihu");
         const query = url.searchParams.get("Query");
+        if (query === publicFactQuery) {
+          assert.equal(url.pathname, "/zhihu/global_search");
+          assert.equal(url.searchParams.get("Count"), "8");
+          response.writeHead(200, { "Content-Type": "application/json" });
+          response.end(JSON.stringify({ Code: 0, Data: { Items: [{
+            ContentID: "fixture-web-1", Title: "市图书馆周末开放时间调整公告",
+            ContentText: "即日起周末开放时间延长至 22:00。", Url: "https://example.com/library-notice", AuthorName: "市图书馆",
+          }], HasMore: false } }));
+          return;
+        }
         if (query === "校园二手 微信群" && needsSearchRetry) {
           needsSearchRetry = false;
           response.writeHead(200, { "Content-Type": "application/json", "Retry-After": "0" });

@@ -136,6 +136,9 @@ export function visibleDraftPaths(chat: Chat) {
 }
 
 export function experienceActivity(entries: Turn["entries"], activeModel?: ModelCall) {
+  if (entries.some((entry) => entry.kind === "tool" && entry.name === toolNames.searchWeb && !entry.interrupted && entry.durationMs === undefined)) {
+    return "正在全网查证公开信息";
+  }
   if (entries.some((entry) => entry.kind === "tool" && entry.name === toolNames.searchZhihu && !entry.interrupted && entry.durationMs === undefined)) {
     return "正在找遇到过类似问题的人";
   }

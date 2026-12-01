@@ -129,6 +129,28 @@ test("probe hands off after two model calls and completed tool batches", async (
   assert.equal(resumableRunId(result.conversation), result.terminal.runId);
 });
 
+test("the system prompt uses the Beijing date and stays byte-identical across same-day handoffs", async ({ mock }) => {
+  let now = Date.parse("2026-11-30T16:00:00Z");
+  mock.method(Date, "now", () => now);
+  const systemMessages = ({ events }) => events.filter(({ type }) => type === "model.start")
+    .map(({ input }) => input.messages[0]);
+  const first = await runSlice([callsTool("read_canvas"), callsTool("read_canvas")]);
+  assert.equal(first.terminal.type, "run.handoff");
+  const [system, secondCall] = systemMessages(first);
+  assert.equal(system.role, "system");
+  assert.ok(system.content.startsWith("你是 PathLab 的探索搭档"));
+  assert.ok(system.content.endsWith("\n当前北京时间日期：2026-12-01"));
+  assert.deepEqual(secondCall, system);
+
+  now = Date.parse("2026-12-01T15:59:59Z");
+  assert.deepEqual(systemMessages(await runSlice([{ content: "继续探索。" }], { checkpoint: first.checkpoint })), [system]);
+
+  now += 1_000;
+  assert.deepEqual(systemMessages(await runSlice([{ content: "今天的新探索。" }])), [
+    { ...system, content: system.content.replace(/2026-12-01$/, "2026-12-02") },
+  ]);
+});
+
 test("probe hands off a heavy model response before executing any of its tools", async () => {
   for (const message of [callsTool("edit_canvas"), callsTool("read_canvas", {}, "思".repeat(12_000))]) {
     const result = await runSlice([message]);
@@ -224,7 +246,7 @@ test("fresh model requests translate archived tool names and pending requests ar
   assert.deepEqual(sent[0].messages, [messages[0], { ...messages[1], tool_calls: [
     { ...archivedCall, function: { ...archivedCall.function, name: "read_canvas" } },
   ] }, messages[2]]);
-  assert.deepEqual(sent[0].tools.map(({ function: { name } }) => name).sort(), ["edit_canvas", "read_canvas", "search_zhihu"]);
+  assert.deepEqual(sent[0].tools.map(({ function: { name } }) => name).sort(), ["edit_canvas", "read_canvas", "search_web", "search_zhihu"]);
   assert.equal(archivedCall.function.name, "read_experiences");
   assert.deepEqual(sent[1], savedRequest);
 });
@@ -391,7 +413,7 @@ test("parallel search batches defer start saves, stream fast completions immedia
         content: null,
         tool_calls: [
           { id: "c1", type: "function", function: { name: "search_zhihu", arguments: JSON.stringify({ query: "slow-query" }) } },
-          { id: "c2", type: "function", function: { name: "search_zhihu", arguments: JSON.stringify({ query: "fast-query" }) } },
+          { id: "c2", type: "function", function: { name: "search_web", arguments: JSON.stringify({ query: "fast-query" }) } },
         ],
       },
       { role: "tool", tool_call_id: "c1", content: "{}" },
@@ -404,11 +426,12 @@ test("parallel search batches defer start saves, stream fast completions immedia
       return Response.json({ choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "搜完了。" } }] });
     }
     const query = parsed.searchParams.get("Query");
+    assert.equal(parsed.pathname.split("/").at(-1), query === "slow-query" ? "zhihu_search" : "global_search");
     if (query === "slow-query") await slowGate.promise;
     return Response.json({ Code: 0, Data: { Items: [{ Title: query, ContentText: "内容", Url: `https://example.com/${query}` }], HasMore: false } });
   }, async () => {
     await runProbe(conversation, run, llmSettings("working"), (event, mode) => {
-      seen.push({ type: event.type, callId: event.callId, id: event.id, mode });
+      seen.push({ type: event.type, callId: event.callId, id: event.id, mode, output: event.output });
       if (event.type === "tool.finish" && mode === "stream") slowGate.resolve();
     }, new AbortController().signal, async () => {});
   }, { ZHIHU_SEARCH_INTERVAL_MS: "0" });
@@ -417,6 +440,9 @@ test("parallel search batches defer start saves, stream fast completions immedia
   assert.deepEqual(starts.map(({ mode }) => mode), [true, undefined]);
   assert.equal(finishes[0].mode, "stream", "faster search result must stream immediately before slow search resolves");
   assert.equal(finishes[1].mode, undefined, "final search completion triggers the single batch flush");
+  assert.deepEqual(finishes.map(({ output }) => output?.scope), ["web", "zhihu"]);
+  assert.deepEqual(conversation.turns[0].messages.filter(({ role }) => role === "tool")
+    .map(({ tool_call_id, content }) => [tool_call_id, JSON.parse(content).scope]), [["c1", "zhihu"], ["c2", "web"]]);
   assert.equal(conversation.turns[0].messages.at(-1).content, "搜完了。");
 });
 

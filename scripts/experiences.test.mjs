@@ -289,6 +289,19 @@ test("category cards include title, count, portraits and at most two person clue
   assert.ok(mixed.indexOf('id="category-group"') < mixed.indexOf('id="canvas-question-care"'));
 });
 
+test("person cards reject registered web results even when they have a firsthand excerpt", () => {
+  const conversation = createConversation("owner", crypto.randomUUID(), "外地工作");
+  const [item] = registerSources(conversation.sources, { scope: "web", hasMore: false, items: [{
+    title: "两个人轮流奔波", summary: "我去外地工作，每月回去见伴侣。", url: "https://example.com/web-person",
+  }] }).items;
+  const card = { sourceRef: item.ref, title: item.title, summary: item.summary, relevance: "同样异地工作。",
+    nickname: "小舟", personLabel: "每月往返两地", tags: [], sections: [{ heading: "当时", text: item.summary }] };
+  const result = callExperienceTool("edit_canvas", conversation, { groups: [{ title: "外地工作", people: [card] }] });
+  assert.deepEqual(result.added, []);
+  assert.match(result.warnings.join("\n"), /人物卡必须引用实际检索到、含来源材料的知乎 ref/);
+  assert.deepEqual(conversation.experiences.items, []);
+});
+
 test("role sections pair only the same source person and retain stage-specific details", () => {
   const conversation = createConversation("owner", crypto.randomUUID(), "学高数时卡住");
   const { items: [{ ref: sourceRef }] } = registerSources(conversation.sources, { scope: "zhihu", hasMore: false, items: [{

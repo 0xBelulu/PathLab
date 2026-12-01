@@ -124,7 +124,7 @@ const thoughtDraft = {
 export function experiencesResponse(input, index, toolCall) {
   if (!input.messages[0]?.content?.startsWith("你是 PathLab 的探索搭档")) return;
   assert.ok(!Object.hasOwn(input, "max_tokens") && !Object.hasOwn(input, "max_completion_tokens"));
-  assert.deepEqual(input.tools.map(({ function: fn }) => fn.name).sort(), ["edit_canvas", "read_canvas", "search_zhihu"]);
+  assert.deepEqual(input.tools.map(({ function: fn }) => fn.name).sort(), ["edit_canvas", "read_canvas", "search_web", "search_zhihu"]);
   const fields = input.tools.find(({ function: fn }) => fn.name === "edit_canvas").function.parameters.properties;
   const { items: continuation, maxItems } = fields.continuations;
   assert.equal(maxItems, 1);

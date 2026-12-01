@@ -71,6 +71,7 @@ function toolDetail(content: unknown) {
 function toolName(rawName: string) {
   const name = recordedToolName(rawName);
   if (name === toolNames.searchZhihu) return "知乎搜索";
+  if (name === toolNames.searchWeb) return "全网搜索";
   if (name === toolNames.readCanvas) return "读取画布";
   if (name === toolNames.editCanvas) return "整理画布";
   if (name === archivedContinuationTool) return "继续邀请";

@@ -4,8 +4,8 @@ import type { QuestionAnswers, UserQuestion } from "@/lib/canvas-interactions";
 import { ApiError, asRecord, requiredText } from "../http";
 
 export const searchTools = [
-  { name: toolNames.searchZhihu, description: "在知乎站内搜索问题、回答和文章，寻找真实经历和有来由的分歧。结果的 ref 可用来引用。"},
-  { name: "search_web", description: "在全网搜索网页、案例和公开资料。结果的 ref 可用来引用。"},
+  { name: toolNames.searchZhihu, description: "在知乎找有明确处境、做法或后续的亲历。把话题变成来源里可能出现的场景和做法。例如想看一个人住以后怎么吃饭，可以搜「独居 周末备菜 一个人做饭 经历」。遇到困境或方法型问题，也主动找同时写清卡点和后来走法的亲历，比如用「后来怎么通了」「从…到…」的视角换搜索词。符合条件的文章或回答 ref 可绑定为人物卡的 sourceRef。" },
+  { name: toolNames.searchWeb, description: "在全网查证公开事实、近期新闻、官方政策和学术或行业进展。优先找适用的官方公告、原始论文或其他权威来源，核对日期和适用范围。结果可用于事实核查和链接引用，不可绑定为人物卡的 sourceRef。" },
 ].map((tool) => ({
   type: "function" as const,
   function: {

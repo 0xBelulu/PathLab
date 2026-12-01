@@ -53,7 +53,18 @@ function modelMessage(choice: Record<string, unknown> | undefined): AssistantMes
 }
 
 const serializedBytes = new WeakMap<object, number>();
-const experiencesSystemMessage: ModelMessage = { role: "system", content: experiencesPrompt };
+const beijingDate = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+});
+let cachedSystem: { date: string; message: ModelMessage } | undefined;
+
+function experiencesSystemMessage() {
+  const date = beijingDate.format(Date.now());
+  if (cachedSystem?.date !== date) {
+    cachedSystem = { date, message: { role: "system", content: `${experiencesPrompt}\n当前北京时间日期：${date}` } };
+  }
+  return cachedSystem.message;
+}
 
 function jsonBytes(value: unknown) {
   if (value && typeof value === "object") {
@@ -197,7 +208,8 @@ export async function callModel(settings: ReturnType<typeof llmSettings>, messag
   }
 }
 function searchScope(name: string) {
-  return name === toolNames.searchZhihu ? "zhihu" : undefined;
+  if (name === toolNames.searchZhihu) return "zhihu";
+  if (name === toolNames.searchWeb) return "web";
 }
 
 function toolResult(callId: string, output: unknown): ToolResult {
@@ -400,7 +412,7 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
       run.canvasTitle = conversation.title;
     }
     previous ??= previousModelMessages(conversation, settings);
-    const messages = [experiencesSystemMessage, ...previous, ...run.messages];
+    const messages = [experiencesSystemMessage(), ...previous, ...run.messages];
     const archivedTools = retry !== undefined && run.pendingCanvasToolId !== retry.id;
     if (!retry) run.modelCalls += 1;
     modelCalls += 1;
