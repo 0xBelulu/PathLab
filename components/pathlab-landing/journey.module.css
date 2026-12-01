@@ -42,7 +42,25 @@
   max-width: 26em;
   text-wrap: pretty;
 }
-.copy .aside { margin-top: .85em; color: var(--pl-ink); font-weight: 550; }
+.sources {
+  max-width: 26rem;
+  margin-block-start: 16px;
+  padding-block-start: 9px;
+  border-block-start: 1px solid var(--pl-rule);
+  color: var(--pl-ink-soft);
+  font-size: .84rem;
+  line-height: 1.65;
+}
+.sources ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 5px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.sources a { color: var(--pl-sage); font-weight: 650; text-underline-offset: 3px; }
+.sources a:hover, .sources a:focus-visible { color: var(--pl-rust); }
 .resume { margin-block: 0; max-width: 26em; }
 .resume > div { padding-block: 14px; border-top: 1px solid var(--pl-rule); }
 .resume dt { color: var(--pl-ink); font: 600 clamp(1.1rem, 1.7vw, 1.34rem)/1.5 var(--pl-serif-cn); }
@@ -328,10 +346,16 @@
 @media (min-width: 1080px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   :global([data-pathlab][data-scroll-motion="on"]) .wash {
     --ask-run: 1.8;
-    --work-run: 2.85;
+    --work-extension: .8;
+    --core-work-run: calc(2.85 + var(--work-extension));
+    --reference-run: 1.35;
+    --work-run: calc(var(--core-work-run) + var(--reference-run));
     --map-run: 1.35;
-    /* Distance is in viewports, measured across the three grid rows above the sticky viewport. */
-    --distance: calc(var(--pl-scene-p, 0) * (var(--ask-run) + var(--work-run) + var(--map-run) - 1));
+    /* Spend the extra scroll distance on the original canvas cues, including the first click. */
+    --scroll-distance: calc(var(--pl-scene-p, 0) * (var(--ask-run) + var(--work-run) + var(--map-run) - 1));
+    --work-window: calc(var(--ask-run) + var(--core-work-run) - 1.35);
+    --work-travel: clamp(0, calc(var(--scroll-distance) - 1.35), var(--work-window));
+    --distance: calc(var(--scroll-distance) - var(--work-extension) * var(--work-travel) / var(--work-window));
     --ask-p: calc(var(--distance) / 2.86);
     --gather: clamp(0, calc((var(--ask-p) - .045) * 9.1), 1);
     /* Fade unselected cards early before their horizontal edges meet the chosen card. */
@@ -341,13 +365,17 @@
     --paper-out: clamp(0, calc((var(--ask-p) - .293) * 34.5), 1);
     --send: clamp(0, calc((var(--distance) - 1.07) * 6.4), 1);
     --canvas-in: clamp(0, calc((var(--distance) - 1.17) * 7), 1);
-    --canvas-close: clamp(0, calc((var(--distance) - 4.13) * 5), 1);
-    --map-in: clamp(0, calc((var(--distance) - 4.24) * 6), 1);
-    --pin-a: clamp(0, calc((var(--distance) - 4.31) * 9), 1);
-    --pin-b: clamp(0, calc((var(--distance) - 4.38) * 9), 1);
-    --pin-c: clamp(0, calc((var(--distance) - 4.45) * 9), 1);
-    --pin-d: clamp(0, calc((var(--distance) - 4.51) * 9), 1);
-    --pin-in: clamp(0, calc((var(--distance) - 4.57) * 9), 1);
+    --reference-open-at: .703;
+    --reference-close-at: .878;
+    --reference-in: clamp(0, calc(1 + (var(--pl-scene-p, 0) - var(--reference-open-at)) * 40), 1);
+    --map-cue: calc(var(--distance) - var(--reference-run));
+    --canvas-close: clamp(0, calc((var(--map-cue) - 4.13) * 5), 1);
+    --map-in: clamp(0, calc((var(--map-cue) - 4.24) * 6), 1);
+    --pin-a: clamp(0, calc((var(--map-cue) - 4.31) * 9), 1);
+    --pin-b: clamp(0, calc((var(--map-cue) - 4.38) * 9), 1);
+    --pin-c: clamp(0, calc((var(--map-cue) - 4.45) * 9), 1);
+    --pin-d: clamp(0, calc((var(--map-cue) - 4.51) * 9), 1);
+    --pin-in: clamp(0, calc((var(--map-cue) - 4.57) * 9), 1);
   }
   :global([data-pathlab][data-scroll-motion="on"]) .journey {
     display: grid;
@@ -361,7 +389,10 @@
     padding: clamp(48px, 8svh, 90px) 0 48px;
   }
   :global([data-pathlab][data-scroll-motion="on"]) .askChapter { grid-row: 1; padding-top: var(--copy-top); }
-  :global([data-pathlab][data-scroll-motion="on"]) .workChapter { grid-row: 2; }
+  :global([data-pathlab][data-scroll-motion="on"]) .workChapter {
+    grid-row: 2;
+    --copy-top: clamp(105px, calc(48svh - 135px), 350px);
+  }
   :global([data-pathlab][data-scroll-motion="on"]) .mapChapter { grid-row: 3; }
   :global([data-pathlab][data-scroll-motion="on"]) .chapter .copy {
     position: sticky;
@@ -401,6 +432,7 @@
     inset: 0;
     display: block;
     --row-step: clamp(128px, 19.5cqw, 152px);
+    --first-row-step: max(160px, var(--row-step));
     --pad-x: clamp(15px, 2.05vw, 26px);
     --pad-y: clamp(14px, 1.85vw, 24px);
   }
@@ -420,14 +452,15 @@
     will-change: transform;
   }
   :global([data-pathlab][data-scroll-motion="on"]) .notes li:nth-child(even) { --slot-x: 53%; }
-  :global([data-pathlab][data-scroll-motion="on"]) .notes li:nth-child(n+3) { --slot-y: var(--row-step); }
-  :global([data-pathlab][data-scroll-motion="on"]) .notes li:nth-child(n+5) { --slot-y: calc(var(--row-step) * 2); }
+  :global([data-pathlab][data-scroll-motion="on"]) .notes li:nth-child(n+3) { --slot-y: var(--first-row-step); }
+  :global([data-pathlab][data-scroll-motion="on"]) .notes li:nth-child(n+5) { --slot-y: calc(var(--first-row-step) + var(--row-step)); }
   :global([data-pathlab][data-scroll-motion="on"]) .notes .chosen {
     z-index: 2;
     /* One paper and one text node all the way into the input. Only the
        paper treatment dissolves there; the drafted question remains. */
     left: calc((var(--slot-x) * (1 - var(--gather)) + 26.5% * var(--gather)) * (1 - var(--insert)) + (clamp(12px, 2.5cqw, 20px) + var(--input-pad) - var(--pad-x)) * var(--insert));
     top: calc(var(--notes-top) * (1 - var(--insert)) + (var(--envelope-top) + var(--flap) + var(--input-pad) - var(--pad-y)) * var(--insert));
+    width: calc(47.5% + 38% * var(--insert));
     translate: calc(50cqw * var(--send)) calc(-112px * var(--send));
     scale: 1;
     opacity: calc(1 - var(--send));
@@ -441,7 +474,11 @@
     font-size: calc(.75rem * (1 - var(--insert)));
     margin-bottom: calc(.22rem * (1 - var(--insert)));
   }
-  :global([data-pathlab][data-scroll-motion="on"]) .chosen > span { display: block; white-space: nowrap; }
+  :global([data-pathlab][data-scroll-motion="on"]) .chosen > span {
+    display: block;
+    font-size: clamp(1rem, 3.3cqw, 1.24rem);
+    line-height: 1.4;
+  }
   :global([data-pathlab][data-scroll-motion="on"]) .composition {
     position: absolute;
     inset: var(--envelope-top) 0 auto;

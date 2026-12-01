@@ -1,6 +1,9 @@
 import { Icon } from '@/components/ui/icons';
+import JourneyReference from './journey-reference';
 import JourneyWork from './journey-work';
 import s from './journey-canvas.module.css';
+
+const months = [1, 2, 3, 4, 5, 6];
 
 function GuideCursor() {
   return (
@@ -12,27 +15,32 @@ function GuideCursor() {
   );
 }
 
-export default function JourneyCanvas({ question }: { question: string }) {
+export default function JourneyCanvas() {
   return (
     <figure className={s.canvas} aria-label="探索画布示意">
       <div className={s.paper} data-paper>
         <span data-paper-sheen aria-hidden="true" />
         <div className={s.body}>
           <div className={s.titleRow}>
-            <p className={s.kicker}>探索示意</p>
-            <h3>{question}</h3>
+            <p className={s.kicker}>情境示例</p>
+            <h3>五年研究之后</h3>
+          </div>
+
+          <div className={s.dispatch}>
+            <time dateTime="2026-11-20">2026 · 11 · 20</time>
+            <span>Lean 证明公开，已通过独立机器核验</span>
           </div>
 
           <div className={s.thought}>
             <h4 className={s.kicker}>THOUGHT · 换个角度想</h4>
-            <p>把「非做不可的事」和「想留给自己的小事」分开。先看看，今晚能不能给自己留出一段空档。</p>
+            <p>这五年积下来的方法，还能解什么题？</p>
             <div className={s.thoughtActions}>
               <ul className={s.choices} aria-label="探索方向">
                 <li className={`${s.choice} ${s.direction}`} data-journey-target="direction">
-                  <span className={s.choiceFace}><i aria-hidden="true"><Icon name="check" size={10} /></i>留给自己的固定空档</span>
+                  <span className={s.choiceFace}><i aria-hidden="true"><Icon name="check" size={10} /></i>看看被抢先之后</span>
                   <GuideCursor />
                 </li>
-                <li className={s.choice}><span className={s.choiceFace}><i aria-hidden="true" />先停掉一件消耗的事</span></li>
+                <li className={s.choice}><span className={s.choiceFace}><i aria-hidden="true" />盘点还能用的方法</span></li>
               </ul>
               <span className={s.directionSent}><Icon name="check" size={12} />想法已发送</span>
             </div>
@@ -41,17 +49,17 @@ export default function JourneyCanvas({ question }: { question: string }) {
           <div className={s.resultsSlot}>
             <div className={s.work}><JourneyWork /></div>
             <div className={s.results} data-journey-results>
-              <h4 className={s.resultsTitle}>他们的经历</h4>
-              <ul className={s.tiles} aria-label="知乎亲历示意">
+              <h4 className={s.resultsTitle}>相似处境与走法示意</h4>
+              <ul className={s.tiles}>
                 <li className={`${s.tile} ${s.mirror}`}>
                   <span>相似处境</span>
-                  <strong>一刷手机，整晚就过去了</strong>
-                  <p>周行 · 下班后想歇一会，常常刷到睡觉。</p>
+                  <strong>盯了几年的课题，被同行先发</strong>
+                  <p>研究计划要改，积下的算例还在手里。</p>
                 </li>
                 <li className={`${s.tile} ${s.solution}`}>
                   <span>后来怎么做</span>
-                  <strong>晚饭后，把手机留在客厅</strong>
-                  <p>周行 · 腾出的这段时间，先翻几页书。</p>
+                  <strong>同一道题被抢先，就往深一层做</strong>
+                  <p>从做透的一环里找还可以推进的小题。</p>
                 </li>
               </ul>
             </div>
@@ -60,11 +68,11 @@ export default function JourneyCanvas({ question }: { question: string }) {
           <div className={s.alignmentSlot}>
             <section className={s.alignment} data-journey-alignment>
               <h4 className={s.kicker}>对齐条件</h4>
-              <p>工作日晚饭后，你能给自己留多久？</p>
+              <p>接下来半年，你想先做出什么？</p>
               <div className={s.alignmentActions}>
-                <ul className={s.choices} aria-label="可用时间">
-                  <li className={s.choice}><span className={s.choiceFace}><i aria-hidden="true" />10 分钟</span></li>
-                  <li className={`${s.choice} ${s.answer}`}><span className={s.choiceFace}><i aria-hidden="true"><Icon name="check" size={10} /></i>20 分钟</span></li>
+                <ul className={s.choices} aria-label="半年目标">
+                  <li className={s.choice}><span className={s.choiceFace}><i aria-hidden="true" />先整理已有方法</span></li>
+                  <li className={`${s.choice} ${s.answer}`}><span className={s.choiceFace}><i aria-hidden="true"><Icon name="check" size={10} /></i>半年内交一个可发表的小结果</span></li>
                 </ul>
                 <span className={s.alignmentSubmission}>
                   <span className={s.staged} aria-hidden="true">已暂存</span>
@@ -84,14 +92,18 @@ export default function JourneyCanvas({ question }: { question: string }) {
             <article className={s.note} data-journey-note>
               <div className={s.noteIcon}><Icon name="document" size={19} /></div>
               <div>
-                <p className={s.kicker}>一份参考</p>
-                <h4>一周留白试行表</h4>
-                <p>周一、周三晚饭后各留 <strong>20 分钟</strong>。手机放客厅，读几页书或坐一会儿。<br />周五回看哪一次最容易被打断。</p>
+                <p className={s.kicker}>小实验 · 半年能做多少研究？</p>
+                <h4><strong>623.5</strong> 小时核心研究时间</h4>
+                <p>每周 40 小时 × 4.33 周/月 × 6 个月 × 60%</p>
+                <ol className={s.months} aria-label="六个月的时间刻度">
+                  {months.map(month => <li key={month}>第 {month} 月</li>)}
+                </ol>
               </div>
             </article>
-            <p className={s.continuation}><span>接着往下探</span>试一周后回来复盘<Icon name="arrow" size={15} /></p>
+            <p className={s.continuation}><span>接着往下探</span>排一份六周启动表<Icon name="arrow" size={15} /></p>
           </div>
         </div>
+        <JourneyReference />
       </div>
     </figure>
   );

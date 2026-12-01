@@ -5,6 +5,7 @@ import { clampProgress, easeToward, sceneProgress } from './scroll-physics';
 
 const DESKTOP = '(min-width: 920px) and (min-height: 600px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)';
 const ATLAS = '(min-width: 851px) and (min-height: 500px) and (prefers-reduced-motion: no-preference)';
+const JOURNEY = '(min-width: 1080px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)';
 type Scene = { element: HTMLElement; hero: boolean; pinned: boolean; value: number; target: number };
 
 export default function ScrollChoreography() {
@@ -15,6 +16,11 @@ export default function ScrollChoreography() {
     if (!root || !window.matchMedia) return;
     const desktop = window.matchMedia(DESKTOP);
     const atlas = window.matchMedia(ATLAS);
+    const journey = window.matchMedia(JOURNEY);
+    const reference = root.querySelector<HTMLElement>('[data-journey-reference]');
+    const referenceStage = reference?.closest<HTMLElement>('[data-pl-stage="journey"]');
+    let referenceOpenAt = 0;
+    let referenceCloseAt = 1;
     let scenes: Scene[] = [];
     let frame = 0;
     let lastTime = 0;
@@ -56,6 +62,9 @@ export default function ScrollChoreography() {
         const next = immediate ? scene.target : easeToward(scene.value, scene.target, delta, scene.hero ? 82 : 74);
         if (scene.value !== next || immediate) {
           scene.element.style.setProperty('--pl-scene-p', next.toFixed(5));
+          if (reference && scene.element === referenceStage && journey.matches) {
+            reference.inert = next < referenceOpenAt || next >= referenceCloseAt;
+          }
           scene.value = next;
         }
         needsAnotherFrame ||= next !== scene.target;
@@ -106,6 +115,11 @@ export default function ScrollChoreography() {
       else delete root.dataset.scrollMotion;
       if (atlas.matches) root.dataset.atlasScroll = 'on';
       else delete root.dataset.atlasScroll;
+      if (reference && referenceStage && journey.matches) {
+        const timings = getComputedStyle(referenceStage);
+        referenceOpenAt = Number(timings.getPropertyValue('--reference-open-at'));
+        referenceCloseAt = Number(timings.getPropertyValue('--reference-close-at'));
+      } else if (reference) reference.inert = false;
       // Sample after the layout flags are set so the pin distance is accurate.
       if (desktop.matches || atlas.matches) {
         if (started) onLayout();
@@ -113,20 +127,23 @@ export default function ScrollChoreography() {
       } else stop();
     }
     reconcile();
-    // The first layout can add scroll distance above an anchored chapter.
-    // Re-align a fresh deep link once, without overriding reload/history restoration.
+    // Align fresh deep links after layout in both the sticky and static versions.
+    // Reload and history navigation keep the browser's restored scroll position.
     const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
-    if (started && navigation?.type === 'navigate' && window.location.hash) {
+    if (navigation?.type === 'navigate' && window.location.hash) {
       const target = document.getElementById(window.location.hash.slice(1));
       if (target && root.contains(target)) target.scrollIntoView({ block: 'start', behavior: 'instant' });
     }
     desktop.addEventListener('change', reconcile);
     atlas.addEventListener('change', reconcile);
+    journey.addEventListener('change', reconcile);
     return () => {
       desktop.removeEventListener('change', reconcile);
       atlas.removeEventListener('change', reconcile);
+      journey.removeEventListener('change', reconcile);
       delete root.dataset.scrollMotion;
       delete root.dataset.atlasScroll;
+      if (reference) reference.inert = false;
       stop();
     };
   }, []);

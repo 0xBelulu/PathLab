@@ -3,13 +3,16 @@ import { Icon } from '@/components/ui/icons';
 import JourneyCanvas from './journey-canvas';
 import s from './journey.module.css';
 
-const chosen = '每天很忙，怎么找回节奏？';
+const chosen = '做了五年的题，被Claude解了。接下来呢？';
+const mapTitle = '半年研究计划';
+const cityPlan = '换城前的一周试住清单';
+const projectPlan = '项目停下后的成果清单';
 const starters = [
   ['学习', '线代题会算，可总觉得没学懂，怎么补？'],
-  ['生活', chosen],
+  ['研究 · 黎曼猜想', chosen],
   ['关系', '朋友慢慢走散了，要挽回吗？'],
-  ['选择', '换个城市，会不会更像自己？'],
-  ['以后', '没什么大目标，也能过得很好吗？'],
+  ['换城', '想换个城市，怎么先试住一周？'],
+  ['工作', '项目停了，做的东西还能用在哪？'],
   ['当下', '喜欢的事总半途而废，怎么坚持下来？'],
 ] as const;
 
@@ -34,9 +37,22 @@ function Envelope() {
   );
 }
 
+function ProofSources() {
+  return (
+    <aside className={s.sources} aria-label="黎曼猜想的公开进展">
+      <p>2026 年 11 月 20 日，Levent Alpöge 公布了与 Claude 合作完成的黎曼猜想 Lean 证明。独立机器核验已通过。截至 <time dateTime="2026-12-01">12 月 1 日</time>，Clay 仍列为 <span lang="en">Active</span>。</p>
+      <ul>
+        <li><a href="https://alpo.ge/remark.pdf">原始发布</a></li>
+        <li><a href="https://math.mit.edu/~drew/grh/">独立核验</a></li>
+        <li><a href="https://www.claymath.org/millennium/riemann-hypothesis/">Clay 状态</a></li>
+      </ul>
+    </aside>
+  );
+}
+
 function AtlasFinish() {
   return (
-    <div className={s.mapFrame} role="img" aria-label="探索地图示意，标有每天很忙，怎么找回节奏？、换个城市、重新联系老朋友等探索站" data-paper>
+    <div className={s.mapFrame} role="img" aria-label={`探索地图示意，标有${mapTitle}、${cityPlan}、${projectPlan}等探索站`} data-paper>
       <span data-paper-sheen aria-hidden="true" />
       <span className={s.ringsSage} aria-hidden="true" />
       <span className={s.ringsMist} aria-hidden="true" />
@@ -50,15 +66,15 @@ function AtlasFinish() {
       </span>
       <span className={`${s.place} ${s.placeBlue}`} aria-hidden="true">
         <i className={s.placeMarker} />
-        <span className={s.placeCard}>换个城市，会不会更像自己</span>
+        <span className={s.placeCard}>{cityPlan}</span>
       </span>
       <span className={`${s.place} ${s.placePrimary}`} aria-hidden="true" data-journey-pin>
         <i className={s.placeMarker} />
-        <span className={s.placeCard}>{chosen}</span>
+        <span className={s.placeCard}>{mapTitle}</span>
       </span>
       <span className={`${s.place} ${s.placeOchre}`} aria-hidden="true">
         <i className={s.placeMarker} />
-        <span className={s.placeCard}>一个人住以后怎么照顾自己</span>
+        <span className={s.placeCard}>{projectPlan}</span>
       </span>
       <span className={s.mapCompass} aria-hidden="true">
         <Icon name="compass" size={38} />
@@ -74,8 +90,8 @@ export default function Journey() {
         <section id="questions" className={`${s.chapter} ${s.askChapter}`} aria-labelledby="questions-title">
           <div className={s.copy}>
             <p className={s.eyebrow}>从一个问题开始</p>
-            <h2 id="questions-title">什么都可以问。<br />没想清楚也可以。</h2>
-            <p>不用先想好关键词。写下那个让你反复停住的念头。</p>
+            <h2 id="questions-title">有件事想不明白，<br />就从这一句问起。</h2>
+            <p>一条刚看到的消息，或一个想了很久的困惑，都可以先写一句。</p>
           </div>
         </section>
 
@@ -96,13 +112,14 @@ export default function Journey() {
         <section id="demo" className={`${s.chapter} ${s.workChapter}`} aria-labelledby="pathlab-demo-title">
           <div className={s.copy}>
             <p className={s.eyebrow}>和小山一起探索</p>
-            <h2 id="pathlab-demo-title">不是等一个答案。<br />是把问题摊开看。</h2>
-            <p>选一个想深挖的方向，小山就去知乎找带出处的亲历。看到想试的做法，还能按你的条件整理成一份参考文档，留在画布上随时翻看。</p>
+            <h2 id="pathlab-demo-title">看看别人怎么走，<br />再选自己的下一步。</h2>
+            <p>小山帮你核对公开进展，找有出处的亲历。选一个方向，再按你的条件把能试的做法留在画布上。</p>
+            <ProofSources />
           </div>
         </section>
 
         <div className={`${s.visual} ${s.canvasVisual}`} data-journey-view="canvas">
-          <div className={s.canvasPlane} data-journey-canvas><JourneyCanvas question={chosen} /></div>
+          <div className={s.canvasPlane} data-journey-canvas><JourneyCanvas /></div>
         </div>
 
         <section id="continue" className={`${s.chapter} ${s.mapChapter}`} aria-labelledby="continue-title">

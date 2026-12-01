@@ -2,8 +2,8 @@ import { Icon, type IconName } from '@/components/ui/icons';
 import s from './journey-work.module.css';
 
 const rows = [
-  { icon: 'search', label: '知乎站内搜索', detail: '下班后怎么留一段时间给自己' },
-  { icon: 'document', label: '阅读亲历', detail: '看下班后的卡点和实际腾时间的做法' },
+  { icon: 'document', label: '核对公开进展', detail: '查原始发布和 Lean 独立核验' },
+  { icon: 'search', label: '知乎站内搜索', detail: '找研究课题被同行抢先的亲历' },
   { icon: 'trace', label: '整理画布', detail: '把相似处境和后来走法留在一起' },
 ] as const satisfies readonly { icon: IconName; label: string; detail: string }[];
 
