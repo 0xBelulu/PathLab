@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type AnimationEvent, type CSSProperties, type ReactNode, type Ref } from "react";
 import { Icon } from "@/components/ui/icons";
-import { arrowDelta, clampAxis, snapAxis, type Point } from "@/lib/client/floating-placement";
+import { arrowDelta, avoidFloatingTargets, clampAxis, snapAxis, type Point } from "@/lib/client/floating-placement";
 import { useDragGesture, useDragTransform } from "@/hooks/use-drag-gesture";
 
 type CardPlacement = Point & { anchorX: "left" | "right"; anchorY: "top" | "bottom"; topOffset: number };
@@ -27,6 +27,8 @@ function cardBounds(card: HTMLElement) {
     const rect = card.getBoundingClientRect();
     return {
       top: minTop,
+      viewportLeft: 0,
+      viewportTop: minTop,
       width: document.documentElement.clientWidth,
       height: Math.max(card.offsetHeight + 24, document.documentElement.clientHeight - minTop),
       localLeft: rect.left,
@@ -34,8 +36,11 @@ function cardBounds(card: HTMLElement) {
     };
   }
   const container = card.offsetParent instanceof HTMLElement ? card.offsetParent : card.parentElement!;
+  const rect = container.getBoundingClientRect();
   return {
     top: 0,
+    viewportLeft: rect.left + container.clientLeft - container.scrollLeft,
+    viewportTop: rect.top + container.clientTop - container.scrollTop,
     width: container.clientWidth,
     height: container.clientHeight,
     localLeft: card.offsetLeft,
@@ -73,6 +78,7 @@ export function TutorialNote({
   chapter,
   headingRef,
   docked,
+  targetSelector,
 }: {
   title: string;
   children?: ReactNode;
@@ -81,9 +87,13 @@ export function TutorialNote({
   chapter?: string;
   headingRef?: Ref<HTMLHeadingElement>;
   docked?: boolean;
+  targetSelector?: string;
 }) {
   const { ref: cardRef, preview, commit: commitTransform, clear: clearTransform } = useDragTransform<HTMLElement>();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const moving = useRef(false);
+  const slideFrom = useRef<Point>(undefined);
+  const slide = useRef<Animation>(undefined);
   const [settled, setSettled] = useState(false);
   const [offset, setOffset] = useState<CardPlacement>();
   const [scrollable, setScrollable] = useState(false);
@@ -92,12 +102,15 @@ export function TutorialNote({
   const draggable = !narrow;
 
   const { dragProps, dragging, cancelDrag } = useDragGesture<NoteDrag>({
-    onStart: () => setSettled(true),
+    onStart: () => {
+      moving.current = true;
+      setSettled(true);
+    },
     begin({ currentTarget, target, pointerType }) {
       if (!draggable || !(target instanceof Element) ||
         target.closest("button, a[href], input, select, textarea, label, summary, [contenteditable]")) return;
       if (pointerType === "touch" && scrollable && scrollRef.current?.contains(target)) return;
-      const bounds = cardBounds(currentTarget);
+      const bounds = grabCard(currentTarget);
       return {
         card: currentTarget, bounds,
         width: currentTarget.offsetWidth, height: currentTarget.offsetHeight,
@@ -115,6 +128,7 @@ export function TutorialNote({
       preview(x - origin.left, y - origin.top);
     },
     finish(origin, cancelled) {
+      moving.current = false;
       if (!origin.moved) return;
       if (cancelled || cardRef.current !== origin.card) {
         clearTransform();
@@ -136,6 +150,7 @@ export function TutorialNote({
 
   useEffect(() => {
     if (draggable) return;
+    moving.current = false;
     setOffset(undefined);
     cancelDrag();
     clearTransform();
@@ -168,6 +183,92 @@ export function TutorialNote({
       window.removeEventListener("resize", sync);
     };
   }, [docked, pageKey]);
+
+  useLayoutEffect(() => {
+    const card = cardRef.current;
+    const scope = card?.closest(".tutorial-workbench");
+    if (!card || !scope || !targetSelector) return;
+    // 只为当前步骤新出现的目标让位。之后用户可以把便签拖回去。
+    const introduced = new WeakSet<HTMLElement>();
+    let frame = 0;
+    const reveal = () => {
+      frame = 0;
+      const targets = Array.from(scope.querySelectorAll<HTMLElement>(targetSelector))
+        .filter((target) => !target.closest("[hidden], [inert], [data-detail-exiting] .atlas-place-detail") && target.getClientRects().length);
+      const next = targets.find((target) => !introduced.has(target));
+      if (!next) return;
+      targets.forEach((target) => introduced.add(target));
+      if (moving.current) return;
+
+      next.scrollIntoView({ block: next.closest(".experience-pane") ? "center" : "nearest", inline: "nearest", behavior: "instant" });
+      if (getComputedStyle(card).position === "relative") return;
+      const bounds = cardBounds(card);
+      const { localLeft, localTop, viewportLeft, viewportTop } = bounds;
+      const width = card.offsetWidth;
+      const height = card.offsetHeight;
+      const rects = targets.map((target) => {
+        const { left, right, top, bottom } = target.getBoundingClientRect();
+        return { left: left - viewportLeft, right: right - viewportLeft, top: top - viewportTop, bottom: bottom - viewportTop };
+      });
+      const { x, y } = avoidFloatingTargets({ x: localLeft, y: localTop, width, height }, bounds, rects);
+      if (x === localLeft && y === localTop) return;
+      const rect = card.getBoundingClientRect();
+      slideFrom.current = { x: rect.left, y: rect.top };
+      setOffset(placed(bounds.width, bounds.height, bounds.top, x, y, width, height));
+    };
+    const schedule = () => { if (!frame) frame = window.requestAnimationFrame(reveal); };
+    const observer = new MutationObserver((records) => {
+      if (records.some((record) => record.type === "attributes"
+        ? (record.target as Element).matches(targetSelector)
+        : Array.from(record.addedNodes).some((node) => node instanceof Element &&
+          (node.matches(targetSelector) || node.querySelector(targetSelector))))) schedule();
+    });
+    observer.observe(scope, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-tutorial-highlight", "data-tutorial-note"] });
+    schedule();
+    return () => {
+      observer.disconnect();
+      window.cancelAnimationFrame(frame);
+    };
+  }, [pageKey, targetSelector]);
+
+  useLayoutEffect(() => {
+    const card = cardRef.current;
+    const from = slideFrom.current;
+    slideFrom.current = undefined;
+    if (!card || !from || !draggable) return;
+    slide.current?.cancel();
+    slide.current = undefined;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    // 先落定布局，再从旧位置滑过来，换锚点时也能连续移动。
+    const { left, top } = card.getBoundingClientRect();
+    const animation = card.animate([
+      { translate: `${from.x - left}px ${from.y - top}px` },
+      { translate: "0px 0px" },
+    ], { duration: 220, easing: "cubic-bezier(.22, 1, .36, 1)" });
+    slide.current = animation;
+    animation.onfinish = () => { if (slide.current === animation) slide.current = undefined; };
+  }, [draggable, offset]);
+
+  useLayoutEffect(() => () => {
+    slideFrom.current = undefined;
+    slide.current?.cancel();
+    slide.current = undefined;
+  }, [draggable]);
+
+  function grabCard(card: HTMLElement) {
+    if (!slide.current && !slideFrom.current) return cardBounds(card);
+    const before = card.getBoundingClientRect();
+    slideFrom.current = undefined;
+    slide.current?.cancel();
+    slide.current = undefined;
+    const bounds = cardBounds(card);
+    const after = card.getBoundingClientRect();
+    const localLeft = bounds.localLeft + before.left - after.left;
+    const localTop = bounds.localTop + before.top - after.top;
+    setOffset(placed(bounds.width, bounds.height, bounds.top, localLeft, localTop, card.offsetWidth, card.offsetHeight));
+    return { ...bounds, localLeft, localTop };
+  }
 
   function moveBy(dx: number, dy: number, localLeft: number, localTop: number) {
     const card = cardRef.current;
@@ -204,7 +305,7 @@ export function TutorialNote({
         if (!delta) return;
         event.preventDefault();
         setSettled(true);
-        const { localLeft, localTop } = cardBounds(event.currentTarget);
+        const { localLeft, localTop } = grabCard(event.currentTarget);
         moveBy(delta.x, delta.y, localLeft, localTop);
       }}
     >

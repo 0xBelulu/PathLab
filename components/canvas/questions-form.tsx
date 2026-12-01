@@ -99,14 +99,6 @@ export function QuestionsForm<Q extends UserQuestion = UserQuestion>({
   }, [disabled, submitting]);
 
   const activeItemId = pending.questions[safeIndex]?.id;
-  const guidedOption = guide?.itemId === activeItemId ? guide?.option : undefined;
-  useEffect(() => {
-    if (!guidedOption || disabled || submitting) return;
-    const frame = window.requestAnimationFrame(() => {
-      activePaneRef.current?.querySelector("[data-tutorial-highlight]")?.scrollIntoView({ block: "center", inline: "nearest" });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [activeItemId, disabled, guidedOption, submitting]);
 
   function stepTo(targetIndex: number, explicitDirection?: "forward" | "backward") {
     clearAutoAdvance();

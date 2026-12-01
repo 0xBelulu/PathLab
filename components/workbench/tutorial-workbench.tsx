@@ -49,7 +49,6 @@ export function TutorialWorkbench({ accountId, onExit }: {
   const [helpOpen, setHelpOpen] = useState(false);
   const follow = useRef(true);
   const memoryLayout = useRef(emptyAtlasLayout);
-  const root = useRef<HTMLDivElement>(null);
   const startNav = useRef<HTMLButtonElement>(null);
   const historyNav = useRef<HTMLButtonElement>(null);
   const atlasHeading = useRef<HTMLHeadingElement>(null);
@@ -149,9 +148,6 @@ export function TutorialWorkbench({ accountId, onExit }: {
     }
   }
 
-  const cueKey = cue?.kind === "branch" ? cue.branch.id : cue?.kind === "card" ? cue.step.action
-    : cue?.kind === "question-choice" ? undefined
-    : cue?.kind === "atlas" ? cue.progress.kind : cue?.kind;
   const allowedPage = nearGuide
     ? cue?.kind === "card" ? cue.step.to : phase !== "complete" ? false : undefined
     : undefined;
@@ -167,18 +163,6 @@ export function TutorialWorkbench({ accountId, onExit }: {
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
   }, []);
-
-  useEffect(() => {
-    if (!cueKey || historyOpen) return;
-    const frame = window.requestAnimationFrame(() => {
-      const element = cueKey === "notes-intro"
-        ? experiencePane.current?.querySelector<HTMLElement>("[data-tutorial-note]")
-        : root.current?.querySelector<HTMLElement>("[data-tutorial-highlight]:not(:disabled)");
-      if (!element || element.closest("[hidden], [inert]")) return;
-      element.scrollIntoView({ block: experiencePane.current?.contains(element) ? "center" : "nearest", inline: "nearest" });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [activeId, cueKey, historyOpen, narrow]);
 
   function setCanvasView(id: TutorialExplorationId, view: ExperienceView) {
     setViews((current) => ({ ...current, [id]: view }));
@@ -374,7 +358,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
   const staged = guidedCanvas ? staging.stagedItems : [];
   const sidebarCue = cue?.kind === "expand-sidebar" || cue?.kind === "collapse-sidebar" || cue?.kind === "conversation" ? cue.kind : undefined;
   const orienting = cue?.kind === "workspace-split" && phase === "orient";
-  return <div ref={root}
+  return <div
     className={inResearch ? "workbench canvas-workbench experience-workbench tutorial-workbench" : "workbench tutorial-workbench"}
     data-tutorial-card-step={cue?.kind === "card" || undefined}
     data-tutorial-atlas={tutorialAtlasOpen || undefined}

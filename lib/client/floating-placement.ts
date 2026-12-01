@@ -26,6 +26,40 @@ export function snapAxis(offset: number, size: number, extent: number): { anchor
     : { anchor: "start", value: offset };
 }
 
+export function avoidFloatingTargets(
+  card: Point & { width: number; height: number },
+  bounds: { width: number; height: number },
+  targets: readonly { left: number; top: number; right: number; bottom: number }[],
+): Point {
+  const gap = 20;
+  const { width, height } = card;
+  const obstacles = targets.map(({ left, top, right, bottom }) => ({
+    left: left - gap, top: top - gap, right: right + gap, bottom: bottom + gap,
+  }));
+  const overlap = ({ x, y }: Point) => obstacles.reduce((total, target) => total +
+    Math.max(0, Math.min(x + width, target.right) - Math.max(x, target.left)) *
+    Math.max(0, Math.min(y + height, target.bottom) - Math.max(y, target.top)), 0);
+  let best: Point = card;
+  let bestOverlap = overlap(card);
+  if (bestOverlap === 0) return best;
+
+  let bestDistance = 0;
+  const xs = [card.x, ...obstacles.flatMap(({ left, right }) => [Math.floor(left - width), Math.ceil(right)])];
+  const ys = [card.y, ...obstacles.flatMap(({ top, bottom }) => [Math.floor(top - height), Math.ceil(bottom)])];
+  for (const x of xs.map((value) => clampAxis(value, width, bounds.width))) {
+    for (const y of ys.map((value) => clampAxis(value, height, bounds.height))) {
+      const candidate = { x, y };
+      const area = overlap(candidate);
+      const distance = (x - card.x) ** 2 + (y - card.y) ** 2;
+      if (area > bestOverlap || (area === bestOverlap && distance >= bestDistance)) continue;
+      best = candidate;
+      bestOverlap = area;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
 /** 方向键位移；默认 16px，可按需指定 Shift 步长。 */
 export function arrowDelta(
   key: string,

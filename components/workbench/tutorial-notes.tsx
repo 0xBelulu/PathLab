@@ -287,8 +287,9 @@ export function TutorialInstruction({ chapter, cue, error, headingRef, docked, o
     : cue.kind === "atlas" && cue.failed ? "重试"
     : "我知道了";
   return <TutorialNote title={title} chapter={chapterLabel} headingRef={headingRef} docked={docked}
+    targetSelector={cue.kind === "notes-intro" ? "[data-tutorial-note]" : "[data-tutorial-highlight]:not(:disabled)"}
     pageKey={cue.kind === "branch" ? cue.branch.id : cue.kind === "card" ? cue.step.action
-      : cue.kind === "question-choice" ? cue.option
+      : cue.kind === "question-choice" ? `${cue.itemId}:${cue.option}`
       : cue.kind === "atlas" ? cue.failed ? "atlas-retry" : cue.progress.kind : cue.kind}
     actions={acknowledge && <button type="button" className="tutorial-action" onClick={onAcknowledge}>{actionLabel}</button>}>
     {paragraphs.map((text, index) => <p key={index}>{text}</p>)}
