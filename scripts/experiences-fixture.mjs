@@ -567,84 +567,38 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.equal(detail.title, explorationTitle);
   assert.equal(detail.hasReplay, true);
   assert.deepEqual(detail.experiences, collection);
-  const notebookPath = "/api/notebook";
-  const notebookList = async (owner) => {
-    const response = await request(origin, notebookPath, owner);
+  const favoritesPath = "/api/favorites";
+  const favoritesList = async (owner) => {
+    const response = await request(origin, favoritesPath, owner);
     assert.equal(response.status, 200, await response.clone().text());
     assert.equal(response.headers.get("Cache-Control"), "no-store");
     return response.json();
   };
   const person = collection.items[0];
-  const defaultBook = { id: "default", title: "随手记", createdAt: 0 };
-  const newBook = { id: randomUUID(), title: "搬家决策", createdAt: Date.now() };
-  const newBookPath = "/api/notebook/books";
-  const notebookCard = { id: randomUUID(), conversationId: id, exploration: explorationTitle,
-    target: `person:${person.id}`, kind: "card", title: person.title, text: person.summary, createdAt: Date.now(),
-    face: { paper: 1, portraits: ["/avatars/line-bob.png"], name: "小宁", details: ["曾同城搬家"] },
-    placement: { x: 24, y: 24 } };
-  const notebookQuote = { ...notebookCard, id: randomUUID(), kind: "quote", text: person.summary.slice(0, 8), face: undefined };
-  const namedBookCard = { ...notebookCard, id: randomUUID(), notebookId: newBook.id };
-  assert.equal((await request(origin, notebookPath)).status, 401);
-  assert.equal((await post(origin, newBookPath, newBook)).status, 401);
-  assert.equal((await post(origin, notebookPath, notebookCard, otherCookie)).status, 404);
-  assert.equal((await post(origin, notebookPath, namedBookCard, cookie)).status, 404);
-  assert.deepEqual((await notebookList(cookie)).books, [defaultBook]);
-  assert.equal((await post(origin, newBookPath, newBook, cookie)).status, 200);
-  assert.equal((await post(origin, newBookPath, newBook, cookie)).status, 200);
-  assert.deepEqual((await notebookList(cookie)).books, [defaultBook, newBook]);
-  assert.deepEqual((await notebookList(otherCookie)).books, [defaultBook]);
-  const foreignBook = { ...newBook, id: randomUUID() };
-  assert.equal((await post(origin, newBookPath, foreignBook, otherCookie)).status, 200);
-  const renamedBook = { ...newBook, title: "搬家前要查的事" };
-  assert.equal((await request(origin, newBookPath, otherCookie, "PATCH", renamedBook)).status, 404);
-  assert.equal((await request(origin, newBookPath, cookie, "PATCH", renamedBook)).status, 200);
-  assert.equal((await request(origin, newBookPath, cookie, "PATCH", renamedBook)).status, 200);
-  assert.deepEqual((await notebookList(cookie)).books, [defaultBook, renamedBook]);
-  assert.equal((await post(origin, notebookPath, { ...namedBookCard, notebookId: foreignBook.id }, cookie)).status, 404);
-  const captures = await Promise.all([notebookCard, notebookQuote].map((entry) => post(origin, notebookPath, entry, cookie)));
+  const favoriteBase = { conversationId: id, exploration: explorationTitle };
+  const personFavorite = { ...favoriteBase, id: randomUUID(), target: `person:${person.id}`, kind: "person",
+    title: person.title, text: person.summary, createdAt: Date.now(),
+    body: `## 收藏时的正文\n\n${"来自当时的经历。".repeat(650)}`, attribution: "示例作者 · 示例回答", portrait: "/avatars/line-bob.png" };
+  const explorationFavorite = { ...favoriteBase, id: randomUUID(), target: `exploration:${id}`, kind: "exploration",
+    title: explorationTitle, text: collection.query, createdAt: personFavorite.createdAt + 1 };
+  const quoteFavorite = { ...favoriteBase, id: randomUUID(), target: personFavorite.target, kind: "quote",
+    title: person.title, text: person.summary.slice(0, 8), createdAt: personFavorite.createdAt + 2 };
+  assert.equal((await request(origin, favoritesPath)).status, 401);
+  assert.equal((await post(origin, favoritesPath, explorationFavorite, otherCookie)).status, 404);
+  assert.equal((await post(origin, favoritesPath, { ...explorationFavorite, target: "thought:example" }, cookie)).status, 400);
+  assert.equal((await post(origin, favoritesPath, { ...explorationFavorite, target: "exploration:other" }, cookie)).status, 400);
+  const favorites = [quoteFavorite, explorationFavorite, personFavorite];
+  const captures = await Promise.all(favorites.map((entry) => post(origin, favoritesPath, entry, cookie)));
   for (const response of captures) assert.equal(response.status, 200, await response.clone().text());
-  for (const entry of [notebookCard, { ...notebookCard, id: randomUUID() }, { ...namedBookCard, placement: { x: 27, y: 28 } },
-    { ...namedBookCard, id: randomUUID() }]) {
-    const saved = await post(origin, notebookPath, entry, cookie);
-    assert.equal(saved.status, 200, await saved.clone().text());
-  }
-  const nextQuote = { ...notebookQuote, id: randomUUID(), text: "网格落点测试" };
-  assert.equal((await post(origin, notebookPath, nextQuote, cookie)).status, 200);
-  const gridLanding = (await notebookList(cookie)).entries.find(({ id }) => id === nextQuote.id).placement;
-  assert.ok(gridLanding.y > 24 && (gridLanding.y - 24) % 20 === 0, "a colliding capture lands on the next free grid row");
-  assert.equal((await request(origin, notebookPath, cookie, "DELETE", { id: nextQuote.id })).status, 200);
-  const initialNotebook = await notebookList(cookie);
-  assert.deepEqual(initialNotebook.entries.map(({ id }) => id).sort(), [notebookCard.id, notebookQuote.id, namedBookCard.id].sort());
-  assert.deepEqual(initialNotebook.entries.filter(({ notebookId }) => notebookId === defaultBook.id)
-    .map(({ placement }) => placement.x).sort((a, b) => a - b), [24, 284], "concurrent captures both find space");
-  assert.deepEqual(initialNotebook.entries.find(({ id }) => id === notebookCard.id).face, notebookCard.face);
-  assert.deepEqual((await notebookList(otherCookie)).entries, []);
-  const placement = { x: -36, y: 78, editedAt: Date.now(), editId: randomUUID() };
-  const move = { id: notebookCard.id, notebookId: defaultBook.id, placement };
-  assert.equal((await request(origin, notebookPath, otherCookie, "PATCH", move)).status, 404);
-  assert.equal((await request(origin, notebookPath, cookie, "PATCH", { ...move, notebookId: newBook.id })).status, 404);
-  assert.equal((await request(origin, notebookPath, cookie, "PATCH", { ...move, placement: { ...placement, x: .5 } })).status, 400);
-  const quotePlacement = { ...placement, editId: randomUUID() };
-  const quoteMove = { ...move, id: notebookQuote.id, placement: quotePlacement };
-  const moves = await Promise.all([quoteMove, move].map((change) => request(origin, notebookPath, cookie, "PATCH", change)));
-  for (const response of moves) assert.equal(response.status, 200, await response.clone().text());
-  const notebookBeforeUndo = await notebookList(cookie);
-  const storedCard = { ...notebookCard, notebookId: defaultBook.id, placement };
-  assert.deepEqual(notebookBeforeUndo.entries.find(({ id }) => id === notebookCard.id), storedCard);
-  assert.deepEqual(notebookBeforeUndo.entries.find(({ id }) => id === notebookQuote.id).placement, quotePlacement);
-  assert.equal((await request(origin, notebookPath, cookie, "PATCH", move)).status, 200);
-  const older = { ...move, placement: { ...placement, x: 20, editedAt: placement.editedAt - 1, editId: randomUUID() } };
-  assert.equal((await request(origin, notebookPath, cookie, "PATCH", older)).status, 200);
-  assert.deepEqual(await notebookList(cookie), notebookBeforeUndo, "repeated and stale moves leave the snapshot unchanged");
-  assert.equal((await request(origin, notebookPath, otherCookie, "DELETE", { id: notebookCard.id })).status, 200);
-  assert.equal((await request(origin, notebookPath, cookie, "DELETE", { id: notebookQuote.id })).status, 200);
-  assert.equal((await post(origin, notebookPath, notebookQuote, cookie)).status, 200);
-  assert.equal((await request(origin, notebookPath, cookie, "PATCH", quoteMove)).status, 404);
-  const notebookAfterUndo = await notebookList(cookie);
-  assert.ok(notebookAfterUndo.version > notebookBeforeUndo.version);
-  assert.deepEqual(notebookAfterUndo.entries.filter(({ notebookId }) => notebookId === defaultBook.id),
-    [storedCard], "a retried capture stays undone");
-  assert.deepEqual(notebookAfterUndo.entries.filter(({ notebookId }) => notebookId === newBook.id), [namedBookCard]);
+  assert.equal((await post(origin, favoritesPath, { ...explorationFavorite, id: randomUUID() }, cookie)).status, 200);
+  const savedFavorites = await favoritesList(cookie);
+  assert.deepEqual(savedFavorites.entries, favorites);
+  assert.deepEqual((await favoritesList(otherCookie)).entries, []);
+  assert.equal((await request(origin, favoritesPath, cookie, "DELETE", { id: quoteFavorite.id })).status, 200);
+  assert.equal((await post(origin, favoritesPath, quoteFavorite, cookie)).status, 200);
+  const favoritesAfterUndo = await favoritesList(cookie);
+  assert.ok(favoritesAfterUndo.version > savedFavorites.version);
+  assert.deepEqual(favoritesAfterUndo.entries, [explorationFavorite, personFavorite]);
   const previewPath = `/api/conversations?id=${id}&preview=1`;
   assert.equal((await request(origin, previewPath, otherCookie)).status, 404);
   const preview = (await (await request(origin, previewPath, cookie)).json()).conversation;
@@ -929,19 +883,19 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.deepEqual(editedCanvas.order, initialCanvas.order.filter((entry) => entry.section !== "试排一周的时间" && entry !== `note:${temporaryNote.id}`));
   assert.deepEqual(editedCanvas.notes, [{ ...note, version: 2, content: revisedWeekNote }]);
   const capturesFromNote = [
-    { kind: "card", text: "周六下午先陪家人吃饭，再决定是否往返。" },
+    { kind: "note", text: "", body: revisedWeekNote },
     { kind: "quote", text: "先陪家人吃饭" },
   ].map((entry) => ({ ...entry, id: randomUUID(), target: noteTarget, conversationId: canvasId,
     title: note.title, exploration: "两座城市的一周", createdAt: Date.now() }));
   for (const entry of capturesFromNote) {
-    const capture = await post(origin, notebookPath, entry, otherCookie);
+    const capture = await post(origin, favoritesPath, entry, otherCookie);
     assert.equal(capture.status, 200, await capture.text());
   }
-  const noteEntries = (await notebookList(otherCookie)).entries;
+  const noteEntries = (await favoritesList(otherCookie)).entries;
   for (const entry of capturesFromNote) {
     const stored = noteEntries.find(({ id }) => id === entry.id);
-    assert.deepEqual([stored.kind, stored.target, stored.text], [entry.kind, entry.target, entry.text]);
-    assert.equal((await request(origin, notebookPath, otherCookie, "DELETE", { id: entry.id })).status, 200);
+    assert.deepEqual([stored.kind, stored.target, stored.text, stored.body], [entry.kind, entry.target, entry.text, entry.body]);
+    assert.equal((await request(origin, favoritesPath, otherCookie, "DELETE", { id: entry.id })).status, 200);
   }
   const experiment = editedCanvas.experiments[0];
   assert.equal(experiment.version, 2);
@@ -980,7 +934,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.deepEqual(canvasRuns[3].frames[0].body.canvasAction, batch);
   assert.equal(canvasRuns[3].frames[0].body.operationId, answered[0].operationId);
   assert.deepEqual(canvasRuns[4].frames[0].body.canvasAction, share);
-  console.log("PASS  一次整理写入提问、双层经历、实验和整理卡，验证整理卡更新、手记收录及公开分享");
+  console.log("PASS  一次整理写入提问、双层经历、实验和整理卡，验证整理卡更新、收藏及公开分享");
 
   let target;
   const stopped = await probe({
@@ -1222,27 +1176,12 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
     assert.deepEqual(atlasAfterDelete.placements.find(({ conversationId }) => conversationId === budgetId)?.offset,
       { x: 11, y: 26 }, "the surviving member inherits the dissolved folder position");
     console.log("PASS  探索地图文件夹与位置持久化、跨账号隔离及删卡自动拆散");
-    assert.deepEqual(await notebookList(cookie), notebookAfterUndo, "the notebook survives a worker restart");
-    assert.equal((await request(origin, newBookPath, otherCookie, "DELETE", { id: newBook.id })).status, 200);
-    assert.deepEqual(await notebookList(cookie), notebookAfterUndo, "another account's delete cannot touch the book");
-    assert.equal((await request(origin, newBookPath, cookie, "DELETE", { id: newBook.id })).status, 200);
-    assert.equal((await request(origin, newBookPath, cookie, "DELETE", { id: newBook.id })).status, 200);
-    assert.equal((await post(origin, newBookPath, newBook, cookie)).status, 200);
-    assert.equal((await request(origin, newBookPath, cookie, "PATCH", renamedBook)).status, 404);
-    assert.equal((await post(origin, notebookPath, namedBookCard, cookie)).status, 404);
-    assert.equal((await request(origin, notebookPath, cookie, "PATCH", { ...move, id: namedBookCard.id, notebookId: newBook.id })).status, 404);
-    const afterBookDeletion = await notebookList(cookie);
-    assert.ok(afterBookDeletion.version > notebookAfterUndo.version);
-    assert.deepEqual(afterBookDeletion.books, [defaultBook]);
-    assert.deepEqual(afterBookDeletion.entries, [storedCard]);
-    assert.equal((await request(origin, newBookPath, otherCookie, "PATCH", { id: defaultBook.id, title: "我的笔记" })).status, 200);
-    assert.equal((await request(origin, newBookPath, otherCookie, "DELETE", { id: defaultBook.id })).status, 200);
-    assert.equal((await request(origin, newBookPath, otherCookie, "DELETE", { id: foreignBook.id })).status, 200);
-    const emptyNotebook = await notebookList(otherCookie);
-    assert.deepEqual(emptyNotebook.books, []);
-    assert.deepEqual(emptyNotebook.entries, []);
-    assert.equal((await request(origin, notebookPath, cookie, "DELETE", { id: notebookCard.id })).status, 200);
-    console.log("PASS  多本手记、卡面和拼贴位置持久化，并发落点、重试、账号隔离与删除");
+    assert.deepEqual(await favoritesList(cookie), favoritesAfterUndo, "favorites survive a worker restart");
+    assert.equal((await request(origin, favoritesPath, otherCookie, "DELETE", { id: personFavorite.id })).status, 200);
+    assert.deepEqual(await favoritesList(cookie), favoritesAfterUndo, "another account cannot remove the favorite");
+    assert.equal((await request(origin, favoritesPath, cookie, "DELETE", { id: personFavorite.id })).status, 200);
+    assert.deepEqual((await favoritesList(cookie)).entries, [explorationFavorite]);
+    console.log("PASS  收藏跨进程恢复、按账号隔离，并防止迟到的重试恢复已取消收藏");
     assert.deepEqual(await getPublicShare(firstShare), originalShare, "snapshots survive a worker restart");
     const canvas = (await (await request(origin, "/api/conversations?id=" + canvasId, otherCookie)).json()).conversation;
     assert.deepEqual(canvas.experiences, editedCanvas, "a submitted canvas survives a worker restart");

@@ -3,7 +3,7 @@
 import { memo, useId, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icons";
 import { SafeMarkdown } from "@/components/ui/markdown";
-import type { NotebookCardAttributes } from "@/lib/client/notebook-source";
+import { FavoriteButton } from "@/components/favorites/favorite-button";
 import type { ExperienceNote } from "@/lib/experiences";
 
 export function noteScrollState(metrics: { scrollHeight: number; scrollTop: number; clientHeight: number }) {
@@ -13,13 +13,13 @@ export function noteScrollState(metrics: { scrollHeight: number; scrollTop: numb
 }
 
 const NoteBody = memo(function NoteBody({ content, target }: { content: string; target?: string }) {
-  return <div className="note-markdown" data-notebook-quote={target} tabIndex={target ? -1 : undefined}>
+  return <div className="note-markdown" data-favorite-quote={target}>
     <SafeMarkdown text={content} tableClass="note-table" />
   </div>;
 });
 
-export function ExperienceNoteCard({ note, notebookCard, saved, onSave, tutorialTarget }: {
-  note: ExperienceNote; notebookCard?: NotebookCardAttributes; saved?: boolean; onSave?: () => void; tutorialTarget?: boolean;
+export function ExperienceNoteCard({ note, saved, onSave, tutorialTarget }: {
+  note: ExperienceNote; saved?: boolean; onSave?: () => void; tutorialTarget?: boolean;
 }) {
   const scrollId = useId();
   const cardRef = useRef<HTMLElement>(null);
@@ -83,7 +83,7 @@ export function ExperienceNoteCard({ note, notebookCard, saved, onSave, tutorial
   }
 
   return <article ref={cardRef} className="canvas-exhibit canvas-note"
-    data-expanded={expanded || undefined} data-overflows={overflows || undefined} data-tutorial-note={tutorialTarget || undefined} {...notebookCard}>
+    data-expanded={expanded || undefined} data-overflows={overflows || undefined} data-tutorial-note={tutorialTarget || undefined}>
     <header className="note-head">
       <div className="note-head-main">
         <div className="note-folio">
@@ -92,13 +92,11 @@ export function ExperienceNoteCard({ note, notebookCard, saved, onSave, tutorial
         </div>
         <h2 className="note-title">{note.title}</h2>
       </div>
-      {onSave && <button type="button" className="paper-action" disabled={saved} data-saved={saved || undefined} onClick={onSave}>
-        <Icon name="notebook" size={14} />{saved ? "已加入手记" : "收进手记"}
-      </button>}
+      {onSave && <FavoriteButton saved={Boolean(saved)} onToggle={onSave} label="收藏整理" />}
     </header>
     <div className="note-body" data-clipped={overflows && !expanded && !atBottom || undefined}>
       <div ref={scrollRef} id={scrollId} className="note-scroll" onScroll={syncBottom}>
-        <NoteBody content={note.content} target={notebookCard?.["data-notebook-card"]} />
+        <NoteBody content={note.content} target={onSave ? `note:${note.id}` : undefined} />
       </div>
     </div>
     {(overflows || expanded) && <div className="note-foot">

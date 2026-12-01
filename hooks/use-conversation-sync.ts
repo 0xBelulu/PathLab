@@ -161,8 +161,13 @@ export function useConversationSync({
     return true;
   }
 
-  async function openConversation(id: string, entry: ConversationEntry, onOpened?: () => void) {
-    if (suspended?.current || isDebugConversation(id) || deletedConversations.current.has(id)) return;
+  async function openConversation(id: string, entry: ConversationEntry, { onOpened, onError }: {
+    onOpened?: () => void; onError?: (message: string) => void;
+  } = {}) {
+    if (suspended?.current || isDebugConversation(id) || deletedConversations.current.has(id)) {
+      onError?.("这条探索暂时无法打开。");
+      return;
+    }
     const fromAtlas = entry === "atlas";
     if (fromAtlas && liveConversationId === id) {
       exitReplay();
@@ -220,7 +225,7 @@ export function useConversationSync({
         : error instanceof Error ? error.message : "无法打开这条探索记录。";
       if (fromAtlas && missing && hasLocal) showAtlas(message);
       else if (fromAtlas && !hasLocal) {
-        setAtlasError(message);
+        (onError ?? setAtlasError)(message);
         if (missing) void refreshHistory();
       }
       else setLoadError(message);

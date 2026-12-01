@@ -35,7 +35,7 @@ const cardCopy: Record<TutorialCardNavigation["action"], readonly [string, (name
   "back-to-people": [
     "读一篇带原出处的经历",
     () => [
-      "顶部写着为什么找到这段经历，正文可以划词摘到手记，文末留有知乎原文与作者信息。",
+      "顶部写着为什么找到这段经历。整段经历可以收藏，读到想留的话也可以划词摘录。文末有知乎原文与作者信息。",
       "读完后点高亮的「返回人物卡片」。",
     ],
   ],
@@ -201,7 +201,7 @@ function tutorialCopy(cue: TutorialCue): readonly [string, readonly string[]] {
         "这轮留了一份参考文档",
         [
           `「${cue.title}」默认是固定高度，可以在卡片里滚动。想摊开对照时，点底部的「展开全部」。`,
-          cue.hasExperiment ? "点右上角「收进手记」，可以把这份计划留在本次演示的手记里，稍后再打开。"
+          cue.hasExperiment ? "点右上角「收藏整理」，就能稍后在本次演示的「收藏」里打开这份计划。"
             : "卡片下方还有继续探索的邀约。这次示例先走到这里。",
         ],
       ];

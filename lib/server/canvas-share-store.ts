@@ -1,9 +1,9 @@
 import type { CanvasShare, CanvasSharePreview, CanvasSnapshot, PublishedCanvas, SharedCanvasContent } from "@/lib/canvas-shares";
 import { newExplorationTitle } from "@/lib/experiences";
+import { restoreShareTurns, shareCanvasSnapshot } from "@/lib/share-snapshot";
 import { bodyChunks, readConversationHistory, readConversationState, type Part } from "./agent/conversation-codec";
 import type { Database } from "./environment";
 import { ApiError } from "./http";
-import { shareProcess } from "./share-process";
 
 type ShareRow = { token: string; title: string; created_at: number };
 const shareFields = "token, title, created_at";
@@ -33,17 +33,8 @@ export async function previewCanvasShare(db: Database, owner: string, id: string
   }
   if (!parts.has("message:0")) throw new ApiError(409, "canvas_unsaved", "画布正在保存，请稍后重试。");
   const saved = readConversationState(parts.get("state:0"));
-  const { query, revision, groups, items, questions, experiments, thoughts, notes, continuations, order } = saved.experiences;
-  const experiences: SharedCanvasContent = {
-    query, revision, groups, items, questions, experiments, thoughts, notes, order,
-    continuations: continuations?.map(({ id, version, invitation, directions, request, response }) => ({
-      id, version, invitation,
-      directions: directions?.map(({ id, label, hint }) => ({ id, label, hint })),
-      response: request !== undefined && response === request ? invitation : response,
-    })),
-  };
-  const turns = shareProcess(readConversationHistory(parts), row.lease_until === 0);
-  return { revision: row.revision, snapshot: { title: row.title || newExplorationTitle, experiences, turns } };
+  const turns = restoreShareTurns(readConversationHistory(parts));
+  return { revision: row.revision, snapshot: shareCanvasSnapshot(row.title || newExplorationTitle, saved.experiences, turns, row.lease_until === 0) };
 }
 
 export async function createCanvasShare(db: Database, owner: string, id: string, revision: number) {

@@ -34,18 +34,18 @@ function SharedConversationTurn({ turn, number }: { turn: SharedTurn; number: nu
   </section>;
 }
 
-export function SharedCanvas({ snapshot }: { snapshot: CanvasSnapshot }) {
+export function SharedCanvas({ snapshot, spread = false }: { snapshot: CanvasSnapshot; spread?: boolean }) {
   const [view, setView] = useState<"canvas" | "conversation">("canvas");
   const canvas = <ExperienceGallery title={snapshot.title} collection={snapshot.experiences}
     shared finished failed={false} paused submitting={false} interactionError="" />;
   if (!snapshot.turns) return canvas;
 
-  return <div className="shared-exploration">
-    <div className="shared-view-switch" role="group" aria-label="快照视图">
+  return <div className="shared-exploration" data-layout={spread ? "spread" : undefined}>
+    {!spread && <div className="shared-view-switch" role="group" aria-label="快照视图">
       <button type="button" aria-pressed={view === "canvas"} onClick={() => setView("canvas")}>探索画布</button>
       <button type="button" aria-pressed={view === "conversation"} onClick={() => setView("conversation")}>探索对话</button>
-    </div>
-    <div className="shared-exploration-panes" data-view={view}>
+    </div>}
+    <div className={spread ? "shared-exploration-panes paper-surface" : "shared-exploration-panes"} data-view={spread ? undefined : view}>
       <div className="shared-exploration-canvas">{canvas}</div>
       <aside className="shared-exploration-conversation conversation canvas-conversation" aria-label="探索对话">
         <header className="shared-conversation-heading"><h2>探索对话</h2></header>

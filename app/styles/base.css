@@ -131,6 +131,44 @@
 }
 .panel-heading .panel-close { flex: none; }
 
+.paper-switch {
+  --paper-switch-ink: #18251d;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  overflow: clip;
+  border: 1px solid rgb(199 190 172 / .7);
+  border-radius: 7px;
+  background: #ede6d6;
+}
+.paper-switch-indicator {
+  inset-block: 3px;
+  border-radius: 5px;
+  background: #fcf9f2;
+  box-shadow: 0 1px 2px rgb(45 38 28 / .12);
+}
+.paper-switch button {
+  position: relative;
+  z-index: 1;
+  block-size: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-faint);
+  font-size: .82rem;
+  font-weight: 560;
+  white-space: nowrap;
+}
+.paper-switch button:hover:not([aria-pressed="true"]) { color: var(--ink); }
+.paper-switch button[aria-pressed="true"] { color: var(--paper-switch-ink); font-weight: 640; }
+.paper-switch button:focus-visible { outline: 2px solid var(--paper-switch-ink); outline-offset: -2px; }
+@media (pointer: coarse) {
+  .paper-switch button { block-size: 44px; }
+}
+
 /* 小方角纸签动作：默认纸签、鼠尾草绿主操作、危险操作与复制反馈。 */
 .paper-action {
   display: inline-flex;
@@ -284,12 +322,11 @@
 
 .people-workspace,
 .conversation-question,
-.notebook-panel {
+.favorites-page {
   --paper-ink: #3f352a;
   --paper-pencil: #4e604a;
 }
-.people-workspace,
-.notebook-panel {
+.people-workspace {
   --paper-rule: #9a866146;
   /* 纸片阴影：同一色系两档高度，rest 为平放，lift 为悬起（hover / 悬浮纸条 / 信纸） */
   --paper-shadow-rest: 1px 3px 0 -1px #c8bead80, 0 9px 18px -14px #4e433b80;

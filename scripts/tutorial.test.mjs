@@ -16,7 +16,7 @@ const { emptyQuestionDraft } = require("../lib/canvas-interactions.ts");
 const { previewCanvasAction } = require("../lib/client/canvas-submissions.ts");
 const { playDebugProbe } = require("../lib/client/debug-probe.ts");
 const localHistory = require("../lib/client/local-history.ts");
-const { emptyAtlasLayout, emptyNotebook } = localHistory;
+const { emptyAtlasLayout, emptyFavorites } = localHistory;
 const clientApi = require("../lib/client/client-api.ts");
 const scripts = {
   "tutorial-math": require("../lib/client/tutorial-scripts/math.json"),
@@ -510,7 +510,7 @@ test("the tutorial slider commits clicks and drags on pointerup and supports key
 test("each tutorial waits on its completed map until the user exits to the real workbench", async (t) => {
   const history = { version: 1, conversations: [{ id: "real", title: "已有探索", status: "ready", revision: 1, updatedAt: 1,
     atlas: { slot: 0, question: "已有问题" } }] };
-  const existingNotes = { ...emptyNotebook, version: 1, entries: [{ id: "note", kind: "card", title: "已有手记", text: "原内容",
+  const existingNotes = { ...emptyFavorites, version: 1, entries: [{ id: "note", kind: "person", title: "已有收藏", text: "原内容",
     target: "person:existing", conversationId: "real", exploration: "已有探索", createdAt: 1 }] };
   const accountBefore = structuredClone({ history, notebook: existingNotes });
   const requests = [];
@@ -547,15 +547,15 @@ test("each tutorial waits on its completed map until the user exits to the real 
     });
   }
   const sharedHooks = [
-    "../components/workbench/conversation-workspace.tsx", "../components/workbench/workspace-notebook.tsx",
-    "../hooks/use-notebook.ts", "../hooks/use-canvas-staging.ts",
+    "../components/workbench/conversation-workspace.tsx", "../components/workbench/workspace-favorites.tsx",
+    "../hooks/use-favorites.ts", "../hooks/use-canvas-staging.ts",
   ];
   let savedNotebook = existingNotes;
   const mocks = {
     "@/lib/client/local-history": { ...localHistory,
       async localManifest() { storageCalls.push("read history"); return history; },
       async saveManifest(_account, data) { storageCalls.push("save history"); return data; },
-      async changeLocalNotebook(_account, change) {
+      async changeLocalFavorites(_account, change) {
         storageCalls.push("notebook");
         savedNotebook = change(savedNotebook);
         return savedNotebook;
@@ -564,7 +564,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
     "@/lib/client/client-api": { ...clientApi, async api(path) {
       requests.push(path);
       if (path === "/api/conversations") return history;
-      if (path === "/api/notebook") return existingNotes;
+      if (path === "/api/favorites") return existingNotes;
       if (path === "/api/quota") return { status: "available", resetAt: Date.now() + 10000 };
       assert.fail(`Unexpected account request: ${path}`);
     } },
@@ -641,8 +641,8 @@ test("each tutorial waits on its completed map until the user exits to the real 
   propsOf(renderTutorial(), "WorkspaceTabs").onSelect("map");
   root = renderTutorial();
   assert.deepEqual(propsOf(root, "ExplorationAtlas").items, []);
-  propsOf(root, "WorkspaceTabs").onNotebook();
-  assert.deepEqual(propsOf(renderTutorial(), "NotebookPanel").entries, []);
+  propsOf(root, "WorkspaceTabs").onFavorites();
+  assert.deepEqual(propsOf(renderTutorial(), "FavoritesPanel").entries, []);
   continueGuide();
   assert.equal(guide().cue.kind, "intro");
   assert.equal(tabs().highlightTutorialEntry, false);
@@ -783,9 +783,6 @@ test("each tutorial waits on its completed map until the user exits to the real 
     guide().onAcknowledge();
     gallery().navigation.onChange({ groupId: "wrong-group" }, "control");
     assert.deepEqual(gallery().navigation.view, {});
-    gallery().navigation.onChange(cards[2].from, "notebook");
-    assert.equal(guide().cue.kind, "return");
-    continueGuide();
     assert.deepEqual(cards.map(({ action }) => action), math || riemann
       ? ["group", "person", "read-pair", "back-to-people", "back-to-groups"]
       : ["group", "person", "back-to-people", "back-to-groups"]);
@@ -949,8 +946,8 @@ test("each tutorial waits on its completed map until the user exits to the real 
     if (riemann) {
       propsOf(canvasTree(), "ExperienceNoteCard").onSave();
       await settle();
-      tabs().onNotebook();
-      const notebook = propsOf(renderTutorial(), "NotebookWindow");
+      tabs().onFavorites();
+      const notebook = propsOf(renderTutorial(), "FavoritesPanel");
       assert.deepEqual(notebook.entries.map(({ title }) => title), [note.title]);
       continueGuide();
       assert.deepEqual(guide().cue, notesIntro);
@@ -1028,10 +1025,24 @@ test("each tutorial waits on its completed map until the user exits to the real 
     assert.deepEqual(gallery().collection, finalCanvas(scripts[companion]));
     assert.equal(guide().cue.kind, "return");
     const companionGallery = gallery();
-    companionGallery.notebook.onSave(`person:${companionGallery.collection.items[0].id}`);
+    companionGallery.favorites.onSave(`person:${companionGallery.collection.items[0].id}`);
     await settle();
-    tabs().onNotebook();
-    assert.equal(propsOf(renderTutorial(), "NotebookWindow").entries.length, riemann ? 2 : 1);
+    propsOf(companionGallery.overviewAction, "FavoriteButton").onToggle();
+    await settle();
+    tabs().onSelect("map");
+    atlas().onOpen(script.id);
+    assert.deepEqual(gallery().collection, finalCanvas(script));
+    tabs().onFavorites();
+    const favorites = propsOf(renderTutorial(), "FavoritesPanel");
+    assert.equal(favorites.entries.length, riemann ? 3 : 2);
+    const explorationFavorite = favorites.entries.find(({ kind }) => kind === "exploration");
+    assert.equal(explorationFavorite?.conversationId, companion);
+    const demoPreview = favorites.demoPreview(companion).snapshot;
+    assert.equal(demoPreview.experiences.query, finalCanvas(scripts[companion]).query);
+    assert.equal(demoPreview.turns.length, scripts[companion].turns.length);
+    favorites.onOpenExploration(explorationFavorite.conversationId, (message) => assert.fail(message));
+    assert.equal(tabs().favorites, false);
+    assert.deepEqual(gallery().collection, finalCanvas(scripts[companion]));
     layout.unmount();
     continueGuide();
     assert.equal(guide().cue.progress.kind, "extract");
@@ -1062,8 +1073,8 @@ test("each tutorial waits on its completed map until the user exits to the real 
     await settle();
   }
 
-  propsOf(root, "WorkspaceTabs").onNotebook();
-  assert.equal(propsOf(renderLive(), "NotebookPanel").entries[0].title, "已有手记");
+  propsOf(root, "WorkspaceTabs").onFavorites();
+  assert.equal(propsOf(renderLive(), "FavoritesPanel").entries[0].title, "已有收藏");
   assert.deepEqual({ history, notebook: existingNotes }, accountBefore);
   live.unmount();
 });
@@ -1143,11 +1154,10 @@ test("atlas imports saved offsets after history sync using the confirmed slot", 
   }
 });
 
-test("tutorial map and notebook keep edits in memory and reopen with a clean sandbox", async (t) => {
+test("tutorial map and favorites keep edits in memory and reopen with a clean sandbox", async (t) => {
   const access = [];
   const localStorage = new Map([
     ["pathlab:atlas-positions:existing", '{"place:real":{"x":16,"y":20}}'],
-    ["pathlab:notebook-active:existing", "real-book"],
   ]);
   const savedStorage = new Map(localStorage);
   const browser = {
@@ -1167,14 +1177,13 @@ test("tutorial map and notebook keep edits in memory and reopen with a clean san
     });
   }
   const atlas = hookHarness("../hooks/use-atlas-layout.ts");
-  const notebook = hookHarness("../hooks/use-notebook.ts");
+  const notebook = hookHarness("../hooks/use-favorites.ts");
   let places = [];
   let memory = { current: emptyAtlasLayout };
   const map = () => atlas.render(() => atlas.exports.useAtlasLayout("existing", true, places, { memory }));
-  const notes = () => notebook.render(() => notebook.exports.useNotebook("existing", true, true, { ephemeral: true }));
+  const notes = () => notebook.render(() => notebook.exports.useFavorites("existing", true, true, { ephemeral: true }));
   assert.deepEqual(map().standalone, []);
   assert.deepEqual(map().folders, []);
-  assert.deepEqual(notes().books.map(({ title }) => title), ["默认手记"]);
   assert.deepEqual(notes().entries, []);
   places = tutorialTracks.map(({ id }, slot) => ({ id, atlas: { slot } }));
   const [first, second] = places;
@@ -1188,10 +1197,10 @@ test("tutorial map and notebook keep edits in memory and reopen with a clean san
   await map().refresh();
 
   const capture = { conversationId: first.id, target: "person:example", title: "一段观察", exploration: "示例" };
-  assert.ok(await notes().add({ ...capture, kind: "card", text: "一张卡片" }));
+  assert.ok(await notes().add({ ...capture, kind: "person", text: "一张卡片" }));
   assert.ok(await notes().add({ ...capture, kind: "quote", text: "一段摘录" }));
   assert.equal(await notes().add({ ...capture, kind: "quote", text: "一段摘录" }), undefined);
-  assert.deepEqual(notes().entries.map(({ kind }) => kind).sort(), ["card", "quote"]);
+  assert.deepEqual(notes().entries.map(({ kind }) => kind).sort(), ["person", "quote"]);
   assert.equal(notes().pendingCount, 0);
   await notes().refresh();
 
@@ -1201,7 +1210,7 @@ test("tutorial map and notebook keep edits in memory and reopen with a clean san
   places = [];
   assert.deepEqual(map().folders, []);
   assert.deepEqual(notes().entries, []);
-  assert.deepEqual(emptyNotebook.entries, []);
+  assert.deepEqual(emptyFavorites.entries, []);
   assert.deepEqual(access, []);
   assert.deepEqual(localStorage, savedStorage);
 });

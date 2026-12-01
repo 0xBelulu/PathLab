@@ -5,22 +5,20 @@ import { experienceName, type Experience, type ExperienceGroup, type ExperienceR
 import { safeLink } from "@/lib/client/safe-link";
 import { Icon } from "@/components/ui/icons";
 import { BackButton, PersonCard, Portrait, draftPersonKey, type DraftPerson } from "@/components/experiences/experience-cards";
-import type { NotebookCardAttributes } from "@/lib/client/notebook-source";
-import type { NotebookTarget } from "@/lib/notebook";
 import type { ExperiencePage } from "@/lib/client/experience-view";
 
-export function GroupPage({ group, items, draftPeople, pairs, headingRef, onBack, onRead, idPrefix, notebookCard,
+export function GroupPage({ group, items, draftPeople, pairs, headingRef, onBack, onRead, idPrefix, favoritesEnabled,
   navigationDisabled, highlighted }: {
   group: ExperienceGroup; items: Experience[]; draftPeople?: DraftPerson[]; headingRef: React.RefObject<HTMLHeadingElement | null>;
   pairs: ReadonlyMap<string, Experience>;
   onBack: () => void; onRead: (id: string) => void; idPrefix?: string;
-  notebookCard?: (target: NotebookTarget, nativeButton?: boolean) => NotebookCardAttributes | undefined;
+  favoritesEnabled?: boolean;
   navigationDisabled?: (page: ExperiencePage) => boolean; highlighted?: ExperiencePage;
 }) {
   return <div className="people-desk group-page">
     <nav className="group-page-nav"><BackButton onBack={onBack} disabled={navigationDisabled?.("overview")}
       highlighted={highlighted === "overview"}>返回类别卡片</BackButton></nav>
-    <header className="people-heading" {...notebookCard?.(`path:${group.id}`)}><h1 tabIndex={-1} ref={headingRef}>{group.title}</h1></header>
+    <header className="people-heading"><h1 tabIndex={-1} ref={headingRef}>{group.title}</h1></header>
     <div className="people-shelf-label">
       <span>{items.length} 位当事人</span>
       <span>昵称为代称，头像为插画</span>
@@ -29,18 +27,18 @@ export function GroupPage({ group, items, draftPeople, pairs, headingRef, onBack
       {[
         ...items.map((item) => <PersonCard key={item.id} item={item} role={group.role} paired={pairs.has(item.id)} idPrefix={idPrefix}
           navigationDisabled={navigationDisabled?.(`person:${item.id}`)} highlighted={highlighted === `person:${item.id}`}
-          notebookCard={notebookCard?.(`person:${item.id}`, true)} onOpen={() => onRead(item.id)} />),
+          favoritesEnabled={favoritesEnabled} onOpen={() => onRead(item.id)} />),
         ...(draftPeople ?? []).map((item) => <PersonCard key={draftPersonKey(item)} item={item} role={group.role} />),
       ]}
     </div>
   </div>;
 }
 
-export function ExperienceDetail({ item, role, pairedPerson, onReadPair, onBack, headingRef, notebookCard, saveAction, backDisabled, highlightBack,
+export function ExperienceDetail({ item, role, pairedPerson, onReadPair, onBack, headingRef, favoritesEnabled, saveAction, backDisabled, highlightBack,
   highlightPair }: {
   item: Experience; onBack: () => void; headingRef: React.RefObject<HTMLHeadingElement | null>;
   role?: ExperienceRole; pairedPerson?: Experience; onReadPair?: () => void;
-  notebookCard?: NotebookCardAttributes;
+  favoritesEnabled?: boolean;
   saveAction?: ReactNode; backDisabled?: boolean; highlightBack?: boolean; highlightPair?: boolean;
 }) {
   // 与搜索预览一致过滤非 http(s)/带凭证的链接；离线本机记录可被改写。
@@ -48,12 +46,12 @@ export function ExperienceDetail({ item, role, pairedPerson, onReadPair, onBack,
   const pairActionLabel = pairedPerson && (role === "mirror"
     ? `看看 ${experienceName(pairedPerson)} 是怎么走出来的`
     : `回看 ${experienceName(pairedPerson)} 当时的处境`);
-  return <article className="experience-letter" data-notebook-quote={notebookCard?.["data-notebook-card"]}>
-    <nav className="letter-nav"><BackButton onBack={onBack} disabled={backDisabled} highlighted={highlightBack}>返回人物卡片</BackButton>
+  return <article className="experience-letter" data-favorite-quote={favoritesEnabled ? `person:${item.id}` : undefined}>
+    <nav className="letter-nav">
+      <BackButton onBack={onBack} disabled={backDisabled} highlighted={highlightBack}>返回人物卡片</BackButton>
       {saveAction}
-      {sourceHref ? <a href={sourceHref} target="_blank" rel="noreferrer">知乎原文 <Icon name="external" size={13} /></a>
-        : <span>知乎原文链接不可用</span>}</nav>
-    <header className="letter-heading" {...notebookCard}>
+    </nav>
+    <header className="letter-heading">
       <div className="letter-person"><Portrait item={item} className="letter-avatar" />
         <div>{item.nickname && <p className="letter-nickname">{item.nickname}<span>阅读昵称</span></p>}
           {item.nickname && item.personLabel && <p className="letter-person-description">{item.personLabel}</p>}

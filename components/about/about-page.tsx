@@ -2,10 +2,10 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Icon } from "@/components/ui/icons";
+import { PaperSwitch } from "@/components/ui/paper-switch";
 import { AlbumLightbox, type AlbumPhoto } from "@/components/about/album-lightbox";
 import { GrowthPanel } from "@/components/about/growth-panel";
 import { SectionHeading, TrailDivider } from "@/components/about/about-sections";
-import { useSlidingIndicator } from "@/hooks/use-sliding-indicator";
 import codeGrowth from "@/data/code-growth.json";
 import type { CodeGrowth } from "@/lib/code-growth";
 
@@ -26,6 +26,8 @@ const allRevealSections: readonly RevealSection[] = [
   "album",
 ];
 
+const updatesViews = [{ value: "log", label: "更新日志" }, { value: "growth", label: "生长记录" }] as const;
+
 const principles = [
   {
     code: "01",
@@ -42,8 +44,8 @@ const principles = [
   {
     code: "03",
     tone: "mist",
-    title: "把线索留在手记和地图里",
-    body: "读到触动的句子可以顺手摘进手记，每次研究也会在探索地图上落下一站，随时回来接着走。",
+    title: "做出值得带走的东西",
+    body: "把探索整理成日后用得上的东西。它可以是一份今晚就能照着做的计划、一张帮你看清取舍的对照表，或一段下次遇到类似处境时还想翻出来的经历。",
   },
 ] as const;
 
@@ -95,8 +97,6 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
   const albumRef = useRef<HTMLElement>(null);
   const logDetailRef = useRef<HTMLDivElement>(null);
   const firstReleaseRef = useRef<HTMLElement>(null);
-  const viewSwitchRef = useRef<HTMLDivElement>(null);
-  const viewIndicatorRef = useRef<HTMLSpanElement>(null);
   const photoTriggers = useRef(new Map<number, HTMLButtonElement>());
   const logTabs = useRef(new Map<number, HTMLButtonElement>());
   const logHeightMotion = useRef<{ fromHeight: number; targetIndex: number } | undefined>(undefined);
@@ -107,8 +107,6 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
   const [updatesView, setUpdatesView] = useState<"log" | "growth">("log");
   const [updatesMotion, setUpdatesMotion] = useState<"forward" | "back">();
   const [lightboxIndex, setLightboxIndex] = useState<number>();
-
-  useSlidingIndicator(viewSwitchRef, viewIndicatorRef, '[aria-pressed="true"]', updatesView);
 
   function chooseUpdatesView(next: "log" | "growth") {
     if (next === updatesView) return;
@@ -441,27 +439,7 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
             }
             motion={updatesMotion}
             action={
-              <div className="about-view-switch" role="group" aria-label="切换更新日志视图" ref={viewSwitchRef}>
-                <span
-                  className="sliding-tab-indicator about-view-indicator"
-                  aria-hidden="true"
-                  ref={viewIndicatorRef}
-                />
-                <button
-                  type="button"
-                  aria-pressed={updatesView === "log"}
-                  onClick={() => chooseUpdatesView("log")}
-                >
-                  更新日志
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={updatesView === "growth"}
-                  onClick={() => chooseUpdatesView("growth")}
-                >
-                  生长记录
-                </button>
-              </div>
+              <PaperSwitch label="切换更新日志视图" value={updatesView} options={updatesViews} onChange={chooseUpdatesView} />
             }
           />
           {updatesView === "growth" ? (

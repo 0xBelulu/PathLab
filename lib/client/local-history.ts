@@ -2,13 +2,10 @@ import type { SessionView } from "@/lib/account";
 import type { AtlasChange, AtlasSnapshot } from "@/lib/atlas";
 import type { ConversationDetail, ConversationSummary } from "@/lib/probe-events";
 import type { ProbeReplay } from "@/lib/probe-replay";
-import {
-  compareNotebookEdits, defaultNotebook, nextNotebookPoint, notebookSourceKey, positionLegacyNotebookEntries,
-  type NotebookChange, type NotebookSnapshot, type PlacedNotebookEntry,
-} from "@/lib/notebook";
+import type { FavoriteChange, FavoritesSnapshot } from "@/lib/favorites";
 
-export type LocalNotebook = NotebookSnapshot & { pending: NotebookChange[] };
-export const emptyNotebook: LocalNotebook = { version: -1, books: [defaultNotebook], entries: [], pending: [] };
+export type LocalFavorites = FavoritesSnapshot & { pending: FavoriteChange[] };
+export const emptyFavorites: LocalFavorites = { version: -1, entries: [], pending: [] };
 
 export type LocalAtlasLayout = AtlasSnapshot & { pending: AtlasChange[] };
 export const emptyAtlasLayout: LocalAtlasLayout = { version: -1, folders: [], placements: [], pending: [] };
@@ -101,61 +98,27 @@ export function localConversation(account: string, id: string) {
   return read<ConversationDetail>("details", [account, id]);
 }
 
-export function notebookLibrary({ books, entries, pending }: LocalNotebook) {
-  const booksById = new Map(books.map((book) => [book.id, book]));
-  const entriesById = new Map(positionLegacyNotebookEntries(entries).map((entry) => [entry.id, entry]));
+export function favoriteEntries({ entries, pending }: LocalFavorites) {
+  const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
   for (const change of pending) {
-    if (change.action === "renameBook") {
-      const book = booksById.get(change.notebookId);
-      if (book) booksById.set(book.id, { ...book, title: change.title });
-    } else if (change.action === "deleteBook") {
-      booksById.delete(change.notebookId);
-    } else if (change.action === "move") {
-      const entry = entriesById.get(change.entryId);
-      if (entry && (entry.notebookId ?? defaultNotebook.id) === change.notebookId &&
-          compareNotebookEdits(change.placement, entry.placement) > 0) {
-        entriesById.set(entry.id, { ...entry, placement: change.placement });
-      }
-    } else if (change.book) {
-      booksById.set(change.id, change.book);
-    } else if (change.entry) {
-      if (entriesById.has(change.id)) continue;
-      const id = change.entry.notebookId ?? defaultNotebook.id;
-      const occupied = [...entriesById.values()].filter((entry) => (entry.notebookId ?? defaultNotebook.id) === id);
-      entriesById.set(change.id, { ...change.entry, placement: nextNotebookPoint(occupied, change.entry, change.entry.placement) });
+    if (change.entry) {
+      if (!entriesById.has(change.id)) entriesById.set(change.id, change.entry);
     } else {
       entriesById.delete(change.id);
     }
   }
-  const entriesByBook = new Map<string, PlacedNotebookEntry[]>();
-  const keys = new Set<string>();
-  const newestFirst = [...entriesById.values()].sort((left, right) => right.createdAt - left.createdAt || right.id.localeCompare(left.id));
-  for (const entry of newestFirst) {
-    const notebookId = entry.notebookId ?? defaultNotebook.id;
-    const key = `${notebookId}:${notebookSourceKey(entry)}`;
-    if (!booksById.has(notebookId) || keys.has(key)) continue;
-    keys.add(key);
-    const bookEntries = entriesByBook.get(notebookId);
-    if (bookEntries) bookEntries.push(entry);
-    else entriesByBook.set(notebookId, [entry]);
-  }
-  return {
-    books: [...booksById.values()].sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id)),
-    entriesByBook,
-  };
+  return [...entriesById.values()].sort((left, right) => right.createdAt - left.createdAt || right.id.localeCompare(left.id));
 }
 
-export async function changeLocalNotebook(account: string, change: (current: LocalNotebook) => LocalNotebook) {
+export async function changeLocalFavorites(account: string, change: (current: LocalFavorites) => LocalFavorites) {
   const transaction = (await database()).transaction("details", "readwrite");
   const done = completion(transaction);
   const store = transaction.objectStore("details");
-  const key = [account, "notebook", "entries"];
-  const saved = await value(store.get(key)) as LocalNotebook | undefined;
-  let current = saved ?? emptyNotebook;
-  const entries = positionLegacyNotebookEntries(current.entries);
-  if (!current.books || entries !== current.entries) current = { ...current, books: current.books ?? emptyNotebook.books, entries };
-  const next = change(current);
-  if (next !== (saved ?? emptyNotebook)) store.put(next, key);
+  const key = [account, "favorites"];
+  const saved = await value(store.get(key)) as LocalFavorites | undefined;
+  const next = change(saved ?? emptyFavorites);
+  if (!saved) store.delete([account, "notebook", "entries"]);
+  if (next !== saved) store.put(next, key);
   await done;
   return next;
 }

@@ -18,9 +18,14 @@
   .share-dialog[open] { animation: scale-in var(--dur-2) var(--ease-out); }
   .share-dialog[open]::backdrop { animation: fade-in var(--dur-2) var(--ease-out); }
 }
-.share-dialog[data-wide] {
+.share-dialog[data-size="wide"] {
   width: min(1040px, calc(100% - 24px));
   height: min(820px, calc(100dvh - 32px));
+}
+.share-dialog[data-size="compact"] {
+  width: min(800px, calc(100% - 24px));
+  height: min(560px, calc(100dvh - 32px));
+  border-radius: var(--radius-md);
 }
 .share-dialog-heading, .share-dialog-footer {
   padding: 14px clamp(16px, 3vw, 22px);
@@ -82,14 +87,59 @@
   }
   .shared-view-switch button { min-height: 35px; border-radius: var(--radius-sm); font-size: .85rem; }
   .shared-view-switch button[aria-pressed="true"] { border-color: var(--line); background: var(--paper-raised); }
-  .shared-exploration-panes { grid-template-columns: minmax(0, 1fr); }
+  .shared-exploration-panes[data-view] { grid-template-columns: minmax(0, 1fr); }
   .shared-exploration-panes[data-view="canvas"] .shared-exploration-conversation,
   .shared-exploration-panes[data-view="conversation"] .shared-exploration-canvas,
-  .shared-conversation-heading { display: none; }
-  .shared-exploration-conversation { border-inline-start: 0; }
+  .shared-exploration-panes[data-view] .shared-conversation-heading { display: none; }
+  .shared-exploration-panes[data-view] .shared-exploration-conversation { border-inline-start: 0; }
+}
+
+/* 紧凑预览沿用分享的两栏，把画布和对话铺在同一张纸面上。 */
+.shared-exploration[data-layout="spread"] {
+  --preview-gutter: clamp(12px, 3cqw, 18px);
+}
+.shared-exploration[data-layout="spread"] .shared-exploration-panes {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  margin: 12px var(--preview-gutter);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+.shared-exploration[data-layout="spread"] :is(.people-workspace, .shared-exploration-conversation) { background: transparent; }
+.shared-exploration[data-layout="spread"] .people-desk { padding: 18px var(--preview-gutter) 24px; }
+.shared-exploration[data-layout="spread"] .people-heading h1 { font-size: clamp(22px, 6cqw, 28px); }
+.shared-exploration[data-layout="spread"] .canvas-board { margin-block-start: 52px; }
+.shared-exploration[data-layout="spread"] .canvas-finished-kanshan { inline-size: 48px; }
+.shared-exploration[data-layout="spread"] .canvas-card-grid { gap: 12px; }
+.shared-exploration[data-layout="spread"] :is(.canvas-thought, .canvas-note, .group-card-body) { padding: 14px 16px; }
+.shared-exploration[data-layout="spread"] :is(.canvas-thought h2, .note-title, .group-card-title) { font-size: clamp(1.08rem, 4cqw, 1.35rem); }
+.shared-exploration[data-layout="spread"] .group-postcard { min-block-size: 0; }
+.shared-exploration[data-layout="spread"] .group-card-body { gap: 8px; }
+.shared-exploration[data-layout="spread"] .shared-exploration-conversation { box-shadow: inset 14px 0 16px -17px var(--line-strong); }
+.shared-exploration[data-layout="spread"] .shared-conversation-heading {
+  margin-inline: var(--preview-gutter);
+  padding: 18px 0 8px;
+  color: var(--paper-note-accent);
+}
+.shared-exploration[data-layout="spread"] .conversation-content { padding: 14px var(--preview-gutter) 20px; }
+
+@container shared-exploration (max-width: 560px) {
+  .shared-exploration[data-layout="spread"] .shared-exploration-panes {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .shared-exploration[data-layout="spread"] :is(.people-workspace, .conversation-scroll) { overflow: visible; }
+  .shared-exploration[data-layout="spread"] .shared-exploration-conversation {
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--line);
+    box-shadow: none;
+  }
 }
 .share-dialog-notice { padding: 20px 22px; display: grid; justify-items: start; gap: 10px; }
-.share-dialog[data-wide] > .share-dialog-notice { align-content: center; justify-items: center; flex: 1; }
+.share-dialog[data-size] > .share-dialog-notice { align-content: center; justify-items: center; flex: 1; min-height: 0; overflow: auto; }
 .share-dialog-loading { display: inline-flex; align-items: center; color: var(--ink-faint); font-size: .86rem; }
 
 .share-actions,

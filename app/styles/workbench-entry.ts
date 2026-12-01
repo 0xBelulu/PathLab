@@ -15,5 +15,5 @@ import "@/app/styles/experiences.css";
 import "@/app/styles/shares.css";
 import "@/app/styles/kanshan.css";
 import "@/app/styles/motion.css";
-import "@/app/styles/notebook.css";
+import "@/app/styles/favorites.css";
 import "@/app/styles/about.css";

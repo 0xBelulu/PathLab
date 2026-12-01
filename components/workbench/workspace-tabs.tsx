@@ -5,12 +5,12 @@ import { Icon } from "@/components/ui/icons";
 import { useSlidingIndicator } from "@/hooks/use-sliding-indicator";
 
 export function WorkspaceTabs({
-  active, startRef, notebook, notebookRef, onNotebook, onSelect, aboutRef, onAbout,
+  active, startRef, favorites, favoritesRef, onFavorites, onSelect, aboutRef, onAbout,
   onTutorial, highlightTutorialEntry, highlightMap, onManageShares, onOpenHelp,
 }: {
   active?: "start" | "map" | "about";
   startRef: Ref<HTMLButtonElement>;
-  notebook?: "floating" | "full"; notebookRef: Ref<HTMLButtonElement>; onNotebook: () => void;
+  favorites?: boolean; favoritesRef: Ref<HTMLButtonElement>; onFavorites: () => void;
   onSelect: (section: "start" | "map") => void;
   aboutRef?: Ref<HTMLButtonElement>;
   onAbout?: () => void;
@@ -26,7 +26,7 @@ export function WorkspaceTabs({
   const moreButton = useRef<HTMLButtonElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
 
-  useSlidingIndicator(navRef, indicatorRef, '[aria-current="page"]', `${active}:${notebook}`);
+  useSlidingIndicator(navRef, indicatorRef, '[aria-current="page"]', `${active}:${favorites}`);
 
   useEffect(() => {
     if (!moreOpen) return;
@@ -51,11 +51,10 @@ export function WorkspaceTabs({
         onClick={() => { if (active !== "map") onSelect("map"); }}>
         <Icon name="map" />地图
       </button>
-      <button className="toolbar-button notebook-tab" type="button" ref={notebookRef}
-        aria-current={notebook === "full" ? "page" : undefined} aria-expanded={notebook ? true : undefined}
-        aria-controls={notebook === "floating" ? "notebook-preview" : notebook === "full" ? "notebook-page" : undefined}
-        onClick={onNotebook}>
-        <Icon name="notebook" />手记
+      <button className="toolbar-button" type="button" ref={favoritesRef}
+        aria-current={favorites ? "page" : undefined} aria-controls={favorites ? "favorites-page" : undefined}
+        onClick={onFavorites}>
+        <Icon name="bookmark" />收藏
       </button>
       {onAbout && <button className="toolbar-button" type="button" ref={aboutRef}
         aria-current={active === "about" ? "page" : undefined}

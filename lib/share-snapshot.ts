@@ -1,7 +1,8 @@
-import type { SharedTurn } from "@/lib/canvas-shares";
+import type { CanvasSnapshot, SharedTurn } from "@/lib/canvas-shares";
 import { canvasItemTitle, continuationResponseText, type CanvasItemSubmission } from "@/lib/canvas-interactions";
 import { modelThought, record, type ToolCall, type ToolCallView } from "@/lib/client/call-utils";
 import { reduceTurn, turnCanvasQuestions, type Turn } from "@/lib/client/chat-state";
+import type { ExperienceCollection } from "@/lib/experiences";
 import type { ConversationDetail } from "@/lib/probe-events";
 import { archivedContinuationTool, toolNames } from "@/lib/tool-names";
 
@@ -73,9 +74,13 @@ function publicCanvasItem<T extends CanvasItemSubmission>(item: T) {
   return item;
 }
 
-export function shareProcess(history: ConversationDetail["turns"], stopped: boolean): SharedTurn[] {
-  return history.map(({ message, events }, index) => {
-    const turn = events.reduce<Turn>(reduceTurn, { id: index + 1, status: "running", message, entries: [] });
+export function restoreShareTurns(history: ConversationDetail["turns"]): Turn[] {
+  return history.map(({ message, events }, index) => events.reduce<Turn>(reduceTurn,
+    { id: index + 1, status: "running", message, entries: [] }));
+}
+
+function shareTurns(turns: readonly Turn[], stopped: boolean): SharedTurn[] {
+  return turns.map((turn, index) => {
     const entries: SharedTurn["entries"] = [];
     const visible = turn.entries.filter((entry) => entry.kind === "assistant" || !entry.interrupted);
     for (const [step, entry] of visible.entries()) {
@@ -98,11 +103,26 @@ export function shareProcess(history: ConversationDetail["turns"], stopped: bool
     const publicMessage = items.some((item) => item.type === "continuation" && item.accepted)
       ? [...items.map((item) => item.type === "continuation" ? continuationResponseText(item.response) : canvasItemTitle(item)),
         publicSubmission?.type === "batch" ? publicSubmission.message : undefined].filter(Boolean).join("\n\n")
-      : message;
+      : turn.message;
     return {
       message: publicMessage, canvasSubmission: publicSubmission, entries, elapsedMs: turn.elapsedMs, error: turn.error,
-      status: turn.status === "running" && stopped && index === history.length - 1 ? "stopped" : turn.status,
+      status: turn.status === "running" && stopped && index === turns.length - 1 ? "stopped" : turn.status,
       questions: turnCanvasQuestions(visible).map(({ question }) => question),
     };
   });
+}
+
+export function shareCanvasSnapshot(title: string, collection: ExperienceCollection | undefined, turns: readonly Turn[], stopped = false): CanvasSnapshot {
+  const canvas: ExperienceCollection = collection ?? {
+    query: turns[0]?.message ?? "", revision: 0, groups: [], items: [], order: [],
+  };
+  const { query, revision, groups, items, questions, experiments, thoughts, notes, continuations, order } = canvas;
+  return { title, experiences: {
+    query, revision, groups, items, questions, experiments, thoughts, notes, order,
+    continuations: continuations?.map(({ id, version, invitation, directions, request, response }) => ({
+      id, version, invitation,
+      directions: directions?.map(({ id, label, hint }) => ({ id, label, hint })),
+      response: request !== undefined && response === request ? invitation : response,
+    })),
+  }, turns: shareTurns(turns, stopped) };
 }

@@ -1,6 +1,5 @@
 "use client";
 
-import type { NotebookCardAttributes } from "@/lib/client/notebook-source";
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { experienceAvatar, experienceName, experiencePersonKey, type Experience, type ExperienceDraftPerson,
@@ -50,10 +49,9 @@ export function syncPocket(entries: PocketEntry[], items: Experience[], drafts: 
   return next;
 }
 
-export function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot, position, onOpen, idPrefix = "", notebookCard,
+export function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot, position, onOpen, idPrefix = "",
   navigationDisabled, highlighted }: {
   group: ExperienceGroup; items: Experience[]; draftPeople?: DraftPerson[]; snapshot?: boolean; position: number; onOpen?: () => void; idPrefix?: string;
-  notebookCard?: NotebookCardAttributes;
   navigationDisabled?: boolean; highlighted?: boolean;
 }) {
   const previewId = useId();
@@ -105,7 +103,7 @@ export function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot,
     clue: [personLabel, ...(tags ?? []), title, summary]
       .find((text) => text && text !== group.title && text !== nickname) ?? title,
   }));
-  return <button className="postcard group-postcard" type="button" id={idPrefix + "category-" + group.id} {...notebookCard}
+  return <button className="postcard group-postcard" type="button" id={idPrefix + "category-" + group.id}
     data-role={group.role} data-paper={position % 3} data-tilt={position % 4 === 3 ? "left" : undefined}
     data-drawing={drafting || undefined} data-draft-entry={!onOpen || undefined} disabled={!onOpen || navigationDisabled}
     data-tutorial-highlight={highlighted ? "target" : undefined}
@@ -154,17 +152,17 @@ export function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot,
   </button>;
 }
 
-export function PersonCard({ item, role, paired, onOpen, idPrefix = "", notebookCard, navigationDisabled, highlighted }: {
+export function PersonCard({ item, role, paired, onOpen, idPrefix = "", favoritesEnabled, navigationDisabled, highlighted }: {
   item: Experience | DraftPerson; onOpen?: () => void; idPrefix?: string;
   role?: ExperienceRole; paired?: boolean;
-  notebookCard?: NotebookCardAttributes;
+  favoritesEnabled?: boolean;
   navigationDisabled?: boolean; highlighted?: boolean;
 }) {
   const saved = "source" in item ? item : undefined;
   const name = saved ? experienceName(saved) : item.nickname;
   const sourceRef = "source" in item ? item.source.ref : item.sourceRef;
   const pairNote = paired ? (role === "mirror" ? "后来走出来了" : "有早期处境") : "";
-  return <button className="postcard person-postcard" type="button" id={saved ? idPrefix + "person-" + saved.id : undefined} {...notebookCard}
+  return <button className="postcard person-postcard" type="button" id={saved ? idPrefix + "person-" + saved.id : undefined}
     data-role={role} data-drawing={!saved || undefined} data-draft-entry={!saved || undefined} disabled={!saved || navigationDisabled}
     data-tutorial-highlight={highlighted ? "target" : undefined}
     aria-label={(saved ? "阅读" + name + "的经历" : name + "，草稿") +
@@ -181,7 +179,7 @@ export function PersonCard({ item, role, paired, onOpen, idPrefix = "", notebook
           <Portrait item={saved} className="person-preview-avatar" />
           <span>{name}{item.nickname && item.personLabel && <small>{item.personLabel}</small>}</span>
         </span>
-        <span className="person-postcard-summary" data-notebook-quote={notebookCard?.["data-notebook-card"]}>{saved.summary}</span>
+        <span className="person-postcard-summary" data-favorite-quote={favoritesEnabled ? `person:${saved.id}` : undefined}>{saved.summary}</span>
       </span>}
     </span>
     <span className="postcard-footer">{pairNote ? <>

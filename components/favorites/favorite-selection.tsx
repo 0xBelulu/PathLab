@@ -2,21 +2,21 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { notebookTargetPattern, type NotebookTarget } from "@/lib/notebook";
+import { favoriteTargetPattern, type FavoriteTarget } from "@/lib/favorites";
 import { Icon } from "@/components/ui/icons";
 
-type Excerpt = { target: NotebookTarget; text: string; x: number; y: number; below: boolean };
+type Excerpt = { target: FavoriteTarget; text: string; x: number; y: number; below: boolean };
 
 function selectedExcerpt(): Excerpt | undefined {
   const selection = window.getSelection();
   if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return;
   const container = (node: Node | null) => (node instanceof Element ? node : node?.parentElement)
-    ?.closest<HTMLElement>("[data-notebook-quote]");
+    ?.closest<HTMLElement>("[data-favorite-quote]");
   const source = container(selection.anchorNode);
   if (!source || source !== container(selection.focusNode) || source.closest("[hidden], [inert]")) return;
-  const target = source.dataset.notebookQuote;
+  const target = source.dataset.favoriteQuote;
   const text = selection.toString().trim();
-  if (!target || !notebookTargetPattern.test(target) || !text) return;
+  if (!target || !favoriteTargetPattern.test(target) || !text) return;
   const visible = selection.getRangeAt(0).getBoundingClientRect();
   const viewport = window.visualViewport;
   const top = viewport?.offsetTop ?? 0;
@@ -25,12 +25,12 @@ function selectedExcerpt(): Excerpt | undefined {
   const right = left + (viewport?.width ?? window.innerWidth);
   if (visible.bottom < top || visible.top > bottom || visible.right < left || visible.left > right || !visible.width) return;
   const below = visible.top < top + 58;
-  return { target: target as NotebookTarget, text, below,
+  return { target: target as FavoriteTarget, text, below,
     x: Math.max(left + 76, Math.min(right - 76, visible.left + visible.width / 2)),
     y: below ? Math.min(bottom - 48, visible.bottom + 9) : visible.top - 9 };
 }
 
-export function NotebookSelection({ onSave }: { onSave: (target: NotebookTarget, text: string) => void }) {
+export function FavoriteSelection({ onSave }: { onSave: (target: FavoriteTarget, text: string) => void }) {
   const [excerpt, setExcerpt] = useState<Excerpt>();
   function save(item: Excerpt) {
     onSave(item.target, item.text);
@@ -63,7 +63,7 @@ export function NotebookSelection({ onSave }: { onSave: (target: NotebookTarget,
     };
   }, []);
 
-  return excerpt ? createPortal(<button type="button" className="notebook-selection" data-below={excerpt.below}
+  return excerpt ? createPortal(<button type="button" className="favorite-selection" data-below={excerpt.below}
     style={{ left: excerpt.x, top: excerpt.y }} onPointerDown={(event) => event.preventDefault()}
-    onClick={() => save(excerpt)}><Icon name="notebook" size={14} />摘到手记</button>, document.body) : null;
+    onClick={() => save(excerpt)}><Icon name="bookmark" size={14} />收藏摘录</button>, document.body) : null;
 }

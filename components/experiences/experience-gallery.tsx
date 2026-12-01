@@ -16,9 +16,9 @@ import { KanshanGreeting, WorkingKanshan } from "@/components/ui/kanshan";
 import { GroupCard, draftKey, draftPersonKey, savedPersonKey, type DraftPerson } from "@/components/experiences/experience-cards";
 import { ExperienceDetail, GroupPage } from "@/components/experiences/experience-detail";
 import { ExperienceNoteCard } from "@/components/experiences/experience-note";
+import { FavoriteButton } from "@/components/favorites/favorite-button";
 import { CanvasDraftCard, CanvasPreviews, CanvasWaitHead } from "@/components/canvas/canvas-previews";
-import { revealNotebookSource, type NotebookCardAttributes } from "@/lib/client/notebook-source";
-import type { NotebookEntry, NotebookTarget } from "@/lib/notebook";
+import type { FavoriteTarget } from "@/lib/favorites";
 
 export { experienceAvatar } from "@/lib/experiences";
 
@@ -67,7 +67,7 @@ function canvasDrafts(collection: SharedCanvasContent, paths: ExperienceDraftPat
 
 export function ExperienceGallery({
   title, collection, draftPaths, draftFallbacks, draftedTitles, snapshot, paused, activity, finished, failed, canStage, activeInteraction, interactionError, submitting,
-  questionDraft, onQuestionDraft, stagedActionFor, onStage, onUnstage, navigation, shared, overviewAction, notebook,
+  questionDraft, onQuestionDraft, stagedActionFor, onStage, onUnstage, navigation, shared, overviewAction, favorites,
   thoughtGuide, questionGuide, continuationGuide, tutorialNoteId, tutorialExperimentId, orientSlot,
 }: {
   title: string; collection: SharedCanvasContent; activity?: string; finished: boolean; failed: boolean; canStage?: boolean;
@@ -89,15 +89,9 @@ export function ExperienceGallery({
     view: ExperienceView;
     allowed?: ExperiencePage | false;
     highlighted?: ExperiencePage;
-    onChange: (view: ExperienceView, source: "control" | "notebook") => void;
+    onChange: (view: ExperienceView) => void;
   };
-  notebook?: {
-    picking: boolean; saved: ReadonlySet<NotebookTarget>;
-    onSave?: (target: NotebookTarget) => void;
-    onSaveNote?: (target: `note:${string}`) => void;
-    onSelect: (target: NotebookTarget, origin: DOMRect) => void;
-    jump?: NotebookEntry; onJumpMissing: () => void;
-  };
+  favorites?: { saved: ReadonlyMap<FavoriteTarget, string>; onSave: (target: `person:${string}` | `note:${string}`) => void };
 }) {
   const [localView, setLocalView] = useState<ExperienceView>({});
   const { groupId, personId } = navigation?.view ?? localView;
@@ -131,9 +125,6 @@ export function ExperienceGallery({
   const pairedPerson = person ? pairs.get(person.id) : undefined;
   const page = person ? "person-" + person.id : group ? "category-" + group.id : "categories";
   const lastPage = useRef(page);
-  const lastJump = useRef<NotebookEntry | undefined>(undefined);
-  const jump = notebook?.jump;
-  const onJumpMissing = notebook?.onJumpMissing;
 
   useLayoutEffect(() => {
     if (lastPage.current === page) return;
@@ -146,42 +137,13 @@ export function ExperienceGallery({
     returnFocus.current = undefined;
   }, [page, idPrefix]);
 
-  useLayoutEffect(() => {
-    if (!jump || lastJump.current === jump || jump.target.startsWith("reply:")) return;
-    if (jump.target.startsWith("person:")) {
-      const item = collection.items.find(({ id }) => id === jump.target.slice(7));
-      if (item && (item.id !== personId || item.groupId !== groupId)) {
-        changeView({ groupId: item.groupId, personId: item.id }, "notebook");
-        return;
-      }
-    } else if (groupId || personId) {
-      changeView({}, "notebook");
-      return;
-    }
-    lastJump.current = jump;
-    const attribute = jump.kind === "quote" ? "data-notebook-quote" : "data-notebook-card";
-    const source = scrollRef.current?.querySelector<HTMLElement>(`[${attribute}="${CSS.escape(jump.target)}"]:not([hidden] *)`);
-    if (source) revealNotebookSource(source, jump.kind === "quote" ? jump.text : undefined);
-    else onJumpMissing?.();
-  }, [collection.items, groupId, jump, navigation?.onChange, onJumpMissing, personId]);
-
-  function changeView(view: ExperienceView, source: "control" | "notebook" = "control") {
-    if (navigation) navigation.onChange(view, source);
+  function changeView(view: ExperienceView) {
+    if (navigation) navigation.onChange(view);
     else setLocalView(view);
   }
 
   function navigationDisabled(page: ExperiencePage) {
     return navigation?.allowed !== undefined && navigation.allowed !== page;
-  }
-
-  function notebookCard(target: NotebookTarget, nativeButton = false): NotebookCardAttributes | undefined {
-    if (!notebook) return;
-    return { "data-notebook-card": target, "data-notebook-saved": notebook.picking && notebook.saved.has(target) || undefined,
-      ...(!nativeButton && { tabIndex: notebook.picking ? 0 : -1 }) };
-  }
-
-  function cardAt(target: EventTarget | null) {
-    return target instanceof Element ? target.closest<HTMLElement>("[data-notebook-card]") : null;
   }
 
   function interactionProps(card: Pick<CanvasQuestion, "id" | "version">): CanvasInteractionProps {
@@ -217,8 +179,7 @@ export function ExperienceGallery({
       onUnstage={onUnstage}
       guide={questionGuide?.id === item.id ? questionGuide : undefined}
       draftFor={questionDraft ? (itemId) => questionDraft(item, itemId) : undefined}
-      onDraftForChange={onQuestionDraft ? (itemId, next) => onQuestionDraft(item, next, itemId) : undefined}
-      notebookCard={notebookCard(ref)} />);
+      onDraftForChange={onQuestionDraft ? (itemId, next) => onQuestionDraft(item, next, itemId) : undefined} />);
   }
   let solutionPosition = 0;
   groups.forEach((category, index) => {
@@ -226,9 +187,9 @@ export function ExperienceGallery({
     const drawnTitle = draftedTitles?.[category.id];
     const position = category.role === "solution" ? solutionPosition++ : index;
     blocks.set(ref, <GroupCard key={drawnTitle === category.title ? draftKey(drawnTitle) : ref} group={category} position={position} snapshot={snapshot} idPrefix={idPrefix}
-      draftPeople={drafts.byGroup.get(category.id)} notebookCard={notebookCard(ref, true)}
+      draftPeople={drafts.byGroup.get(category.id)}
       items={itemsByGroup.get(category.id) ?? emptyItems}
-      navigationDisabled={!notebook?.picking && navigationDisabled(ref)}
+      navigationDisabled={navigationDisabled(ref)}
       highlighted={page === "categories" && navigation?.highlighted === ref}
       onOpen={() => {
         if (navigationDisabled(ref)) return;
@@ -240,23 +201,22 @@ export function ExperienceGallery({
   for (const experiment of experiments) {
     const ref = `experiment:${experiment.id}` as const;
     blocks.set(ref, <CanvasExperimentCard key={ref + "/" + experiment.version} experiment={experiment}
-      {...interactionProps(experiment)} notebookCard={notebookCard(ref)} tutorialTarget={tutorialExperimentId === experiment.id} />);
+      {...interactionProps(experiment)} tutorialTarget={tutorialExperimentId === experiment.id} />);
   }
   for (const thought of thoughts) {
     const ref = `thought:${thought.id}` as const;
     blocks.set(ref, <CanvasThoughtCard key={ref + "/" + thought.version} thought={thought}
-      {...interactionProps(thought)} notebookCard={notebookCard(ref)} guide={thoughtGuide?.id === thought.id ? thoughtGuide : undefined} />);
+      {...interactionProps(thought)} guide={thoughtGuide?.id === thought.id ? thoughtGuide : undefined} />);
   }
   for (const note of collection.notes ?? []) {
     const ref = `note:${note.id}` as const;
-    const onSave = notebook?.onSaveNote;
-    blocks.set(ref, <ExperienceNoteCard key={ref} note={note} notebookCard={notebookCard(ref)} tutorialTarget={tutorialNoteId === note.id}
-      saved={notebook?.saved.has(ref)} onSave={onSave && !notebook?.picking ? () => onSave(ref) : undefined} />);
+    blocks.set(ref, <ExperienceNoteCard key={ref} note={note} tutorialTarget={tutorialNoteId === note.id}
+      saved={favorites?.saved.has(ref)} onSave={favorites ? () => favorites.onSave(ref) : undefined} />);
   }
   for (const continuation of continuations) {
     const ref = `continuation:${continuation.id}` as const;
     blocks.set(ref, <CanvasContinuationCard key={ref + "/" + continuation.version + "/" + (continuation.response !== undefined)}
-      continuation={continuation} {...interactionProps(continuation)} notebookCard={notebookCard(ref)}
+      continuation={continuation} {...interactionProps(continuation)}
       guide={continuationGuide?.id === continuation.id ? continuationGuide : undefined} />);
   }
   // 旧记录中未列出的卡片仍追加到末尾。
@@ -369,39 +329,28 @@ export function ExperienceGallery({
 
   return <section className="people-workspace" ref={scrollRef} aria-label="探索画布" data-replay-paused={paused || undefined}
     data-tutorial-orient={page === "categories" && orientSlot ? "true" : undefined}
-    data-notebook-picking={notebook?.picking || undefined} onClickCapture={(event) => {
-      const card = cardAt(event.target);
-      if (!notebook || !card) return;
+    onClickCapture={(event) => {
+      if (!favorites || event.detail === 0 || !(event.target instanceof Element)) return;
+      const card = event.target.closest("button");
+      if (!card?.querySelector("[data-favorite-quote]")) return;
       const selection = window.getSelection();
-      const selectedCardText = event.detail > 0 && card.matches("button") && selection && !selection.isCollapsed &&
-        card.contains(selection.anchorNode) && card.contains(selection.focusNode);
-      if (!notebook.picking && !selectedCardText) return;
+      if (!selection || selection.isCollapsed || !card.contains(selection.anchorNode) || !card.contains(selection.focusNode)) return;
       event.preventDefault();
       event.stopPropagation();
-      if (notebook.picking) notebook.onSelect(card.dataset.notebookCard as NotebookTarget, card.getBoundingClientRect());
-    }} onKeyDownCapture={(event) => {
-      const card = cardAt(event.target);
-      if (!notebook?.picking || !card || card.matches("button") || (event.key !== "Enter" && event.key !== " ")) return;
-      event.preventDefault();
-      event.stopPropagation();
-      notebook.onSelect(card.dataset.notebookCard as NotebookTarget, card.getBoundingClientRect());
     }}>
-    {person ? <ExperienceDetail item={person} headingRef={headingRef} notebookCard={notebookCard(`person:${person.id}`)}
+    {person ? <ExperienceDetail item={person} headingRef={headingRef} favoritesEnabled={Boolean(favorites)}
       pairedPerson={pairedPerson} role={group?.role}
       onReadPair={pairedPerson && !navigationDisabled(`person:${pairedPerson.id}`) ? () => readPerson(pairedPerson) : undefined}
       highlightPair={pairedPerson && navigation?.highlighted === `person:${pairedPerson.id}`}
       backDisabled={navigationDisabled(`path:${person.groupId}`)} highlightBack={navigation?.highlighted === `path:${person.groupId}`}
-      saveAction={notebook?.onSave && !notebook.picking && <button type="button" className="paper-action"
-        disabled={notebook.saved.has(`person:${person.id}`)} onClick={() => notebook.onSave?.(`person:${person.id}`)}>
-        <Icon name="notebook" size={14} />
-        {notebook.saved.has(`person:${person.id}`) ? "已加入手记" : "收进手记"}
-      </button>} onBack={() => {
+      saveAction={favorites && <FavoriteButton saved={favorites.saved.has(`person:${person.id}`)} label="收藏经历"
+        onToggle={() => favorites.onSave(`person:${person.id}`)} />} onBack={() => {
       if (navigationDisabled(`path:${person.groupId}`)) return;
       returnFocus.current = "person-" + person.id;
       changeView({ groupId: person.groupId });
     }} /> : group ? <GroupPage group={group} items={itemsByGroup.get(group.id) ?? emptyItems} idPrefix={idPrefix} pairs={pairs}
-      draftPeople={drafts.byGroup.get(group.id)} notebookCard={notebookCard}
-      navigationDisabled={notebook?.picking ? undefined : navigationDisabled} highlighted={navigation?.highlighted}
+      draftPeople={drafts.byGroup.get(group.id)} favoritesEnabled={Boolean(favorites)}
+      navigationDisabled={navigationDisabled} highlighted={navigation?.highlighted}
       headingRef={headingRef} onBack={() => {
         if (navigationDisabled("overview")) return;
         returnFocus.current = "category-" + group.id;

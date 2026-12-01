@@ -58,7 +58,7 @@ function ThoughtBranchItem({ branch, root, alternate, ...state }: BranchState & 
   </li>;
 }
 
-export function CanvasThoughtCard({ thought, disabled, readOnly, submitting, error, stagedAction, onStage, onUnstage, notebookCard, guide }: CanvasInteractionProps & {
+export function CanvasThoughtCard({ thought, disabled, readOnly, submitting, error, stagedAction, onStage, onUnstage, guide }: CanvasInteractionProps & {
   thought: CanvasThought; guide?: ThoughtCardGuide;
 }) {
   const heading = useId();
@@ -88,7 +88,7 @@ export function CanvasThoughtCard({ thought, disabled, readOnly, submitting, err
     }));
   }
 
-  return <section className="canvas-exhibit canvas-thought" aria-labelledby={heading} data-submitted={locked} {...notebookCard}>
+  return <section className="canvas-exhibit canvas-thought" aria-labelledby={heading} data-submitted={locked}>
     <div className="thought-layout">
       <header className="thought-heading">
         <div className="thought-folio">

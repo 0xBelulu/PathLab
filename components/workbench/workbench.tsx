@@ -34,7 +34,8 @@ import { useProbeRunner, type LocalRun, type RetryProbeSubmission } from "@/hook
 import { RevertDialog } from "@/components/workbench/revert-dialog";
 import { api, ApiRequestError } from "@/lib/client/client-api";
 import { saveLocalConversation } from "@/lib/client/local-history";
-import { useWorkspaceNotebook } from "@/components/workbench/workspace-notebook";
+import { useWorkspaceFavorites } from "@/components/workbench/workspace-favorites";
+import { FavoriteButton } from "@/components/favorites/favorite-button";
 import { shouldInviteToTutorial } from "@/lib/client/tutorial-preferences";
 import { TutorialWorkbench } from "@/components/workbench/tutorial-workbench";
 import { AboutPage, type ChangelogEntry } from "@/components/about/about-page";
@@ -91,7 +92,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const agentStatusOpen = sidebarView === "agent";
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const workspaceMain = useRef<HTMLElement>(null);
-  const experiencePane = useRef<HTMLDivElement>(null);
   const manageRecords = useRef<HTMLButtonElement>(null);
   const startNav = useRef<HTMLButtonElement>(null);
   const aboutNav = useRef<HTMLButtonElement>(null);
@@ -162,7 +162,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const canStage = inResearch && !readOnly && !debugMode && !busy && Boolean(chat.conversationId);
   const canRevert = connected && !busy && !readOnly && !debugMode && !stopping && !recovering &&
     latest?.status !== "running" && !liveChat.activeRunId;
-  const notebookEnabled = section === "canvas" && !readOnly && !debugMode && Boolean(liveChat.conversationId) && !isDebugConversation(liveChat.conversationId);
+  const favoritesEnabled = section === "canvas" && !readOnly && !debugMode && Boolean(liveChat.conversationId) && !isDebugConversation(liveChat.conversationId);
   const liveExperiences = liveChat.experiences;
   busyRef.current = busy;
   const sendBlockedReason = readOnly ? "" : debugMode && !debugFirstSend
@@ -180,17 +180,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const titleInfo = liveChat.titleInfo;
   const explorationTitle = titleInfo && (!historyItem || titleInfo.revision >= historyItem.revision)
     ? titleInfo.title : historyItem?.title ?? newExplorationTitle;
-  const notebook = useWorkspaceNotebook({
-    accountId, connected, suspended, canvas: section === "canvas", enabled: notebookEnabled, opening,
-    conversationId: liveChat.conversationId, experiences: liveExperiences, title: explorationTitle, canvasRef: experiencePane,
-    onOpenSource: (entry, reveal) => sync.openConversation(entry.conversationId, "atlas", () => {
-      if (entry.target.startsWith("reply:")) {
-        follow.current = false;
-        setSidebarView("conversation");
-        setSidebarOpen(true);
-      }
-      reveal();
-    }),
+  const favorites = useWorkspaceFavorites({
+    accountId, connected, suspended, enabled: favoritesEnabled && !opening,
+    conversationId: liveChat.conversationId, experiences: liveExperiences, title: explorationTitle,
+    question: historyItem?.atlas?.question || liveExperiences?.query || liveChat.turns[0]?.message,
+    onOpenExploration: (id, onOpened, onError) => { void sync.openConversation(id, "atlas", { onOpened, onError }); },
   });
   const historyView = historyItem && historyItem.title !== explorationTitle
     ? historyItems.map((item) => item === historyItem ? { ...item, title: explorationTitle } : item)
@@ -264,10 +258,10 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
 
   useEffect(() => {
     if (tutorialEntry || aboutOpen || !canInvite || !historyReady || !connected || !navigator.onLine || checkingConnection ||
-        section !== "start" || notebook.view || opening || historyLoading || historyError || historyItems.length ||
+        section !== "start" || favorites.open || opening || historyLoading || historyError || historyItems.length ||
         hasCanvas || homeDraft.trim() || debugEnabled() || new URLSearchParams(window.location.search).has("conversation")) return;
     beginTutorial("automatic");
-  }, [tutorialEntry, aboutOpen, canInvite, historyReady, connected, checkingConnection, section, notebook.view,
+  }, [tutorialEntry, aboutOpen, canInvite, historyReady, connected, checkingConnection, section, favorites.open,
     opening, historyLoading, historyError, historyItems.length, hasCanvas, homeDraft]);
 
   useEffect(() => () => { onTutorialChange?.(false); }, [onTutorialChange]);
@@ -550,7 +544,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     staging.clearStaging();
     setSidebarView("conversation");
     setCanvasDraft("");
-    notebook.hide();
+    favorites.hide();
     setSection((current) => current === "map" ? current : "start");
     setLetterEntering(false);
     nextTurn.current = 0;
@@ -581,7 +575,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     const returnId = preference === "completed" ? undefined : viewId.current;
     if ((new URLSearchParams(window.location.search).get("conversation") ?? undefined) !== returnId) replaceActiveConversation(returnId);
     if (preference === "completed") {
-      notebook.hide();
+      favorites.hide();
       setHomeDraft("");
       showStart();
     }
@@ -621,8 +615,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       else if (aboutOpen) {
         setAboutOpen(false);
         aboutNav.current?.focus({ preventScroll: true });
-      } else if (notebook.floating && notebook.picking) notebook.stopPicking();
-      else if (notebook.view) notebook.close();
+      } else if (favorites.open) favorites.close();
       else if (atlasOpen) showStart();
       else if (agentStatusOpen || (sidebarOpen && inResearch)) collapseSidebar();
       else if (readOnly) playback.exit();
@@ -633,17 +626,17 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
           <span className="wordmark-cn">路径实验室</span>
           <span className="header-divider" aria-hidden="true" />
           <WorkspaceTabs
-            active={aboutOpen ? "about" : notebook.full ? undefined : activeTab}
+            active={aboutOpen ? "about" : favorites.open ? undefined : activeTab}
             startRef={startNav}
             aboutRef={aboutNav} onAbout={() => setAboutOpen(true)}
-            notebook={aboutOpen ? undefined : notebook.view} notebookRef={notebook.tabRef}
-            onNotebook={() => {
+            favorites={!aboutOpen && favorites.open} favoritesRef={favorites.tabRef}
+            onFavorites={() => {
               setAboutOpen(false);
-              if (!aboutOpen || !notebook.view) notebook.toggle(inResearch && !atlasOpen);
+              if (!aboutOpen || !favorites.open) favorites.toggle();
             }}
             onSelect={(next) => {
               setAboutOpen(false);
-              notebook.hide();
+              favorites.hide();
               if (next === "start") showStart(); else showAtlas();
             }}
             onManageShares={() => setSharePanel({ type: "manage" })}
@@ -667,8 +660,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       </header>
       <div className="workbench-layout" hidden={aboutOpen}>
         {historyOpen && <button type="button" className={historyClosing ? "drawer-scrim is-closing" : "drawer-scrim"} tabIndex={-1} aria-label="关闭记录管理" onClick={closeHistory} />}
-        {notebook.fullPanel}
-        {atlasOpen && !notebook.full && <ExplorationAtlas items={historyView} accountId={accountId} headingRef={atlasHeading} loading={historyLoading} historyReady={historyReady} suspended={suspended}
+        {favorites.panel}
+        {atlasOpen && !favorites.open && <ExplorationAtlas items={historyView} accountId={accountId} headingRef={atlasHeading} loading={historyLoading} historyReady={historyReady} suspended={suspended}
           opening={opening} error={atlasError || historyError} offline={!connected}
           onLoadDetail={sync.downloadPreview} onRename={renameConversation} onDelete={deleteConversation}
           onShare={(id) => setSharePanel({ type: "publish", id })}
@@ -679,8 +672,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
             void refreshHistory();
           }}
           onOpen={(id) => { void sync.openConversation(id, "atlas"); }} onTopic={startAtlasTopic} />}
-        <main className="workbench-main" id="workbench-main" ref={workspaceMain} tabIndex={-1} hidden={atlasOpen || notebook.full} aria-busy={busy}>
-          {inResearch && <div className="experience-pane" ref={experiencePane}>
+        <main className="workbench-main" id="workbench-main" ref={workspaceMain} tabIndex={-1} hidden={atlasOpen || favorites.open} aria-busy={busy}>
+          {inResearch && <div className="experience-pane">
             <ExperienceGallery key={playback.view ? "replay-" + playback.view.pass : `live-${chat.revertedAtRevision ?? 0}`}
               collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [], order: [] }}
               title={playback.view ? chat.titleInfo?.title ?? newExplorationTitle : explorationTitle}
@@ -696,12 +689,15 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               interactionError={playback.view ? "" : answerError} submitting={playback.view ? Boolean(playback.view.answer) : answerSubmitting}
               questionDraft={staging.questionDraftFor} onQuestionDraft={staging.updateQuestionDraft}
               stagedActionFor={staging.stagedActionFor} onStage={staging.stageCanvasAction} onUnstage={staging.removeStagedItem}
-              notebook={notebook.gallery}
-              overviewAction={shareableCanvasId && <button type="button" className="paper-action canvas-share-button"
-                aria-haspopup="dialog" disabled={!connected || opening} title={!connected ? "联网后可分享探索" : undefined}
-                onClick={() => setSharePanel({ type: "publish", id: shareableCanvasId })}>
-                <Icon name="share" size={14} /><span>分享探索</span>
-              </button>} />
+              favorites={favorites.gallery}
+              overviewAction={(favorites.exploration || shareableCanvasId) && <>
+                {favorites.exploration && <FavoriteButton {...favorites.exploration} label="收藏探索" />}
+                {shareableCanvasId && <button type="button" className="paper-action canvas-share-button"
+                  aria-haspopup="dialog" disabled={!connected || opening} title={!connected ? "联网后可分享探索" : undefined}
+                  onClick={() => setSharePanel({ type: "publish", id: shareableCanvasId })}>
+                  <Icon name="share" size={14} /><span>分享探索</span>
+                </button>}
+              </>} />
             {replayControls}
           </div>}
           <ConversationWorkspace inResearch={inResearch} sidebarOpen={sidebarOpen} sidebarView={sidebarView}
@@ -713,7 +709,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
             modelUsage={modelUsage} agentKey={playback.view ? "replay-" + playback.view.pass : chat.conversationId}
             turnProps={{ ...progress, turns: chat.turns, playbackView: Boolean(playback.view),
               experiences, canStage, debugMode, readOnly, connected, quotaNotice, busy, stopping, resumableRunId: chat.resumableRunId,
-              ...staging, ...notebook.turnProps, onResume: resumeTurn, canRevert, onRevert: requestRevert }}>
+              ...staging, ...favorites.turnProps, onResume: resumeTurn, canRevert, onRevert: requestRevert }}>
             <ComposerPanel
               inResearch={inResearch} atlasOpen={atlasOpen} opening={opening} readOnly={readOnly}
               busy={busy} hasCanvas={hasCanvas} pending={pending} connected={connected}
@@ -745,14 +741,13 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               onShowCurrentCanvas={showCurrentCanvas} onLogout={onLogout} onReconnect={onReconnect} />
           </ConversationWorkspace>
         </main>
-        {notebook.window}
         {historyOpen && <HistoryPanel items={historyView} activeId={historyConversationId} loading={historyLoading} error={atlasError || historyError}
           disabled={opening} readOnly={!connected} notice={[deletionNotice || (!connected ? "当前显示本机历史。可删除本机记录，联网后同步删除。" : ""), localError || cacheError].filter(Boolean).join(" ")}
           closing={historyClosing} onClose={closeHistory} onClosed={finishHistoryClose} onOpen={(id) => { void sync.openConversation(id, "atlas"); }}
           onRename={renameConversation} onDelete={deleteConversation} />}
       </div>
       {aboutOpen && <AboutPage changelog={changelog} />}
-      {!aboutOpen && notebook.feedback}
+      {!aboutOpen && favorites.feedback}
       {revertTarget && <RevertDialog turnIndex={revertTarget.turnIndex} laterTurns={revertTarget.laterTurns}
         submitting={reverting} error={revertError} onClose={() => setRevertTarget(undefined)} onConfirm={() => void confirmRevert()} />}
       {sharePanel?.type === "publish" && <CanvasShareDialog key={sharePanel.id}

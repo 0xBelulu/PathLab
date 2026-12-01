@@ -3,13 +3,14 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type FormEvent } from "react";
 import { ExplorationAtlas } from "@/components/atlas/exploration-atlas";
 import { ExperienceGallery } from "@/components/experiences/experience-gallery";
+import { FavoriteButton } from "@/components/favorites/favorite-button";
 import { ConversationWorkspace, useTurnPresentation } from "@/components/workbench/conversation-workspace";
 import { QaDialog } from "@/components/workbench/help-dialog";
 import { HistoryPanel } from "@/components/workbench/history-panel";
 import { RevertDialog } from "@/components/workbench/revert-dialog";
 import { TutorialComposer } from "@/components/workbench/tutorial-composer";
 import { TutorialInstruction, TutorialSplitPane, type TutorialCue } from "@/components/workbench/tutorial-notes";
-import { useWorkspaceNotebook } from "@/components/workbench/workspace-notebook";
+import { useWorkspaceFavorites } from "@/components/workbench/workspace-favorites";
 import { WorkspaceTabs } from "@/components/workbench/workspace-tabs";
 import { useCanvasStaging } from "@/hooks/use-canvas-staging";
 import type { SidebarView } from "@/hooks/use-replay";
@@ -25,6 +26,7 @@ import {
   emptyTutorialLesson, matchesTutorialSubmission, reduceTutorialLesson, tutorialLessonTargets, tutorialSubmissionStep,
 } from "@/lib/client/tutorial-lesson";
 import type { ConversationPreview } from "@/lib/probe-events";
+import { shareCanvasSnapshot } from "@/lib/share-snapshot";
 
 const emptyChat: Chat = { turns: [] };
 const overview: ExperienceView = {};
@@ -54,7 +56,6 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
   const atlasHeading = useRef<HTMLHeadingElement>(null);
   const workspaceMain = useRef<HTMLElement>(null);
   const guideHeading = useRef<HTMLHeadingElement>(null);
-  const experiencePane = useRef<HTMLDivElement>(null);
   const conversationToggle = useRef<HTMLButtonElement>(null);
   const conversationCollapse = useRef<HTMLButtonElement>(null);
 
@@ -86,17 +87,18 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
     liveExperiences: guided?.chat.experiences, readOnly: false, canStage, busy, sending: replay.sending,
     hasReplaySession: () => false, setAnswerError: noop, setSidebarView, setSidebarOpen, setCanvasDraft: noop,
   });
-  const notebook = useWorkspaceNotebook({
-    accountId, connected: true, ephemeral: true, canvas: inResearch, enabled: inResearch && Boolean(chat.conversationId),
-    opening: false, conversationId: chat.conversationId, experiences, title, canvasRef: experiencePane,
-    onOpenSource: (entry, reveal) => {
-      if (!openExploration(entry.conversationId)) return;
-      if (entry.target.startsWith("reply:")) {
-        follow.current = false;
-        setSidebarView("conversation");
-        setSidebarOpen(true);
-      }
-      reveal();
+  const favorites = useWorkspaceFavorites({
+    accountId, connected: true, ephemeral: true, enabled: inResearch && Boolean(chat.conversationId),
+    conversationId: chat.conversationId, experiences, title, question: script?.starterPrompt,
+    demoPreview: (id) => {
+      const target = explorations[id as TutorialExplorationId];
+      if (!target?.summary) return;
+      const saved = target.checkpoints.at(-1) ?? target.chat;
+      return { revision: target.summary.revision, snapshot: shareCanvasSnapshot(target.summary.title, saved.experiences, saved.turns) };
+    },
+    onOpenExploration: (id, onOpened, onError) => {
+      if (openExploration(id)) onOpened();
+      else onError("这条示例已移除。");
     },
   });
 
@@ -108,10 +110,10 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
     staging.unavailableItems.size ? [] : staging.stagedItems.map(({ action }) => action),
     (itemId) => target.kind === "question" ? staging.questionDraftFor(target.action, itemId) : emptyQuestionDraft) : undefined;
   const atCardStep = cardStep && experiencePage(galleryView) === experiencePage(cardStep.from);
-  const onHome = section === "start" && !notebook.view && !historyOpen;
+  const onHome = section === "start" && !favorites.open && !historyOpen;
   const openingLesson = lesson.step === "intro" || lesson.step === "tutorial-entry";
   const atlasStep = lesson.step === "atlas" ? lesson.progress : undefined;
-  const tutorialAtlasOpen = atlasOpen && Boolean(atlasStep) && !notebook.full;
+  const tutorialAtlasOpen = atlasOpen && Boolean(atlasStep) && !favorites.open;
   const atlasFinished = atlasStep?.kind === "complete";
   useEffect(() => {
     if (atlasFinished) onComplete?.();
@@ -121,11 +123,11 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
   const homeSample = "id" in lesson && lesson.step !== "explore" && lesson.step !== "atlas" && sample?.id === lesson.id ? sample : undefined;
   const canChoose = onHome && !busy && (lesson.step === "examples" || homeSample?.status === "failed");
   const canAdjust = onHome && homeSample?.status !== "failed" && (lesson.step === "reasoning" || lesson.step === "first-send");
-  const nearGuide = guidedCanvas && !notebook.view && !historyOpen && (cardStep ? atCardStep : experiencePage(galleryView) === "overview");
+  const nearGuide = guidedCanvas && !favorites.open && !historyOpen && (cardStep ? atCardStep : experiencePage(galleryView) === "overview");
 
   let cue: TutorialCue | undefined;
   if (lesson.step === "atlas") {
-    cue = atlasFinished || (atlasOpen && !notebook.view && !historyOpen) ? {
+    cue = atlasFinished || (atlasOpen && !favorites.open && !historyOpen) ? {
       kind: "atlas", progress: lesson.progress, failed: Boolean(atlasError), publicEntry,
       place: explorations[lesson.id]?.summary?.title ?? "",
       companion: explorations[tutorialCompanion(lesson.id)]?.summary?.title ?? "",
@@ -207,7 +209,7 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
   }
 
   function showCanvas() {
-    notebook.hide();
+    favorites.hide();
     setSection("canvas");
     window.requestAnimationFrame(() => workspaceMain.current?.focus({ preventScroll: true }));
   }
@@ -246,15 +248,11 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
     advance({ type: "branch", id, branches: target.branches });
   }
 
-  function changeView(view: ExperienceView, source: "control" | "notebook") {
+  function changeView(view: ExperienceView) {
     if (!activeId) return;
-    if (source === "control") {
-      const to = experiencePage(view);
-      if (allowedPage !== undefined && to !== allowedPage) return;
-      if (cue?.kind === "card" && targets) {
-        advance({ type: "navigate", from: galleryView, to: view, cards: targets.cards });
-      }
-    }
+    const to = experiencePage(view);
+    if (allowedPage !== undefined && to !== allowedPage) return;
+    if (cue?.kind === "card" && targets) advance({ type: "navigate", from: galleryView, to: view, cards: targets.cards });
     setCanvasView(activeId, view);
   }
 
@@ -331,7 +329,7 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
   }
 
   function selectSection(next: "start" | "map") {
-    notebook.hide();
+    favorites.hide();
     setHistoryOpen(false);
     setReasoningOpen(false);
     setSection(next);
@@ -375,8 +373,7 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
     onKeyDown={(event) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       if (historyOpen) setHistoryClosing(true);
-      else if (notebook.picking) notebook.stopPicking();
-      else if (notebook.view) notebook.close();
+      else if (favorites.open) favorites.close();
       else if (atlasOpen) selectSection("start");
       else if (inResearch && sidebarOpen) collapseSidebar();
     }}>
@@ -385,8 +382,8 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
         <a className="wordmark" href="/" aria-label="PathLab 首页">PathLab<span>.</span></a>
         <span className="wordmark-cn">路径实验室</span>
         <span className="header-divider" aria-hidden="true" />
-        <WorkspaceTabs active={notebook.full || inResearch ? undefined : atlasOpen ? "map" : "start"} startRef={startNav}
-          notebook={notebook.view} notebookRef={notebook.tabRef} onNotebook={() => notebook.toggle(inResearch)} onSelect={selectSection}
+        <WorkspaceTabs active={favorites.open || inResearch ? undefined : atlasOpen ? "map" : "start"} startRef={startNav}
+          favorites={favorites.open} favoritesRef={favorites.tabRef} onFavorites={favorites.toggle} onSelect={selectSection}
           onTutorial={openTutorial} highlightTutorialEntry={cue?.kind === "tutorial-entry"} highlightMap={cue?.kind === "map-entry"}
           onOpenHelp={() => setHelpOpen(true)} />
       </div>
@@ -399,16 +396,16 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
     <div className="workbench-layout">
       {historyOpen && <button type="button" className={historyClosing ? "drawer-scrim is-closing" : "drawer-scrim"}
         tabIndex={-1} aria-label="关闭记录管理" onClick={() => setHistoryClosing(true)} />}
-      {notebook.fullPanel}
-      {atlasOpen && !notebook.full && <ExplorationAtlas items={atlasPreparing ? [] : historyItems} memoryLayout={memoryLayout} accountId={accountId}
+      {favorites.panel}
+      {atlasOpen && !favorites.open && <ExplorationAtlas items={atlasPreparing ? [] : historyItems} memoryLayout={memoryLayout} accountId={accountId}
         headingRef={atlasHeading} manageRef={historyNav} managing={historyOpen} loading={atlasPreparing && !atlasError}
         opening={false} error={atlasError} offline={false}
         guide={atlasGuide}
         onManage={() => { setHistoryClosing(false); setHistoryOpen(true); }}
         onLoadDetail={loadPreview} onOpen={openExploration} onRename={rename} onDelete={remove} />}
       <main className="workbench-main" ref={workspaceMain} id="workbench-main" tabIndex={-1}
-        hidden={atlasOpen || notebook.full} aria-busy={busy}>
-        {inResearch && <div className="experience-pane" ref={experiencePane}>
+        hidden={atlasOpen || favorites.open} aria-busy={busy}>
+        {inResearch && <div className="experience-pane">
           <ExperienceGallery key={`${activeId}-${chat.revertedAtRevision ?? 0}`}
             collection={experiences ?? { query: script?.starterPrompt ?? "", revision: 0, groups: [], items: [], order: [] }}
             title={title} activity={canvasActivity} draftPaths={draftPaths} draftFallbacks={chat.canvasDrafts?.kinds}
@@ -438,7 +435,8 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
             tutorialExperimentId={cue?.kind === "experiment-intro" ? targets?.experiment?.id : undefined}
             stagedActionFor={guidedCanvas ? staging.stagedActionFor : undefined} onStage={stage} onUnstage={staging.removeStagedItem}
             orientSlot={orienting ? <TutorialSplitPane zone="canvas" /> : undefined}
-            notebook={notebook.gallery} />
+            overviewAction={favorites.exploration && <FavoriteButton {...favorites.exploration} label="收藏探索" />}
+            favorites={favorites.gallery} />
         </div>}
         <ConversationWorkspace inResearch={inResearch} sidebarOpen={sidebarOpen} sidebarView={inResearch ? sidebarView : "conversation"}
           conversationToggle={conversationToggle} conversationCollapse={conversationCollapse} follow={follow}
@@ -447,7 +445,7 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
           onCollapse={collapseSidebar} onExpand={() => {
             setSidebarOpen(true);
             window.requestAnimationFrame(() => conversationCollapse.current?.focus());
-          }} onSelect={setSidebarView} turnProps={{ ...progress, ...staging, ...notebook.turnProps,
+          }} onSelect={setSidebarView} turnProps={{ ...progress, ...staging, ...favorites.turnProps,
             turns: chat.turns, experiences, canStage: false, busy, stageCanvasAction: stage,
             canRevert, onRevert: (index) => { if (canRevert && index === turn - 1) setReverting(true); },
           }}>
@@ -464,7 +462,6 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
             }} />
         </ConversationWorkspace>
       </main>
-      {notebook.window}
       {!historyOpen && cue && <TutorialInstruction chapter={openingLesson ? 0 : lesson.step === "explore" ? 2 : lesson.step === "atlas" ? 3 : 1}
         cue={cue} headingRef={guideHeading} docked={tutorialAtlasOpen && cue.kind === "atlas"} onAcknowledge={acknowledge}
         error={homeSample?.status === "failed" ? replay.error : undefined} />}
@@ -476,7 +473,7 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
           window.requestAnimationFrame(() => historyNav.current?.focus());
         }} onOpen={openExploration} onRename={rename} onDelete={remove} />}
     </div>
-    {notebook.feedback}
+    {favorites.feedback}
     {helpOpen && <QaDialog onClose={() => setHelpOpen(false)} />}
     {reverting && <RevertDialog turnIndex={turn - 1} laterTurns={0} submitting={false} error=""
       onClose={() => setReverting(false)} onConfirm={confirmRevert} />}

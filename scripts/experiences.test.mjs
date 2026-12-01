@@ -606,9 +606,8 @@ test("notes use stable IDs and versions across previews, edits, layout and targe
   assert.deepEqual(read({ ids: [id] }).missing, [id]);
 });
 
-test("notes render safe Markdown and can be collected and located in the notebook", () => {
-  const { notebookTargetPattern } = require("../lib/notebook.ts");
-  const { notebookCardContent, revealNotebookSource } = require("../lib/client/notebook-source.ts");
+test("notes render safe Markdown and support favorites", () => {
+  const { favoriteTargetPattern } = require("../lib/favorites.ts");
   const { AssistantMessage } = require("../components/workbench/conversation-body.tsx");
   const { hasExperienceCards } = require("../lib/experiences.ts");
   const conversation = createConversation("owner", "notes-ui", "安排复习");
@@ -624,14 +623,12 @@ test("notes render safe Markdown and can be collected and located in the noteboo
   const [note] = collection.notes;
   const target = `note:${note.id}`;
   assert.ok(hasExperienceCards(collection));
-  assert.ok(notebookTargetPattern.test(target));
-  assert.equal(notebookTargetPattern.test("note:"), false);
-  assert.equal(notebookTargetPattern.test("notes:another"), false);
-  assert.deepEqual(notebookCardContent({ ...collection, notes: [{ ...note, content: "## 做题\n\n| 时间 | 做法 |\n| --- | --- |\n| 周末 | **重做错题** |" }] }, target),
-    { title: "复习表", text: "做题 时间 做法 周末 重做错题" });
+  assert.ok(favoriteTargetPattern.test(target));
+  assert.equal(favoriteTargetPattern.test("note:"), false);
+  assert.equal(favoriteTargetPattern.test("notes:another"), false);
   const render = (saved, version = 1, shared = false) => renderToStaticMarkup(React.createElement(ExperienceGallery, {
     title: "新探索", collection: { ...collection, notes: [{ ...note, version }] }, shared,
-    notebook: shared ? undefined : { picking: false, saved: new Set(saved ? [target] : []), onSaveNote() {} },
+    favorites: shared ? undefined : { saved: new Set(saved ? [target] : []), onSave() {} },
   }));
   const { noteScrollState } = require("../components/experiences/experience-note.tsx");
   assert.deepEqual(noteScrollState({ scrollHeight: 240, scrollTop: 0, clientHeight: 240 }), { overflows: false, atBottom: false });
@@ -640,52 +637,20 @@ test("notes render safe Markdown and can be collected and located in the noteboo
   assert.deepEqual(noteScrollState({ scrollHeight: 800, scrollTop: 398, clientHeight: 400 }), { overflows: true, atBottom: true });
 
   const markup = render(false);
-  assert.ok(markup.includes(`data-notebook-card="${target}"`));
-  assert.ok(markup.includes(`data-notebook-quote="${target}"`));
+  assert.ok(markup.includes(`data-favorite-quote="${target}"`));
   assert.doesNotMatch(markup, /data-expanded=/);
   assert.match(markup, /class="note-body".*class="note-scroll".*class="note-markdown"/);
-  assert.match(markup, /class="note-head".*收进手记/);
+  assert.match(markup, /class="note-head".*收藏整理/);
   assert.match(markup, /class="note-table"><table><thead><tr><th>时间<\/th><th>做法<\/th>.*<td><strong>重做错题<\/strong><\/td>/);
   assert.doesNotMatch(markup, /已更新/);
-  assert.match(render(true, 2), /已更新.*disabled="" data-saved="true".*已加入手记/);
-  assert.doesNotMatch(render(false, 1, true), /data-notebook-|收进手记/);
+  assert.match(render(true, 2), /已更新.*aria-pressed="true".*已收藏/);
+  assert.doesNotMatch(render(false, 1, true), /data-favorite-|收藏整理/);
   const reply = renderToStaticMarkup(React.createElement(AssistantMessage, { text: note.content }));
   for (const html of [markup.slice(markup.indexOf("<article")), reply]) {
     assert.match(html, /<a href="https:\/\/example\.com\/ref" target="_blank" rel="noreferrer">参考<\/a>/);
     assert.doesNotMatch(html, /<img|href="(?:javascript:|\/admin|https:\/\/user@)/);
     assert.match(html, /不安全 内页 带凭证/);
   }
-
-  const highlighted = [];
-  function source(text, focusable) {
-    return {
-      textContent: text,
-      matches: () => focusable,
-      focus: () => highlighted.push("focus " + text),
-      scrollIntoView: () => highlighted.push("scroll " + text),
-      classList: { add: (name) => highlighted.push(name + " " + text), remove() {} },
-    };
-  }
-  const cell = source("重做错题", false);
-  const body = { ...source("正文", true), querySelectorAll: (selector) => {
-    assert.match(selector, /th, td/);
-    return [cell];
-  } };
-  const previousWindow = globalThis.window;
-  globalThis.window = { setTimeout() {} };
-  try {
-    revealNotebookSource(body, "重做错题");
-    revealNotebookSource(body, "更新前被删掉的句子");
-    revealNotebookSource(source("整张卡", true));
-  } finally {
-    if (previousWindow === undefined) delete globalThis.window;
-    else globalThis.window = previousWindow;
-  }
-  assert.deepEqual(highlighted, [
-    "focus 正文", "scroll 重做错题", "notebook-source-return 重做错题",
-    "focus 正文", "scroll 正文", "notebook-source-return 正文",
-    "focus 整张卡", "scroll 整张卡", "notebook-source-return 整张卡",
-  ]);
 });
 
 test("SafeMarkdown parses CJK punctuation emphasis without inserting hidden characters", () => {
@@ -929,11 +894,12 @@ test("continuation replacement and the per-turn limit commit only with the canva
   assert.match(renderToStaticMarkup(React.createElement(InlineCall, { call: legacyCall, ended: true })), /留下继续邀请.*还要看看别的经历吗/);
   const loader = transpiledRequire(import.meta.url);
   try {
-    const { shareProcess } = loader.require("../lib/server/share-process.ts");
-    const shared = shareProcess([{ message: "继续", events: [
+    const { restoreShareTurns, shareCanvasSnapshot } = loader.require("../lib/share-snapshot.ts");
+    const turns = restoreShareTurns([{ message: "继续", events: [
       { type: "tool.start", id: legacyCall.id, modelId: legacyCall.modelId, callId: legacyCall.callId, name: legacyCall.name, input: {} },
       { type: "tool.finish", id: legacyCall.id, output: legacy, durationMs: 1 },
-    ] }], false);
+    ] }]);
+    const shared = shareCanvasSnapshot("周末怎么安排？", collection, turns);
     assert.match(JSON.stringify(shared), /offer_continuation.*还要看看别的经历吗/);
     assert.doesNotMatch(JSON.stringify(shared), /搜其他经历/);
   } finally {
@@ -1249,8 +1215,8 @@ test("More menu exposes Q&A and privacy dialog with quota and data boundaries", 
   const tabsMarkup = renderToStaticMarkup(React.createElement(WorkspaceTabs, {
     active: "start",
     startRef: () => {},
-    notebookRef: () => {},
-    onNotebook() {},
+    favoritesRef: () => {},
+    onFavorites() {},
     onSelect() {},
     onTutorial() {},
     onManageShares() {},

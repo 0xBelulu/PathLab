@@ -10,18 +10,16 @@ import {
 import { Icon } from "@/components/ui/icons";
 import { QuestionsForm, type QuestionGuide } from "@/components/canvas/questions-form";
 import { StageButton } from "@/components/canvas/stage-button";
-import type { NotebookCardAttributes } from "@/lib/client/notebook-source";
 
 export type CanvasInteractionProps = {
   disabled: boolean; readOnly?: boolean; submitting: boolean; error: string;
   stagedAction?: CanvasAction; onStage?: (action: CanvasAction) => void; onUnstage?: (id: string) => void;
-  notebookCard?: NotebookCardAttributes;
 };
 
 export function CanvasQuestionCard({
   question, draft, onDraftChange, draftFor, onDraftForChange,
   disabled, readOnly, submitting, stagedAction, stagedAnswersFor,
-  onStage, onUnstage, notebookCard, guide,
+  onStage, onUnstage, guide,
 }: Omit<CanvasInteractionProps, "error"> & {
   question: CanvasQuestion;
   draft?: QuestionDraft;
@@ -47,7 +45,7 @@ export function CanvasQuestionCard({
     data-grouped={items.length > 1 || undefined}
     tabIndex={-1}
     aria-label={title}
-    {...notebookCard}>
+   >
     {answered ? <>
       <div className="q-head-answered">
         <span className="canvas-exhibit-caption"><Icon name="check" size={14} />已提交</span>
@@ -122,7 +120,7 @@ export function CanvasQuestionCard({
   </section>;
 }
 
-export function CanvasContinuationCard({ continuation, disabled, readOnly, submitting, error, stagedAction, onStage, onUnstage, notebookCard, guide }: CanvasInteractionProps & {
+export function CanvasContinuationCard({ continuation, disabled, readOnly, submitting, error, stagedAction, onStage, onUnstage, guide }: CanvasInteractionProps & {
   continuation: CanvasContinuationDisplay;
   guide?: { directionId?: string };
 }) {
@@ -149,7 +147,7 @@ export function CanvasContinuationCard({ continuation, disabled, readOnly, submi
   }
 
   return <section className="canvas-exhibit canvas-continuation"
-    aria-labelledby={heading} data-answered={response !== undefined} {...notebookCard}>
+    aria-labelledby={heading} data-answered={response !== undefined}>
     <header className="continuation-heading">
       <div className="continuation-heading-row">
         <span className="continuation-caption" data-state={response === undefined ? "open" : "answered"}>
@@ -215,7 +213,7 @@ export function CanvasContinuationCard({ continuation, disabled, readOnly, submi
   </section>;
 }
 
-export function CanvasExperimentCard({ experiment, disabled, readOnly, submitting, error, stagedAction, onStage, notebookCard, tutorialTarget }: CanvasInteractionProps & {
+export function CanvasExperimentCard({ experiment, disabled, readOnly, submitting, error, stagedAction, onStage, tutorialTarget }: CanvasInteractionProps & {
   experiment: CanvasExperiment; tutorialTarget?: boolean;
 }) {
   const heading = useId();
@@ -224,7 +222,7 @@ export function CanvasExperimentCard({ experiment, disabled, readOnly, submittin
   const unchanged = staged !== undefined && experiment.inputs.every(({ id }) => values[id] === staged.values[id]);
   const results = evaluateExperiment(experiment, values);
 
-  return <section className="canvas-exhibit canvas-experiment" aria-labelledby={heading} {...notebookCard}>
+  return <section className="canvas-exhibit canvas-experiment" aria-labelledby={heading}>
     <header>
       <span className="canvas-exhibit-caption">小实验</span>
       <h2 id={heading}>{experiment.title}</h2>

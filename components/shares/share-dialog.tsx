@@ -1,48 +1,16 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icons";
 import { EmptyState, SkeletonList } from "@/components/ui/feedback";
-import { SharedCanvas } from "@/components/shares/shared-canvas";
-import { canvasSharePath, type CanvasShare, type CanvasSharePreview } from "@/lib/canvas-shares";
+import { CanvasPreviewDialog, ShareDialog } from "@/components/shares/canvas-preview-dialog";
+import { useCanvasSharePreview } from "@/hooks/use-canvas-share-preview";
+import { canvasSharePath, type CanvasShare } from "@/lib/canvas-shares";
 import { api, ApiRequestError } from "@/lib/client/client-api";
 import { copyText } from "@/lib/client/clipboard";
 
 const sharesApi = "/api/shares";
 const shareTime = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
-
-export function ShareDialog({ title, subtitle, wide, closeLabel = "关闭分享面板", onClose, children }: {
-  title: string; subtitle?: string; wide?: boolean; closeLabel?: string; onClose: () => void; children: ReactNode;
-}) {
-  const heading = useId();
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    dialog?.showModal();
-    return () => dialog?.close();
-  }, []);
-
-  function close() {
-    dialogRef.current?.close();
-    onClose();
-  }
-
-  return <dialog className="share-dialog paper-surface" data-wide={wide || undefined} ref={dialogRef}
-    aria-labelledby={heading} onClick={(event) => { if (event.target === event.currentTarget) close(); }}
-    onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}
-    onCancel={(event) => { event.preventDefault(); close(); }}>
-    <header className="share-dialog-heading panel-heading">
-      <div className="share-dialog-title panel-heading-copy">
-        <h2 id={heading}>{title}</h2>
-        {subtitle && <p className="share-dialog-subtitle panel-heading-subtitle">{subtitle}</p>}
-      </div>
-      <button className="icon-button panel-close" type="button" autoFocus aria-label={closeLabel} title="关闭" onClick={close}>
-        <Icon name="close" size={18} />
-      </button>
-    </header>
-    {children}
-  </dialog>;
-}
 
 type LinkStatus = { url: string; copied: boolean };
 
@@ -64,32 +32,17 @@ function ShareLink({ link }: { link: LinkStatus }) {
 export function CanvasShareDialog({ accountId, conversationId, onClose }: {
   accountId: string; conversationId: string; onClose: () => void;
 }) {
-  const [preview, setPreview] = useState<CanvasSharePreview>();
-  const [attempt, setAttempt] = useState(0);
-  const [loadError, setLoadError] = useState("");
+  const { preview, error: loadError, reload: reloadPreview } = useCanvasSharePreview(accountId, conversationId);
   const [publishError, setPublishError] = useState("");
   const [changed, setChanged] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const publishLock = useRef(false);
   const [published, setPublished] = useState<{ share: CanvasShare; link: LinkStatus }>();
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void api<CanvasSharePreview>(sharesApi + "?conversationId=" + encodeURIComponent(conversationId), undefined, "GET",
-      accountId, { signal: controller.signal }).then((value) => {
-      if (!controller.signal.aborted) setPreview(value);
-    }, (error: unknown) => {
-      if (!controller.signal.aborted) setLoadError(error instanceof ApiRequestError ? error.message : "暂时无法读取画布，请重试。");
-    });
-    return () => controller.abort();
-  }, [conversationId, accountId, attempt]);
-
   function reload() {
-    setPreview(undefined);
-    setLoadError("");
     setPublishError("");
     setChanged(false);
-    setAttempt((value) => value + 1);
+    reloadPreview();
   }
 
   async function publish() {
@@ -109,15 +62,10 @@ export function CanvasShareDialog({ accountId, conversationId, onClose }: {
     }
   }
 
-  return <ShareDialog title="分享探索" wide onClose={onClose}>
-    {preview ? <div className="shared-canvas-preview" aria-label="公开探索预览">
-      <SharedCanvas key={preview.revision} snapshot={preview.snapshot} />
-    </div> : <div className="share-dialog-notice">
-      {loadError ? <><p className="call-error" role="alert">{loadError}</p>
-        <button type="button" className="paper-action share-action share-action-copy" onClick={reload}>重新加载</button></>
-        : <p className="share-dialog-loading" role="status"><span className="ink-loader" aria-hidden="true" />正在读取画布预览…</p>}
-    </div>}
-    {preview && <footer className="share-dialog-footer">
+  return <CanvasPreviewDialog title="分享探索" label="公开探索预览" preview={preview} onClose={onClose}
+    notice={loadError && <><p className="call-error" role="alert">{loadError.message}</p>
+      <button type="button" className="paper-action share-action share-action-copy" onClick={reload}>重新加载</button></>}
+    footer={preview && <>
       {published ? <>
         <ShareLink link={published.link} />
         <div className="share-actions">
@@ -142,8 +90,7 @@ export function CanvasShareDialog({ accountId, conversationId, onClose }: {
             <Icon name="link" size={14} />{publishing ? "正在生成…" : "生成链接并复制"}
           </button>}
       </>}
-    </footer>}
-  </ShareDialog>;
+    </>} />;
 }
 
 export function CanvasShareManager({ accountId, connected, onClose }: {
