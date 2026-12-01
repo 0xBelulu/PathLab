@@ -1,0 +1,77 @@
+# HTTP API
+
+Cloudflare Pages Functions 为工作台提供同源 `/api/*` 接口。请求体、NDJSON 事件和回放格式以本页为准。Agent 内部的画布工具见[画布与 Agent](canvas.md#画布工具)。
+
+## 会话、账号与诊断
+
+| 路径 | 调用方式 |
+| --- | --- |
+| `/api/session` | `POST {"username":"…","password":"…"}` 为已开通账号签发 Cookie。冷却时返回 `429`、`login_cooldown` 和 `Retry-After` 秒数。 `GET` 返回当前账号摘要、模型配置和知乎可用状态。 `DELETE {}` 退出。 |
+| `/api/quota` | 登录后 `GET` 返回当前账号额度的 `remainingPercent`、北京时间下次零点的 `resetAt`（Unix 毫秒）和 `status`（`available`、`busy` 或 `exhausted`）。 |
+| `/api/applications` | `POST {"username":"…","password":"…","name":"队内称呼"}` 创建待审核申请，返回 `201`。 |
+| `/api/admin/session` | `POST {"key":"…"}` 签发后台 Cookie，`GET` 校验会话，`DELETE {}` 退出后台。 |
+| `/api/admin/accounts` | 管理员 `GET` 获取账号清单，`POST {"id":"…","action":"approve"}` 审核，另支持 `reject`、`disable`，以及删除已停用账号的 `delete`。 |
+| `/api/admin/usage` | 管理员 `GET ?range=7d` 获取总计与账号明细。范围可用 `today`、`7d`、`30d`。金额单位为一亿分之一元。 |
+| `/api/admin/diagnostics` | 管理员 `GET` 返回最近 50 条断连与运行异常诊断记录（不含对话内容）。 |
+| `/api/diagnostics` | 登录后 `POST` 上报浏览器端捕获的探索流断连元数据（错误码、状态码、`CF-Ray`、耗时）。 |
+
+## 直调模型与搜索
+
+| 路径 | 调用方式 |
+| --- | --- |
+| `/api/llm` | `POST {"prompt":"…","modelId":"deepseek"}`，省略 `modelId` 使用默认模型。提示词最多 1500 字，每账号每分钟 8 次、全实例每小时 120 次。返回模型名和文本。 |
+| `/api/llm` | 请求体加 `"stream":true` 可读取 NDJSON。将各行 `assistant.delta` 的 `text` 依次拼接，成功时以包含 `model` 的 `llm.end` 结束，模型请求失败时以包含 `error` 的 `llm.error` 结束。 |
+| `/api/search` | `POST {"scope":"zhihu","query":"…","count":5}`，`scope` 可填 `zhihu` 或 `web`。站内最多 10 条，全网最多 20 条，默认 5 条。每账号每分钟 20 次。请求头带 `Cache-Control: no-cache` 可绕过缓存，且不并入进行中的相同查询。 |
+
+## Probe 探索请求
+
+| 路径 | 调用方式 |
+| --- | --- |
+| `/api/probe` | `POST {"message":"…","conversationId":"…","modelId":"deepseek","reasoningLevel":"…"}`。新探索传 `mode:"experiences"` 并省略 `conversationId`。返回 NDJSON 调用事件流，画布通过 `experiences.update` 推送。 |
+| `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"submit_canvas","actions":[{"type":"answer","id":"问题卡 ID","version":1,"answers":{"小题 ID":"回答"}},{"type":"share_experiment","id":"实验 ID","version":1,"values":{"输入 ID":4}}],"message":"补充消息"}}` 在同一轮提交一项或多项画布内容。`actions` 可混合 `answer`、`respond_thought`、`share_experiment` 和 `continue_exploration`，每张卡只出现一次。多题问题卡传 `answers` 对象（至少回答一项，未填项按跳过处理）；旧式单题卡仍支持直接传 `answer`。`message` 可省略，最多 2,000 字。服务端先校验整批，任一卡片过期时返回 409，页面保留清单供调整。旧的单卡操作和 `answer_questions`（`answers` 为 `{id,version,answer}` 数组）仍支持。 |
+| `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"respond_thought","id":"Thought ID","version":1,"choices":["方向 ID","子选项 ID"],"note":"补充想法"}}` 提交 Thought。子选项要带齐上级 ID，只写文字时传 `choices:[]`，可省略 `note`。版本变化或已提交时返回 409。服务端保存回应后开启新轮，`run.start.message` 带选中的完整路径和文字。 |
+| `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"continue_exploration","id":"继续卡 ID","version":1,"directionId":"方向 ID","text":"补充条件"}}` 选择方向并可附加最多 500 字的 `text`。只传 `text` 可提交自定义想法。旧单条卡可省略 `directionId` 和 `text` 直接接受，也可沿用旧式简短确认。服务端保存回应并开启新一轮，`run.start.message` 带实际发送给 Agent 的内容。无有效选择或文字时返回 400，已处理或过期时返回 409。 |
+| `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"share_experiment","id":"实验 ID","version":1,"values":{"输入 ID":4}}}` 分享实验。按控件 ID 提交全部当前数值，新轮的 `run.start.message` 带服务端生成的消息。实验过期时返回 409。 |
+| `/api/probe` | `POST {"conversationId":"…","resume":{"runId":"…"}}` 继续最近一轮，`resume.runId` 取流末帧 `run.handoff.runId` 或详情的 `resumableRunId`。继续时沿用原模型配置，省略 `message`、`canvasAction`、`modelId`、`reasoningLevel` 和 `mode`。两个标签同时提交时只有一个会获得执行租约。原运行仍在执行或状态已变化时返回 409。 |
+| `/api/probe` | `DELETE {"conversationId":"…","runId":"…"}` 停止 `run.start` 对应的请求或等待接力的断点。`run.stopped` 可从该请求的流或已保存的历史读取。 |
+
+DeepSeek Flash 请求在开始前遇到当前账号额度用尽或被占满时返回 `429` 和 `Retry-After`，错误码为 `daily_quota_exhausted` 或 `daily_quota_busy`。流已打开后，探索通过 `run.error`、直调通过 `llm.error` 报告相同错误码。
+
+发送请求体时使用 JSON。探索记录、对话、LLM 和搜索都要求登录 Cookie。主对话的 POST 可传 `operationId` 以防同一操作重复执行。启动新对话时，该 ID 也是会话 ID。浏览器的带账号请求还会发送 `X-PathLab-Account`，账号须与 Cookie 一致。
+
+开启新轮时，`run.start.operationId` 与请求的操作 ID 一致，可用于恢复发送确认。画布提交还带 `message` 文本和可选的 `canvasSubmission` 快照。`submit_canvas` 的快照类型为 `batch`，包含按发送顺序排列的 `items`（单卡快照数组）和可选的 `message`（补充消息）。旧的批量问答快照类型为 `questions`，用 `answers` 保存问答列表。单卡快照含原卡 `id`、`version` 和 `type`。新版问题卡 `question` 带 `title` 和有序 `items`（含 `id`、`question`、`questionType` 与已校验的 `answer` 或 `skipped:true`）；旧式单题 `question` 带 `question`、`questionType` 和已校验的 `answer`。`thought` 带 `title`、选中的 `branches`（节点含 `id`、`label` 和可选 `children`）及可选 `note`。`experiment` 带 `title`、`settings`（`id`、`label`、格式化后的 `value`）和 `results`（`id`、`label`、数值或 `null` 的 `value`、可选 `unit`、`meterMax` 和 `feedback`）。`continuation` 带 `invitation`、`response` 和表示是否接受邀请的 `accepted`。通过方向 ID 提交时，`response` 为 `{direction:{id,label},text?}`。自定义想法和旧式单条回应的 `response` 是字符串。开场事件在普通历史和录制中保留这份快照。
+
+## 探索历史、收藏与分享
+
+| 路径 | 调用方式 |
+| --- | --- |
+| `/api/conversations` | `GET` 返回当前账号的历史清单和版本号。首条消息保存后，记录带 `atlas: {slot, question}`，分别是账号内的地点槽位和首条用户原文。迁移为此前只在记录里的探索补分槽位，已有地点沿用原位置和落点问题。首轮撤回后继续返回原槽位，`question` 为空字符串。`GET ?id=…` 返回保存的结果、调用摘要和对话版本，`revertibleTurns` 是具有轮前快照的零基轮次索引。最近一轮可恢复时带 `resumableRunId`。有录制时带 `hasReplay: true`，`GET ?id=…&replay=1` 按需读取录制。 |
+| `/api/conversations` | `GET ?id=…&preview=1` 返回 `{conversation:{revision,experiences,turnCount}}`，供地图地点读取画布预览；`GET ?id=…&status=1` 返回 `{conversation:{status,revision,activeRunId?}}` 供轻量状态同步。 |
+| `/api/conversations` | `PATCH {"id":"…","title":"…"}` 重命名，`DELETE {"id":"…"}` 删除探索及其录制，包括正在运行或初始化的对话。重复删除安全。提交确认前也可用创建请求的 `operationId` 取消创建。 |
+| `/api/conversations` | `POST {"id":"…","targetTurnIndex":0,"revision":12}` 恢复指定轮提交前的快照并截断对话、模型上下文及录制。返回 `{conversation,input}`，其中 `input` 是该轮的原始 `{message}` 或 `{canvasAction}`。会话版本及账号历史版本各递增 1，详情的 `revertedAtRevision` 标记最近一次撤回，用于刷新本机缓存。运行中、版本变化或缺少快照时分别返回 409 `conversation_busy`、`conversation_changed` 或 `snapshot_missing`。 |
+| `/api/favorites` | 登录后 `GET` 返回 `{version,entries}`。`POST {id,conversationId,exploration,target,kind,title,text,createdAt,body?,attribution?,portrait?}` 收藏本人探索内的内容。`kind` 支持 `exploration`、`person`、`note` 和 `quote`。探索使用 `exploration:<conversationId>`，其余使用 `person:…`、`note:…` 或 `reply:…`。经历和整理保存正文 `body`（最多 80,000 字符），经历可带出处及头像。摘录最多 2,400 字。`DELETE {id}` 取消收藏，重复请求和迟到的同 ID 保存均幂等。 |
+| `/api/shares` | 登录后 `GET` 返回 `{shares:[{token,title,createdAt}]}`，`GET ?conversationId=…` 返回该探索的 `{revision,snapshot:{title,experiences,turns}}` 供发布前预览。 |
+| `/api/shares` | 登录后 `POST {"conversationId":"…","revision":123}` 发布预览版本，返回 `{share:{token,title,createdAt}}`。版本变化返回 409。`DELETE {"token":"…"}` 撤销本人创建的链接，返回 `{ok:true}`。 |
+| `/api/shared-canvas` | 公开 `GET ?token=…` 返回 `{snapshot:{title,experiences,turns?},createdAt}`，仅含画布的旧链接省略 `turns`。无效或撤销返回 404，响应不缓存。 |
+
+## NDJSON 事件与恢复
+
+恢复时 `run.start.runId` 是本次执行的新 ID，`resume.runId` 是先前执行的 ID。如果恢复会重试未完成的模型调用，`resume.discardedModelId` 指向先前尝试的模型调用 ID。恢复请求和先前执行在回放中共用 `turnIndex`，管理后台按原提问计一次。
+
+服务端会在安全检查点分段执行较长的探索。每片累计模型输出与恢复执行的工具参数达到 12,000 个 UTF‑16 代码单元、模型上下文与已完成工具结果的 JSON 载荷达到 96 KiB，或模型调用了 `edit_canvas` 时，可在模型调用结束后先保存待执行的工具批次并交接。含 `edit_canvas` 的工具批次完成后再次交接，让画布写入和下一次模型调用分属两片。其他工具批次完成后，如果本片已执行至少两次模型调用或达到上述体积阈值，则在下一次模型调用前交接。模型给出最终正文时直接结束本轮。
+
+`run.handoff {runId, elapsedMs}` 表示本次 HTTP 流已正常结束，断点已保存，租约已释放。工作台用同一会话 ID、新的 `operationId` 和 `resume: {runId}` 立即接棒，并在需要流式详情时继续发送 `streamDetails: true`。下一片的 `run.start.resume.handoff` 为 `true`，沿用此前已推送的画布，直至新的画布更新。累计运行耗时延续到下一片。`run.end`、`run.stopped` 和 `run.error` 结束整轮的当前执行，交接时退出页面可从历史点击「继续」。每账号每 60 秒最多提交 6 个新轮次，校验通过的继续请求使用独立的每 60 秒 40 次限额。每轮最多主动交接 40 次，再次触发交接时返回 `handoff_budget`。
+
+主流程的 `model.start` 事件包含实际发送给模型的请求正文 `input`、本轮请求前的历史消息条数 `historyLength` 和可选的 `contextBytes`。后者记录 `system`、`history`、`user`、`workbench`、`exchange` 和 `tools` 各段的 JSON 字节数，其中 `workbench` 包含本轮用户消息里的画布索引和工具批次后追加的检查点。三者随调用事件一同归档，`historyLength` 用于把上下文装配拆成历史与本轮。
+
+流式模型支持在 `POST /api/probe` 请求中传 `streamDetails: true`。连接会收到 `model.stream`，其中 `id` 对应 `model.start`。`update.kind` 可为 `reasoning`（`text` 增量）、`phase`（`phase` 为 `answer`、`tool_arguments` 或 `finishing`），或 `card_progress`（工具 `index` 和 `progress` 快照）。快照含 `argumentChars`、`groups`、`people` 及可选的 `operation`、`group`、`person`、`section`、`field`。旧录制或旧模型请求恢复时，`operation` 还可能为 `questions`，可带当前 `question` 序号和问题草稿数 `questions`。写 Thought 时 `operation` 为 `thoughts`，可带草稿数 `thoughts`。写实验时 `operation` 为 `experiments`，可带 `experiment`、`experimentField` 和实验草稿数 `experiments`。写整理卡时 `operation` 为 `notes`，可带 `note`、`noteField` 和整理卡草稿数 `notes`。写编排时 `operation` 为 `layout`。序号从 1 开始。普通历史从 `model.finish` 读取完整思考，人物卡录制另外保存实际发布的流式事件。草稿进度统计模型输出，工具执行仍使用完整参数。
+
+`card_progress` 在类别预览变化时可带 `paths`，按工具 `index` 替换该工具的画布草稿快照。类别包含零基 `index`、可选的 `id`、`title` 与 `role`，以及 `people`。人物草稿带零基 `index` 和已写完的 `sourceRef`、`personRef`、`nickname`、`personLabel`、`gender`。`complete` 在整个人物对象闭合时变为 `true`。空数组清除草稿，省略时保留原预览。画布仅将 `experiences.update` 视为已保存的结果。
+
+经历模式返回 `experiences.update`，其中 `conversation` 是包含 `title` 和 `revision` 的会话摘要，`experiences` 为 `{query,revision,groups,items,questions?,experiments?,thoughts?,continuations?,order}`。`groups` 的每项为 `{id,title,role?}`，`items` 的每项含稳定 `id`、所属 `groupId`、`title`、`nickname`、`personLabel`、`gender`、`tags`、`identity`、`summary`、`relevance`、`sections`、可选 `personRef` 和服务端绑定的 `source:{ref,title,author,url,excerpt}`。交互卡都带 `id` 与配置 `version`。提交后的多题问题卡带 `answers` 映射（旧式单题卡带 `answer`），已继续的邀请带与提交快照同结构的 `response`。`GET /api/conversations?id=…` 恢复同一份 `experiences`。画布更新独立保存在状态中，调用事件归档模型和工具的实际输入输出。
+
+## 回放与撤回快照
+
+回放接口返回 `{version:1,runs:[{runId,startedAt,turnIndex,message,frames}]}`。`startedAt` 是请求开始的 Unix 毫秒时间，`turnIndex` 是历史轮次的零基序号。每个帧的 `at` 是从该次请求开始算起的毫秒数。帧类型为 `request`（`body` 为接受的任务参数）、`event`（`event` 为发布的探查事件）或 `stop`（`runId` 为已停止的请求）。同一轮的接力片段共用 `turnIndex`，播放时跳过片间等待。录制覆盖新版接受的人物卡请求，每片最多 4 MiB。超限、写入失败或进程在写入前退出的片段会缺少录制，已保存的结果仍可从普通历史打开。
+
+新轮次在处理画布提交前捕获标题、画布和原始输入。轮前快照按轮次保存在 `conversation_parts` 的 `snapshot` 段，与该轮首条归档同时写入。中途停止、出错或接力继续都使用同一份轮前快照。
