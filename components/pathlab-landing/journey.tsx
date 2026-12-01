@@ -1,6 +1,7 @@
 import chapter from './chapter.module.css';
 import { Icon } from '@/components/ui/icons';
 import JourneyCanvas from './journey-canvas';
+import JourneyReference from './journey-reference';
 import s from './journey.module.css';
 
 const chosen = '做了五年的题，被Claude解了。接下来呢？';
@@ -120,6 +121,17 @@ export default function Journey() {
 
         <div className={`${s.visual} ${s.canvasVisual}`} data-journey-view="canvas">
           <div className={s.canvasPlane} data-journey-canvas><JourneyCanvas /></div>
+        </div>
+
+        <section id="takeaway" className={`${s.chapter} ${s.takeawayChapter}`} aria-labelledby="takeaway-title">
+          <div className={s.copy}>
+            <p className={s.eyebrow}>带走一份用得上的东西</p>
+            <h2 id="takeaway-title">聊完这一轮，<br />手里有了下一步。</h2>
+            <p>你想在半年内做出一个小结果。小山从你已有的推导、代码和算例里整理出四条可试的路，再排一份六周启动表。把它收藏起来，下次打开就知道从哪儿动手。</p>
+          </div>
+        </section>
+        <div className={`${s.visual} ${s.referenceVisual}`} data-journey-view="reference">
+          <div className={s.canvasPlane}><JourneyReference /></div>
         </div>
 
         <section id="continue" className={`${s.chapter} ${s.mapChapter}`} aria-labelledby="continue-title">

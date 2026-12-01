@@ -18,6 +18,7 @@ const sectionToNav: Record<string, string> = {
   meet: 'meet',
   questions: 'questions',
   demo: 'questions',
+  takeaway: 'questions',
   continue: 'continue',
   closing: '',
 };

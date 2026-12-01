@@ -19,8 +19,10 @@ export default function ScrollChoreography() {
     const journey = window.matchMedia(JOURNEY);
     const reference = root.querySelector<HTMLElement>('[data-journey-reference]');
     const referenceStage = reference?.closest<HTMLElement>('[data-pl-stage="journey"]');
+    const canvasPaper = referenceStage?.querySelector<HTMLElement>('[data-journey-canvas] [data-paper]');
     let referenceOpenAt = 0;
     let referenceCloseAt = 1;
+    let referenceGuideEndAt = 1;
     let scenes: Scene[] = [];
     let frame = 0;
     let lastTime = 0;
@@ -42,7 +44,8 @@ export default function ScrollChoreography() {
       frame = 0;
       const delta = lastTime ? now - lastTime : 16;
       lastTime = now;
-      if (dirty) {
+      const scrollUpdated = dirty;
+      if (scrollUpdated) {
         dirty = false;
         const viewport = document.documentElement.clientHeight;
         // Read geometry for every scene before writing any styles.
@@ -60,9 +63,15 @@ export default function ScrollChoreography() {
       let needsAnotherFrame = false;
       for (const scene of scenes) {
         const next = immediate ? scene.target : easeToward(scene.value, scene.target, delta, scene.hero ? 82 : 74);
+        const referenceInScene = reference && scene.element === referenceStage && journey.matches;
+        if (referenceInScene && scrollUpdated) {
+          reference.style.setProperty('--reference-scroll-p', scene.target.toFixed(5));
+          // Let the page drive the entire sequence even with the pointer over the document.
+          reference.toggleAttribute('data-reference-ready', scene.target >= referenceGuideEndAt);
+        }
         if (scene.value !== next || immediate) {
           scene.element.style.setProperty('--pl-scene-p', next.toFixed(5));
-          if (reference && scene.element === referenceStage && journey.matches) {
+          if (referenceInScene) {
             reference.inert = next < referenceOpenAt || next >= referenceCloseAt;
           }
           scene.value = next;
@@ -87,8 +96,16 @@ export default function ScrollChoreography() {
       window.addEventListener('pageshow', onLayout);
       document.addEventListener('visibilitychange', onVisibility);
       if (typeof ResizeObserver !== 'undefined') {
-        observer = new ResizeObserver(onLayout);
+        observer = new ResizeObserver((entries) => {
+          for (const entry of entries) {
+            if (entry.target === canvasPaper && reference && journey.matches) {
+              reference.style.setProperty('--reference-height', `${entry.borderBoxSize[0].blockSize}px`);
+            }
+            if (entry.target === root) onLayout();
+          }
+        });
         observer.observe(root);
+        if (canvasPaper) observer.observe(canvasPaper, { box: 'border-box' });
       }
       started = true;
     }
@@ -104,6 +121,7 @@ export default function ScrollChoreography() {
       if (frame) cancelAnimationFrame(frame);
       frame = lastTime = 0;
       for (const { element } of scenes) element.style.removeProperty('--pl-scene-p');
+      reference?.style.removeProperty('--reference-height');
       scenes = [];
 
       started = false;
@@ -119,6 +137,7 @@ export default function ScrollChoreography() {
         const timings = getComputedStyle(referenceStage);
         referenceOpenAt = Number(timings.getPropertyValue('--reference-open-at'));
         referenceCloseAt = Number(timings.getPropertyValue('--reference-close-at'));
+        referenceGuideEndAt = Number(timings.getPropertyValue('--reference-guide-end-at'));
       } else if (reference) reference.inert = false;
       // Sample after the layout flags are set so the pin distance is accurate.
       if (desktop.matches || atlas.matches) {
@@ -143,7 +162,11 @@ export default function ScrollChoreography() {
       journey.removeEventListener('change', reconcile);
       delete root.dataset.scrollMotion;
       delete root.dataset.atlasScroll;
-      if (reference) reference.inert = false;
+      if (reference) {
+        reference.inert = false;
+        reference.removeAttribute('data-reference-ready');
+        reference.style.removeProperty('--reference-scroll-p');
+      }
       stop();
     };
   }, []);

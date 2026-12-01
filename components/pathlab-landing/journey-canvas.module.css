@@ -162,10 +162,12 @@
 
 .direction, .alignmentSubmission {
   --guide-p: clamp(0, calc((var(--story-p) - var(--guide-at)) / .29), 1);
+}
+:is(.direction, .alignmentSubmission, .referenceFavorite) {
   --clicked: clamp(0, calc((var(--guide-p) - .52) * 13), 1);
   --press: clamp(0, min(calc((var(--guide-p) - .47) * 10), calc((.74 - var(--guide-p)) * 9)), 1);
 }
-.direction .choiceFace, .submitFace { scale: calc(1 - var(--press) * .1); }
+.direction .choiceFace, .submitFace, .favoriteFace { scale: calc(1 - var(--press) * .1); }
 .guide {
   display: none;
   position: absolute;
@@ -177,7 +179,9 @@
   --offset: calc((1 - var(--approach)) * (1 - var(--approach)));
   --depart: clamp(0, calc((var(--guide-p) - .73) / .27), 1);
   opacity: clamp(0, min(calc(var(--guide-p) * 8), calc(1 - var(--depart))), 1);
-  translate: calc(-2px + 76px * var(--offset) + 15px * var(--depart)) calc(-2px + 25px * var(--offset) + 13px * var(--depart));
+  translate:
+    calc(-2px + var(--guide-x, 76px) * var(--offset) + 15px * var(--depart))
+    calc(-2px + var(--guide-y, 25px) * var(--offset) + 13px * var(--depart));
   transform-origin: 2px 2px;
   scale: calc(1 - var(--press) * .09);
 }
@@ -314,8 +318,11 @@
   flex-direction: column;
   gap: clamp(12px, 2.4cqw, 19px);
   padding: clamp(20px, 4.1cqw, 31px);
-  border-block-start: 1px solid #d8cebc;
-  background: #faf7ef;
+  background-image:
+    radial-gradient(118% 86% at 14% 10%, rgb(255 254 250 / .84), transparent 62%),
+    url('/pathlab/paper-tooth.webp');
+  background-size: auto, 340px 340px;
+  background-blend-mode: normal, multiply;
 }
 .referenceHead {
   display: grid;
@@ -331,11 +338,12 @@
   font: 600 clamp(1.3rem, 4.2cqw, 2rem)/1.32 var(--pl-serif-cn);
   text-wrap: balance;
 }
-.referenceDownload {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+.referenceActions {
+  display: grid;
+  gap: 6px;
   justify-self: start;
+}
+.referenceDownload, .favoriteFace {
   padding: 6px 9px;
   border: 1px solid #d5cbb8;
   border-radius: 4px;
@@ -346,7 +354,23 @@
   text-decoration: none;
   white-space: nowrap;
 }
+.referenceDownload { display: inline-flex; align-items: center; gap: 5px; }
 .referenceDownload:hover { background: #eaf0e3; }
+.referenceFavorite { display: none; }
+.favoriteFace {
+  display: grid;
+  border-color: color-mix(in srgb, #d5cbb8, #a6b69b calc(var(--clicked) * 100%));
+  background: color-mix(in srgb, #fffdf7, #e5edde calc(var(--clicked) * 100%));
+}
+.favoriteFace > span {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.toSave { opacity: calc(1 - var(--clicked)); }
+.saved { opacity: var(--clicked); }
 .referenceReading {
   min-block-size: 0;
   color: var(--pl-ink-soft);
@@ -363,6 +387,12 @@
 .referenceReading h4:first-child { margin-block-start: 0; }
 .referenceReading :is(ol, ul) { margin: 0; padding-inline-start: 1.35em; }
 .referenceReading li + li { margin-block-start: .22em; }
+.referenceReading > ol:first-of-type > li:first-child {
+  padding-block: .35em;
+  background: #e9eee1;
+  color: var(--pl-forest);
+}
+.referenceTable { overflow-x: auto; }
 .referenceTable table {
   width: 100%;
   border-collapse: collapse;
@@ -383,19 +413,32 @@
 .referenceTable td:first-child { min-inline-size: 4em; font-weight: 650; }
 
 @media (min-width: 1080px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  :global([data-scroll-motion="on"]) .body { opacity: calc(1 - var(--reference-in)); }
   :global([data-scroll-motion="on"]) .reference {
-    position: absolute;
-    inset: 0;
-    border: 0;
-    opacity: var(--reference-in);
+    block-size: min(calc(100svh - var(--pl-header-height) - 20px), var(--reference-height, 505px));
+  }
+  :global([data-scroll-motion="on"]) .referenceFavorite {
+    --guide-p: clamp(0, calc((var(--reference-scroll-p, 0) - var(--reference-guide-start-at)) / (var(--reference-guide-end-at) - var(--reference-guide-start-at))), 1);
+    --guide-x: -76px;
+    --guide-y: -18px;
+    --tip-x: 48%;
+    display: block;
+    position: relative;
   }
   :global([data-scroll-motion="on"]) .reference:not([inert]) { pointer-events: auto; }
   :global([data-scroll-motion="on"]) .referenceReading {
-    overflow-y: auto;
+    --reveal: clamp(0, calc((var(--reference-scroll-p, 0) - var(--reference-open-at)) / (var(--reference-reveal-end-at) - var(--reference-open-at))), 1);
+    --feather: 32px;
+    --edge: calc((100% + var(--feather)) * var(--reveal) - var(--feather));
+    mask-image: linear-gradient(to bottom, #000 var(--edge), transparent calc(var(--edge) + var(--feather)));
+    overflow-y: hidden;
     padding-inline-end: 9px;
+    scrollbar-gutter: stable;
     scrollbar-width: thin;
     scrollbar-color: #aa9c83 transparent;
+  }
+  :global([data-scroll-motion="on"]) .reference[data-reference-ready] .referenceReading {
+    mask-image: none;
+    overflow-y: auto;
   }
   :global([data-scroll-motion="on"]) .guide { display: block; }
   :global([data-scroll-motion="on"]) .dispatch {

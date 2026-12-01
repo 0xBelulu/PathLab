@@ -348,11 +348,10 @@
     --ask-run: 1.8;
     --work-extension: .8;
     --core-work-run: calc(2.85 + var(--work-extension));
-    --reference-run: 1.35;
-    --work-run: calc(var(--core-work-run) + var(--reference-run));
+    --takeaway-run: 1.5;
     --map-run: 1.35;
     /* Spend the extra scroll distance on the original canvas cues, including the first click. */
-    --scroll-distance: calc(var(--pl-scene-p, 0) * (var(--ask-run) + var(--work-run) + var(--map-run) - 1));
+    --scroll-distance: calc(var(--pl-scene-p, 0) * (var(--ask-run) + var(--core-work-run) + var(--takeaway-run) + var(--map-run) - 1));
     --work-window: calc(var(--ask-run) + var(--core-work-run) - 1.35);
     --work-travel: clamp(0, calc(var(--scroll-distance) - 1.35), var(--work-window));
     --distance: calc(var(--scroll-distance) - var(--work-extension) * var(--work-travel) / var(--work-window));
@@ -365,10 +364,13 @@
     --paper-out: clamp(0, calc((var(--ask-p) - .293) * 34.5), 1);
     --send: clamp(0, calc((var(--distance) - 1.07) * 6.4), 1);
     --canvas-in: clamp(0, calc((var(--distance) - 1.17) * 7), 1);
-    --reference-open-at: .703;
-    --reference-close-at: .878;
-    --reference-in: clamp(0, calc(1 + (var(--pl-scene-p, 0) - var(--reference-open-at)) * 40), 1);
-    --map-cue: calc(var(--distance) - var(--reference-run));
+    --reference-open-at: .7365;
+    --reference-reveal-end-at: .8002;
+    --reference-guide-start-at: .8257;
+    --reference-guide-end-at: .8697;
+    --reference-close-at: .8805;
+    --reference-in: clamp(0, calc(1 + (var(--pl-scene-p, 0) - var(--reference-open-at)) * 32), 1);
+    --map-cue: calc(var(--distance) - var(--takeaway-run));
     --canvas-close: clamp(0, calc((var(--map-cue) - 4.13) * 5), 1);
     --map-in: clamp(0, calc((var(--map-cue) - 4.24) * 6), 1);
     --pin-a: clamp(0, calc((var(--map-cue) - 4.31) * 9), 1);
@@ -380,7 +382,11 @@
   :global([data-pathlab][data-scroll-motion="on"]) .journey {
     display: grid;
     grid-template-columns: minmax(0, .82fr) minmax(0, 1.18fr);
-    grid-template-rows: minmax(calc(var(--ask-run) * 100svh), auto) minmax(calc(var(--work-run) * 100svh), auto) minmax(calc(var(--map-run) * 100svh), auto);
+    grid-template-rows:
+      minmax(calc(var(--ask-run) * 100svh), auto)
+      minmax(calc(var(--core-work-run) * 100svh), auto)
+      minmax(calc(var(--takeaway-run) * 100svh), auto)
+      minmax(calc(var(--map-run) * 100svh), auto);
     column-gap: clamp(36px, 4.4vw, 68px);
   }
   :global([data-pathlab][data-scroll-motion="on"]) .chapter {
@@ -393,13 +399,14 @@
     grid-row: 2;
     --copy-top: clamp(105px, calc(48svh - 135px), 350px);
   }
-  :global([data-pathlab][data-scroll-motion="on"]) .mapChapter { grid-row: 3; }
+  :global([data-pathlab][data-scroll-motion="on"]) .takeawayChapter { grid-row: 3; }
+  :global([data-pathlab][data-scroll-motion="on"]) .mapChapter { grid-row: 4; }
   :global([data-pathlab][data-scroll-motion="on"]) .chapter .copy {
     position: sticky;
     top: var(--copy-top);
   }
   :global([data-pathlab][data-scroll-motion="on"]) .visual {
-    grid-area: 1 / 2 / 4 / 3;
+    grid-area: 1 / 2 / 5 / 3;
     position: sticky;
     top: 0;
     align-self: start;
@@ -414,10 +421,15 @@
   /* Preserve the layers across the crossfades. */
   :global([data-pathlab][data-scroll-motion="on"]) .visual { will-change: opacity; }
   :global([data-pathlab][data-scroll-motion="on"]) .askVisual { z-index: 5; opacity: calc(1 - var(--send)); }
-  :global([data-pathlab][data-scroll-motion="on"]) .canvasVisual {
+  :global([data-pathlab][data-scroll-motion="on"]) :is(.canvasVisual, .referenceVisual) {
     z-index: 3;
     padding-block-start: var(--pl-header-height);
-    opacity: calc(var(--canvas-in) * (1 - var(--canvas-close)));
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .canvasVisual {
+    opacity: calc(var(--canvas-in) * (1 - var(--reference-in)));
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .referenceVisual {
+    opacity: calc(var(--reference-in) * (1 - var(--canvas-close)));
   }
   :global([data-pathlab][data-scroll-motion="on"]) .mapVisual { z-index: 2; opacity: var(--map-in); }
   :global([data-pathlab][data-scroll-motion="on"]) .pickStage {
