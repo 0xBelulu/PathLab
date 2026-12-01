@@ -58,6 +58,10 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
   const conversationToggle = useRef<HTMLButtonElement>(null);
   const conversationCollapse = useRef<HTMLButtonElement>(null);
 
+  useEffect(() => {
+    if (publicEntry) guideHeading.current?.focus({ preventScroll: true });
+  }, [publicEntry]);
+
   const exploration = activeId ? explorations[activeId] : undefined;
   const { phase, script, chat = emptyChat, summary } = exploration ?? {};
   const turn = chat.turns.length;

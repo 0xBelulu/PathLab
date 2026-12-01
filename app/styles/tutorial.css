@@ -1,5 +1,16 @@
 /* 新手引导便签与高亮脉冲动画。 */
 
+.tutorial-entry-dialog { max-width: 460px; }
+.tutorial-entry-copy {
+  display: grid;
+  gap: 8px;
+  padding: 18px clamp(16px, 3vw, 22px);
+  overflow-y: auto;
+  color: var(--ink-soft);
+}
+.tutorial-entry-dialog .share-dialog-footer { justify-content: flex-end; gap: 8px; }
+.tutorial-entry-dialog :is(.paper-action, .tutorial-action) { min-height: 44px; font-size: .88rem; }
+
 .tutorial-workbench {
   --tutorial-wash: #eaefe2;
   --tutorial-target-ring: #3d634d;

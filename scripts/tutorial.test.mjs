@@ -24,18 +24,30 @@ const scripts = {
   [tutorialRiemannId]: require("../lib/client/tutorial-scripts/riemann.json"),
 };
 const { shouldInviteToTutorial, rememberPublicTutorialCompletion } = require("../lib/client/tutorial-preferences.ts");
-const { PublicTutorial } = require("../components/workbench/public-tutorial.tsx");
 const { AccessForm } = require("../components/auth/auth.tsx");
 const { default: WorkbenchPage } = require("../components/workbench/workbench-page.tsx");
 restore();
 
-test("the public tutorial starts with all three selectable tracks and no sign-in form", () => {
-  const html = renderToStaticMarkup(PublicTutorial());
+test("the public tutorial explains account access before opening any of its three sample tracks", () => {
+  const tutorial = hookHarness("../components/workbench/public-tutorial.tsx");
+  const render = () => tutorial.render(tutorial.exports.PublicTutorial);
+  const entry = render();
+  const welcome = renderToStaticMarkup(entry);
+  assert.match(welcome, /<dialog[^>]*aria-labelledby="[^"]+" aria-describedby="[^"]+"/);
+  assert.match(welcome, /免登录了解流程/);
+  assert.match(welcome, /录制案例/);
+  assert.match(welcome, /登录后才能带着自己的问题发起探索，并使用账号额度/);
+  assert.match(welcome, /href="\/app">去登录/);
+  assert.doesNotMatch(welcome, /tutorial-track|选一个示例开始|type="password"/);
+  const start = findProps(entry, ({ type, props }) => type === "button" && props.children === "开始教程");
+  assert.ok(start);
+  start.onClick();
+  const html = renderToStaticMarkup(render());
   assert.match(html, /选一个示例开始/);
   assert.match(html, /退出演示/);
   assert.equal((html.match(/class="tutorial-track"/g) ?? []).length, 3);
-  assert.doesNotMatch(html, /开始教程|申请访问|type="password"/);
-  assert.doesNotMatch(html, /class="tutorial-track"[^>]*disabled/);
+  assert.doesNotMatch(html, /<dialog|申请访问|type="password"|class="tutorial-track"[^>]*disabled/);
+  tutorial.unmount();
 });
 
 test("the public tutorial is a text-only header link, outside the sign-in form", () => {
@@ -44,7 +56,7 @@ test("the public tutorial is a text-only header link, outside the sign-in form",
   assert.doesNotMatch(login, /href="\/tutorial"/);
   const entry = renderToStaticMarkup(createElement(WorkbenchPage, { changelog: [] }));
   const header = entry.match(/<header class="entry-topbar">.*?<\/header>/)?.[0] ?? "";
-  assert.match(header, /<a class="entry-tutorial-link" href="\/tutorial">免登录试玩<\/a><a class="entry-home-link" href="\/">回到首页<\/a>/);
+  assert.match(header, /<a class="entry-tutorial-link" href="\/tutorial">免登录看流程<\/a><a class="entry-home-link" href="\/">回到首页<\/a>/);
   assert.equal((entry.match(/href="\/tutorial"/g) ?? []).length, 1);
 });
 

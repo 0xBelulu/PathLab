@@ -164,7 +164,7 @@ function WorkbenchEntry({ booting, login }: { booting: boolean; login: Login }) 
             <span className="entry-brand-name">路径实验室</span>
           </a>
           <nav className="entry-topbar-links" aria-label="入口导航">
-            <a className="entry-tutorial-link" href="/tutorial">免登录试玩</a>
+            <a className="entry-tutorial-link" href="/tutorial">免登录看流程</a>
             <a className="entry-home-link" href="/">回到首页</a>
           </nav>
         </header>
