@@ -9,7 +9,7 @@ export default function MeetKanshan() {
           <div className={styles.copy}>
             <p className={styles.label}>AI 搭档与画布</p>
             <h2 id="meet-title">带来 AI 小山与 <span lang="en">PathLab</span></h2>
-            <p>小山（刘看山）是你的 AI 探索搭档，去知乎翻找带出处的真实亲历；<span lang="en">PathLab</span> 把线索、新问题和可试的小实验摊在同一张画布上。</p>
+            <p>小山（刘看山）是你的 AI 探索搭档，去知乎翻找带出处的真实亲历。<span lang="en">PathLab</span> 把经历、对齐的问题和写好的参考文档留在同一张画布上。</p>
           </div>
           <figure className={styles.figure}>
             <div className={styles.spot}>

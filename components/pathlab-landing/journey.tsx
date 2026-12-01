@@ -1,6 +1,5 @@
 import chapter from './chapter.module.css';
 import { Icon } from '@/components/ui/icons';
-import JourneyWork from './journey-work';
 import JourneyCanvas from './journey-canvas';
 import s from './journey.module.css';
 
@@ -98,11 +97,10 @@ export default function Journey() {
           <div className={s.copy}>
             <p className={s.eyebrow}>和小山一起探索</p>
             <h2 id="pathlab-demo-title">不是等一个答案。<br />是把问题摊开看。</h2>
-            <p>AI 搭档小山去知乎找带出处的亲历，停下来问你关键条件，也能一起搭个小实验——线索全都留在画布上。</p>
+            <p>选一个想深挖的方向，小山就去知乎找带出处的亲历。看到想试的做法，还能按你的条件整理成一份参考文档，留在画布上随时翻看。</p>
           </div>
         </section>
 
-        <div className={`${s.visual} ${s.workVisual}`} data-journey-view="work"><JourneyWork question={chosen} /></div>
         <div className={`${s.visual} ${s.canvasVisual}`} data-journey-view="canvas">
           <div className={s.canvasPlane} data-journey-canvas><JourneyCanvas question={chosen} /></div>
         </div>
@@ -113,7 +111,7 @@ export default function Journey() {
             <h2 id="continue-title">这一轮结束了，<br />探索还没结束。</h2>
             <dl className={s.resume}>
               <div><dt>回到探索地图</dt><dd>每张画布都是地图上的一站，点开就能接着看。</dd></div>
-              <div><dt>在画布上继续</dt><dd>点「好，继续」，或写下自己的想法，在同一张画布上接着走。</dd></div>
+              <div><dt>在画布上继续</dt><dd>选一个方向，或写下自己的想法，暂存后发送就能接着探索。</dd></div>
             </dl>
           </div>
         </section>
