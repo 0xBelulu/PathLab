@@ -11,7 +11,7 @@ export type TutorialCue =
       "return" | "experiment-intro" | "map-entry" }
   | { kind: "watch"; turn: number }
   | { kind: "notes-intro"; title: string; hasExperiment?: boolean }
-  | { kind: "atlas"; progress: TutorialAtlasStep; place: string; companion: string; practice: string; failed: boolean }
+  | { kind: "atlas"; progress: TutorialAtlasStep; place: string; companion: string; practice: string; failed: boolean; publicEntry?: boolean }
   | TutorialSubmissionStep
   | { kind: "card"; step: TutorialCardNavigation };
 
@@ -220,7 +220,7 @@ function tutorialCopy(cue: TutorialCue): readonly [string, readonly string[]] {
   }
 }
 
-function tutorialAtlasCopy({ progress, place, companion, practice, failed }: Extract<TutorialCue, { kind: "atlas" }>): readonly [string, readonly string[]] {
+function tutorialAtlasCopy({ progress, place, companion, practice, failed, publicEntry }: Extract<TutorialCue, { kind: "atlas" }>): readonly [string, readonly string[]] {
   switch (progress.kind) {
     case "setup":
       return failed ? ["示例地图还没准备好", ["点「重试」，继续整理探索。"]]
@@ -248,7 +248,7 @@ function tutorialAtlasCopy({ progress, place, companion, practice, failed }: Ext
         "文件夹里还留着两条探索。",
       ]];
     case "complete":
-      return ["三节教程已完成", ["点击「退出教程」，回到正式工作台的「开始」页。"]];
+      return ["三节教程已完成", [publicEntry ? "点击「退出教程」回到入口页。想换个案例，可以再点「免登录试玩」。" : "点击「退出教程」，回到正式工作台的「开始」页。"]];
   }
 }
 

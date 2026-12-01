@@ -93,6 +93,35 @@
   color: var(--accent);
 }
 
+.entry-topbar-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  column-gap: clamp(8px, 2.3vw, 24px);
+}
+
+.entry-tutorial-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--entry-sage);
+  font-size: .81rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: rgb(69 89 71 / .44);
+  text-underline-offset: 4px;
+  white-space: nowrap;
+}
+.entry-tutorial-link:hover {
+  color: var(--entry-forest);
+  text-decoration-color: currentColor;
+}
+.entry-tutorial-link:focus-visible {
+  outline: 2px solid var(--entry-sage);
+  outline-offset: 3px;
+}
+
 .entry-home-link {
   display: inline-flex;
   align-items: center;
@@ -811,6 +840,7 @@
 @media (max-width: 560px) {
   .entry-topbar {
     min-height: 60px;
+    gap: 10px;
   }
   .entry-brand-divider,
   .entry-brand-name {

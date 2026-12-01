@@ -31,12 +31,12 @@ const overview: ExperienceView = {};
 const emptyChoices: string[] = [];
 const noop = () => {};
 
-export function TutorialWorkbench({ accountId, onExit }: {
-  accountId: string; onExit: (preference: "completed" | "dismissed") => void;
+export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, onExit }: {
+  accountId: string; publicEntry?: boolean; onComplete?: () => void; onExit: (preference: "completed" | "dismissed") => void;
 }) {
   const replay = useTutorialPlayback();
   const { activeId, explorations, sample } = replay;
-  const [lesson, advance] = useReducer(reduceTutorialLesson, emptyTutorialLesson);
+  const [lesson, advance] = useReducer(reduceTutorialLesson, publicEntry ? { step: "examples" } : emptyTutorialLesson);
   const [section, setSection] = useState<"start" | "map" | "canvas">("start");
   const [views, setViews] = useState<Partial<Record<TutorialExplorationId, ExperienceView>>>({});
   const [reasoningOpen, setReasoningOpen] = useState(false);
@@ -109,6 +109,9 @@ export function TutorialWorkbench({ accountId, onExit }: {
   const atlasStep = lesson.step === "atlas" ? lesson.progress : undefined;
   const tutorialAtlasOpen = atlasOpen && Boolean(atlasStep) && !notebook.full;
   const atlasFinished = atlasStep?.kind === "complete";
+  useEffect(() => {
+    if (atlasFinished) onComplete?.();
+  }, [atlasFinished, onComplete]);
   const atlasPreparing = atlasStep?.kind === "setup";
   const atlasError = atlasPreparing ? replay.error : "";
   const homeSample = "id" in lesson && lesson.step !== "explore" && lesson.step !== "atlas" && sample?.id === lesson.id ? sample : undefined;
@@ -119,7 +122,7 @@ export function TutorialWorkbench({ accountId, onExit }: {
   let cue: TutorialCue | undefined;
   if (lesson.step === "atlas") {
     cue = atlasFinished || (atlasOpen && !notebook.view && !historyOpen) ? {
-      kind: "atlas", progress: lesson.progress, failed: Boolean(atlasError),
+      kind: "atlas", progress: lesson.progress, failed: Boolean(atlasError), publicEntry,
       place: explorations[lesson.id]?.summary?.title ?? "",
       companion: explorations[tutorialCompanion(lesson.id)]?.summary?.title ?? "",
       practice: explorations[tutorialTimeId]?.summary?.title ?? "",

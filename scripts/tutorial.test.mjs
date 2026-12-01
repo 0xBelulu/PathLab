@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import Module from "node:module";
 import { test } from "node:test";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { transpiledRequire } from "./helpers/transpile.mjs";
 
@@ -22,7 +23,48 @@ const scripts = {
   "tutorial-passion": require("../lib/client/tutorial-scripts/passion.json"),
   [tutorialRiemannId]: require("../lib/client/tutorial-scripts/riemann.json"),
 };
+const { shouldInviteToTutorial, rememberPublicTutorialCompletion } = require("../lib/client/tutorial-preferences.ts");
+const { PublicTutorial } = require("../components/workbench/public-tutorial.tsx");
+const { AccessForm } = require("../components/auth/auth.tsx");
+const { default: WorkbenchPage } = require("../components/workbench/workbench-page.tsx");
 restore();
+
+test("the public tutorial starts with all three selectable tracks and no sign-in form", () => {
+  const html = renderToStaticMarkup(PublicTutorial());
+  assert.match(html, /选一个示例开始/);
+  assert.match(html, /退出演示/);
+  assert.equal((html.match(/class="tutorial-track"/g) ?? []).length, 3);
+  assert.doesNotMatch(html, /开始教程|申请访问|type="password"/);
+  assert.doesNotMatch(html, /class="tutorial-track"[^>]*disabled/);
+});
+
+test("the public tutorial is a text-only header link, outside the sign-in form", () => {
+  const login = renderToStaticMarkup(createElement(AccessForm, { login: async () => {} }));
+  assert.match(login, /type="submit"/);
+  assert.doesNotMatch(login, /href="\/tutorial"/);
+  const entry = renderToStaticMarkup(createElement(WorkbenchPage, { changelog: [] }));
+  const header = entry.match(/<header class="entry-topbar">.*?<\/header>/)?.[0] ?? "";
+  assert.match(header, /<a class="entry-tutorial-link" href="\/tutorial">免登录试玩<\/a><a class="entry-home-link" href="\/">回到首页<\/a>/);
+  assert.equal((entry.match(/href="\/tutorial"/g) ?? []).length, 1);
+});
+
+test("public completion suppresses automatic sign-in onboarding without changing account preferences", () => {
+  const data = new Map();
+  const storage = { getItem: (key) => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) };
+  const key = "pathlab:tutorial:account";
+  assert.equal(shouldInviteToTutorial(key, storage), true);
+  storage.setItem(key, "dismissed");
+  assert.equal(shouldInviteToTutorial(key, storage), false);
+  storage.setItem(key, "completed");
+  assert.equal(shouldInviteToTutorial(key, storage), false);
+  data.delete(key);
+  rememberPublicTutorialCompletion(storage);
+  assert.equal(shouldInviteToTutorial(key, storage), false);
+  assert.equal(data.has(key), false);
+  const denied = () => { throw new Error("storage unavailable"); };
+  assert.equal(shouldInviteToTutorial(key, { getItem: denied }), true);
+  assert.doesNotThrow(() => rememberPublicTutorialCompletion({ setItem: denied }));
+});
 
 function finishTurn(state, script, turn, pace = (frames) => frames) {
   for (const { event } of pace(script.turns[turn - 1].frames)) {

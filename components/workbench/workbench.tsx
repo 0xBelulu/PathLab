@@ -35,6 +35,7 @@ import { RevertDialog } from "@/components/workbench/revert-dialog";
 import { api, ApiRequestError } from "@/lib/client/client-api";
 import { saveLocalConversation } from "@/lib/client/local-history";
 import { useWorkspaceNotebook } from "@/components/workbench/workspace-notebook";
+import { shouldInviteToTutorial } from "@/lib/client/tutorial-preferences";
 import { TutorialWorkbench } from "@/components/workbench/tutorial-workbench";
 import { AboutPage, type ChangelogEntry } from "@/components/about/about-page";
 
@@ -258,12 +259,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   }, []);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(tutorialKey);
-      setCanInvite(saved !== "dismissed" && saved !== "completed");
-    } catch {
-      setCanInvite(true);
-    }
+    setCanInvite(shouldInviteToTutorial(tutorialKey));
   }, [tutorialKey]);
 
   useEffect(() => {
