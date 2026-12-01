@@ -13,7 +13,6 @@ import { Icon } from "@/components/ui/icons";
 
 type AtlasGuide = {
   places?: readonly string[];
-  keepPlaceInView: boolean;
   folder?: { id: string; action?: "rename" | "extract"; itemId?: string };
   canMerge: (sourceId: string, target: AtlasMergeTarget) => boolean;
   allowChange: (change: AtlasChange) => boolean;
@@ -141,7 +140,6 @@ export function ExplorationAtlas({
     ephemeral, latestCanvasId,
     places: placePositionsMap,
     folders: foldersMap,
-    keepPlaceInView: guide?.keepPlaceInView,
     canMerge: guide?.canMerge,
     onMovePlace: layout.movePlace,
     onMoveFolder: layout.moveFolder,

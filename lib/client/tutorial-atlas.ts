@@ -21,7 +21,6 @@ export function tutorialAtlasTargets(step: TutorialAtlasStep, id: TutorialTrackI
   const action = step.kind === "rename" || step.kind === "extract" ? step.kind : undefined;
   return {
     places,
-    keepPlaceInView: step.kind === "move",
     folder: "folderId" in step ? { id: step.folderId, action, itemId: step.kind === "extract" ? id : undefined } : undefined,
     canMerge: (sourceId: string, target: AtlasMergeTarget) => canMerge(step, id, sourceId, target),
   };
