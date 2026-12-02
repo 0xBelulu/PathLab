@@ -206,10 +206,19 @@ export function createProbeStream({
             console.warn("probe run failed", { runId, code: terminal.error.code, elapsedMs: failureElapsedMs, turnElapsedMs: elapsed() });
           }
           const chunk = capture(terminal);
+          const handoff = terminal.type === "run.handoff";
+          if (handoff) {
+            // 断点和租约已提交，浏览器可以接力，录制由 waitUntil 保留的任务写入。
+            terminalSent = true;
+            write(chunk);
+            clearInterval(connectionHeartbeat);
+          }
           const tape = recording.finish();
           if (tape) await store.saveReplay(conversation.id, runId, order, tape, conversation.history.length - 1).catch(() => {});
-          write(chunk);
-          terminalSent = true;
+          if (!handoff) {
+            terminalSent = true;
+            write(chunk);
+          }
           if (terminal.type === "run.error") {
             await recordDiagnostic({
               source: "server",

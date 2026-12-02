@@ -9,6 +9,10 @@ export class ApiRequestError extends Error {
 
 type RequestOptions = { signal?: AbortSignal; timeoutMs?: number };
 const probeIdleTimeoutMs = 60_000;
+const diagnosticProbeEvents: ReadonlySet<string> = new Set<ProbeEvent["type"]>([
+  "run.start", "experiences.update", "model.start", "model.stream", "model.finish",
+  "assistant.delta", "tool.start", "tool.finish",
+]);
 
 export function conversationPath(id: string) {
   return `/api/conversations?id=${encodeURIComponent(id)}`;
@@ -63,7 +67,7 @@ export async function api<T>(path: string, body?: object, method = "GET", accoun
 }
 
 async function readNdjsonLines<T>(body: ReadableStream<Uint8Array>, signal: AbortSignal,
-  emit: (line: string) => T | undefined, onRead?: (hasData: boolean) => void) {
+  emit: (line: string, atEof: boolean) => T | undefined, onRead?: (hasData: boolean) => void) {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -75,10 +79,10 @@ async function readNdjsonLines<T>(body: ReadableStream<Uint8Array>, signal: Abor
       const lines = buffer.split("\n");
       buffer = lines.pop() ?? "";
       for (const line of lines) {
-        const terminal = emit(line);
+        const terminal = emit(line, false);
         if (terminal !== undefined) return terminal;
       }
-      if (done) return emit(buffer);
+      if (done) return emit(buffer, true);
     }
   } finally {
     void reader.cancel().catch(() => {});
@@ -205,6 +209,7 @@ export async function readProbe(
 ) {
   const startedAt = performance.now();
   let lastReceivedAt: number | undefined;
+  let lastEvent: ProbeEvent["type"] | undefined;
   let runId: string | undefined;
   let response: Response | undefined;
   const deadline = new AbortController();
@@ -237,12 +242,22 @@ export async function readProbe(
       throw new ProbeRequestError(data?.error?.code ?? "request_failed", data?.error?.message ?? `请求失败（HTTP ${response.status}），请稍后重试。`);
     }
 
-    function emit(line: string) {
+    function emit(line: string, atEof: boolean) {
       // 空行是服务端保活帧，也证明连接健在，同样要清掉连接超时。
       if (!line.trim()) { clearTimeout(connectTimer); return; }
-      const event = JSON.parse(line) as ProbeEvent;
+      let event: ProbeEvent;
+      try {
+        event = JSON.parse(line);
+      } catch {
+        if (atEof) return;
+        throw new ProbeRequestError("stream_protocol_error", "收到格式异常的探索事件，正在核对已保存的进度。");
+      }
+      if (typeof event?.type !== "string") {
+        throw new ProbeRequestError("stream_protocol_error", "收到格式异常的探索事件，正在核对已保存的进度。");
+      }
       clearTimeout(connectTimer);
       if (event.type === "run.start") runId = event.runId;
+      if (diagnosticProbeEvents.has(event.type)) lastEvent = event.type;
       onEvent(event);
       if (event.type === "run.handoff" || isRunTerminal(event)) return event;
     }
@@ -258,11 +273,12 @@ export async function readProbe(
     if (!signal.aborted) {
       const now = performance.now();
       const code = error instanceof ProbeRequestError ? error.code : error instanceof Error ? error.name : "stream_failed";
-      const message = error instanceof Error ? error.message : "连接中断";
+      const detail = error instanceof Error ? error.message : "连接中断";
+      const message = lastEvent ? `${detail}（最后事件 ${lastEvent}）` : detail;
       const rayId = response?.headers.get("cf-ray") ?? undefined;
       const elapsedMs = Math.round(now - startedAt);
       const sinceLastReceivedMs = lastReceivedAt === undefined ? undefined : Math.round(now - lastReceivedAt);
-      console.warn("PathLab 探索流中断", { runId, status: response?.status, rayId, code, elapsedMs,
+      console.warn("PathLab 探索流中断", { runId, status: response?.status, rayId, code, elapsedMs, lastEvent,
         ...(sinceLastReceivedMs !== undefined && { sinceLastReceivedMs }) });
       onInterrupt?.({ code, message, status: response?.status, rayId, runId, elapsedMs, sinceLastReceivedMs });
     }

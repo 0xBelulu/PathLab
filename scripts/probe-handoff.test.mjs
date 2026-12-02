@@ -382,6 +382,52 @@ test("the persisted handoff budget ends the loop without exposing a resume ID", 
   assert.equal(resumableRunId(result.conversation), undefined);
 });
 
+test("a committed handoff reaches the browser while the replay write is still pending", { timeout: 2_000 }, async ({ mock }) => {
+  const warn = mock.method(console, "warn", () => {});
+  const runId = "slow-replay";
+  const conversation = createConversation("owner", "chat", "本轮提问");
+  const started = { type: "run.start", conversationId: conversation.id, runId };
+  const archive = { message: "本轮提问", events: [started] };
+  conversation.history.push(archive);
+  const run = { modelId: "working", modelCalls: 0, messages: [{ role: "user", content: archive.message }] };
+  conversation.run = run;
+  const replay = Promise.withResolvers();
+  let checkpoint;
+  let tape;
+  let work;
+  const store = {
+    lastVerifiedAt: Date.now(),
+    serializeEvent: JSON.stringify,
+    async save(_conversation, finished) {
+      if (finished) checkpoint = structuredClone(archive.events.at(-1));
+    },
+    async saveReplay(_id, _runId, _order, recording) {
+      await replay.promise;
+      tape = JSON.parse(recording);
+    },
+  };
+  const stop = new AbortController();
+  try {
+    await withFetch(async (input) => {
+      if (input !== "/api/probe") return Response.json({ choices: [{ message: callsTool("edit_canvas") }] });
+      const recording = recordProbe({ runId, startedAt: Date.now(), turnIndex: 0, message: archive.message }, {}, "op");
+      return new Response(createProbeStream({ store, conversation, run, settings: llmSettings("working"), started, archive,
+        recording, runId, order: 1, stop, signal: stop.signal, requestSignal: new AbortController().signal,
+        live: new Map(), waitUntil: (task) => { work = task; } }));
+    }, async () => {
+      const result = await readProbe({}, AbortSignal.timeout(1_000), () => {});
+      assert.equal(result.type, "run.handoff");
+      assert.deepEqual(result, checkpoint);
+      assert.equal(tape, undefined);
+    });
+  } finally {
+    replay.resolve();
+    await work;
+  }
+  assert.deepEqual(tape.frames.at(-1).event, checkpoint);
+  assert.equal(warn.mock.callCount(), 0, "reading the handoff and canceling the HTTP body is normal");
+});
+
 const plannedHandoff = (runId, elapsedMs = 10) => ({ type: "run.handoff", runId, elapsedMs });
 const sliceStart = (runId, previous) => ({ type: "run.start", conversationId: "chat", runId,
   ...(previous && { resume: { runId: previous, handoff: true } }) });

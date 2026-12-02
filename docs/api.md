@@ -13,7 +13,7 @@ Cloudflare Pages Functions 为工作台提供同源 `/api/*` 接口。请求体�
 | `/api/admin/accounts` | 管理员 `GET` 获取账号清单，`POST {"id":"…","action":"approve"}` 审核，另支持 `reject`、`disable`，以及删除已停用账号的 `delete`。 |
 | `/api/admin/usage` | 管理员 `GET ?range=7d` 获取总计与账号明细。范围可用 `today`、`7d`、`30d`。金额单位为一亿分之一元。 |
 | `/api/admin/diagnostics` | 管理员 `GET` 返回最近 50 条断连与运行异常诊断记录（不含对话内容）。 |
-| `/api/diagnostics` | 登录后 `POST` 上报浏览器端捕获的探索流断连元数据（错误码、状态码、`CF-Ray`、耗时）。 |
+| `/api/diagnostics` | 登录后 `POST` 上报浏览器端捕获的探索流断连元数据（错误码、状态码、探查请求的 `CF-Ray`、耗时和最后收到的已知事件类型）。 |
 
 ## 直调模型与搜索
 
@@ -78,7 +78,7 @@ DeepSeek Flash 请求在开始前遇到当前账号额度用尽或被占满时�
 
 服务端会在安全检查点分段执行较长的探索。每片累计模型输出与恢复执行的工具参数达到 12,000 个 UTF‑16 代码单元、模型上下文与已完成工具结果的 JSON 载荷达到 96 KiB，或模型调用了 `edit_canvas` 时，可在模型调用结束后先保存待执行的工具批次并交接。含 `edit_canvas` 的工具批次完成后再次交接，让画布写入和下一次模型调用分属两片。其他工具批次完成后，如果本片已执行至少两次模型调用或达到上述体积阈值，则在下一次模型调用前交接。模型给出最终正文时直接结束本轮。
 
-`run.handoff {runId, elapsedMs}` 表示本次 HTTP 流已正常结束，断点已保存，租约已释放。工作台用同一会话 ID、新的 `operationId` 和 `resume: {runId}` 立即接棒，并在需要流式详情时继续发送 `streamDetails: true`。下一片的 `run.start.resume.handoff` 为 `true`，沿用此前已推送的画布，直至新的画布更新。累计运行耗时延续到下一片。`run.end`、`run.stopped` 和 `run.error` 结束整轮的当前执行，交接时退出页面可从历史点击「继续」。每账号每 60 秒最多提交 6 个新轮次，校验通过的继续请求使用独立的每 60 秒 40 次限额。每轮最多主动交接 40 次，再次触发交接时返回 `handoff_budget`。
+`run.handoff {runId, elapsedMs}` 表示本片已正常结束，断点已保存，租约已释放。收到事件后，工作台用同一会话 ID、新的 `operationId` 和 `resume: {runId}` 立即接棒，此时上一片的回放录制可能仍在写入。需要流式详情时继续发送 `streamDetails: true`。下一片的 `run.start.resume.handoff` 为 `true`，沿用此前已推送的画布，直至新的画布更新。累计运行耗时延续到下一片。`run.end`、`run.stopped` 和 `run.error` 结束整轮的当前执行，交接时退出页面可从历史点击「继续」。每账号每 60 秒最多提交 6 个新轮次，校验通过的继续请求使用独立的每 60 秒 40 次限额。每轮最多主动交接 40 次，再次触发交接时返回 `handoff_budget`。
 
 主流程的 `model.start` 事件包含实际发送给模型的请求正文 `input`、本轮请求前的历史消息条数 `historyLength` 和可选的 `contextBytes`。后者记录 `system`、`history`、`user`、`workbench`、`exchange` 和 `tools` 各段的 JSON 字节数，其中 `workbench` 包含本轮用户消息里的画布索引和工具批次后追加的检查点。三者随调用事件一同归档，`historyLength` 用于把上下文装配拆成历史与本轮。
 

@@ -28,7 +28,7 @@ export function POST(request: Request) {
       httpStatus: optionalNumber(body.status),
       elapsedMs: optionalNumber(body.elapsedMs),
       sinceLastMs: optionalNumber(body.sinceLastReceivedMs),
-      rayId: optionalText(body.rayId, 64) ?? request.headers.get("cf-ray") ?? undefined,
+      rayId: optionalText(body.rayId, 64),
     });
     return json({ ok: true });
   });
