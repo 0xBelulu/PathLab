@@ -126,8 +126,8 @@ export function ComposerPanel({
         : { label: "重新同步进度", click: onReconcile };
   return <>
     {!inResearch && !opening && <div className="empty-intro">
-      <h1>最近，有什么事想弄明白？</h1>
-      <p className="empty-sub">写下一个问题，看看别人是怎么走过来的。</p>
+      <h1>从你最近在想的事说起</h1>
+      <p className="empty-sub">看看有过类似经历的人当时怎么想、后来怎么做。</p>
     </div>}
     <section className="compose-area" aria-label="发送消息">
       {opening && !inResearch && <p className="load-notice muted" role="status"><span className="ink-loader" aria-hidden="true" />正在打开探索记录…</p>}
@@ -147,7 +147,7 @@ export function ComposerPanel({
         onSubmit={onSubmit}
         draft={readOnly ? "" : draft} inputRef={inputRef} inputDisabled={opening || readOnly}
         inputRequired={!hasStaged} onDraftChange={onDraftChange}
-        placeholder={hasStaged ? "补充一句（选填）" : inResearch ? "接着说，或换个话题…" : "写下你正在想的事…"}
+        placeholder={hasStaged ? "补充一句（选填）" : inResearch ? "接着说，或换个话题…" : "可以从发生了什么写起…"}
         models={modelCatalog.models} selection={selection} preferencesReady={preferencesReady}
         selectionLocked={selectionLocked} onChangeSelection={onChangeSelection}
         action={inResearch && canStop ? <button className="send-button stop-button" type="button" onClick={onStop}

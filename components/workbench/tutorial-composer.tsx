@@ -30,10 +30,10 @@ export function TutorialComposer({
   const prompt = tutorialTracks.find(({ id }) => id === home?.id)?.prompt ?? "";
   const homeForm = !inResearch && home ? home : undefined;
   const homePlaceholder = cue === "intro" ? "先点教程便签上的「开始教程」"
-    : cue === "tutorial-entry" ? "点便签上的「我知道了」后即可选择示例" : "点击下方任一示例，问题会自动填入这里";
+    : cue === "tutorial-entry" ? "点便签上的「我知道了」后即可选择示例" : "点下方任一张卡片，自动填入示例";
   return <>
     {!inResearch && <div className="empty-intro">
-      <h1>最近，有什么事想弄明白？</h1>
+      <h1>从你最近在想的事说起</h1>
       <p className="empty-sub">{home ? "挑一个示例，在本地沙盒里选方向、读经历、整理线索，不消耗正式额度。" : "从顶栏「继续引导」回到刚才的教程步骤。"}</p>
     </div>}
     <section className="compose-area" aria-label="发送消息">
@@ -67,7 +67,7 @@ export function TutorialComposer({
         action={<ComposerSendButton disabled={!canSend} highlightSend={cue === "first-send" || cue === "send"}
           title={canSend ? "发送消息" : cue === "workspace-split" ? "点教程便签上的「开始探索」" : inResearch ? "先在画布暂存想法" : "按教程便签完成发送前准备"} />}
       />
-      {homeForm && <div className="tutorial-tracks" role="group" aria-label="选择演示问题"
+      {homeForm && <div className="tutorial-tracks" role="group" aria-label="选择教程示例"
         data-tutorial-highlight={cue === "examples" ? "target" : undefined}>
         {tutorialTracks.map(({ id, prompt, description }) => <button key={id} type="button" className="tutorial-track"
           disabled={!homeForm.canChoose} aria-pressed={id === homeForm.id} onClick={() => homeForm.onChoose(id)}>

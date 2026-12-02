@@ -36,8 +36,8 @@ export function PublicTutorial() {
         <h2 id={heading}>免登录了解流程</h2>
       </header>
       <div className="tutorial-entry-copy" id={description}>
-        <p>跟着录制案例，走一遍提问、查看画布和整理地图的流程。</p>
-        <p>登录后才能带着自己的问题发起探索，并使用账号额度。</p>
+        <p>跟着录制案例，体验发送消息、查看画布和整理地图的流程。</p>
+        <p>登录后才能发起自己的探索，并使用账号额度。</p>
       </div>
       <footer className="share-dialog-footer">
         <a className="paper-action is-quiet" href="/app">去登录</a>

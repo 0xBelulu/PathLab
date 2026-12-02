@@ -37,7 +37,7 @@ test("the public tutorial explains account access before opening any of its thre
   assert.match(welcome, /<dialog[^>]*aria-labelledby="[^"]+" aria-describedby="[^"]+"/);
   assert.match(welcome, /免登录了解流程/);
   assert.match(welcome, /录制案例/);
-  assert.match(welcome, /登录后才能带着自己的问题发起探索，并使用账号额度/);
+  assert.match(welcome, /登录后才能发起自己的探索，并使用账号额度/);
   assert.match(welcome, /href="\/app">去登录/);
   assert.doesNotMatch(welcome, /tutorial-track|选一个示例开始|type="password"/);
   const start = findProps(entry, ({ type, props }) => type === "button" && props.children === "开始教程");

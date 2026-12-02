@@ -181,7 +181,7 @@ test("the home composer has real example and reasoning controls alongside the fi
   assert.match(entry, /点便签上的「我知道了」后即可选择示例/);
   assert.equal((entry.match(/class="tutorial-track" disabled/g) ?? []).length, 3);
   const examples = render("examples");
-  assert.match(examples, /aria-label="选择演示问题" data-tutorial-highlight="target".*我花了五年去研究黎曼猜想，结果发现被claude证明了.*高数到底要怎么学？.*人一定要找到自己热爱的事吗？/);
+  assert.match(examples, /aria-label="选择教程示例" data-tutorial-highlight="target".*我花了五年去研究黎曼猜想，结果发现被claude证明了.*高数到底要怎么学？.*人一定要找到自己热爱的事吗？/);
   assert.doesNotMatch(examples, /推荐案例/);
   const model = render("model", { id: "tutorial-passion" });
   assert.match(model, /<textarea[^>]*>人一定要找到自己热爱的事吗？<\/textarea>/);

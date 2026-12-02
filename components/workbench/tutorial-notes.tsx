@@ -177,7 +177,7 @@ function tutorialCopy(cue: TutorialCue, riemann: boolean): NoteCopy {
       return [
         "选一个示例开始",
         [
-          "点输入框下方任一张例题卡，问题会自动填好。",
+          "点输入框下方任一张卡片，就能把这段示例文字填进去。",
           "这里是本地录制的沙盒。可以定方向、读经历，再把线索整理成一份清单，不消耗真实额度。",
         ],
       ];
@@ -188,10 +188,10 @@ function tutorialCopy(cue: TutorialCue, riemann: boolean): NoteCopy {
       ];
     case "reasoning-trigger":
       return [
-        "按问题调整思考强度",
+        "思考强度怎么选",
         [
           "点输入框旁高亮的「思考强度」。",
-          "它决定 Agent 花多少功夫拆解你的处境、检索并归类经历；较复杂的问题通常值得调高一档。",
+          "它决定 Agent 花多少功夫梳理你的处境、检索并归类经历。遇到复杂情况时，可以调高一档。",
         ],
       ];
     case "reasoning-slider":
@@ -209,7 +209,7 @@ function tutorialCopy(cue: TutorialCue, riemann: boolean): NoteCopy {
       ];
     case "first-send":
       return [
-        "发出第一轮提问",
+        "发出第一条消息",
         [
           "点右下角高亮的发送箭头。",
           "发出后工作台会先为你展开双栏探索页，认清左右分工后再启动第一轮探索。",
