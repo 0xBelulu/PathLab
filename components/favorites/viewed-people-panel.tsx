@@ -35,11 +35,12 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
   const listId = useId();
   const readerId = useId();
   const previousPortraits = useRef<Map<string, DOMRect> | undefined>(undefined);
-  const [selection, setSelection] = useState<{ key: string; cardId: string }>();
+  const [selection, setSelection] = useState<{ key: string; cardId: string; postcardOpen: boolean }>();
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState("");
   const selected = selection && people.find(({ visit }) => personVisitKey(visit) === selection.key);
-  const person = selected ?? (layout === "split" ? people[0] : undefined);
+  const postcardPerson = selection?.postcardOpen ? selected : undefined;
+  const person = layout === "split" ? selected ?? people[0] : postcardPerson;
   const card = person && ((selected && person.cards.find(({ item }) => item.id === selection?.cardId)) || recentCard(person));
   const activeKey = person && personVisitKey(person.visit);
   const activeCardId = card?.item.id;
@@ -80,11 +81,12 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches && typeof Element.prototype.animate === "function") {
       previousPortraits.current = new Map(portraits().map(({ key, image }) => [key, image.getBoundingClientRect()]));
     }
+    setSelection((current) => current?.postcardOpen ? { ...current, postcardOpen: false } : current);
     onLayout(next);
   }
 
   function read(target: ViewedPerson, cardId = recentCard(target).item.id, focus = true) {
-    setSelection({ key: personVisitKey(target.visit), cardId });
+    setSelection({ key: personVisitKey(target.visit), cardId, postcardOpen: layout === "cards" });
     setOpenError("");
     onRead(target, cardId);
     if (focus && layout === "cards") requestAnimationFrame(() => heading.current?.focus());
@@ -116,7 +118,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
 
   return <div className="revisit-people" ref={root} data-layout={layout}
     onKeyDown={(event) => {
-      if (layout === "split" || !selected || event.key !== "Escape" || event.defaultPrevented) return;
+      if (layout === "split" || !person || event.key !== "Escape" || event.defaultPrevented) return;
       event.stopPropagation();
       back();
     }}>
@@ -130,7 +132,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
       <span className="favorite-entry-icon"><Icon name="user" size={16} /></span>
       <p>{loading ? "正在打开浏览记录…" : "在探索里打开过的人物，会出现在这里。"}</p>
     </div> : <div className="revisit-views">
-      {(!selected || layout === "split") && <ul className={layout === "cards" ? "postcard-grid revisit-list" : "revisit-list"}
+      {(!person || layout === "split") && <ul className={layout === "cards" ? "postcard-grid revisit-list" : "revisit-list"}
         aria-label="看过的人物">
         {people.map((target) => {
           const key = personVisitKey(target.visit);

@@ -444,6 +444,55 @@ function buttonWithText(tree, text) {
   return propsWhere(tree, (node) => node.type === "button" && node.props.children === text, text);
 }
 
+test("switching from the revisit preview to postcards always shows the card grid", (t) => {
+  const browser = { matchMedia: () => ({ matches: true }), requestAnimationFrame() {} };
+  for (const [key, value] of Object.entries(browser)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous);
+      else delete globalThis[key];
+    });
+  }
+  const harness = hookHarness("../components/favorites/viewed-people-panel.tsx");
+  const person = (nickname, cardIds) => ({
+    visit: { conversationId: "exploration", personKey: nickname, cardId: cardIds[0], viewedAt: 1 },
+    title: "示例探索",
+    branchId: "original",
+    cards: cardIds.map((id, index) => ({
+      role: index === 0 ? "mirror" : "solution",
+      item: { id, nickname, title: id, sections: [], source: { ref: nickname } },
+    })),
+  });
+  const people = [person("阿砚", ["first-card"]), person("小钟", ["earlier-card", "later-card"])];
+  let layout = "cards";
+  const render = () => harness.render(() => harness.exports.ViewedPeoplePanel({
+    people, layout, loading: false, error: "", onLayout: (next) => { layout = next; },
+    onRead() {}, onOpenExploration() {}, isSaved: () => false,
+  }));
+  const switchLayout = (next) => propsWhere(render(), ({ props }) => props.label === "回看布局", "回看布局").onChange(next);
+  const assertGrid = () => {
+    const html = renderToStaticMarkup(render());
+    assert.match(html, /postcard-grid revisit-list/);
+    assert.equal((html.match(/class="postcard person-postcard"/g) ?? []).length, people.length);
+    assert.doesNotMatch(html, /revisit-reader/);
+  };
+
+  switchLayout("split");
+  propsWhere(render(), ({ props }) => props.className === "revisit-row" && !props["aria-pressed"], "second person").onClick();
+  propsWhere(render(), ({ props }) => props.label === "经历段落", "经历段落").onChange("later-card");
+  switchLayout("cards");
+  assertGrid();
+  switchLayout("split");
+  assert.equal(propsOf(render(), "ExperienceDetailContent").item.id, "later-card");
+  switchLayout("cards");
+  propsOf(render(), "PersonCard").onOpen();
+  assert.equal(propsOf(render(), "ExperienceDetail").item.id, "first-card");
+  switchLayout("split");
+  switchLayout("cards");
+  assertGrid();
+});
+
 test("the tutorial slider commits clicks and drags on pointerup and supports keyboard steps", () => {
   const harness = hookHarness("../components/agent/model-pickers.tsx", {
     hooks: ["../hooks/use-popover.ts", "../hooks/use-slider-gesture.ts"],
