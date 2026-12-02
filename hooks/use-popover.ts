@@ -25,6 +25,7 @@ export function usePopover({ open: controlledOpen, onOpenChange }: {
       },
       onKeyDown(event: KeyboardEvent<HTMLElement>) {
         if (event.key !== "Escape" || !open) return;
+        event.preventDefault();
         event.stopPropagation();
         trigger.current?.focus();
         setOpen(false);

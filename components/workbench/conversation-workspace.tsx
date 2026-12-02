@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, type ComponentProps, type ReactNode, type RefObject } from "react";
-import { AgentStatus } from "@/components/agent/trace-inspector";
-import { modelDraftActivity } from "@/components/agent/model-call";
+import { useMemo, useRef, type ComponentProps, type ReactNode, type RefObject } from "react";
+import { AgentConversation } from "@/components/agent/agent-conversation";
+import { modelDraftActivity } from "@/components/workbench/canvas-model-drafts";
 import { Icon } from "@/components/ui/icons";
+import { canvasStatusContext } from "@/components/workbench/canvas-agent-status";
 import { ConversationTurns } from "@/components/workbench/conversation-turns";
 import { SidebarViewTabs } from "@/components/workbench/sidebar-view-tabs";
 import { WorkspaceSidebar } from "@/components/workbench/workspace-sidebar";
@@ -11,7 +12,7 @@ import type { SidebarView } from "@/hooks/use-replay";
 import type { ConversationDetail } from "@/lib/probe-events";
 import type { ModelCall } from "@/lib/client/call-utils";
 import { experienceActivity, visibleDraftPaths, type Chat } from "@/lib/client/chat-state";
-import { completedModelCalls, contextTokens, summarizeModelUsage } from "@/lib/client/usage-stats";
+import { completedModelCalls, contextTokens, summarizeModelUsage, type UsageSummary } from "@/lib/client/usage-stats";
 
 export function useTurnPresentation(chat: Chat, visibleStreaming: boolean, pending: boolean) {
   const latest = chat.turns.at(-1);
@@ -51,7 +52,7 @@ export function ConversationWorkspace({
   conversationToggle: RefObject<HTMLButtonElement | null>; conversationCollapse: RefObject<HTMLButtonElement | null>;
   stagedCount: number; onCollapse: () => void; onExpand: () => void; onSelect: (view: SidebarView) => void;
   turnProps: ComponentProps<typeof ConversationTurns>;
-  modelUsage: ComponentProps<typeof AgentStatus>["modelUsage"];
+  modelUsage: UsageSummary;
   highlightedControl?: "collapse-sidebar" | "expand-sidebar" | "conversation";
   agentKey?: string; ephemeral?: boolean; orientSlot?: ReactNode; children: ReactNode;
   otherBranches?: ConversationDetail["otherBranches"];
@@ -60,16 +61,9 @@ export function ConversationWorkspace({
 }) {
   const conversationTab = useRef<HTMLButtonElement>(null);
   const agentTab = useRef<HTMLButtonElement>(null);
-  const scroll = useRef<HTMLDivElement>(null);
   const branchMenu = useRef<HTMLDetailsElement>(null);
   const agentOpen = sidebarView === "agent";
   const { turns } = turnProps;
-
-  useEffect(() => {
-    const container = scroll.current;
-    if ((!sidebarOpen && inResearch) || agentOpen || !container) return;
-    if (follow.current) container.scrollTop = container.scrollHeight;
-  }, [turns, sidebarOpen, inResearch, agentOpen, follow]);
 
   return <>
     {inResearch && <aside className="conversation-rail" aria-label="已收起的侧栏"
@@ -103,20 +97,14 @@ export function ConversationWorkspace({
           aria-controls={agentOpen ? "agent-status-panel" : "research-conversation"}
           onClick={onCollapse}><Icon name="chevron" size={17} /></button>
       </header>}
-      <section className={inResearch ? "conversation canvas-conversation" : "conversation is-empty"}
-        id="research-conversation" aria-label="探索对话" hidden={agentOpen}
-        data-tutorial-orient={inResearch && orientSlot ? "true" : undefined}>
-        <div className="conversation-scroll" ref={scroll} onScroll={(event) => {
-          const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
-          follow.current = scrollHeight - scrollTop - clientHeight < 72;
-        }}>
-          {orientSlot ?? <div className="conversation-content"><ConversationTurns {...turnProps} turns={inResearch ? turns : []} /></div>}
-        </div>
-        {children}
-      </section>
-      <section className="agent-status-panel" id="agent-status-panel" aria-labelledby="sidebar-tab-agent" hidden={!agentOpen}>
-        <AgentStatus key={agentKey} turns={turns} modelUsage={modelUsage} sampledUsage={ephemeral} />
-      </section>
+      <AgentConversation turns={turns} view={sidebarView} context={canvasStatusContext} conversationId="research-conversation"
+        conversationLabelId={inResearch || agentOpen ? "sidebar-tab-conversation" : undefined}
+        statusId="agent-status-panel" statusLabelId={inResearch || agentOpen ? "sidebar-tab-agent" : undefined} label="探索对话" follow={follow}
+        className={inResearch ? "conversation canvas-conversation" : "conversation is-empty"}
+        paneData={inResearch && orientSlot ? { "data-tutorial-orient": "true" } : undefined} active={!inResearch || sidebarOpen}
+        modelUsage={modelUsage} sampledUsage={ephemeral} statusKey={agentKey} composer={children}>
+        {orientSlot ?? <div className="conversation-content"><ConversationTurns {...turnProps} turns={inResearch ? turns : []} /></div>}
+      </AgentConversation>
     </WorkspaceSidebar>
   </>;
 }

@@ -2,13 +2,10 @@
 
 import { useState, type FormEvent, type RefObject } from "react";
 import type { ModelCatalog, ModelOptions, ModelSelection } from "@/lib/model-options";
-import { configuredSelection } from "@/lib/model-options";
-import { preferredForModel } from "@/lib/client/model-preferences";
 import { formatCost, formatK, type UsageSummary } from "@/lib/client/usage-stats";
 import { Icon } from "@/components/ui/icons";
 import { KanshanGreeting } from "@/components/ui/kanshan";
-import { ModelPicker, ReasoningPicker } from "@/components/agent/model-pickers";
-import { ComposerLetter, ComposerTextarea } from "@/components/workbench/composer-shell";
+import { AgentComposer } from "@/components/agent/agent-composer";
 import { examples } from "@/lib/client/examples";
 import { canvasItemTitle, isQuestionGroupSubmission, type CanvasItemSubmission } from "@/lib/canvas-interactions";
 import type { StagedCanvasItem } from "@/lib/client/canvas-submissions";
@@ -58,20 +55,13 @@ export function ComposerStaging({ items, unavailableItems, error, busy, onRemove
   </section>;
 }
 
-export function ComposerSendButton({ disabled, highlightSend, description, title }: {
-  disabled: boolean; highlightSend?: boolean; description?: string; title: string;
-}) {
-  return <button className="primary send-button" type="submit" disabled={disabled} aria-label="发送消息"
-    data-tutorial-highlight={highlightSend ? "accent" : undefined} aria-describedby={description} title={title}>
-    <Icon name="send" size={19} />
-  </button>;
-}
+export { ComposerSendButton } from "@/components/agent/agent-composer";
 
 export function ComposerPanel({
   inResearch, atlasOpen, opening, readOnly, busy, hasCanvas, pending, connected, checkingConnection,
   connectionError, sessionExpired, loadError, hasConversation, recovering, canSend, canStop, visibleStopping,
   sendBlockedReason, composerNotice, preferencesReady, zhihuReady, letterEntering, modelCatalog, model,
-  reasoningOptions, reasoningLevel, invalidReasoning, selection, selectionLocked, draft, stagedItems, unavailableItems, canvasSendError, modelUsage,
+  invalidReasoning, selection, selectionLocked, draft, stagedItems, unavailableItems, canvasSendError, modelUsage,
   lastContext, inputRef, onDraftChange, onSubmit, onStop, onLetterSettled, onReconcile, onResume, onResend, onChangeSelection,
   onOpenAgentStatus, onShowCurrentCanvas, onLogout, onReconnect, onRemoveItem,
 }: {
@@ -99,8 +89,6 @@ export function ComposerPanel({
   letterEntering: boolean;
   modelCatalog: ModelCatalog;
   model?: ModelOptions;
-  reasoningOptions?: ModelOptions;
-  reasoningLevel: string | null;
   invalidReasoning: boolean;
   selection?: ModelSelection;
   selectionLocked: boolean;
@@ -148,42 +136,27 @@ export function ComposerPanel({
         <button className="secondary" type="button" disabled={progressAction.disabled} onClick={progressAction.click}>
           {progressAction.label}
         </button>}
-      {(inResearch || !opening) && <ComposerLetter
-        inResearch={inResearch}
-        entering={letterEntering}
-        onSettled={onLetterSettled}
-        greeting={(paused) => <KanshanGreeting pose="home" active={!atlasOpen} paused={paused} />}
-        formClassName={modelCatalog.models.length ? "composer with-model" : "composer"}
+      {(inResearch || !opening) && <AgentComposer
+        letter={{ inResearch, entering: letterEntering, onSettled: onLetterSettled,
+          greeting: (paused) => <KanshanGreeting pose="home" active={!atlasOpen} paused={paused} />,
+          staged: hasStaged ? <ComposerStaging items={stagedItems} unavailableItems={unavailableItems} busy={busy}
+            error={canvasSendError} onRemove={(id) => {
+              onRemoveItem(id);
+              inputRef.current?.focus({ preventScroll: true });
+            }} /> : undefined }}
         onSubmit={onSubmit}
-        staged={hasStaged ? <ComposerStaging items={stagedItems} unavailableItems={unavailableItems} busy={busy}
-          error={canvasSendError} onRemove={(id) => {
-            onRemoveItem(id);
-            inputRef.current?.focus({ preventScroll: true });
-          }} /> : undefined}
-        input={<ComposerTextarea value={readOnly ? "" : draft} inputRef={inputRef} disabled={opening || readOnly}
-          required={!hasStaged} onChange={onDraftChange}
-          placeholder={hasStaged ? "补充一句（选填）" : inResearch ? "接着说，或换个话题…" : "写下你正在想的事…"} />}
-        options={(open, setOpen) => modelCatalog.models.length > 0 ? (
-          <div className="composer-options" data-preferences-ready={preferencesReady}>
-            <ModelPicker models={modelCatalog.models} value={selection?.modelId} disabled={selectionLocked}
-              onChange={(id) => {
-                const next = modelCatalog.models.find((model) => model.id === id);
-                if (next) onChangeSelection(preferredForModel(next));
-              }} />
-            {reasoningOptions && <ReasoningPicker key={reasoningOptions.id} options={reasoningOptions}
-              value={reasoningLevel} disabled={selectionLocked}
-              open={open} onOpenChange={setOpen}
-              onChange={(level) => onChangeSelection({ modelId: reasoningOptions.id, reasoningLevel: level })} />}
-            {model && !reasoningOptions && invalidReasoning && <button className="secondary" type="button" disabled={selectionLocked}
-              onClick={() => onChangeSelection(configuredSelection(model))}>使用当前配置</button>}
-          </div>
-        ) : undefined}
+        draft={readOnly ? "" : draft} inputRef={inputRef} inputDisabled={opening || readOnly}
+        inputRequired={!hasStaged} onDraftChange={onDraftChange}
+        placeholder={hasStaged ? "补充一句（选填）" : inResearch ? "接着说，或换个话题…" : "写下你正在想的事…"}
+        models={modelCatalog.models} selection={selection} preferencesReady={preferencesReady}
+        selectionLocked={selectionLocked} onChangeSelection={onChangeSelection}
         action={inResearch && canStop ? <button className="send-button stop-button" type="button" onClick={onStop}
           disabled={visibleStopping || readOnly} aria-label={visibleStopping ? "正在停止" : "停止本轮"} title={visibleStopping ? "正在停止" : "停止本轮"}>
           <Icon name="stop" size={18} />
-        </button> : <ComposerSendButton disabled={busy || !canSend || !hasContent || unavailable}
-          description={sendBlockedReason ? "message-send-status" : undefined}
-          title={sendBlockedReason || (unavailable ? "请先处理已变化的卡片" : !hasContent ? "请输入消息" : "发送消息")} />}
+        </button> : undefined}
+        sendDisabled={busy || !canSend || !hasContent || unavailable}
+        sendDescription={sendBlockedReason ? "message-send-status" : undefined}
+        disabledReason={sendBlockedReason || (unavailable ? "请先处理已变化的卡片" : !hasContent ? "请输入消息" : "发送消息")}
       />}
       {!readOnly && !(!inResearch && opening) && <div className="composer-hint">
         <span className="keyboard-hint">Enter 发送 · Shift + Enter 换行</span>

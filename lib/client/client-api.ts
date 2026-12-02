@@ -1,4 +1,5 @@
 import type { ConversationDetail, ProbeEvent } from "@/lib/probe-events";
+import { interviewAnswerTimeoutMs, interviewPath, type InterviewActivity, type InterviewEvent, type InterviewSnapshot } from "@/lib/atlas-interview";
 
 export class ApiRequestError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) {
@@ -59,6 +60,91 @@ export async function api<T>(path: string, body?: object, method = "GET", accoun
     clearTimeout(timer);
     detach();
   }
+}
+
+async function readNdjsonLines<T>(body: ReadableStream<Uint8Array>, signal: AbortSignal,
+  emit: (line: string) => T | undefined, onRead?: (hasData: boolean) => void) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    for (;;) {
+      const { done, value } = await abortable(reader.read(), signal);
+      onRead?.(Boolean(value?.length));
+      buffer += decoder.decode(value, { stream: !done });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        const terminal = emit(line);
+        if (terminal !== undefined) return terminal;
+      }
+      if (done) return emit(buffer);
+    }
+  } finally {
+    void reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
+export async function readAgentTurnResult<TEvent, TResult>(path: string, body: object, accountId: string | undefined, {
+  timeoutMs, signal: callerSignal, onEvent, errorPrefix = "agent",
+  timeoutMessage = "等待 Agent 回复超时，请重试。",
+  responseMessage = "未能读取 Agent 回复，请重试。",
+  streamClosedMessage = "连接已中断，请重试。",
+}: RequestOptions & {
+  timeoutMs: number;
+  onEvent: (event: TEvent) => TResult | undefined;
+  errorPrefix?: string;
+  timeoutMessage?: string;
+  responseMessage?: string;
+  streamClosedMessage?: string;
+}): Promise<TResult> {
+  const deadline = new AbortController();
+  const detach = forwardAbort(callerSignal, deadline);
+  const timer = setTimeout(() => deadline.abort(new ApiRequestError(408, `${errorPrefix}_timeout`, timeoutMessage)), timeoutMs);
+  const { signal } = deadline;
+  try {
+    const response = await abortable(fetch(path, {
+      method: "POST", credentials: "same-origin", signal, cache: "no-store",
+      headers: { "Content-Type": "application/json", Accept: "application/x-ndjson", ...(accountId && { "X-PathLab-Account": accountId }) },
+      body: JSON.stringify({ ...body, stream: true }),
+    }), signal);
+    if (!response.ok || !response.body || !response.headers.get("content-type")?.includes("application/x-ndjson")) {
+      const data = await abortable(response.json().catch(() => null), signal);
+      if (response.ok && data !== null) return data as TResult;
+      throw new ApiRequestError(response.ok ? 502 : response.status, data?.error?.code ?? `${errorPrefix}_response`,
+        data?.error?.message ?? responseMessage);
+    }
+    const result = await readNdjsonLines(response.body, signal, (line) => {
+      if (!line.trim()) return;
+      let event: TEvent;
+      try {
+        event = JSON.parse(line) as TEvent;
+      } catch {
+        throw new ApiRequestError(502, `${errorPrefix}_response`, responseMessage);
+      }
+      return onEvent(event);
+    });
+    if (result !== undefined) return result;
+    throw new ApiRequestError(502, `${errorPrefix}_stream_closed`, streamClosedMessage);
+  } finally {
+    clearTimeout(timer);
+    detach();
+  }
+}
+
+export function readInterviewAnswer(body: object, accountId: string, onActivity: (event: InterviewActivity) => void) {
+  return readAgentTurnResult<InterviewEvent, InterviewSnapshot>(interviewPath, body, accountId, {
+    timeoutMs: interviewAnswerTimeoutMs, errorPrefix: "interview",
+    timeoutMessage: "采访等待超时，请重试。",
+    responseMessage: "未能读取采访回复，请重试。",
+    streamClosedMessage: "采访连接已中断，请重试。",
+    onEvent(event) {
+      if (event.type === "interview.end") return event.snapshot;
+      if (event.type === "interview.error") throw new ApiRequestError(event.status, event.error.code, event.error.message);
+      onActivity(event);
+    },
+  });
 }
 
 export class ProbeRequestError extends Error {
@@ -128,7 +214,6 @@ export async function readProbe(
     : setTimeout(() => deadline.abort(new ProbeRequestError("stream_timeout", "本次连接等待超时，正在核对已保存的进度。")), timeouts.total);
   const connectTimer = setTimeout(() => deadline.abort(new ProbeRequestError("stream_connect_timeout", "提交尚未收到确认，正在核对是否已送达。")), timeouts.connect ?? probeIdleTimeoutMs);
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
-  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   const resetIdle = () => {
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => deadline.abort(new ProbeRequestError("stream_idle_timeout", "连接长时间没有更新，正在核对已保存的进度。")), timeouts.idle ?? probeIdleTimeoutMs);
@@ -152,10 +237,6 @@ export async function readProbe(
       throw new ProbeRequestError(data?.error?.code ?? "request_failed", data?.error?.message ?? `请求失败（HTTP ${response.status}），请稍后重试。`);
     }
 
-    reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-
     function emit(line: string) {
       // 空行是服务端保活帧，也证明连接健在，同样要清掉连接超时。
       if (!line.trim()) { clearTimeout(connectTimer); return; }
@@ -167,20 +248,10 @@ export async function readProbe(
     }
 
     resetIdle();
-    for (;;) {
-      const { done, value } = await abortable(reader.read(), requestSignal);
-      if (value?.length) lastReceivedAt = performance.now();
+    const terminal = await readNdjsonLines(response.body, requestSignal, emit, (hasData) => {
+      if (hasData) lastReceivedAt = performance.now();
       resetIdle();
-      buffer += decoder.decode(value, { stream: !done });
-      const lines = buffer.split("\n");
-      buffer = lines.pop() ?? "";
-      for (const line of lines) {
-        const terminal = emit(line);
-        if (terminal) return terminal;
-      }
-      if (done) break;
-    }
-    const terminal = emit(buffer);
+    });
     if (terminal) return terminal;
     throw new ProbeRequestError("stream_closed", "连接已中断，已收到的记录仍然可见。");
   } catch (error) {
@@ -201,10 +272,6 @@ export async function readProbe(
     clearTimeout(connectTimer);
     clearTimeout(idleTimer);
     detach();
-    if (reader) {
-      void reader.cancel().catch(() => {});
-      reader.releaseLock();
-    }
   }
 }
 

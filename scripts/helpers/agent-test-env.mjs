@@ -9,6 +9,9 @@ export function createAgentTestEnv(importer) {
   const { require, restore } = transpiledRequire(importer);
   let modules;
   try {
+    const React = require("react");
+    const { AgentStatus } = require("../components/agent/trace-inspector.tsx");
+    const { canvasStatusContext } = require("../components/workbench/canvas-agent-status.tsx");
     modules = {
       environment: require("../lib/server/environment.ts").environment,
       ApiError: require("../lib/server/http.ts").ApiError,
@@ -34,6 +37,7 @@ export function createAgentTestEnv(importer) {
       registerSources: require("../lib/server/agent/sources.ts").registerSources,
       callModel: require("../lib/server/agent/run.ts").callModel,
       runProbe: require("../lib/server/agent/run.ts").runProbe,
+      runAgentTurn: require("../lib/server/agent/agent-runtime.ts").runAgentTurn,
       HistoryPanel: require("../components/workbench/history-panel.tsx").HistoryPanel,
       TutorialNote: require("../components/ui/tutorial-note.tsx").TutorialNote,
       TutorialInstruction: require("../components/workbench/tutorial-notes.tsx").TutorialInstruction,
@@ -58,11 +62,11 @@ export function createAgentTestEnv(importer) {
       emptyQuestionDraft: require("../lib/canvas-interactions.ts").emptyQuestionDraft,
       questionDraftKey: require("../lib/canvas-interactions.ts").questionDraftKey,
       ConversationQuestion: require("../components/canvas/conversation-question.tsx").ConversationQuestion,
-      ModelDraftRows: require("../components/agent/model-call.tsx").ModelDraftRows,
-      modelDraftActivity: require("../components/agent/model-call.tsx").modelDraftActivity,
+      ModelDraftRows: require("../components/workbench/canvas-model-drafts.tsx").ModelDraftRows,
+      modelDraftActivity: require("../components/workbench/canvas-model-drafts.tsx").modelDraftActivity,
       ExperienceGallery: require("../components/experiences/experience-gallery.tsx").ExperienceGallery,
       experienceAvatar: require("../components/experiences/experience-gallery.tsx").experienceAvatar,
-      AgentStatus: require("../components/agent/trace-inspector.tsx").AgentStatus,
+      AgentStatus: (props) => React.createElement(AgentStatus, { ...props, context: canvasStatusContext }),
       QuotaIndicator: require("../components/workbench/daily-quota.tsx").QuotaIndicator,
       contextSegments: require("../lib/client/context-assembly.ts").contextSegments,
       diffSegments: require("../lib/client/context-assembly.ts").diffSegments,
@@ -70,7 +74,7 @@ export function createAgentTestEnv(importer) {
       initialSnapshot: require("../lib/client/context-assembly.ts").initialSnapshot,
       summarizeModelUsage: require("../lib/client/usage-stats.ts").summarizeModelUsage,
       completedModelCalls: require("../lib/client/usage-stats.ts").completedModelCalls,
-      React: require("react"),
+      React,
       renderToStaticMarkup: require("react-dom/server").renderToStaticMarkup,
     };
   } finally {

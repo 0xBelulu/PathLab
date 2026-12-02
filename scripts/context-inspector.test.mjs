@@ -267,3 +267,45 @@ test("model rows keep thoughts and errors while the separate draft area describe
   assert.match(failure, /模型请求超时/);
 });
 
+test("shared Agent shows a model call before the first chunk and quick replies above the editor", () => {
+  const fixture = transpiledRequire(import.meta.url);
+  try {
+    const { AgentWorkspace } = fixture.require("../components/agent/agent-workspace.tsx");
+    const model = { id: "fixture", name: "测试模型", reasoningLevels: [{ id: "high", label: "高" }] };
+    const composerProps = { draft: "", onDraftChange() {}, onSubmitText() {}, models: [model],
+      selection: { modelId: model.id, reasoningLevel: "high" }, onChangeSelection() {},
+      quickReplies: [{ label: "再了解一下", onClick() {} }] };
+    const turn = { id: 1, message: "帮我找候选题", status: "running", entries: [{ kind: "model", id: "m1", name: model.name }] };
+    const markup = renderToStaticMarkup(React.createElement(AgentWorkspace, { turns: [turn], composerProps }));
+    assert.match(markup, /调用模型.*测试模型.*进行中/);
+    assert.doesNotMatch(markup, /conversation-process-toggle/);
+    assert.match(markup, /快捷回答.*再了解一下.*<textarea/);
+    assert.match(markup, /思考强度/);
+  } finally { fixture.restore(); }
+});
+
+test("interview context shows the full sent prompt and identifies historical placeholders", () => {
+  const fixture = transpiledRequire(import.meta.url);
+  try {
+    const { interviewTrace } = fixture.require("../lib/server/agent/atlas-interview-trace.ts");
+    const { restoreInterviewTurn } = fixture.require("../lib/client/interview-turn.ts");
+    const { AgentStatus: Inspector } = fixture.require("../components/agent/trace-inspector.tsx");
+    const prompt = "小山采访测试\n" + "提示内容".repeat(400) + "\n最后一行提示";
+    const start = (content) => ({ type: "model.start", id: "call", model: "fixture", input: { messages: [
+      { role: "system", content }, { role: "user", content: "我喜欢做的事" },
+    ] } });
+    const render = (event) => {
+      const turn = restoreInterviewTurn({ id: "first", action: "answer", answer: "我喜欢做的事",
+        reply: { text: "问一件具体的事。", options: [] }, work: { elapsedMs: 1, events: [event] } }, 1);
+      return renderToStaticMarkup(React.createElement(Inspector, { turns: [turn] }));
+    };
+    const trace = interviewTrace("我喜欢做的事");
+    trace.record(start(prompt));
+    assert.equal(trace.events[0].input.messages[0].content, prompt);
+    assert.ok(render(trace.events[0]).includes(prompt));
+    const old = render(start("小山采访提示词（摘要）"));
+    assert.match(old, /这次调用的系统提示词未保存/);
+    assert.doesNotMatch(old, /小山采访提示词（摘要）|复制系统提示词/);
+  } finally { fixture.restore(); }
+});
+

@@ -1,0 +1,97 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { interviewPath, type InterviewAction, type InterviewActivity, type InterviewSnapshot } from "@/lib/atlas-interview";
+import { reduceAgentTurn, type AgentTurn } from "@/lib/client/agent-turn";
+import { ApiRequestError, api, readInterviewAnswer } from "@/lib/client/client-api";
+
+function interviewError(error: unknown, fallback: string) {
+  return error instanceof ApiRequestError ? error.message : fallback;
+}
+
+type InterviewHistoryAction = { action: "reset"; revision: number } | { action: "revert"; revision: number; targetTurnId: string };
+
+export function useAtlasInterview(accountId: string, connected: boolean, onModelUse: () => void) {
+  const [snapshot, setSnapshot] = useState<InterviewSnapshot>();
+  const [loadError, setLoadError] = useState("");
+  const [error, setError] = useState("");
+  const [activeTurn, setActiveTurn] = useState<AgentTurn>();
+  const [working, setWorking] = useState(false);
+  const busy = useRef(false);
+  const loading = useRef<AbortController>(null);
+
+  const apply = useCallback((next: InterviewSnapshot) => {
+    setSnapshot((current) => current && current.revision > next.revision ? current : next);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    if (!connected) return;
+    loading.current?.abort();
+    const controller = new AbortController();
+    loading.current = controller;
+    setLoadError("");
+    try {
+      const next = await api<InterviewSnapshot>(interviewPath, undefined, "GET", accountId, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      apply(next);
+      return next;
+    } catch (failure) {
+      if (!controller.signal.aborted) setLoadError(interviewError(failure, "未能读取采访记录，请重试。"));
+    }
+  }, [accountId, apply, connected]);
+
+  useEffect(() => {
+    void refresh();
+    return () => loading.current?.abort();
+  }, [refresh]);
+
+  function showActivity(event: InterviewActivity) {
+    setActiveTurn((current) => current && reduceAgentTurn(current, event));
+  }
+
+  async function submit(action: InterviewAction | InterviewHistoryAction) {
+    if (!snapshot || !connected || busy.current) return false;
+    const resetting = action.action === "reset";
+    const reverting = action.action === "revert";
+    const changingHistory = resetting || reverting;
+    const revision = changingHistory ? action.revision : snapshot.revision;
+    const operationId = changingHistory ? undefined : crypto.randomUUID();
+    const retained = reverting ? snapshot.turns.findIndex(({ id }) => id === action.targetTurnId) : -1;
+    busy.current = true;
+    setWorking(true);
+    setError("");
+    if (!changingHistory) setActiveTurn({
+      id: snapshot.turns.length + 1, status: "running", entries: [],
+      message: action.text,
+    });
+    try {
+      const body = { ...action, revision, operationId };
+      const next = action.action === "answer" ? await readInterviewAnswer(body, accountId, showActivity)
+        : await api<InterviewSnapshot>(interviewPath, body, resetting ? "DELETE" : "POST", accountId);
+      apply(next);
+      setActiveTurn(undefined);
+      return true;
+    } catch (failure) {
+      if (!(failure instanceof ApiRequestError) || failure.status === 409 || failure.status === 408 || failure.status >= 500) {
+        const current = await refresh();
+        if (current && (resetting ? current.revision > revision && !current.turns.length
+          : reverting ? !(failure instanceof ApiRequestError && failure.status === 409) &&
+            current.revision === revision + 1 && current.turns.length === retained &&
+              current.turns.every((turn, index) => turn.id === snapshot.turns[index]?.id)
+            : current.turns.some((turn) => turn.id === operationId))) {
+          setActiveTurn(undefined);
+          return true;
+        }
+      }
+      const message = interviewError(failure, resetting ? "未能清空采访，请重试。" : reverting ? "暂时无法撤回，请重试。" : "回答发送失败，请重试。");
+      if (changingHistory) setError(message);
+      else setActiveTurn((turn) => turn && reduceAgentTurn(turn, { type: "run.error",
+        error: { message, code: failure instanceof ApiRequestError ? failure.code : "interview_response" } }));
+      return false;
+    } finally {
+      if (action.action === "answer") onModelUse();
+      busy.current = false;
+      setWorking(false);
+    }
+  }
+
+  return { snapshot, activeTurn, working, error, loadError, refresh, submit, clearError: () => setError("") };
+}

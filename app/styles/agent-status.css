@@ -1,5 +1,12 @@
 /* Agent 状态：用量明细与上下文装配面板。 */
 
+.agent-conversation-pane[hidden], .agent-status-panel[hidden] { display: none; }
+.agent-workspace { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.agent-workspace-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.agent-workspace .conversation-content { padding: 16px; }
+.agent-quick-replies { display: flex; flex-wrap: wrap; gap: 7px; margin-block-end: 10px; }
+.agent-quick-replies > button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+
 .agent-status-scroll {
   flex: 1;
   min-height: 0;

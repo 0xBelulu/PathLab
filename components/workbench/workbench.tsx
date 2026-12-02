@@ -151,7 +151,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const draft = inResearch ? canvasDraft : homeDraft;
   const setDraft = inResearch ? setCanvasDraft : setHomeDraft;
   const model = modelCatalog.models.find(({ id }) => id === selection?.modelId);
-  const reasoningOptions = model?.reasoningLevels.length ? model : undefined;
   const reasoningLevel = selection?.reasoningLevel ?? null;
   const invalidReasoning = reasoningLevel !== null && !model?.reasoningLevels.some(({ id }) => id === reasoningLevel);
   const debugConversation = isDebugConversation(chat.conversationId);
@@ -739,6 +738,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
         {favorites.panel}
         {atlasOpen && !favorites.open && <ExplorationAtlas items={historyView} accountId={accountId} headingRef={atlasHeading} loading={historyLoading} historyReady={historyReady} suspended={suspended}
           opening={opening} error={atlasError || historyError} offline={!connected}
+          interview={debugMode ? undefined : { modelCatalog, defaultSelection: browserSelection.current, onModelUse: refreshQuota }}
           onLoadDetail={sync.downloadPreview} onRename={renameConversation} onDelete={deleteConversation}
           onShare={(id) => setSharePanel({ type: "publish", id })}
           manageRef={manageRecords} managing={historyOpen} onManage={() => {
@@ -800,8 +800,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               loadError={editing && !recovering ? "" : loadError} hasConversation={Boolean(chat.conversationId)} recovering={recovering}
               canSend={canSend && !editing} canStop={canStop} visibleStopping={visibleStopping} sendBlockedReason={sendBlockedReason}
               composerNotice={composerNotice} preferencesReady={preferencesReady} zhihuReady={zhihuReady}
-              letterEntering={letterEntering} modelCatalog={modelCatalog} model={model} reasoningOptions={reasoningOptions}
-              reasoningLevel={reasoningLevel} invalidReasoning={invalidReasoning} selection={selection}
+              letterEntering={letterEntering} modelCatalog={modelCatalog} model={model} invalidReasoning={invalidReasoning} selection={selection}
               selectionLocked={selectionLocked} draft={draft} modelUsage={modelUsage} lastContext={lastContext}
               stagedItems={staging.stagedItems} unavailableItems={staging.unavailableItems}
               canvasSendError={answerError}

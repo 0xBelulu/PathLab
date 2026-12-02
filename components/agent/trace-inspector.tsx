@@ -1,71 +1,25 @@
 "use client";
 
-import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { canvasItemTitle, continuationResponseText, type CanvasSubmission } from "@/lib/canvas-interactions";
-import type { ProbeError } from "@/lib/probe-events";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flashContextWindow, isDeepSeekFlash } from "@/lib/model-usage";
-import { buildSnapshot, formatContextBytes, initialSnapshot, turnSnapshot, type ContextSegment, type ContextSnapshot } from "@/lib/client/context-assembly";
-import { formatToolDiagnostics, record, type AssistantText, type Call } from "@/lib/client/call-utils";
+import { buildAgentSnapshot, formatContextBytes, initialSnapshot, turnSnapshot, type ContextSegment, type ContextSnapshot } from "@/lib/client/agent-context";
+import type { AgentTurn } from "@/lib/client/agent-turn";
+import { formatToolDiagnostics, record, type Call, type ModelCall } from "@/lib/client/call-utils";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Icon } from "@/components/ui/icons";
 import { completedModelCalls, contextTokens, formatCost, formatHitRate, formatK, formatTokens, summarizeModelUsage, type UsageSummary } from "@/lib/client/usage-stats";
+import { DataBlock } from "@/components/agent/data-block";
 import { useCopyFeedback } from "@/hooks/use-copy-feedback";
 
-type TraceTurn = {
-  id: number;
-  message: string;
-  canvasSubmission?: CanvasSubmission;
-  status: "running" | "waiting" | "done" | "stopped" | "error";
-  entries: (Call | AssistantText)[];
-  error?: ProbeError;
+export type AgentStatusContext<T extends AgentTurn = AgentTurn> = {
+  buildSnapshot?: (call: ModelCall, turn: T, previous?: ContextSnapshot) => ContextSnapshot;
+  messageLabel?: (turn: T) => { text: string; badge?: string; badgeTitle?: string };
+  summaryItems?: (snapshot: ContextSnapshot) => ReactNode;
 };
-
-const submissionKinds: Record<CanvasSubmission["type"], string> = {
-  thought: "Thought",
-  question: "问答",
-  questions: "问答",
-  batch: "画布内容",
-  experiment: "实验",
-  continuation: "继续",
-};
-
-function turnMessage(turn: TraceTurn) {
-  const submission = turn.canvasSubmission;
-  if (submission?.type === "question") return canvasItemTitle(submission);
-  if (submission?.type === "questions") return submission.message || submission.answers.map(canvasItemTitle).join("、");
-  if (submission?.type === "batch") return submission.message || submission.items.map(canvasItemTitle).join("、");
-  if (submission?.type === "thought" || submission?.type === "experiment") return submission.title;
-  if (submission?.type === "continuation") return continuationResponseText(submission.response) || submission.invitation;
-  return turn.message;
-}
 
 function oneLine(text: string) {
   return text.replace(/\s+/g, " ").trim();
 }
-
-// memo 避免流式事件频繁重渲染时反复序列化大对象（Agent 面板始终挂载）。
-export const DataBlock = memo(function DataBlock({ label, value }: { label: string; value: unknown }) {
-  const { state: copyState, copy } = useCopyFeedback();
-  const content = useMemo(() => typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? ""), [value]);
-
-  return (
-    <div className="data-block">
-      <div className="data-label">
-        <span>{label}</span>
-        <button type="button" className="paper-action is-quiet icon-button copy-button" data-copied={copyState === "ok" || undefined}
-          aria-label={`复制${label}`} title={`复制${label}`} onClick={() => void copy(content)}>
-          {copyState === "ok" ? <><Icon name="check" size={14} /><span>已复制</span></>
-            : copyState === "fail" ? <span>无法复制</span>
-              : <Icon name="copy" size={15} />}
-        </button>
-      </div>
-      <span className="visually-hidden" role="status">
-        {copyState === "ok" ? "已复制" : copyState === "fail" ? "无法复制" : ""}
-      </span>
-      <pre>{content}</pre>
-    </div>
-  );
-});
 
 function UsageNumbers({ usage }: { usage: UsageSummary }) {
   return <dl className="usage-numbers">
@@ -76,14 +30,14 @@ function UsageNumbers({ usage }: { usage: UsageSummary }) {
   </dl>;
 }
 
-function ContextRowSummary({ label, detail, bytes, change }: { label: string; detail?: string; bytes: number; change?: string }) {
+function ContextRowSummary({ label, detail, bytes, change }: { label: string; detail?: string; bytes?: number; change?: string }) {
   return <summary className="context-row-summary">
     <span className="expand-icon"><Icon name="chevron" size={13} /></span>
     <span className="context-text">
       <span className="context-name">{label}</span>
       {detail && <span className="context-detail">{detail}</span>}
     </span>
-    <span className="context-size">{formatContextBytes(bytes)}</span>
+    <span className="context-size">{bytes === undefined ? "—" : formatContextBytes(bytes)}</span>
     <span className="context-marker" data-added={Boolean(change) || undefined}>
       {change && <span className="visually-hidden">{change}</span>}
     </span>
@@ -93,10 +47,11 @@ function ContextRowSummary({ label, detail, bytes, change }: { label: string; de
 function ContextRow({ segment }: { segment: ContextSegment }) {
   return (
     <details className="context-row">
-      <ContextRowSummary label={segment.label} detail={segment.detail} bytes={segment.bytes}
+      <ContextRowSummary label={segment.label} detail={segment.detail} bytes={segment.unavailable ? undefined : segment.bytes}
         change={segment.diff === "added" ? "新增" : undefined} />
       <div className="context-body">
-        <DataBlock label={segment.label} value={segment.content} />
+        {segment.unavailable ? <p className="agent-status-empty">这次调用的系统提示词未保存。</p>
+          : <DataBlock label={segment.label} value={segment.content} />}
       </div>
     </details>
   );
@@ -145,7 +100,9 @@ function ContextAssembly({ snapshot }: { snapshot: ContextSnapshot }) {
   </div>;
 }
 
-function SnapshotState({ snapshot, calls, initial }: { snapshot: ContextSnapshot; calls: Call[]; initial: boolean }) {
+function SnapshotState({ snapshot, calls, initial, summaryItems }: {
+  snapshot: ContextSnapshot; calls: Call[]; initial: boolean; summaryItems?: ReactNode;
+}) {
   if (initial) return (
     <div className="snapshot-state">
       <span className="snapshot-model">{snapshot.call.name}</span>
@@ -156,19 +113,18 @@ function SnapshotState({ snapshot, calls, initial }: { snapshot: ContextSnapshot
   const model = record(snapshot.call.output)?.model ?? snapshot.call.name;
   const requests = calls.filter((call) => call.kind === "model").length;
   const tools = calls.length - requests;
-  const revision = snapshot.segments.findLast((segment) => segment.kind === "injection" && segment.label === "画布索引")?.detail;
   return (
     <div className="snapshot-state">
       <span><span className="snapshot-model">{snapshot.call.name}</span>{snapshot.call.reasoning && ` · ${snapshot.call.reasoning.label}`}</span>
       <span>{requests} 次请求 · {tools} 次工具</span>
-      {revision && <span>画布 {revision}</span>}
+      {summaryItems}
       <span>上下文 {formatK(occupied)}{occupied !== undefined && isDeepSeekFlash(model) && ` / ${formatK(flashContextWindow)}`}</span>
     </div>
   );
 }
 
 function TurnStepper({ turns, index, onSelect }: {
-  turns: TraceTurn[];
+  turns: AgentTurn[];
   index: number;
   onSelect: (index: number | null) => void;
 }) {
@@ -205,7 +161,11 @@ function ToolDiagnosticsCopy({ calls, turnNumber, ended }: { calls: Call[]; turn
   </>;
 }
 
-export function AgentStatus({ turns, modelUsage, sampledUsage }: { turns: TraceTurn[]; modelUsage: UsageSummary; sampledUsage?: boolean }) {
+export function AgentStatus<T extends AgentTurn>({ turns, modelUsage, sampledUsage, context }: {
+  turns: T[]; modelUsage?: UsageSummary; sampledUsage?: boolean; context?: AgentStatusContext<T>;
+}) {
+  const usageHeading = useId();
+  const contextHeading = useId();
   const [selected, setSelected] = useState<"initial" | number | null>(null);
   const turnContent = useRef<HTMLDivElement>(null);
   const slideOffset = useRef(0);
@@ -214,7 +174,9 @@ export function AgentStatus({ turns, modelUsage, sampledUsage }: { turns: TraceT
   const index = selected === "initial" ? -1 : found >= 0 ? found : latest;
   const turn = index >= 0 ? turns[index] : undefined;
   const calls = (turn?.entries ?? []).filter((entry): entry is Call => entry.kind !== "assistant");
-  const missing = modelUsage.missingCost > 0 || modelUsage.missingUsage > 0;
+  const usageSummary = useMemo(() => modelUsage ?? summarizeModelUsage(turns.flatMap(completedModelCalls)), [turns, modelUsage]);
+  const missing = usageSummary.missingCost > 0 || usageSummary.missingUsage > 0;
+  const buildSnapshot = context?.buildSnapshot ?? buildAgentSnapshot;
   const initial = useMemo(() => {
     const first = turns[0] ? turnSnapshot(turns[0]) : undefined;
     return first ? initialSnapshot(first) : undefined;
@@ -225,13 +187,13 @@ export function AgentStatus({ turns, modelUsage, sampledUsage }: { turns: TraceT
     const prior = turns[index - 1];
     const call = prior && turnSnapshot(prior);
     return call ? buildSnapshot(call, prior) : initial;
-  }, [index, turns, initial]);
+  }, [index, turns, initial, buildSnapshot]);
   const snapshot = useMemo(() => {
     if (index < 0) return initial;
     if (!turn) return undefined;
     const call = turnSnapshot(turn);
     return call ? buildSnapshot(call, turn, previous) : undefined;
-  }, [index, turn, initial, previous]);
+  }, [index, turn, initial, previous, buildSnapshot]);
 
   useLayoutEffect(() => {
     const content = turnContent.current;
@@ -254,9 +216,9 @@ export function AgentStatus({ turns, modelUsage, sampledUsage }: { turns: TraceT
 
   return (
     <div className="agent-status-scroll">
-      {turns.length > 0 && <section className="agent-usage" aria-labelledby="dialog-usage-heading">
-        <h3 id="dialog-usage-heading" className="agent-usage-heading">{sampledUsage ? "示例采样用量" : "用量汇总"}</h3>
-        <UsageNumbers usage={modelUsage} />
+      {turns.length > 0 && <section className="agent-usage" aria-labelledby={usageHeading}>
+        <h3 id={usageHeading} className="agent-usage-heading">{sampledUsage ? "示例采样用量" : "用量汇总"}</h3>
+        <UsageNumbers usage={usageSummary} />
         {(sampledUsage || missing) && <p className="usage-note">
           {[sampledUsage && "本次演示用量为零", missing && "部分用量或费用缺失"].filter(Boolean).join(" · ")}
         </p>}
@@ -275,12 +237,13 @@ export function AgentStatus({ turns, modelUsage, sampledUsage }: { turns: TraceT
               <tbody>
                 {turns.map((item, order) => {
                   const usage = summarizeModelUsage(completedModelCalls(item));
-                  const message = oneLine(turnMessage(item));
+                  const { text, badge, badgeTitle } = context?.messageLabel?.(item) ?? { text: item.message };
+                  const message = oneLine(text);
                   return <tr key={item.id}>
                     <th scope="row">
                       <span className="usage-message-cell">
                         <span className="usage-message-index" aria-hidden="true">{String(order + 1).padStart(2, "0")}</span>
-                        {item.canvasSubmission && <span className="usage-message-kind" title="画布提交">{submissionKinds[item.canvasSubmission.type]}</span>}
+                        {badge && <span className="usage-message-kind" title={badgeTitle}>{badge}</span>}
                         <span className="usage-message-label" title={message}>{message}</span>
                       </span>
                     </th>
@@ -295,9 +258,9 @@ export function AgentStatus({ turns, modelUsage, sampledUsage }: { turns: TraceT
           </div>
         </Disclosure>
       </section>}
-      <section className="agent-context" aria-labelledby="agent-context-heading">
+      <section className="agent-context" aria-labelledby={contextHeading}>
         <div className="agent-context-heading">
-          <h3 id="agent-context-heading">上下文装配</h3>
+          <h3 id={contextHeading}>上下文装配</h3>
           {snapshot && index >= 0 && <ContextChanges snapshot={snapshot} index={index} />}
         </div>
         {turns.length > 0 && <div className="agent-turn-heading">
@@ -306,7 +269,7 @@ export function AgentStatus({ turns, modelUsage, sampledUsage }: { turns: TraceT
             <ToolDiagnosticsCopy key={turn.id} calls={calls} turnNumber={index + 1} ended={turn.status !== "running"} />}
         </div>}
         <div ref={turnContent} className="agent-turn-content">
-          {snapshot && <SnapshotState snapshot={snapshot} calls={calls} initial={index < 0} />}
+          {snapshot && <SnapshotState snapshot={snapshot} calls={calls} initial={index < 0} summaryItems={context?.summaryItems?.(snapshot)} />}
           {turn?.error && <p className="call-error trace-error"><code>{turn.error.code}</code> {turn.error.message}</p>}
           {snapshot ? <ContextAssembly snapshot={snapshot} /> : <p className="agent-status-empty">
             {turn?.status === "running" ? "正在等待模型请求…" : turns.length ? "本轮没有可用的上下文记录。" : "发送一条消息后，这里会显示上下文。"}

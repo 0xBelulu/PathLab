@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ModelOptions } from "@/lib/model-options";
 import { Icon } from "@/components/ui/icons";
 import { usePopover } from "@/hooks/use-popover";
@@ -13,6 +13,7 @@ export function ModelPicker({ models, value, disabled, onChange }: {
   onChange: (id: string) => void;
 }) {
   const { open, setOpen, trigger, containerProps } = usePopover();
+  const menuId = useId();
   const menu = useRef<HTMLDivElement>(null);
   const current = models.find(({ id }) => id === value);
   const label = current?.name ?? (value ? "原模型已不可用" : "选择模型");
@@ -32,7 +33,7 @@ export function ModelPicker({ models, value, disabled, onChange }: {
 
   return <div className="model-picker-wrap" {...containerProps}>
     <button type="button" ref={trigger} className="model-picker" aria-label="选择模型" aria-haspopup="listbox"
-      aria-expanded={open} aria-controls="model-picker-menu" disabled={disabled}
+      aria-expanded={open} aria-controls={menuId} disabled={disabled}
       onClick={() => setOpen(!open)} onKeyDown={(event) => {
         if (open || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
         event.preventDefault();
@@ -40,7 +41,7 @@ export function ModelPicker({ models, value, disabled, onChange }: {
       }}>
       <span>{label}</span><Icon name="chevron" size={12} />
     </button>
-    <div id="model-picker-menu" ref={menu} className="model-menu" role="listbox" aria-label="选择模型"
+    <div id={menuId} ref={menu} className="model-menu" role="listbox" aria-label="选择模型"
       hidden={!open || disabled} onKeyDown={(event) => {
         const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=option]"));
         const at = options.indexOf(document.activeElement as HTMLButtonElement);
@@ -72,6 +73,7 @@ export function ReasoningPicker({ options, value, disabled, onChange, open: cont
   highlightLevel?: string;
 }) {
   const { open, setOpen, trigger, containerProps } = usePopover({ open: controlledOpen, onOpenChange });
+  const popoverId = useId();
   const levels = options.reasoningLevels;
   const selected = levels.findIndex(({ id }) => id === value);
   const defaultIndex = levels.findIndex(({ id }) => id === options.defaultReasoningLevel);
@@ -94,17 +96,17 @@ export function ReasoningPicker({ options, value, disabled, onChange, open: cont
   return (
     <div className="reasoning-picker" {...containerProps}>
       <button type="button" ref={trigger} className="reasoning-trigger" aria-expanded={open}
-        aria-controls="reasoning-popover" disabled={disabled} onClick={() => setOpen(!open)}
+        aria-controls={popoverId} disabled={disabled} onClick={() => setOpen(!open)}
         data-tutorial-highlight={highlightTrigger ? "target" : undefined}>
         <span>思考强度</span><strong>{label}</strong><Icon name="chevron" size={12} />
       </button>
-      <div id="reasoning-popover" className="reasoning-popover" hidden={!open || disabled}>
+      <div id={popoverId} className="reasoning-popover" hidden={!open || disabled}>
         <div className="reasoning-heading">
           <div><span>思考强度</span> <strong key={displayLabel} className="reasoning-value">
             {displayLabel}
           </strong></div>
         </div>
-        {levels.length > 1 && <div id="reasoning-slider" className="reasoning-slider" {...sliderProps}
+        {levels.length > 1 && <div className="reasoning-slider" {...sliderProps}
           role="slider" tabIndex={disabled ? -1 : 0} aria-label="思考强度档位" aria-orientation="horizontal"
           aria-valuemin={0} aria-valuemax={levels.length - 1} aria-valuenow={previewIndex}
           aria-valuetext={previewLevel?.label ?? label}>

@@ -9,6 +9,7 @@ import * as session from "@/lib/server/routes/session";
 import * as applications from "@/lib/server/routes/applications";
 import * as admin from "@/lib/server/routes/admin";
 import * as atlas from "@/lib/server/routes/atlas";
+import * as atlasInterview from "@/lib/server/routes/atlas-interview";
 import * as canvasShares from "@/lib/server/routes/canvas-shares";
 import * as diagnostics from "@/lib/server/routes/diagnostics";
 import * as favorites from "@/lib/server/routes/favorites";
@@ -17,6 +18,7 @@ import * as revisit from "@/lib/server/routes/revisit";
 type Handler = (request: Request, waitUntil?: (task: Promise<void>) => void) => Promise<Response>;
 const routes = new Map<string, Record<string, Handler>>([
   ["/api/session", session], ["/api/conversations", conversations], ["/api/atlas", atlas],
+  ["/api/atlas/interview", atlasInterview],
   ["/api/favorites", { GET: favorites.GET, POST: favorites.POST, DELETE: favorites.DELETE }],
   ["/api/revisit", revisit],
   ["/api/shares", { GET: canvasShares.GET, POST: canvasShares.POST, DELETE: canvasShares.DELETE }],

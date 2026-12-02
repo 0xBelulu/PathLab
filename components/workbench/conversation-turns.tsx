@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { modelThought, type ModelCall } from "@/lib/client/call-utils";
+import type { ModelCall } from "@/lib/client/call-utils";
 import { turnCanvasQuestions, type Turn } from "@/lib/client/chat-state";
 import type { CanvasAction, CanvasQuestion, QuestionAnswer, QuestionDraft } from "@/lib/canvas-interactions";
 import type { ExperienceCollection } from "@/lib/experiences";
-import { AssistantMessage, ConversationProcess } from "@/components/workbench/conversation-body";
+import { AgentTurnView } from "@/components/agent/agent-turn";
+import { TurnRevertButton, TurnUser } from "@/components/agent/turn-user";
 import { InlineCall } from "@/components/workbench/inline-call";
-import { ModelDraftRows } from "@/components/agent/model-call";
+import { ModelDraftRows } from "@/components/workbench/canvas-model-drafts";
 import { CanvasSubmissionCard } from "@/components/canvas/canvas-submission";
 import { ConversationQuestion } from "@/components/canvas/conversation-question";
 import { Icon } from "@/components/ui/icons";
@@ -65,31 +66,15 @@ export function ConversationTurns({
       const versions = turn.versions;
       const editable = !turn.canvasSubmission ? onEdit : undefined;
       const editing = edit?.turnIndex === turnIndex ? edit : undefined;
-      const visibleEntries = turn.entries.filter((entry) => entry.kind === "assistant" || !entry.interrupted);
-      const last = visibleEntries.at(-1);
-      const reply = turn.status === "done" && last?.kind === "assistant" ? last : undefined;
-      const process = reply ? visibleEntries.slice(0, -1) : visibleEntries;
-      const canvasQuestions = turnCanvasQuestions(process);
+      const canvasQuestions = turnCanvasQuestions(turn.entries.filter((entry) => entry.kind === "assistant" || !entry.interrupted));
       const ended = turn.status !== "running";
-      const showSummary = ended && process.some((entry) => entry.kind !== "model" || entry.error || modelThought(entry));
-      const entries = process.map((entry, index) => {
-        if (entry.kind === "assistant") return <AssistantMessage key={`${entry.id}-${index}`} text={entry.text}
-          favoriteReplyId={favoritesEnabled && ended ? entry.id : undefined}
-          streaming={turn === latest && entry.id === activeModel?.id && (!activeModel.streamPhase || activeModel.streamPhase === "answer")} />;
-        return (
-          <InlineCall key={entry.id} call={entry} ended={ended}
-            live={visibleStreaming && turn === latest && turn.status === "running"} />
-        );
-      });
       return (
-        <section className="turn" key={turn.id} aria-label={`第 ${turnNumber} 轮对话`} aria-busy={turn.status === "running"}>
-          <span className="turn-index" aria-hidden="true">{String(turnNumber).padStart(2, "0")}</span>
-          <div className="turn-user" data-actions-open={touchActions === turnIndex ? "true" : undefined}
-            onPointerUp={(event) => {
-              if (event.pointerType === "touch" && event.target instanceof Element && !event.target.closest(".turn-actions, .turn-edit")) {
-                setTouchActions(touchActions === turnIndex ? undefined : turnIndex);
-              }
-            }}>
+        <AgentTurnView key={turn.id} turn={turn} number={turnNumber} showNumber modelReceipts={false}
+          favoriteReplies={favoritesEnabled} activeModel={turn === latest ? activeModel : undefined}
+          live={visibleStreaming && turn === latest && !ended} pendingLabel={false}
+          renderTool={(call, state) => <InlineCall call={call} {...state} />}
+          user={<TurnUser actionsOpen={touchActions === turnIndex}
+            onToggleActions={() => setTouchActions(touchActions === turnIndex ? undefined : turnIndex)}>
             {editing && !readOnly ? <form className="turn-edit" onSubmit={(event) => { event.preventDefault(); editing.onSubmit(); }}
               onKeyDown={(event) => {
                 if (event.key === "Escape" && !busy) { event.stopPropagation(); editing.onCancel(); }
@@ -127,18 +112,12 @@ export function ConversationTurns({
                 {editable && <button type="button" aria-label="编辑消息" title="编辑消息" aria-disabled={!revertEnabled}
                   aria-description={revertEnabled ? undefined : "联网后可编辑有轮前快照的消息"}
                   onClick={revertEnabled ? () => editable(turnIndex) : undefined}><Icon name="edit" size={16} /></button>}
-                <button className="turn-revert" type="button" aria-haspopup="dialog" aria-label="撤回至此"
-                  aria-disabled={!revertEnabled} aria-description={revertEnabled ? undefined : revertHint} title={revertHint}
-                  onClick={revertEnabled ? () => onRevert(turnIndex) : undefined}><Icon name="undo" size={18} /></button>
+                <TurnRevertButton enabled={revertEnabled} hint={revertHint} onRevert={() => onRevert(turnIndex)} />
               </div>}
             </>}
-          </div>
-          <div className="response-flow">
-            {entries.length > 0 && <ConversationProcess showSummary={showSummary} hasReply={reply !== undefined} elapsedMs={turn.elapsedMs}>
-              {entries}
-            </ConversationProcess>}
-            {reply && <AssistantMessage text={reply.text} favoriteReplyId={favoritesEnabled ? reply.id : undefined} />}
-            {<ModelDraftRows drafts={turn === latest ? liveDrafts : undefined} />}
+          </TurnUser>}
+          afterReply={<>
+            <ModelDraftRows drafts={turn === latest ? liveDrafts : undefined} />
             {canvasQuestions.map(({ key, canvasId, question }) => {
               const prompt = canvasId ? experiences?.questions?.find((item) => item.id === canvasId) : undefined;
               if (!prompt) return <p key={key} className="assistant-message canvas-question-message">{question}</p>;
@@ -155,13 +134,10 @@ export function ConversationTurns({
                 {turn === latest && preparingTool ? "正在准备工具调用" : "正在处理"}</p>
                 : <p className="muted" role="status">进度暂未确认，已保存的内容仍可查看。</p>
             )}
-            {turn.status === "stopped" && <p className="muted" role="status">本轮已停止，已保存的进度仍可查看。</p>}
-            {turn.error && <p className="call-error" role="alert">{turn.error.message}</p>}
-            {turn === latest && resumableRunId && onResume && !debugMode && !readOnly && ended && <div>
+          </>}
+          afterStatus={turn === latest && resumableRunId && onResume && !debugMode && !readOnly && ended ? <div>
               <button className="secondary" type="button" onClick={onResume} disabled={!connected || Boolean(quotaNotice) || busy || stopping}>继续</button>
-            </div>}
-          </div>
-        </section>
+            </div> : undefined} />
       );
     })}
   </>;

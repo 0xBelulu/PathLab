@@ -1,0 +1,89 @@
+.atlas-interview-launch { margin-bottom: 14px; }
+.atlas-interview-topics > div > p { padding-inline-end: 0; }
+.atlas-interview-topic-copy { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.atlas-interview-topic-copy small { font: 400 .78rem/1.5 var(--font-sans); color: var(--ink-faint); }
+.atlas-interview-recommendations svg { flex: none; }
+
+.atlas-interview-dialog .share-dialog-heading h2 { font-family: var(--font-serif-cn); }
+.atlas-interview-actions { display: flex; flex: none; align-items: center; gap: 4px; }
+.atlas-interview-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.atlas-interview-conversation { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.atlas-interview-conversation > .agent-conversation-pane { flex: 1; min-height: 0; }
+.atlas-interview-scroll, .atlas-interview-destinations {
+  min-height: 0;
+  padding: clamp(14px, 3vw, 25px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.atlas-interview-scroll { flex: 1; }
+.atlas-interview-compose { flex: none; padding: 0 clamp(14px, 3vw, 25px) clamp(14px, 3vw, 25px); }
+.atlas-interview-destinations {
+  border-inline-start: 1px solid var(--line);
+  background:
+    var(--paper-fiber) 0 0 / 440px 440px,
+    repeating-radial-gradient(ellipse at 120% 120%, transparent 0 18px, rgb(90 110 79 / .08) 19px 20px, transparent 21px 40px),
+    linear-gradient(145deg, var(--paper), var(--sage-wash));
+}
+.atlas-interview-destinations h3 { font: 600 1.3rem/1.3 var(--font-serif-cn); }
+.atlas-interview-destinations p { margin-top: 8px; font-size: .88rem; }
+.atlas-interview-destinations .atlas-topic-list { grid-template-columns: minmax(0, 1fr); }
+.atlas-interview-log { display: grid; gap: 18px; }
+.atlas-interview-conversation > .agent-status-panel { min-height: 0; flex: 1; }
+.atlas-interview-compose > :is(.muted, .agent-quick-replies) { margin-bottom: 10px; }
+.atlas-interview-log > .turn { display: grid; gap: 13px; min-width: 0; padding: 0; margin: 0; }
+.atlas-interview-log .response-flow { gap: 8px; }
+.atlas-interview-log .conversation-question[data-always-open] { max-width: none; padding-block-start: 16px; }
+.atlas-interview-log .conversation-question[data-always-open] .conversation-question-head { gap: 7px; }
+.atlas-interview-log .conversation-question[data-always-open] .cq-question { display: block; font-size: 1.125rem; }
+.atlas-interview-log .conversation-question[data-always-open] .cq-options { gap: 8px; }
+.atlas-interview-log .conversation-question[data-always-open] .cq-option {
+  align-items: center;
+  gap: 12px;
+  min-block-size: 48px;
+  padding: 10px 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper-raised);
+  color: var(--ink);
+  font-size: 1rem;
+  line-height: 1.45;
+}
+.atlas-interview-log .conversation-question[data-always-open] .cq-option:has(:enabled):hover { border-color: var(--sage); }
+.atlas-interview-log .conversation-question[data-always-open] .cq-option:has(:checked) {
+  border-color: var(--sage);
+  background: var(--sage-wash);
+}
+.atlas-interview-log .conversation-question[data-always-open] .cq-option:has(:focus-visible) {
+  outline: 2px solid var(--sage);
+  outline-offset: 2px;
+}
+.atlas-interview-log .conversation-question[data-always-open] .cq-option:has(:disabled) { cursor: default; }
+.atlas-interview-log .conversation-question[data-always-open] .cq-option input { width: 18px; height: 18px; margin: 0; }
+.atlas-interview-log .conversation-question[data-always-open] .cq-option input::after { width: 8px; height: 8px; }
+.atlas-interview-log .conversation-question[data-always-open] .cq-custom {
+  min-block-size: 44px;
+  padding: 8px 2px;
+  font-size: 1rem;
+}
+.atlas-interview-receipts { display: grid; gap: 7px; padding-inline-start: 1.25em; }
+.atlas-interview-receipts small { display: block; color: var(--ink-faint); }
+.atlas-interview-load { display: grid; justify-items: start; gap: 8px; }
+.atlas-interview-retry { margin-top: 12px; }
+
+@container atlas-content (max-width: 890px) {
+  .atlas-interview-topics > div > p { padding-inline-end: 60px; }
+  .atlas-interview-topics > div > .atlas-topic-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+}
+@media (max-width: 620px) {
+  .atlas-interview-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .atlas-interview-destinations { max-height: min(36dvh, 250px); border-inline-start: 0; border-top: 1px solid var(--line); }
+  .atlas-interview-compose .composer textarea { font-size: 16px; }
+  .atlas-interview-compose :is(.model-picker-wrap, .reasoning-picker) { position: static; }
+  .atlas-interview-compose .model-menu { left: 10px; min-width: 0; }
+  .atlas-interview-compose .reasoning-popover { right: 10px; }
+}

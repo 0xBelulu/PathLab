@@ -34,6 +34,7 @@ const {
   registerSources,
   callModel,
   runProbe,
+  runAgentTurn,
   HistoryPanel,
   CanvasQuestionCard,
   StageButton,
@@ -117,6 +118,119 @@ function callsTool(name, args = {}, reasoning_content) {
     { id: crypto.randomUUID(), type: "function", function: { name, arguments: JSON.stringify(args) } },
   ] };
 }
+
+test("a new role can register its own prompt and tool, and the shared loop returns a bad call for correction", async () => {
+  const name = "room_capacity";
+  const prompt = "你是会议室预订助手。先查询会议室可以容纳的人数。";
+  const definition = { type: "function", function: { name, description: "查询指定会议室人数上限。" } };
+  const messages = [{ role: "user", content: "A 会议室能坐几个人？" }];
+  const malformed = callsTool(name);
+  malformed.tool_calls[0].function.arguments = '{"room":';
+  const valid = callsTool(name, { room: "A" });
+  const replies = [malformed, valid, { content: "A 会议室最多可以坐 8 个人。" }];
+  const events = [];
+  const execution = [];
+  let queries = 0;
+
+  const result = await withFetch(async (_, request) => {
+    const input = JSON.parse(request.body);
+    assert.deepEqual(input.tools, [definition]);
+    assert.deepEqual(input.messages.slice(0, 2), [{ role: "system", content: prompt }, ...messages]);
+    assert.equal(events.at(-1)?.type, "model.start");
+    if (queries > 0) {
+      const failed = queries === 1;
+      const previousCall = (failed ? malformed : valid).tool_calls[0];
+      const tool = input.messages.at(-1);
+      assert.equal(tool.role, "tool");
+      assert.equal(tool.tool_call_id, previousCall.id);
+      const fields = JSON.parse(tool.content);
+      if (failed) assert.equal(fields.error.code, "invalid_tool_json");
+      else assert.deepEqual(fields, { seats: 8 });
+    }
+    const message = replies[queries++];
+    assert.ok(message, "unexpected model call");
+    return Response.json({ choices: [{ message: { role: "assistant", ...message } }] });
+  }, () => runAgentTurn({
+    role: {
+      prompt,
+      tools: [{ definition, label: "查询会议室人数", execute(fields) {
+        execution.push(fields);
+        return { seats: 8 };
+      } }],
+    },
+    messages,
+    settings: llmSettings("working"),
+    signal: new AbortController().signal,
+    emit: (event) => { events.push(event); },
+  }));
+
+  assert.equal(queries, 3);
+  assert.deepEqual(execution, [{ room: "A" }]);
+  assert.equal(result.kind, "reply");
+  assert.equal(result.message.content, replies[2].content);
+  assert.deepEqual(events.map(({ type }) => type), [
+    "model.start", "model.finish", "tool.start", "tool.finish",
+    "model.start", "model.finish", "tool.start", "tool.finish",
+    "model.start", "assistant.delta", "model.finish",
+  ]);
+  assert.equal(events[2].label, "查询会议室人数");
+  assert.equal(events[2].id, events[3].id);
+  assert.equal(events[3].error.code, "invalid_tool_json");
+  assert.deepEqual(events[7].output, { seats: 8 });
+  assert.equal(events[9].text, replies[2].content);
+  assert.equal(events[10].output.choices[0].message.content, replies[2].content);
+});
+
+test("the shared runtime retries a transient model failure once and reports a provider refusal without retry", async () => {
+  const requests = [];
+  const events = [];
+  const run = () => runAgentTurn({
+    role: { prompt: "你是简短应答助手。" },
+    messages: [{ role: "user", content: "继续吧。" }],
+    settings: llmSettings("working"),
+    signal: new AbortController().signal,
+    emit: (event) => { events.push(event); },
+  });
+  await withFetch(async (_, request) => {
+    requests.push(request.body);
+    if (requests.length === 1) return Response.json({ choices: [] });
+    return Response.json({ choices: [{ message: { role: "assistant", content: "好，我们继续。" } }] });
+  }, async () => {
+    const result = await run();
+    assert.equal(result.kind, "reply");
+    assert.equal(result.message.content, "好，我们继续。");
+  });
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0], requests[1]);
+  assert.equal(events[1].error.code, "upstream_response");
+  assert.equal(events[1].id, events[0].id);
+  assert.notEqual(events[2].id, events[0].id);
+  assert.deepEqual(events.slice(2).map(({ type }) => type), ["model.start", "assistant.delta", "model.finish"]);
+
+  requests.length = 0;
+  events.length = 0;
+  await withFetch(async (_, request) => {
+    requests.push(request.body);
+    return Response.json({ choices: [] });
+  }, async () => {
+    await assert.rejects(run(), { code: "upstream_response" });
+  });
+  assert.equal(requests.length, 2);
+  assert.deepEqual(events.filter(({ type }) => type === "model.finish").map(({ error }) => error?.code),
+    ["upstream_response", "upstream_response"]);
+
+  requests.length = 0;
+  events.length = 0;
+  await withFetch(async (_, request) => {
+    requests.push(request.body);
+    return new Response(null, { status: 401 });
+  }, async () => {
+    await assert.rejects(run(), { code: "upstream_auth" });
+  });
+  assert.equal(requests.length, 1);
+  assert.deepEqual(events.map(({ type }) => type), ["model.start", "model.finish"]);
+  assert.equal(events[1].error.code, "upstream_auth");
+});
 
 test("probe hands off after two model calls and completed tool batches", async () => {
   const result = await runSlice([callsTool("read_canvas"), callsTool("read_canvas")], { handoffs: 3, elapsedMs: 800 });

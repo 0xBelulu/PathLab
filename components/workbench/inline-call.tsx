@@ -2,16 +2,11 @@
 
 import type { ReactNode, Ref } from "react";
 import { archivedContinuationTool, toolNames } from "@/lib/tool-names";
-import {
-  callState, record, responseMessage, resultItems, statusText,
-  toolLabel, toolQuery, type ModelCall, type ToolCallView,
-} from "@/lib/client/call-utils";
-import { Icon } from "@/components/ui/icons";
-import { DataBlock } from "@/components/agent/trace-inspector";
+import { record, resultItems, toolLabel, toolQuery, type ModelCall, type ToolCallView } from "@/lib/client/call-utils";
 import { ExperienceToolPreview } from "@/components/experiences/experience-call";
-import { CallDisclosure } from "@/components/ui/disclosure";
 import { safeLink } from "@/lib/client/safe-link";
 import { ModelInlineCall } from "@/components/agent/model-call";
+import { AgentToolCall } from "@/components/agent/tool-call";
 
 export function InlineCall({ call, ended, live = false, children, ref }: {
   call: ModelCall | ToolCallView; ended: boolean; live?: boolean; children?: ReactNode; ref?: Ref<HTMLDivElement>;
@@ -25,18 +20,9 @@ export function InlineCall({ call, ended, live = false, children, ref }: {
   const query = toolQuery(call);
   const items = search ? resultItems(call.output) : undefined;
   const icon = canvasTool ? "document" : continuation ? "arrow" : "search";
-  const toolData = <>
-    <DataBlock label="调用参数" value={call.input} />
-    {call.output !== undefined && <DataBlock label="工具返回" value={call.output} />}
-    {call.output === undefined && !call.error && <p className="tool-result-note">
-      {call.durationMs === undefined ? ended ? "调用已中断，未收到工具结果。" : "正在等待工具结果…" : "工具未返回内容。"}
-    </p>}
-  </>;
-  return (
-    <CallDisclosure ref={ref} title={toolLabel(call)} icon={icon} query={query} status={statusText(call, ended)}
-      state={children ? "waiting" : callState(call, ended)} after={children}>
-      {query && <p className="preview-query">{query}</p>}
-      {call.error && <p className="call-error">{!canvasTool && <code>{call.error.code} </code>}{call.error.message}</p>}
+  const result = canvasTool ? <ExperienceToolPreview call={call} ended={ended} />
+    : continuation ? <p className="preview-query">{String(offer?.invitation ?? offer?.request ?? "")}</p>
+      : search ? <>
       {!!items?.length && <ul className="search-preview">
         {items.map((item, index) => {
           const result = record(item);
@@ -49,9 +35,10 @@ export function InlineCall({ call, ended, live = false, children, ref }: {
         })}
       </ul>}
       {items && !items.length && <p className="tool-result-note">本次搜索没有找到结果。</p>}
-      {canvasTool ? <ExperienceToolPreview call={call} ended={ended} />
-        : continuation ? <p className="preview-query">{String(offer?.invitation ?? offer?.request ?? "")}</p>
-        : search ? call.output === undefined && !call.error && <p className="tool-result-note">{call.durationMs === undefined && !ended ? "正在搜索…" : "未收到搜索结果。"}</p> : toolData}
-    </CallDisclosure>
-  );
+      {call.output === undefined && !call.error && <p className="tool-result-note">
+        {call.durationMs === undefined && !ended ? "正在搜索…" : "未收到搜索结果。"}
+      </p>}
+    </> : undefined;
+  return <AgentToolCall ref={ref} call={call} ended={ended} title={toolLabel(call)} icon={icon} query={query}
+    after={children} hideErrorCode={canvasTool} result={result} />;
 }

@@ -14,11 +14,15 @@ Next.js App Router 导出静态站点到 `out/`。Cloudflare Pages Functions 将
 | [`components/`](../components/) | 界面按 `pathlab-landing`、`workbench`、`experiences`、`atlas`、`canvas`、`agent`、`replay`、`about`、`auth` 和 `ui` 等功能组织。 |
 | [`lib/client/`](../lib/client/) | 浏览器状态与无 React 的纯逻辑。`chat-state.ts` 管对话状态，`client-api.ts` 接收 Probe NDJSON，`local-history.ts` 管本机缓存，`safe-link.ts` 校验链接，`context-assembly.ts` 和 `usage-stats.ts` 为 Agent 状态提供数据。 |
 | [`hooks/`](../hooks/) | React 公用逻辑，如 `use-replay.ts`、`use-history-sync.ts`（记录与离线删除队列）及 `question-values.ts`。 |
-| [`lib/server/agent/`](../lib/server/agent/) | `run.ts` 执行模型和工具循环，`model-call.ts` 管上游请求及用量，`conversations.ts` 与 `conversation-store.ts` 管记录和断点。`experiences.ts` 定义提示词、工具和人物卡，`canvas-interactions.ts`、`thoughts.ts`、`continuations.ts` 与 `experience-layout.ts` 负责画布交互与编排。 |
+| [`lib/server/agent/`](../lib/server/agent/) | `agent-runtime.ts` 执行模型与工具步骤、推送回执、回传工具错误。`model-call.ts` 管上游请求及用量。`run.ts` 把画布的检查点、版本化工具批次和接力策略接入共享步骤。`conversations.ts` 与 `conversation-store.ts` 管画布记录和断点。 |
 
-前端通过 `@/` 导入代码。[`workbench.tsx`](../components/workbench/workbench.tsx) 管轮次流、导航和输入联动，同目录的 `composer-panel.tsx` 提供输入界面，`conversation-body.tsx` 渲染消息和过程折叠，`inline-call.tsx` 显示单次模型或工具调用。人物详情由 [`experience-gallery.tsx`](../components/experiences/experience-gallery.tsx) 渲染。
+前端通过 `@/` 导入代码。[`workbench.tsx`](../components/workbench/workbench.tsx) 管画布导航和输入联动。共享的 [`components/agent/`](../components/agent/) 提供对话、轮次、输入、模型和工具回执，以及「Agent 状态」。[`agent-turn.ts`](../lib/client/agent-turn.ts) 将模型和工具事件归并为同一份轮次轨迹，对话与状态面板都从这里读取。人物详情由 [`experience-gallery.tsx`](../components/experiences/experience-gallery.tsx) 渲染。
 
 搜索回执展示链接，读取回执展示人物，编辑回执按照服务端 `changes` 显示名称、实际改动字段和确认状态，删除后仍保留名称。在「Agent 状态」展开上下文段可查看原始 JSON。
+
+基础 Agent 用 `AgentRole` 注册提示词和工具。工具注册包括模型可见的参数定义和执行函数，可提供显示名称。`runAgentTurn` 使用同一运行时执行并返回最终回复，按调用次数限制可恢复错误的重试。工具错误作为带调用 ID 的结果交回模型。通用 `AgentWorkspace` 提供对话、输入、状态切换和工具默认回执，宿主负责提供登录态、模型目录和会话数据。画布接入已存检查点、回放、并行搜索和专用回执。仅注册提示词与工具的测试角色覆盖同一条调用和渲染链路。
+
+地图采访通过 [`routes/atlas-interview.ts`](../lib/server/routes/atlas-interview.ts) 接入小山角色，按账号保存对话和推荐。首轮将开场问句与回答一起归档。预设开场方向提供首个追问的参考问法，自填回答沿用户原话追问。每轮使用发送时所选的模型和思考强度，只有进入可推荐阶段才注册 `recommend_next_stops`，首次最迟在第五轮回答后产出。写入推荐后进入 `recommended` 阶段，用户可以继续提交自由文本。普通追问正文独立显示，末行的快捷选项可选。DeepSeek 思考模式下将可见对话组装为带轮次的文本，第五轮也可接受同一结构的正文结果。题卡、对话和执行回执在同一 D1 批次保存，提交后发送工具成功回执和快照。采访回执按模型请求的原文保存系统提示词。其他上下文为当轮对话和工具数据的摘要。只有占位文字的旧回执在状态面板标记为未保存。账号下的修订号和写入租约防止并发提交及重置后的迟到结果写回。撤回从保留的轮次重放阶段、计数与推荐，按账号用修订号和空闲租约保护，在同一 D1 批次截断记录并恢复采访状态。打开探索时只提交被确认的题目。
 
 ## 持久化与运行恢复
 

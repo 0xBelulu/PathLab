@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref, type RefObject } from "react";
 import { atlasPlacePosition, atlasPositions, type AtlasChange, type AtlasFolder, type AtlasMergeTarget } from "@/lib/atlas";
 import type { ConversationPreview, ConversationSummary } from "@/lib/probe-events";
+import type { ModelCatalog, ModelSelection } from "@/lib/model-options";
 import type { LocalAtlasLayout } from "@/lib/client/local-history";
 import { useAtlasCanvas } from "@/hooks/use-atlas-canvas";
 import { useAtlasLayout } from "@/hooks/use-atlas-layout";
@@ -9,6 +10,7 @@ import { AtlasPreview, useAtlasPreview } from "@/components/atlas/atlas-preview"
 import { AtlasDragGhost, AtlasFolderCard, AtlasPlaceCard, type AtlasPlace } from "@/components/atlas/atlas-canvas-cards";
 import { AtlasSurveying } from "@/components/atlas/atlas-surveying";
 import { AtlasTopics } from "@/components/atlas/atlas-topics";
+import { AtlasInterviewTopics } from "@/components/atlas/atlas-interview";
 import { Icon } from "@/components/ui/icons";
 
 type AtlasGuide = {
@@ -28,7 +30,7 @@ type Renaming =
   | { kind: "folderChild"; folderId: string; id: string; draft: string };
 
 export function ExplorationAtlas({
-  items, accountId, headingRef, manageRef, managing, loading, opening, error, offline, historyReady, memoryLayout, suspended, guide,
+  items, accountId, headingRef, manageRef, managing, loading, opening, error, offline, historyReady, memoryLayout, suspended, guide, interview,
   onManage, onLoadDetail, onOpen, onShare, onRename, onDelete, onTopic,
 }: {
   items: ConversationSummary[];
@@ -51,6 +53,7 @@ export function ExplorationAtlas({
   memoryLayout?: RefObject<LocalAtlasLayout>;
   suspended?: RefObject<boolean>;
   guide?: AtlasGuide;
+  interview?: { modelCatalog: ModelCatalog; defaultSelection?: ModelSelection; onModelUse: () => void };
 }) {
   const [selected, setSelected] = useState<Selection>();
   const [selectedTopic, setSelectedTopic] = useState<string>();
@@ -324,6 +327,14 @@ export function ExplorationAtlas({
     });
   }
 
+  const topicProps = {
+    exploredQuestions, opening, pendingTopic, revealing: reveal === "playing",
+    activePreviewKey: activePreview?.key, triggerRef: topicTrigger,
+    onSelect: (question: string | undefined) => {
+      setSelected(undefined);
+      setSelectedTopic(question);
+    },
+  };
   return <main className="exploration-atlas" id="exploration-atlas" aria-labelledby="atlas-title" inert={managing}
     data-reveal={reveal}
     onClick={(event) => {
@@ -361,19 +372,8 @@ export function ExplorationAtlas({
       {error && <p className="atlas-notice error" role="alert">{error}</p>}
       {opening && <p className="atlas-notice" role="status"><span className="ink-loader" aria-hidden="true" />正在打开画布…</p>}
       <div className="atlas-layout">
-        <AtlasTopics
-          exploredQuestions={exploredQuestions}
-          opening={opening}
-          pendingTopic={pendingTopic}
-          revealing={reveal === "playing"}
-          activePreviewKey={activePreview?.key}
-          triggerRef={topicTrigger}
-          readOnly={!onTopic}
-          onSelect={(question) => {
-            setSelected(undefined);
-            setSelectedTopic(question);
-          }}
-        />
+        {interview ? <AtlasInterviewTopics key={accountId} accountId={accountId} connected={!offline} {...interview} {...topicProps} />
+          : <AtlasTopics {...topicProps} readOnly={!onTopic} />}
         <section className="atlas-map" aria-label="已走过的地方" aria-busy={opening || loading}>
           <div className="atlas-canvas-tools">
             <p id="atlas-canvas-help">拖动空白处平移，滚轮或双指捏合缩放，把便签拖到一起可叠成文件夹。<span className="visually-hidden">

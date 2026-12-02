@@ -6,6 +6,7 @@ import { deletionResponse } from "../deletion-fixture.mjs";
 import { recoveryResponse, resumeQueries } from "../recovery-fixture.mjs";
 import { lastMessage, lastUser, seamText, toolCall, searchCall } from "./fixture-llm.mjs";
 import { experiencesResponse, experienceSearchItems } from "../experiences-fixture.mjs";
+import { interviewResponse } from "../interview-fixture.mjs";
 
 export const prompts = {
   stopModel: "测试中止模型",
@@ -105,6 +106,13 @@ function modelResponse(input, index, deepseek) {
   };
 }
 
+async function pauseInterviewStream(response, call, release) {
+  if (!call.liveInterview) return;
+  const gate = Promise.withResolvers();
+  call[release] = gate.resolve;
+  await Promise.race([gate.promise, once(response, "close")]);
+}
+
 async function sendModelStream(response, call) {
   const { input, output } = call;
   const prompt = seamText(lastUser(input.messages).content);
@@ -118,6 +126,8 @@ async function sendModelStream(response, call) {
   response.write(deltaFrame({ role: "assistant" }));
   if (message.reasoning_content) {
     response.write(deltaFrame({ reasoning_content: message.reasoning_content.slice(0, 7) }));
+    if (call.liveInterview) await pauseInterviewStream(response, call, "releaseInterviewThought");
+    if (response.destroyed) return;
     response.write(deltaFrame({ reasoning_content: message.reasoning_content.slice(7) }));
   }
   if (call.draftCheckpoint && message.content) response.write(deltaFrame({ content: message.content }));
@@ -143,6 +153,8 @@ async function sendModelStream(response, call) {
     response.write(deltaFrame({ tool_calls: message.tool_calls.map((tool, index) => ({
       ...tool, index, function: { name: tool.function.name, arguments: tool.function.arguments.slice(0, initialSplits[index]) },
     })) }));
+    if (call.liveInterview) await pauseInterviewStream(response, call, "releaseInterviewTool");
+    if (response.destroyed) return;
     if (draftGate) {
       await Promise.race([once(response, "close"), delay(400, undefined, { ref: false })]);
       if (response.destroyed) return;
@@ -236,27 +248,30 @@ export function createModelMock({ calls, searches, resumeSearches, deepseek }) {
       const prompt = seamText(lastUser(input.messages).content);
       // deletion/recovery 只认各自的前缀，其余返回 undefined；experiences-fixture 的
       // catch-all 分支必须放在最后，避免接管其他 fixture 的提示词。
-      const simulated = isSmokePrompt(input) ? undefined : deletionResponse(input, calls.length, toolCall)
+      const interview = interviewResponse(input, calls.length);
+      const simulated = interview ?? (isSmokePrompt(input) ? undefined : deletionResponse(input, calls.length, toolCall)
         ?? recoveryResponse(input, calls.length, toolCall, calls.some((call) => call.body === body))
-        ?? experiencesResponse(input, calls.length, toolCall);
-      const expectedStream = simulated || input.tools ? deepseek && !generic : prompt === prompts.liveChunks;
-      assert.equal(input.stream, expectedStream);
+        ?? experiencesResponse(input, calls.length, toolCall));
+      if (!interview) assert.equal(input.stream, simulated || input.tools ? deepseek && !generic : prompt === prompts.liveChunks);
       if ((prompt === prompts.stopModel || simulated?.holdStream) && !input.stream) {
         // Keep the response open until the app aborts the upstream request.
         return;
       }
       const output = simulated?.output ?? modelResponse(input, calls.length, deepseek);
       const quotaGate = prompt === prompts.quotaBill ? Promise.withResolvers() : undefined;
+      const interviewGate = interview?.holdInterview ? Promise.withResolvers() : undefined;
       if (quotaGate) {
         // Saturday off-peak price. This response costs ¥0.02.
         output.created = Date.parse("2026-11-14T12:00:00+08:00") / 1_000;
         output.usage = { prompt_tokens: 0, completion_tokens: 5_000 };
       }
       const call = { body, input, output, holdStream: simulated?.holdStream, breakStream: simulated?.breakStream,
-        draftCheckpoint: simulated?.draftCheckpoint, releaseQuota: quotaGate?.resolve };
+        draftCheckpoint: simulated?.draftCheckpoint, liveInterview: interview?.liveInterview,
+        releaseQuota: quotaGate?.resolve, releaseInterview: interviewGate?.resolve };
       calls.push(call);
-      if (quotaGate) {
-        await Promise.race([quotaGate.promise, once(response, "close")]);
+      const gate = quotaGate ?? interviewGate;
+      if (gate) {
+        await Promise.race([gate.promise, once(response, "close")]);
         if (response.destroyed) return;
       }
       if (input.stream) {

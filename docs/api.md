@@ -23,6 +23,21 @@ Cloudflare Pages Functions 为工作台提供同源 `/api/*` 接口。请求体�
 | `/api/llm` | 请求体加 `"stream":true` 可读取 NDJSON。将各行 `assistant.delta` 的 `text` 依次拼接，成功时以包含 `model` 的 `llm.end` 结束，模型请求失败时以包含 `error` 的 `llm.error` 结束。 |
 | `/api/search` | `POST {"scope":"zhihu","query":"…","count":5}`，`scope` 可填 `zhihu` 或 `web`。站内最多 10 条，全网最多 20 条，默认 5 条。每账号每分钟 20 次。请求头带 `Cache-Control: no-cache` 可绕过缓存，且不并入进行中的相同查询。 |
 
+## 地图采访与下一站
+
+`/api/atlas/interview` 要求账号登录。以下响应均为 `{revision,rounds,phase,turns,recommendations}`。`rounds` 计首次采访已提交的回答，`phase` 为 `interview` 或 `recommended`。旧的推荐反馈阶段读出时统一为 `recommended`。推荐包含 `question`、`reason` 与 `sourceTurns`（一基对话轮次）。`turns` 按时间顺序返回，每轮含用户原话、助手回复及可选的执行回执。历史轮次可能带有旧版的 `accept` 或 `reject` 操作。
+
+| 方法 | 调用方式 |
+| --- | --- |
+| `GET` | 读取当前账号的采访和推荐。未开始时返回版本 `0`、空对话和空推荐。 |
+| `POST` | `{revision,operationId,action:"answer",text,modelId?,reasoningLevel?,stream?}` 提交快捷选项或最多 600 字的自定义回答。模型和档位使用与 Probe 相同的已配置选项，调用信息保存在轮次中。三至五轮后给首次推荐，后续聊天仍使用同一请求。已提交的 `operationId` 重试会返回已保存的结果。 |
+| `POST` | `{revision,action:"revert",targetTurnId}` 撤回指定轮次及后续轮次，恢复作答前的阶段、计数和推荐，并递增版本。目标为当前账号的 `turns[].id`，不存在时返回 `404 interview_turn_missing`。 |
+| `DELETE` | `{revision}` 清空本账号采访和推荐，并递增版本。工作台在用户确认后调用。 |
+
+版本冲突返回 `409 interview_changed`，已有一轮正在处理时返回 `409 interview_busy`。推荐题目由工作台确认后作为普通 `message` 进入 `/api/probe`。
+
+回答提交设 `stream:true` 时，新轮使用 NDJSON。采访与 Probe 共用 `model.start`、`model.stream`、`model.finish`、`tool.start` 和 `tool.finish`。校验失败可在一次回答中看到带 `error` 的调用回执，以及后续模型调用。推荐工具成功回执在 D1 提交后发送。`interview.end` 返回已保存的 `snapshot`，打开流后整轮失败以 `interview.error {status,error}` 结束。保活帧为空行。新的采访轮次通过 `work.events` 保存调用回执和用量，`model.start` 包含系统提示词原文，浏览器收到已保存快照后更新「下一站」。
+
 ## Probe 探索请求
 
 | 路径 | 调用方式 |

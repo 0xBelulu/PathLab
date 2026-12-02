@@ -81,6 +81,7 @@ export type ToolCall = CallTrace & {
   kind: "tool";
   modelId: string;
   callId: string;
+  label?: string;
 };
 
 export type ToolCallView = Omit<ToolCall, "modelId" | "callId">;

@@ -11,6 +11,7 @@ import { verifyDeletion } from "./deletion-fixture.mjs";
 import { verifyRecovery, verifyResume } from "./recovery-fixture.mjs";
 import { isCanvas, lastUser, seamText } from "./helpers/fixture-llm.mjs";
 import { verifyExperiences } from "./experiences-fixture.mjs";
+import { verifyInterview } from "./interview-fixture.mjs";
 import { answers, createModelMock, noteDrafts, prompts, publicFactQuery } from "./helpers/smoke-mock-services.mjs";
 import { createSmokeEnvironment } from "./helpers/smoke-environment.mjs";
 
@@ -878,6 +879,12 @@ async function main() {
     assert.ok(diagnostics.some(({ source, code, d1Queries }) => source === "server" && code === "daily_quota_exhausted" && d1Queries > 0));
     console.log("PASS  轻量状态同步接口与服务端/浏览器断连诊断持久化、后台鉴权查询");
     await checkMessageBranches(origin, await signIn(origin, branching), calls);
+    await verifyInterview({
+      origin, cookie: extraCookie, otherCookie, signInAgain: () => signIn(origin, extra), request, post, calls, multi,
+      saveLegacyFeedback: (revision) => d1(dir, state, `UPDATE atlas_interviews SET phase = 'feedback' WHERE owner = '${extra.id}';
+        UPDATE atlas_interview_turns SET body = json_set(body, '$.reply.text', json_extract(body, '$.reply.text') || '符合你的预期吗？')
+        WHERE owner = '${extra.id}' AND revision = ${revision};`),
+    });
   } finally {
     await stopApp(app);
     mock.closeAllConnections();

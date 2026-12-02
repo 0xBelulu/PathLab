@@ -9,6 +9,7 @@ import "@/app/styles/replay.css";
 import "@/app/styles/agent-status.css";
 import "@/app/styles/canvas-viewport.css";
 import "@/app/styles/atlas.css";
+import "@/app/styles/atlas-interview.css";
 import "@/app/styles/atlas-motion.css";
 import "@/app/styles/canvas.css";
 import "@/app/styles/experiences.css";

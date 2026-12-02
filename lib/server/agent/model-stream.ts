@@ -6,7 +6,7 @@ import type { ChatStreamDelta } from "../llm-stream";
 
 export type PublishModelStream = (event: ModelStreamEvent) => void;
 
-export function modelStream(id: string, publish: PublishModelStream, archived = false) {
+export function modelStream(id: string, publish: PublishModelStream, archived = false, trackCanvasDrafts = true) {
   const tools = new Map<number, { tracker: CardDraftTracker; offset: number; latest: string; started: boolean; published?: ExperienceDraftPath[] }>();
   const continuations = new Set<number>();
   const pendingTools = new Set<number>();
@@ -62,7 +62,7 @@ export function modelStream(id: string, publish: PublishModelStream, archived = 
       phase = nextPhase;
       send({ kind: "phase", phase });
     }
-    if (delta.kind !== "tool" || !delta.name) return;
+    if (!trackCanvasDrafts || delta.kind !== "tool" || !delta.name) return;
     if (archived && delta.name === archivedContinuationTool && !continuations.has(delta.index)) {
       continuations.add(delta.index);
       send({ kind: "continuation_draft", index: delta.index });
