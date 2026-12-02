@@ -409,6 +409,13 @@ test("diagnostics route records client disconnect metadata and ignores empty err
     sinceLastMs: 400,
     rayId: "ray-1",
   }]);
+  const report = new Request("http://localhost/api/diagnostics", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "CF-Ray": "report-ray" },
+    body: JSON.stringify({ code: "stream_connect_timeout" }),
+  });
+  assert.equal((await route.POST(report)).status, 200);
+  assert.equal(recorded.at(-1).rayId, undefined);
 });
 
 // --- atlas route -----------------------------------------------------------

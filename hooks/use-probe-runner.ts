@@ -165,7 +165,7 @@ export function useProbeRunner({
               "Content-Type": "application/json",
               ...(accountId && { "X-PathLab-Account": accountId }),
             },
-            body: JSON.stringify({ ...info, runId: info.runId ?? request.runId, conversationId: request.conversationId }),
+            body: JSON.stringify({ ...info, conversationId: request.conversationId }),
           }).catch(() => {});
         },
       });

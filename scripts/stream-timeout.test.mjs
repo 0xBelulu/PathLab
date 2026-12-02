@@ -185,8 +185,24 @@ test("gateway read errors show the HTTP status and a truncated probe logs timing
   assert.equal(detail.runId, "fixture-run");
   assert.equal(detail.rayId, "fixture-ray");
   assert.equal(detail.code, "stream_closed");
+  assert.equal(detail.lastEvent, "run.start");
   assert.ok(detail.elapsedMs >= detail.sinceLastReceivedMs && detail.sinceLastReceivedMs >= 0);
   assert.ok(!JSON.stringify(detail).includes("原始提问"));
+});
+
+test("truncated and malformed probe frames contain no payload text in diagnostics", async ({ mock }) => {
+  mock.method(console, "warn", () => {});
+  for (const [tail, code] of [["", "stream_closed"], ["\n", "stream_protocol_error"]]) {
+    const diagnostics = [];
+    const wire = '{"type":"run.start","runId":"fixture-run"}\n{"type":"assistant.delta","text":"对话正文' + tail;
+    await withFetch(async () => new Response(wire), async () => {
+      await assert.rejects(readProbe({}, new AbortController().signal, () => {}, "/api/probe", undefined,
+        undefined, (info) => diagnostics.push(info)), { code });
+    });
+    assert.equal(diagnostics[0].code, code);
+    assert.match(diagnostics[0].message, /最后事件 run\.start/);
+    assert.ok(!JSON.stringify(diagnostics).includes("对话正文"));
+  }
 });
 
 
