@@ -426,8 +426,9 @@ export function TutorialSplitPane({ zone, question }: { zone: "canvas" | "agent"
   );
 }
 
-export function TutorialInstruction({ chapter, cue, track, error, headingRef, docked, onAcknowledge }: {
+export function TutorialInstruction({ chapter, cue, track, error, headingRef, docked, onAcknowledge, onOptOut }: {
   chapter: 0 | 1 | 2 | 3; cue: TutorialCue; track?: TutorialTrackId; error?: string; headingRef?: Ref<HTMLHeadingElement>; docked?: boolean; onAcknowledge: () => void;
+  onOptOut?: () => void;
 }) {
   const exampleCopy = track === "tutorial-math" ? mathExplorationCopy(cue)
     : track === "tutorial-passion" ? passionExplorationCopy(cue) : undefined;
@@ -441,7 +442,10 @@ export function TutorialInstruction({ chapter, cue, track, error, headingRef, do
       : cue.kind === "checkpoint" ? cue.checkpoint
       : cue.kind === "question-choice" ? `${cue.itemId}:${cue.option}`
       : cue.kind === "atlas" ? cue.failed ? "atlas-retry" : cue.progress.kind : cue.kind}
-    actions={acknowledgement && <button type="button" className="tutorial-action" onClick={onAcknowledge}>{acknowledgement.label}</button>}>
+    actions={acknowledgement && <>
+      <button type="button" className="tutorial-action" onClick={onAcknowledge}>{acknowledgement.label}</button>
+      {cue.kind === "intro" && onOptOut && <button type="button" className="paper-action is-quiet" onClick={onOptOut}>不再提示</button>}
+    </>}>
     {paragraphs.map((text, index) => <p key={index}>{text}</p>)}
     {cue.kind === "riemann-sources" && <ul className="tutorial-source-links" aria-label="黎曼猜想公开来源">
       <li><a href="https://alpo.ge/remark.pdf" target="_blank" rel="noreferrer">原始发布</a></li>

@@ -1,15 +1,14 @@
-const publicCompletionKey = "pathlab:tutorial:public-completed";
+const tutorialPreferenceKey = (accountId: string) => `pathlab:tutorial:${accountId}`;
 
-export function shouldInviteToTutorial(accountKey: string, storage?: Pick<Storage, "getItem">): boolean {
+export function shouldInviteToTutorial(accountId: string, storage?: Pick<Storage, "getItem">): boolean {
   try {
-    const source = storage ?? globalThis.localStorage;
-    const saved = source.getItem(accountKey);
-    return saved !== "dismissed" && saved !== "completed" && source.getItem(publicCompletionKey) !== "1";
+    return (storage ?? globalThis.localStorage).getItem(tutorialPreferenceKey(accountId)) !== "opted-out";
   } catch {
     return true;
   }
 }
 
-export function rememberPublicTutorialCompletion(storage?: Pick<Storage, "setItem">): void {
-  try { (storage ?? globalThis.localStorage).setItem(publicCompletionKey, "1"); } catch { /* The tutorial still finishes without storage. */ }
+export function rememberTutorialOptOut(accountId: string, storage?: Pick<Storage, "setItem">): void {
+  try { (storage ?? globalThis.localStorage).setItem(tutorialPreferenceKey(accountId), "opted-out"); }
+  catch { /* 当前工作台仍会记住选择。 */ }
 }

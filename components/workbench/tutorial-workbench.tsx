@@ -32,8 +32,8 @@ const emptyChat: Chat = { turns: [] };
 const overview: ExperienceView = {};
 const noop = () => {};
 
-export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, onExit }: {
-  accountId: string; publicEntry?: boolean; onComplete?: () => void; onExit: (preference: "completed" | "dismissed") => void;
+export function TutorialWorkbench({ accountId, publicEntry = false, onExit, onOptOut }: {
+  accountId: string; publicEntry?: boolean; onExit: (outcome: "completed" | "exited") => void; onOptOut?: () => void;
 }) {
   const replay = useTutorialPlayback();
   const { activeId, explorations, sample } = replay;
@@ -104,9 +104,6 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
   const atlasStep = lesson.step === "atlas" ? lesson.progress : undefined;
   const tutorialAtlasOpen = atlasOpen && Boolean(atlasStep) && !favorites.open;
   const atlasFinished = atlasStep?.kind === "complete";
-  useEffect(() => {
-    if (atlasFinished) onComplete?.();
-  }, [atlasFinished, onComplete]);
   const atlasPreparing = atlasStep?.kind === "setup";
   const atlasError = atlasPreparing ? replay.error : "";
   const homeSample = "id" in lesson && lesson.step !== "explore" && lesson.step !== "atlas" && sample?.id === lesson.id ? sample : undefined;
@@ -314,7 +311,7 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
 
   function exit() {
     replay.cancel();
-    onExit(atlasFinished ? "completed" : "dismissed");
+    onExit(atlasFinished ? "completed" : "exited");
   }
 
   const staged = guidedCanvas ? staging.stagedItems : [];
@@ -418,7 +415,7 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onComplete, 
       </main>
       {!historyOpen && cue && <TutorialInstruction chapter={chapter}
         cue={cue} track={guidedId} headingRef={guideHeading} docked={tutorialAtlasOpen && cue.kind === "atlas"} onAcknowledge={acknowledge}
-        error={homeSample?.status === "failed" ? replay.error : undefined} />}
+        onOptOut={onOptOut} error={homeSample?.status === "failed" ? replay.error : undefined} />}
       {historyOpen && <HistoryPanel items={historyItems} activeId={activeId} loading={false} error="" disabled={false} readOnly={false}
         notice="本次演示的临时探索"
         closing={historyClosing} onClose={() => setHistoryClosing(true)} onClosed={() => {

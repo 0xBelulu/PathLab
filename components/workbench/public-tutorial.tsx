@@ -3,7 +3,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ViewportNotice } from "@/components/ui/viewport-notice";
 import { TutorialWorkbench } from "@/components/workbench/tutorial-workbench";
-import { rememberPublicTutorialCompletion } from "@/lib/client/tutorial-preferences";
 
 function returnToSignIn() {
   window.location.replace("/app");
@@ -25,7 +24,7 @@ export function PublicTutorial() {
   }, [started]);
 
   if (started) return <>
-    <TutorialWorkbench accountId="public-tutorial" publicEntry onComplete={rememberPublicTutorialCompletion} onExit={returnToSignIn} />
+    <TutorialWorkbench accountId="public-tutorial" publicEntry onExit={returnToSignIn} />
     <ViewportNotice />
   </>;
 

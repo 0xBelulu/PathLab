@@ -23,7 +23,8 @@ const scripts = {
   "tutorial-passion": require("../lib/client/tutorial-scripts/passion.json"),
   [tutorialRiemannId]: require("../lib/client/tutorial-scripts/riemann.json"),
 };
-const { shouldInviteToTutorial, rememberPublicTutorialCompletion } = require("../lib/client/tutorial-preferences.ts");
+const { shouldInviteToTutorial, rememberTutorialOptOut } = require("../lib/client/tutorial-preferences.ts");
+const { TutorialInstruction } = require("../components/workbench/tutorial-notes.tsx");
 const { AccessForm } = require("../components/auth/auth.tsx");
 const { default: WorkbenchPage } = require("../components/workbench/workbench-page.tsx");
 restore();
@@ -60,22 +61,23 @@ test("the public tutorial is a text-only header link, outside the sign-in form",
   assert.equal((entry.match(/href="\/tutorial"/g) ?? []).length, 1);
 });
 
-test("public completion suppresses automatic sign-in onboarding without changing account preferences", () => {
+test("only an explicit opt-out suppresses automatic onboarding for the current account", () => {
   const data = new Map();
   const storage = { getItem: (key) => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) };
+  const account = "account";
   const key = "pathlab:tutorial:account";
-  assert.equal(shouldInviteToTutorial(key, storage), true);
+  assert.equal(shouldInviteToTutorial(account, storage), true);
   storage.setItem(key, "dismissed");
-  assert.equal(shouldInviteToTutorial(key, storage), false);
+  assert.equal(shouldInviteToTutorial(account, storage), true);
   storage.setItem(key, "completed");
-  assert.equal(shouldInviteToTutorial(key, storage), false);
-  data.delete(key);
-  rememberPublicTutorialCompletion(storage);
-  assert.equal(shouldInviteToTutorial(key, storage), false);
-  assert.equal(data.has(key), false);
+  storage.setItem("pathlab:tutorial:public-completed", "1");
+  assert.equal(shouldInviteToTutorial(account, storage), true);
+  rememberTutorialOptOut(account, storage);
+  assert.equal(shouldInviteToTutorial(account, storage), false);
+  assert.equal(shouldInviteToTutorial("another-account", storage), true);
   const denied = () => { throw new Error("storage unavailable"); };
-  assert.equal(shouldInviteToTutorial(key, { getItem: denied }), true);
-  assert.doesNotThrow(() => rememberPublicTutorialCompletion({ setItem: denied }));
+  assert.equal(shouldInviteToTutorial(account, { getItem: denied }), true);
+  assert.doesNotThrow(() => rememberTutorialOptOut(account, { setItem: denied }));
 });
 
 function finishTurn(state, script, turn, pace = (frames) => frames) {
@@ -579,15 +581,26 @@ test("each tutorial waits on its completed map until the user exits to the real 
   const renderLive = () => live.render(() => live.exports.Workbench(account));
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   renderLive();
+  let entry = renderLive();
+  assert.equal(entry.type.name, "TutorialWorkbench");
+  entry.props.onExit("exited");
   await settle();
   propsOf(renderLive(), "WorkspaceTabs").onSelect("map");
   await settle();
   let root = renderLive();
   assert.deepEqual(propsOf(root, "ExplorationAtlas").items, history.conversations);
+  propsOf(root, "WorkspaceTabs").onSelect("start");
+  renderLive();
+  entry = renderLive();
+  assert.equal(entry.type.name, "TutorialWorkbench");
+  entry.props.onExit("exited");
+  propsOf(renderLive(), "WorkspaceTabs").onSelect("map");
+  await settle();
+  root = renderLive();
   let requestCount = requests.length;
   let storageCount = storageCalls.length;
   propsOf(root, "WorkspaceTabs").onTutorial();
-  let entry = renderLive();
+  entry = renderLive();
   assert.equal(entry.type.name, "TutorialWorkbench");
   for (const [listener, name] of listeners) if (name === "focus") listener();
 
@@ -1100,7 +1113,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
     assert.equal(renderLive().type.name, "TutorialWorkbench");
     assert.deepEqual(preferenceWrites.slice(preferenceCount), []);
     guide().onAcknowledge();
-    assert.deepEqual(preferenceWrites.slice(preferenceCount), [["pathlab:tutorial:existing", "completed"]]);
+    assert.deepEqual(preferenceWrites.slice(preferenceCount), []);
     layout.unmount();
     tutorial.unmount();
     root = renderLive();
@@ -1113,6 +1126,23 @@ test("each tutorial waits on its completed map until the user exits to the real 
   propsOf(root, "WorkspaceTabs").onFavorites();
   assert.equal(propsOf(renderLive(), "FavoritesPanel").entries[0].title, "已有收藏");
   assert.deepEqual({ history, notebook: existingNotes }, accountBefore);
+  live.unmount();
+
+  renderLive();
+  entry = renderLive();
+  assert.equal(entry.type.name, "TutorialWorkbench", "completion should still allow the invitation after a reload");
+  const optOut = buttonWithText(TutorialInstruction(guide()).props.actions, "不再提示");
+  optOut.onClick();
+  tutorial.unmount();
+  assert.equal(storedPreferences.get("pathlab:tutorial:existing"), "opted-out");
+  assert.equal(propsOf(renderLive(), "WorkspaceTabs").active, "start");
+  live.unmount();
+
+  renderLive();
+  root = renderLive();
+  assert.equal(propsOf(root, "WorkspaceTabs").active, "start");
+  propsOf(root, "WorkspaceTabs").onTutorial();
+  assert.equal(renderLive().type.name, "TutorialWorkbench");
   live.unmount();
 });
 

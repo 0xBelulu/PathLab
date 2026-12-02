@@ -36,7 +36,7 @@ import { api, ApiRequestError } from "@/lib/client/client-api";
 import { saveLocalConversation } from "@/lib/client/local-history";
 import { useWorkspaceFavorites } from "@/components/workbench/workspace-favorites";
 import { FavoriteButton } from "@/components/favorites/favorite-button";
-import { shouldInviteToTutorial } from "@/lib/client/tutorial-preferences";
+import { rememberTutorialOptOut, shouldInviteToTutorial } from "@/lib/client/tutorial-preferences";
 import { TutorialWorkbench } from "@/components/workbench/tutorial-workbench";
 import { AboutPage, type ChangelogEntry } from "@/components/about/about-page";
 
@@ -47,9 +47,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   changelog: readonly ChangelogEntry[];
 }) {
   const [tutorialEntry, setTutorialEntry] = useState<"automatic" | "manual">();
-  const [canInvite, setCanInvite] = useState(false);
+  const tutorialShownOnStart = useRef(false);
+  const tutorialOptedOut = useRef(false);
   const suspended = useRef(false);
-  const tutorialKey = `pathlab:tutorial:${accountId}`;
   const { quota, refreshQuota } = useDailyQuota(accountId, connected, suspended);
   const quotaNotice = quota?.status === "exhausted" ? quotaExhausted : quota?.status === "busy" ? quotaBusy : "";
   const configuredModel = modelCatalog.models.find(({ id }) => id === modelCatalog.defaultId) ?? modelCatalog.models[0];
@@ -260,19 +260,24 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     setDebugMode(debugEnabled());
   }, []);
 
+  const startVisible = section === "start" && !aboutOpen && !favorites.open;
   useEffect(() => {
-    setCanInvite(shouldInviteToTutorial(tutorialKey));
-  }, [tutorialKey]);
+    if (!startVisible) {
+      tutorialShownOnStart.current = false;
+      return;
+    }
+    if (tutorialEntry || tutorialShownOnStart.current || tutorialOptedOut.current || busy || helpOpen || sharePanel || debugEnabled()) return;
+    const linked = new URLSearchParams(window.location.search).get("conversation");
+    if (linked && linked !== liveChat.conversationId) return;
+    tutorialShownOnStart.current = true;
+    if (shouldInviteToTutorial(accountId)) beginTutorial("automatic");
+  }, [accountId, startVisible, tutorialEntry, busy, helpOpen, sharePanel, liveChat.conversationId]);
 
   useEffect(() => {
-    if (tutorialEntry || aboutOpen || !canInvite || !historyReady || !connected || !navigator.onLine || checkingConnection ||
-        section !== "start" || favorites.open || opening || historyLoading || historyError || historyItems.length ||
-        hasCanvas || homeDraft.trim() || debugEnabled() || new URLSearchParams(window.location.search).has("conversation")) return;
-    beginTutorial("automatic");
-  }, [tutorialEntry, aboutOpen, canInvite, historyReady, connected, checkingConnection, section, favorites.open,
-    opening, historyLoading, historyError, historyItems.length, hasCanvas, homeDraft]);
-
-  useEffect(() => () => { onTutorialChange?.(false); }, [onTutorialChange]);
+    if (!tutorialEntry) return;
+    onTutorialChange?.(true);
+    return () => { onTutorialChange?.(false); };
+  }, [onTutorialChange, tutorialEntry]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -628,29 +633,33 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   function beginTutorial(entry: "automatic" | "manual") {
     setAboutOpen(false);
     suspended.current = true;
-    onTutorialChange?.(true);
     playback.exit(false);
     setTutorialEntry(entry);
   }
 
-  function finishTutorial(preference: "dismissed" | "completed") {
-    setCanInvite(false);
-    try { localStorage.setItem(tutorialKey, preference); } catch { /* 关闭偏好仍在当前页面有效。 */ }
+  function finishTutorial(outcome: "exited" | "completed") {
+    tutorialShownOnStart.current = true;
     suspended.current = false;
-    onTutorialChange?.(false);
     setTutorialEntry(undefined);
-    const returnId = preference === "completed" ? undefined : viewId.current;
+    const resetToStart = tutorialEntry === "manual" && outcome === "completed";
+    const returnId = resetToStart ? undefined : viewId.current;
     if ((new URLSearchParams(window.location.search).get("conversation") ?? undefined) !== returnId) replaceActiveConversation(returnId);
-    if (preference === "completed") {
+    if (resetToStart) {
       favorites.hide();
       setHomeDraft("");
       showStart();
     }
     window.requestAnimationFrame(() => {
-      if (preference === "completed" || section === "start") inputRef.current?.focus({ preventScroll: true });
+      if (resetToStart || section === "start") inputRef.current?.focus({ preventScroll: true });
       else if (section === "map") atlasHeading.current?.focus({ preventScroll: true });
       else workspaceMain.current?.focus({ preventScroll: true });
     });
+  }
+
+  function optOutOfTutorial() {
+    tutorialOptedOut.current = true;
+    rememberTutorialOptOut(accountId);
+    finishTutorial("exited");
   }
 
   function restartDebug() {
@@ -673,7 +682,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     error={playback.error} onOpen={() => { void playback.open(); }} onExit={() => playback.exit()} />;
   const shareableCanvasId = section === "canvas" && !readOnly && !debugConversation && liveChat.turns.length > 0
     ? liveChat.conversationId : undefined;
-  if (tutorialEntry) return <TutorialWorkbench accountId={accountId} onExit={finishTutorial} />;
+  if (tutorialEntry) return <TutorialWorkbench accountId={accountId} onExit={finishTutorial} onOptOut={optOutOfTutorial} />;
 
   return (
     <div className={inResearch ? "workbench canvas-workbench experience-workbench" : "workbench"} onKeyDown={(event) => {
