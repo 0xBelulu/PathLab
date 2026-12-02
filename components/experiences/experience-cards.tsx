@@ -20,7 +20,7 @@ export function PortraitImage({ sourceRef, gender, className, arrived }: {
 
 export type DraftPerson = ExperienceDraftPerson & { sourceRef: string; nickname: string };
 export const noDraftPeople: DraftPerson[] = [];
-export const postcardTones = ["sage", "apricot", "mist"] as const;
+const postcardTones = ["sage", "apricot", "mist"] as const;
 export const draftKey = (title: string) => "draft-path:" + title;
 export const draftPersonKey = ({ sourceRef, personRef }: DraftPerson) => experiencePersonKey(sourceRef, personRef);
 export const savedPersonKey = ({ source, personRef }: Experience) => experiencePersonKey(source.ref, personRef);

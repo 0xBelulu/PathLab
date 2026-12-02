@@ -24,6 +24,9 @@
   --postcard-mist-paper: #eaf0f7;
   --postcard-mist-edge: #cbd6e5;
   --postcard-mist-ink: #47617b;
+  --postcard-clay-paper: #f2e8e2;
+  --postcard-clay-edge: #decdc2;
+  --postcard-clay-ink: #755851;
   --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   /* 纸纤维：低频噪声形成大尺度云斑，透明度已烘焙，可直接叠在纯色或渐变背景上。
      位图由同一张 feTurbulence SVG 预渲染，避免 Safari 每次重绘都重新执行滤镜。 */

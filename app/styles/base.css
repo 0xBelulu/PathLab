@@ -31,6 +31,11 @@
   --card-edge: var(--postcard-mist-edge);
   --card-ink: var(--postcard-mist-ink);
 }
+:where(.paper-tone[data-paper="clay"]) {
+  --card-paper: var(--postcard-clay-paper);
+  --card-edge: var(--postcard-clay-edge);
+  --card-ink: var(--postcard-clay-ink);
+}
 
 :where(.paper-card) {
   border: 1px solid var(--card-edge, var(--line));
@@ -56,15 +61,15 @@
   inset-inline-start: 5px;
   inline-size: 3px;
   border-radius: 2px;
-  background: var(--accent);
+  background: var(--paper-index-marker, var(--accent));
   opacity: 0;
   transform: scaleY(.35);
   pointer-events: none;
   transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-page) var(--ease-page);
 }
 .paper-index-item:is([aria-selected="true"], [aria-pressed="true"]) {
-  border-color: var(--sage-line);
-  background: var(--sage-paper);
+  border-color: var(--paper-index-active-edge, var(--sage-line));
+  background: var(--paper-index-active-paper, var(--sage-paper));
   color: var(--ink);
   box-shadow: var(--shadow-xs);
 }

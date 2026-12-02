@@ -1,13 +1,13 @@
 "use client";
 
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ExperienceAuthorFooter, ExperienceDetailContent } from "@/components/experiences/experience-detail";
-import { BackButton, PersonCard, Portrait, postcardTones } from "@/components/experiences/experience-cards";
+import { BackButton, PersonCard, Portrait } from "@/components/experiences/experience-cards";
 import { FavoriteButton } from "@/components/favorites/favorite-button";
 import { Icon } from "@/components/ui/icons";
 import { PaperSwitch } from "@/components/ui/paper-switch";
 import { experienceName, type Experience } from "@/lib/experiences";
-import { personVisitKey, recentCard, type ViewedCard, type ViewedPerson } from "@/lib/revisit";
+import { personVisitKey, recentCard, revisitPersonTones, type ViewedCard, type ViewedPerson } from "@/lib/revisit";
 
 const layouts = [{ value: "cards", label: "明信片" }, { value: "split", label: "同页阅读" }] as const;
 export type RevisitLayout = typeof layouts[number]["value"];
@@ -17,12 +17,6 @@ const phaseLabels = {
   solution: { label: "后来", ariaLabel: "后来怎么走" },
   general: { label: "经历" },
 };
-
-function paperTone({ visit }: ViewedPerson) {
-  let hash = 0;
-  for (const character of visit.personKey) hash = (Math.imul(hash, 31) + character.charCodeAt(0)) >>> 0;
-  return postcardTones[hash % postcardTones.length];
-}
 
 export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, onRead, onSync, onOpenExploration, onFavorite, isSaved }: {
   people: ViewedPerson[]; loading: boolean; error: string; layout: RevisitLayout;
@@ -44,6 +38,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
   const [selection, setSelection] = useState<{ key: string; cardId: string; postcardOpen: boolean }>();
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState("");
+  const tones = useMemo(() => revisitPersonTones(people), [people]);
   const split = layout === "split";
   const selected = selection && people.find(({ visit }) => personVisitKey(visit) === selection.key);
   const postcardPerson = selection?.postcardOpen ? selected : undefined;
@@ -156,22 +151,24 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
             const time = new Date(target.visit.viewedAt);
             const date = dateFormat.format(time);
             const count = target.cards.length > 1 ? `${target.cards.length} 段经历` : "";
-            return <li key={key} className="paper-tone" data-paper={paperTone(target)} data-revisit-portrait={key}>
+            const active = key === activeKey;
+            return <li key={key} className="paper-tone" data-paper={tones.get(target.visit.personKey)} data-revisit-portrait={key}>
               {layout === "cards" ? <PersonCard item={item} idPrefix={listId} onOpen={() => read(target)}
                 footer={{ label: [target.title, date, count].filter(Boolean).join("，"), content: <>
                   <span>{target.title}{count && <small>{count}</small>}</span><time dateTime={time.toISOString()}>{date}</time>
-                </> }} /> : <button type="button" className="revisit-row paper-index-item" aria-pressed={key === activeKey}
+                </> }} /> : <button type="button" className="revisit-row paper-index-item" aria-pressed={active}
                   aria-controls={readerId} onClick={() => read(target)}>
                 <Portrait item={item} className="revisit-avatar" />
                 <span className="revisit-row-caption"><strong>{experienceName(item)}</strong><small>{target.title}</small>
                   <small><time dateTime={time.toISOString()}>{date}</time>{count && ` · ${count}`}</small></span>
-                <Icon name="chevron" size={14} />
+                <Icon name={active ? "check" : "chevron"} size={14} />
               </button>}
             </li>;
           })}
         </ul>}
-        {person && card && <section className={`revisit-reader paper-inset ${split ? "revisit-preview-window" : "revisit-reader-letter"}`}
-          id={readerId} aria-label={split ? "人物详情预览" : "人物详情"} data-revisit-portrait="reader">
+        {person && card && <section className={`revisit-reader paper-inset paper-tone ${split ? "revisit-preview-window" : "revisit-reader-letter"}`}
+          id={readerId} aria-label={split ? "人物详情预览" : "人物详情"}
+          data-paper={tones.get(person.visit.personKey)} data-revisit-portrait="reader">
           <header className="revisit-preview-head">
             <div className="revisit-preview-person">
               <Portrait item={card.item} className="letter-avatar" />

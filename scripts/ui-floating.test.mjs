@@ -15,10 +15,25 @@ const { CanvasThoughtCard } = require("../components/canvas/canvas-thought.tsx")
 const { CanvasContinuationCard, CanvasQuestionCard } = require("../components/canvas/canvas-interactions.tsx");
 const { ExperienceDetail } = require("../components/experiences/experience-detail.tsx");
 const { ViewedPeoplePanel } = require("../components/favorites/viewed-people-panel.tsx");
+const { revisitPersonTones } = require("../lib/revisit.ts");
 const { tutorialLessonTargets } = require("../lib/client/tutorial-lesson.ts");
 const { tutorialTurnCanvas } = require("../lib/client/tutorial.ts");
 const sampled = require("../lib/client/tutorial-scripts/passion.json");
 const math = require("../lib/client/tutorial-scripts/math.json");
+
+test("revisit paper tones separate colliding people and survive reading order changes", () => {
+  const people = ["aa", "ag", "am", "as", "ay", "a0", "a6"].map((personKey, index) => ({
+    visit: { conversationId: "conv", personKey, cardId: "first", viewedAt: index },
+  }));
+  const four = revisitPersonTones(people.slice(0, 4));
+  assert.equal(new Set(four.values()).size, 4);
+  const tones = revisitPersonTones(people);
+  assert.equal(tones.size, 7);
+  assert.equal(new Set(tones.values()).size, 4);
+  const reordered = people.toReversed().map(({ visit }) => ({ visit: { ...visit, cardId: "later", viewedAt: 100 } }));
+  reordered.push({ visit: { ...people[0].visit, conversationId: "another" } });
+  assert.deepEqual(revisitPersonTones(reordered), tones);
+});
 
 test("snapAxis flips to the opposite edge within the follow zone", () => {
   assert.deepEqual(snapAxis(40, 100, 600), { anchor: "start", value: 40 });
