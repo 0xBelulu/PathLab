@@ -13,7 +13,9 @@ type DialogProps = {
   onClose: () => void;
 };
 
-export function ShareDialog({ title, subtitle, size, closeLabel = "关闭分享面板", onClose, children }: DialogProps & { children: ReactNode }) {
+export function ShareDialog({ title, subtitle, size, closeLabel = "关闭分享面板", onClose, children, className }: DialogProps & {
+  children: ReactNode; className?: string;
+}) {
   const heading = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -27,7 +29,7 @@ export function ShareDialog({ title, subtitle, size, closeLabel = "关闭分享�
     onClose();
   }
 
-  return <dialog className="share-dialog paper-surface" data-size={size} ref={dialogRef}
+  return <dialog className={`share-dialog paper-surface${className ? " " + className : ""}`} data-size={size} ref={dialogRef}
     aria-labelledby={heading} onClick={(event) => { if (event.target === event.currentTarget) close(); }}
     onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}
     onCancel={(event) => { event.preventDefault(); close(); }}>

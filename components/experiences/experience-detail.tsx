@@ -55,11 +55,12 @@ export function ExperienceDetailContent({ item, headingRef, headingLeading, hasP
   </>;
 }
 
-export function ExperienceAuthorFooter({ item, opening, openError, onOpenExploration }: {
+export function ExperienceAuthorFooter({ item, opening, openError, onOpenExploration, onConsult }: {
   item: Experience;
   opening: boolean;
   openError: string;
   onOpenExploration: () => void;
+  onConsult?: () => void;
 }) {
   const sourceHref = safeLink(item.source.url);
   const author = item.source.author || "知乎分享者";
@@ -74,6 +75,9 @@ export function ExperienceAuthorFooter({ item, opening, openError, onOpenExplora
         </a> : <strong className="revisit-author-name">{author}</strong>}
       </div>
       <div className="revisit-reach-actions">
+        {onConsult && <button type="button" className="revisit-reach-action is-toned" aria-haspopup="dialog" onClick={onConsult}>
+          <Icon name="edit" size={15} /><span>向作者请教</span>
+        </button>}
         <button type="button" className="revisit-reach-action" disabled={opening} onClick={onOpenExploration}>
           <Icon name="compass" size={15} />
           <span>{opening ? "正在打开…" : "回到原探索"}</span>

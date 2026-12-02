@@ -19,6 +19,13 @@ export function configuredSelection(model: ModelOptions): ModelSelection {
   return { modelId: model.id, reasoningLevel: defaultReasoning(model)?.id ?? null };
 }
 
+export function resolveModelSelection(catalog: ModelCatalog, ...preferences: (ModelSelection | undefined)[]) {
+  const preferred = preferences.find((choice) => catalog.models.some(({ id }) => id === choice?.modelId));
+  const model = catalog.models.find(({ id }) => id === (preferred?.modelId ?? catalog.defaultId)) ?? catalog.models[0];
+  if (!model) return;
+  return preferred && model.reasoningLevels.some(({ id }) => id === preferred.reasoningLevel) ? preferred : configuredSelection(model);
+}
+
 export function concreteSelection(selection: ModelSelection, models: ModelOptions[]): ModelSelection {
   if (selection.reasoningLevel !== null) return selection;
   const model = models.find(({ id }) => id === selection.modelId);

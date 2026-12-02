@@ -10,8 +10,17 @@ const { AgentWorkspace } = require("../components/agent/agent-workspace.tsx");
 const { reduceAgentTurn } = require("../lib/client/agent-turn.ts");
 const { readAgentTurnResult } = require("../lib/client/client-api.ts");
 const { runAgentTurn } = require("../lib/server/agent/agent-runtime.ts");
+const { draftBodyPreview } = require("../lib/server/agent/consultation.ts");
 const { configuredProfile } = require("../lib/server/llm-profiles.ts");
 restore();
+
+test("consultation previews a complete text prefix while draft tool arguments are still streaming", () => {
+  assert.equal(draftBodyPreview('{"body":"你好，\\n想问\\u4f'), "你好，\n想问");
+  assert.equal(draftBodyPreview('{"body":"你\\u597d\\"！'), '你好"！');
+  assert.equal(draftBodyPreview('{"continue":true,"body":"见面😊","ignored":"其他参数"}'), "见面😊");
+  assert.equal(draftBodyPreview('{"body":"你好\\uD83D'), "你好");
+  assert.equal(draftBodyPreview('{"continue":false'), undefined);
+});
 
 function toolCall(id, name, args) {
   return { index: 0, id, type: "function", function: { name, arguments: JSON.stringify(args) } };

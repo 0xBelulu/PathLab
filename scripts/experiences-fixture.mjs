@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { verifyConsultation } from "./consultation-fixture.mjs";
 import { randomUUID } from "node:crypto";
 import { canvasMark, isCanvas, lastMessage } from "./helpers/fixture-llm.mjs";
 
@@ -16,7 +17,7 @@ export const experienceSearchItems = [
   {
     ContentID: "person-one", Title: "异地工作后，那些来回的周末", AuthorName: "周末往返的人",
     ContentText: "我是男性。" + "我接下了外地工作，伴侣留在原来的城市。起初我们约好每个月见面。后来发现车程和临时加班让计划经常变动，于是开始轮流安排见面，也把每次行程写进日历。收入增长并没有消除这些具体的麻烦。".repeat(25) + "最后，我们仍在尝试这套安排，原文没有交代更远的结局。",
-    Url: "https://example.com/experience-one",
+    Url: "https://www.zhihu.com/question/10000001/answer/10000002",
   },
   {
     ContentID: "person-two", Title: "留下来之后，我又做了一次决定", AuthorName: "留在原城的阿禾",
@@ -1179,6 +1180,9 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.deepEqual(atlasBeforeRestart.placements.map(({ conversationId, offset }) => [conversationId, offset]), [[id, { x: 15, y: -8 }]]);
   assert.deepEqual((await atlasGet(otherCookie)).folders, []);
 
+  const consultationDetail = (await (await request(origin, `/api/conversations?id=${id}`, cookie)).json()).conversation;
+  await verifyConsultation({ origin, cookie, otherCookie, post, request, multi,
+    target: { conversationId: id, branchId: consultationDetail.branchId, cardId: consultationDetail.experiences.items[0].id } });
   const usageBeforeRestart = await dashboard();
   // 复用主流程紧接着的后台密钥重启，一次验证所有画布形态的持久化，省去每个形态单独启动。
   // 重启会轮换后台密钥，调用方需要传入新密钥签发的后台 Cookie 来核对用量。

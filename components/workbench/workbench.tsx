@@ -183,6 +183,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     ? titleInfo.title : historyItem?.title ?? newExplorationTitle;
   const favorites = useWorkspaceFavorites({
     accountId, connected, suspended, enabled: favoritesEnabled && !opening, deleted: deletedConversations,
+    consultation: debugMode ? undefined : { modelCatalog, defaultSelection: browserSelection.current, onModelUse: refreshQuota },
     conversationId: liveChat.conversationId, branchId: liveChat.branchId, experiences: liveExperiences, title: explorationTitle,
     question: historyItem?.atlas?.question || liveExperiences?.query || liveChat.turns[0]?.message,
     onOpenExploration: (id, onOpened, onError) => { void sync.openConversation(id, "atlas", { onOpened, onError }); },

@@ -19,7 +19,7 @@ import {
 import type { AgentTurn } from "@/lib/client/agent-turn";
 import { record } from "@/lib/client/call-utils";
 import { restoreInterviewTurn } from "@/lib/client/interview-turn";
-import { configuredSelection, type ModelCatalog, type ModelSelection } from "@/lib/model-options";
+import { resolveModelSelection, type ModelCatalog, type ModelSelection } from "@/lib/model-options";
 import { toolNames } from "@/lib/tool-names";
 
 type Interview = ReturnType<typeof useAtlasInterview>;
@@ -138,10 +138,7 @@ function InterviewDialog({ interview, nextStops, connected, modelCatalog, defaul
   const phase = snapshot?.phase;
   const firstRecommendation = turns.findIndex(({ work }) => work?.recommendations?.length);
   const savedModel = turns.findLast(({ work }) => work?.modelSelection)?.work?.modelSelection;
-  const preferred = [modelChoice, savedModel, defaultSelection].find((item) => modelCatalog.models.some(({ id }) => id === item?.modelId));
-  const model = modelCatalog.models.find(({ id }) => id === (preferred?.modelId ?? modelCatalog.defaultId)) ?? modelCatalog.models[0];
-  const selection = preferred && model?.reasoningLevels.some(({ id }) => id === preferred.reasoningLevel) ? preferred
-    : model && configuredSelection(model);
+  const selection = resolveModelSelection(modelCatalog, modelChoice, savedModel, defaultSelection);
   const canRespond = Boolean(snapshot && connected && !working);
   const canAnswer = canRespond && Boolean(selection);
   const disabledReason = !connected ? "联网后可以继续采访。" : !selection

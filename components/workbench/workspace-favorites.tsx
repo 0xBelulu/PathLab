@@ -9,16 +9,18 @@ import { useViewedPeople } from "@/hooks/use-viewed-people";
 import type { CanvasSharePreview } from "@/lib/canvas-shares";
 import { experienceAvatar, experiencePersonKey, newExplorationTitle, type Experience, type ExperienceCollection } from "@/lib/experiences";
 import { favoriteBodyLimit, favoriteQuoteLimit, type FavoriteCapture, type FavoriteTarget } from "@/lib/favorites";
+import type { ModelCatalog, ModelSelection } from "@/lib/model-options";
 import { viewedPerson } from "@/lib/revisit";
 
 export function useWorkspaceFavorites({
   accountId, connected, enabled, conversationId, branchId = "original", experiences, title, question, ephemeral, suspended, deleted,
-  demoPreview, onOpenExploration,
+  demoPreview, onOpenExploration, consultation,
 }: {
   accountId: string; connected: boolean; enabled: boolean; conversationId?: string;
   experiences?: ExperienceCollection; title: string; question?: string;
   branchId?: string; ephemeral?: boolean; suspended?: RefObject<boolean>; deleted?: RefObject<ReadonlySet<string>>;
   demoPreview?: (id: string) => CanvasSharePreview | undefined;
+  consultation?: { modelCatalog: ModelCatalog; defaultSelection?: ModelSelection; onModelUse: () => void };
   onOpenExploration: (id: string, onOpened: () => void, onError: (message: string) => void) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -123,6 +125,7 @@ export function useWorkspaceFavorites({
       section={section} onSection={setSection} onOpenExploration={openOriginal}
       people={section === "people" && <ViewedPeoplePanel people={viewed.people} loading={viewed.loading} error={viewed.error}
         layout={layout} onLayout={setLayout} onOpenExploration={openOriginal}
+        consultation={consultation && !ephemeral ? { accountId, connected, ...consultation } : undefined}
         onRead={(person, cardId) => {
           if (person.visit.cardId !== cardId) viewed.record(person, cardId, person.visit.viewedAt);
         }}

@@ -1,13 +1,15 @@
 "use client";
 
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { ExperienceAuthorFooter, ExperienceDetailContent } from "@/components/experiences/experience-detail";
 import { BackButton, PersonCard, Portrait } from "@/components/experiences/experience-cards";
 import { FavoriteButton } from "@/components/favorites/favorite-button";
+import { ConsultationDialog } from "@/components/favorites/consultation-dialog";
 import { Icon } from "@/components/ui/icons";
 import { PaperSwitch } from "@/components/ui/paper-switch";
 import { experienceName, type Experience } from "@/lib/experiences";
 import { personVisitKey, recentCard, revisitPersonTones, type ViewedCard, type ViewedPerson } from "@/lib/revisit";
+import { consultationSourceUrl, type ConsultationTarget } from "@/lib/consultation";
 
 const layouts = [{ value: "cards", label: "明信片" }, { value: "split", label: "同页阅读" }] as const;
 export type RevisitLayout = typeof layouts[number]["value"];
@@ -18,7 +20,7 @@ const phaseLabels = {
   general: { label: "经历" },
 };
 
-export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, onRead, onSync, onOpenExploration, onFavorite, isSaved }: {
+export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, onRead, onSync, onOpenExploration, onFavorite, isSaved, consultation }: {
   people: ViewedPerson[]; loading: boolean; error: string; layout: RevisitLayout;
   onLayout: (layout: RevisitLayout) => void;
   onRead: (person: ViewedPerson, cardId: string) => void;
@@ -26,6 +28,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
   onOpenExploration: (id: string, onError: (message: string) => void) => void;
   onFavorite?: (person: ViewedPerson, item: Experience) => void;
   isSaved: (person: ViewedPerson, item: Experience) => boolean;
+  consultation?: Pick<ComponentProps<typeof ConsultationDialog>, "accountId" | "connected" | "modelCatalog" | "defaultSelection" | "onModelUse">;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -38,6 +41,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
   const [selection, setSelection] = useState<{ key: string; cardId: string; postcardOpen: boolean }>();
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState("");
+  const [letter, setLetter] = useState<{ key: string; target: ConsultationTarget; author: string; sourceUrl: string; open: boolean }>();
   const tones = useMemo(() => revisitPersonTones(people), [people]);
   const split = layout === "split";
   const selected = selection && people.find(({ visit }) => personVisitKey(visit) === selection.key);
@@ -46,6 +50,15 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
   const card = person && ((selected && person.cards.find(({ item }) => item.id === selection?.cardId)) || recentCard(person));
   const activeKey = person && personVisitKey(person.visit);
   const activeCardId = card?.item.id;
+  const author = card?.item.source.author?.trim();
+  const authorSource = card && consultationSourceUrl(card.item.source.url);
+
+  function openLetter(target: ViewedPerson, item: Experience, author: string, sourceUrl: string) {
+    const { conversationId } = target.visit;
+    const key = JSON.stringify([conversationId, target.branchId, item.id]);
+    setLetter((previous) => previous?.key === key ? { ...previous, open: true }
+      : { key, target: { conversationId, branchId: target.branchId, cardId: item.id }, author, sourceUrl, open: true });
+  }
 
   useLayoutEffect(() => {
     if (split && reader.current) reader.current.scrollTop = 0;
@@ -186,9 +199,13 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
             </article>
           </div>
           <ExperienceAuthorFooter item={card.item} opening={opening} openError={openError}
+            onConsult={consultation && author && authorSource ? () => openLetter(person, card.item, author, authorSource) : undefined}
             onOpenExploration={() => openExploration(person)} />
         </section>}
       </div>}
     </div>
+    {letter && consultation && <ConsultationDialog key={letter.key} target={letter.target} author={letter.author}
+      sourceUrl={letter.sourceUrl} open={letter.open} {...consultation}
+      onClose={() => setLetter((previous) => previous && { ...previous, open: false })} />}
   </div>;
 }

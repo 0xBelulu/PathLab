@@ -38,6 +38,12 @@ Cloudflare Pages Functions 为工作台提供同源 `/api/*` 接口。请求体�
 
 回答提交设 `stream:true` 时，新轮使用 NDJSON。采访与 Probe 共用 `model.start`、`model.stream`、`model.finish`、`tool.start` 和 `tool.finish`。全网搜索结束后立即发送回执。搜索轮的 `work.directionChoices` 为 `true`，可提交 `reply.options` 中的方向或「换一批方向」，也可自填。校验失败可在一次回答中看到带 `error` 的调用回执，以及后续模型调用。推荐工具成功回执在 D1 提交后发送。`interview.end` 返回已保存的 `snapshot`，打开流后整轮失败以 `interview.error {status,error}` 结束。保活帧为空行。新的采访轮次通过 `work.events` 保存调用回执和用量，`model.start` 包含系统提示词原文，浏览器收到已保存快照后更新「下一站」。
 
+## 原文作者请教
+
+`POST /api/consultation` 要求登录。传 `{conversationId,branchId,cardId,action,message?,history,draft,modelId?,reasoningLevel?}`。服务端从本人探索的当前分支读取人物卡及知乎出处。分支变化返回 `409 consultation_context_changed`。打开信纸传 `action:"open"`，普通聊天传 `action:"chat"` 及最多 800 字的 `message`，直接起草传 `action:"draft"`。旧请教聊天以最多八条 `{message,reply?,question?}` 传入，当前编辑稿最多 1,200 字。每轮使用发送时选择的已配置模型和思考强度。
+
+响应使用 NDJSON，复用共享的模型、思考、正文与工具回执。普通回复通过 `assistant.delta` 发出。写稿参数还在生成时，`consultation.draft.preview {body}` 推送当前可显示的正文前缀。工具通过校验后，`consultation.draft {body}` 提交一版完整草稿，同轮可以出现多次。追问通过 `ask_user_question` 的成功回执提供 `{question,options}`。以 `run.end` 或 `run.error` 结束，空行保活。用量计入当前账号。
+
 ## Probe 探索请求
 
 | 路径 | 调用方式 |

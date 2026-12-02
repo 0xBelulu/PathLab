@@ -1,0 +1,62 @@
+.consultation-dialog[data-size="wide"] {
+  width: min(1000px, calc(100% - 24px));
+  height: min(680px, calc(100dvh - 30px));
+}
+
+.consultation-dialog .share-dialog-heading h2 { font-family: var(--font-serif-cn); overflow-wrap: anywhere; }
+.consultation-layout { display: grid; flex: 1; min-height: 0; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+
+.consultation-paper {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  gap: 12px;
+  padding: clamp(14px, 3vw, 25px);
+  border-inline-end: 1px solid var(--line);
+  background: var(--paper-raised);
+}
+.consultation-paper-head, .consultation-paper-actions, .consultation-versions { display: flex; align-items: center; gap: 8px; }
+.consultation-paper-head { min-height: 34px; justify-content: space-between; }
+.consultation-paper-head label { font: 650 1.12rem/1.3 var(--font-serif-cn); color: var(--ink); }
+.consultation-paper-actions { flex-wrap: wrap; }
+.consultation-paper-actions a { display: inline-flex; align-items: center; gap: 6px; color: var(--paper-pencil); }
+.consultation-versions { font: 500 .78rem/1 var(--font-mono); color: var(--ink-faint); }
+.consultation-versions .icon-button:first-child svg { rotate: 180deg; }
+.consultation-paper textarea {
+  flex: 1;
+  min-height: 9rem;
+  width: 100%;
+  padding: 14px 15px;
+  resize: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 1rem/1.75 var(--font-sans);
+}
+.consultation-paper textarea::placeholder { color: var(--ink-faint); }
+.consultation-copy { background: var(--sage-paper); border-color: var(--sage-line); color: var(--ink-forest); }
+.consultation-copy-status { min-height: 1.4em; margin-top: 5px; color: var(--ink-faint); font-size: .8rem; }
+.consultation-layout .agent-workspace-heading { flex: none; justify-content: flex-end; border-bottom: 1px solid var(--line); }
+.consultation-layout .agent-workspace > .agent-status-panel { flex: 1; min-height: 0; overflow: auto; }
+.consultation-layout .compose-area { flex: none; padding: 10px 14px 14px; border-top: 1px solid var(--line); }
+.consultation-layout .turn { padding: 0; }
+.consultation-layout .conversation-question { max-width: 100%; }
+.consultation-layout .conversation-question .agent-quick-replies { margin: 0; }
+.consultation-offline { padding: 12px 16px; color: var(--ink-faint); }
+
+@media (max-width: 650px) {
+  .consultation-dialog[data-size="wide"] { height: calc(100dvh - 24px); }
+  .consultation-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(320px, 1fr); overflow-y: auto; }
+  .consultation-paper { border-inline-end: 0; border-bottom: 1px solid var(--line); }
+  .consultation-paper textarea { min-height: 8rem; }
+  .consultation-paper-actions > :is(button, a), .consultation-versions > button { min-height: 44px; }
+  .consultation-layout .composer textarea { font-size: 16px; }
+  .consultation-layout .composer-options { flex-wrap: nowrap; }
+  .consultation-layout :is(.model-picker-wrap, .reasoning-picker) { position: static; }
+  .consultation-layout :is(.model-picker, .reasoning-trigger) { min-height: 40px; }
+  .consultation-layout .reasoning-trigger { min-width: 0; }
+  .consultation-layout .model-menu { left: 10px; min-width: 0; }
+  .consultation-layout .reasoning-popover { right: 10px; }
+}

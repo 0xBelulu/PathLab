@@ -29,7 +29,7 @@ export type AgentTool = {
   definition: AgentToolDefinition;
   label?: string;
   execute: (fields: Record<string, unknown>, context: ToolContext) => unknown | Promise<unknown>;
-  completesTurn?: boolean;
+  completesTurn?: boolean | ((output: unknown) => boolean);
 };
 export type AgentRole = {
   id?: string;
@@ -366,7 +366,10 @@ export async function runAgentTurn({ role, settings, messages, owner, reasoning,
         const { result, finish } = await executeAgentTool(tool, signal, tools.execute, startedAt);
         batch.results.push(result);
         await emit(finish);
-        if (!finish.error && registration?.completesTurn && !terminal) terminal = { kind: "tool", id: finish.id, name, output: finish.output };
+        const completes = registration?.completesTurn;
+        if (!finish.error && !terminal && (typeof completes === "function" ? completes(finish.output) : completes)) {
+          terminal = { kind: "tool", id: finish.id, name, output: finish.output };
+        }
       }
       return terminal;
     },

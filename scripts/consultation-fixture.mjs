@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import { lastMessage, toolCall } from "./helpers/fixture-llm.mjs";
+
+const drafts = ["你好，想请教你当时具体怎么安排两地见面的？", "你好，你当时每个月安排见面的频率是怎么定下来的？"];
+const question = { question: "你更想问当初怎么做决定，还是后来怎么安排见面？", options: ["怎么做决定", "怎么安排见面"] };
+
+export function consultationResponse(input, index) {
+  if (!input.messages[0].content.startsWith("你是 PathLab 的请教助手")) return;
+  const seed = JSON.parse(input.messages[1].content);
+  assert.equal(input.stream, true);
+  assert.ok(seed.canvasIndex.items.some(({ id }) => id === seed.experiences.selectedCardId));
+  assert.ok(seed.experiences.cards[0].sections.length);
+  assert.ok(seed.dialogue.recent.some(({ turn }) => turn >= 1));
+  assert.doesNotMatch(JSON.stringify(seed.dialogue), /reasoning_content|tool_calls|【画布状态】/);
+  const last = lastMessage(input.messages);
+  const { action, message } = seed.consultation;
+  let call;
+  let reply = null;
+  if (action === "open") call = toolCall("question", "ask_user_question", question);
+  else if (action === "draft") {
+    assert.ok(!input.tools.some(({ function: fn }) => fn.name === "ask_user_question"));
+    call = toolCall("direct", "write_draft", { body: drafts[0] });
+  } else if (message !== "写两版短一点的草稿") reply = "可以从当时最难协调的一次见面问起。";
+  else {
+    assert.equal(seed.consultation.draft, "这是用户自行编辑的正文。");
+    if (last.role === "user") call = toolCall("history", "read_context", { turns: [1] });
+    else if (last.tool_call_id === "history") {
+      const { turns } = JSON.parse(last.content);
+      assert.equal(turns[0].turn, 1);
+      assert.equal(turns[0].message, seed.dialogue.originalQuestion);
+      assert.ok(turns[0].reply);
+      call = toolCall("draft-one", "write_draft", { body: drafts[0], continue: true });
+    } else {
+      assert.deepEqual(JSON.parse(last.content), { version: 1, continue: true });
+      call = toolCall("draft-two", "write_draft", { body: drafts[1] });
+    }
+  }
+  const reasoning = input.reasoning_effort && input.reasoning_effort !== "none" ? "先对照当时和后来，再选原文里还没说清的细节。" : undefined;
+  return { output: { id: `consultation-fixture-${index}`, object: "chat.completion", model: input.model,
+    choices: [{ index: 0, finish_reason: call ? "tool_calls" : "stop",
+      message: { role: "assistant", content: reply, ...(reasoning && { reasoning_content: reasoning }),
+        ...(call && { tool_calls: [call] }) } }],
+    usage: { prompt_tokens: 35, completion_tokens: 12 },
+  } };
+}
+
+export async function verifyConsultation({ origin, cookie, otherCookie, target, post, request, multi }) {
+  const path = "/api/consultation";
+  const input = { ...target, action: "open", history: [], draft: "" };
+  const originalPath = "/api/conversations?id=" + target.conversationId;
+  const original = await (await request(origin, originalPath, cookie)).json();
+  assert.equal((await post(origin, path, input)).status, 401);
+  assert.equal((await post(origin, path, input, otherCookie)).status, 404);
+  assert.equal((await post(origin, path, { ...input, branchId: "unrelated" }, cookie)).status, 409);
+  async function run(fields) {
+    const response = await post(origin, path, { ...input, ...fields }, cookie);
+    assert.equal(response.status, 200, await response.clone().text());
+    const events = (await response.text()).split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    assert.equal(events.at(-1).type, "run.end", JSON.stringify(events.at(-1)));
+    return events;
+  }
+  const opening = await run(multi ? { modelId: "deepseek", reasoningLevel: "high" } : {});
+  assert.deepEqual(opening.find(({ type, output }) => type === "tool.finish" && output?.question)?.output, question);
+  if (multi) {
+    const thought = opening.findIndex(({ type, update }) => type === "model.stream" && update.kind === "reasoning");
+    assert.ok(thought >= 0 && thought < opening.findIndex(({ type }) => type === "tool.start"));
+  }
+  const direct = await run({ action: "draft" });
+  assert.deepEqual(direct.filter(({ type }) => type === "consultation.draft").map(({ body }) => body), [drafts[0]]);
+  const preview = direct.find(({ type }) => type === "consultation.draft.preview");
+  assert.ok(preview.body.length > 0 && preview.body.length < drafts[0].length && drafts[0].startsWith(preview.body));
+  const write = direct.findIndex(({ type, name }) => type === "tool.start" && name === "write_draft");
+  assert.ok(direct.indexOf(preview) < write && write < direct.findIndex(({ type }) => type === "consultation.draft"));
+  assert.ok(!direct.some(({ type }) => type === "assistant.delta"));
+  const chat = await run({ action: "chat", message: "先聊聊哪种问法更好。" });
+  assert.ok(chat.some(({ type }) => type === "assistant.delta"));
+  assert.ok(!chat.some(({ type }) => type === "consultation.draft"));
+  const rewrites = await run({ action: "chat", message: "写两版短一点的草稿", draft: "这是用户自行编辑的正文。",
+    ...(multi && { modelId: "backup", reasoningLevel: "high" }) });
+  assert.deepEqual(rewrites.filter(({ type }) => type === "consultation.draft").map(({ body }) => body), drafts);
+  assert.ok(rewrites.some(({ type, name }) => type === "tool.start" && name === "read_context"));
+  if (multi) {
+    const requests = rewrites.filter(({ type }) => type === "model.start");
+    assert.equal(requests.length, 3);
+    assert.ok(requests.every(({ model, reasoning, input }) =>
+      model === "deepseek-alt" && reasoning.id === "high" && input.reasoning_effort === "high"));
+    const genericDraft = await run({ action: "draft", modelId: "generic" });
+    const started = genericDraft.find(({ type }) => type === "model.start");
+    assert.equal(started.model, "generic-chat");
+    assert.equal(started.reasoning, undefined);
+    assert.equal(started.input.reasoning_effort, undefined);
+    const invalid = await post(origin, path, { ...input, modelId: "generic", reasoningLevel: "high" }, cookie);
+    const terminal = (await invalid.text()).trim().split("\n").map((line) => JSON.parse(line)).at(-1);
+    assert.equal(terminal.error.code, "invalid_reasoning");
+  }
+  assert.deepEqual(await (await request(origin, originalPath, cookie)).json(), original);
+  assert.equal((await post(origin, "/api/revisit", { ...target, viewedAt: Date.now() }, cookie)).status, 200);
+  console.log("PASS  请教 Agent 实时思考、工具回执、草稿预览及同轮多版草稿");
+}
