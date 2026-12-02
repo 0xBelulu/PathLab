@@ -177,7 +177,7 @@ test("one tool diagnostics copy action includes call parameters, receipts and er
   assert.doesNotMatch(render([first]), /复制工具诊断/);
   const markup = render([first, { id: 2, message: "整理", status: "done", entries: calls }]);
   assert.equal(markup.match(/复制工具诊断/g)?.length, 1);
-  assert.match(markup, /class="agent-turn-heading".*第 2 轮.*复制工具诊断.*上下文装配/);
+  assert.match(markup, /上下文装配.*class="agent-turn-heading".*第 2 轮.*复制工具诊断/);
 });
 
 
@@ -228,11 +228,12 @@ test("inspector assembles each finished turn and marks what the next turn added"
     modelUsage: summarizeModelUsage([firstModel, secondModel]), turns,
   }));
   assert.match(markup, /上下文装配/);
-  assert.match(markup, /第 2 轮结束/);
-  assert.match(markup, /相对第 1 轮：新增 5 段/);
-  assert.match(markup, /之前轮次/);
+  assert.match(markup, /title="相对第 1 轮".*新增 5 段/);
+  const summaries = [...markup.matchAll(/<details class="context-row"><summary[^>]*>(.*?)<\/summary>/g)];
+  assert.ok(summaries.some(([, content]) => content.includes("之前轮次")));
+  assert.equal(markup.match(/data-added="true"/g)?.length, 6);
   assert.match(markup, /画布索引/);
-  assert.match(markup, /第 2 轮/);
+  assert.match(markup, /aria-label="第 2 轮，共 2 轮"/);
 });
 
 

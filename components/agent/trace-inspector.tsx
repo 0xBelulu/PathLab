@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useMemo, useState } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { canvasItemTitle, continuationResponseText, type CanvasSubmission } from "@/lib/canvas-interactions";
 import type { ProbeError } from "@/lib/probe-events";
 import { flashContextWindow, isDeepSeekFlash } from "@/lib/model-usage";
@@ -76,30 +76,25 @@ function UsageNumbers({ usage }: { usage: UsageSummary }) {
   </dl>;
 }
 
-const kindLabels: Record<ContextSegment["kind"], string> = {
-  system: "固定",
-  history: "历史",
-  user: "用户",
-  injection: "注入",
-  tool: "回填",
-  call: "调用",
-  answer: "回复",
-  tools: "固定",
-};
+function ContextRowSummary({ label, detail, bytes, change }: { label: string; detail?: string; bytes: number; change?: string }) {
+  return <summary className="context-row-summary">
+    <span className="expand-icon"><Icon name="chevron" size={13} /></span>
+    <span className="context-text">
+      <span className="context-name">{label}</span>
+      {detail && <span className="context-detail">{detail}</span>}
+    </span>
+    <span className="context-size">{formatContextBytes(bytes)}</span>
+    <span className="context-marker" data-added={Boolean(change) || undefined}>
+      {change && <span className="visually-hidden">{change}</span>}
+    </span>
+  </summary>;
+}
 
-function ContextRow({ segment, nested = false }: { segment: ContextSegment; nested?: boolean }) {
+function ContextRow({ segment }: { segment: ContextSegment }) {
   return (
-    <details className={nested ? "context-row nested" : "context-row"} data-kind={segment.kind} data-diff={segment.diff}>
-      <summary>
-        <span className="expand-icon"><Icon name="chevron" size={13} /></span>
-        <span className="context-kind">{kindLabels[segment.kind]}</span>
-        <span className="context-text">
-          <span className="context-name">{segment.label}</span>
-          {segment.detail && <span className="context-detail">{segment.detail}</span>}
-        </span>
-        <span className="context-size">{formatContextBytes(segment.bytes)}</span>
-        {segment.diff === "added" && <span className="context-new">新增</span>}
-      </summary>
+    <details className="context-row">
+      <ContextRowSummary label={segment.label} detail={segment.detail} bytes={segment.bytes}
+        change={segment.diff === "added" ? "新增" : undefined} />
       <div className="context-body">
         <DataBlock label={segment.label} value={segment.content} />
       </div>
@@ -110,25 +105,32 @@ function ContextRow({ segment, nested = false }: { segment: ContextSegment; nest
 function ContextHistory({ segments }: { segments: ContextSegment[] }) {
   const added = segments.filter(({ diff }) => diff === "added").length;
   const bytes = segments.reduce((sum, segment) => sum + segment.bytes, 0);
-  const label = <>
-    <span className="context-kind">历史</span>
-    <span className="context-text">
-      <span className="context-name">之前轮次</span>
-      <span className="context-detail">{segments.length} 条消息</span>
-    </span>
-    <span className="context-size">{formatContextBytes(bytes)}</span>
-    {added > 0 && <span className="context-new">新增 {added}</span>}
-  </>;
   return (
-    <Disclosure label={label} toggleClassName="context-history-toggle">
-      {segments.map((segment) => <ContextRow key={segment.key} segment={segment} nested />)}
-    </Disclosure>
+    <details className="context-row">
+      <ContextRowSummary label="之前轮次" detail={`${segments.length} 条消息`} bytes={bytes}
+        change={added > 0 ? `新增 ${added} 段` : undefined} />
+      <div className="context-history">
+        {segments.map((segment) => <ContextRow key={segment.key} segment={segment} />)}
+      </div>
+    </details>
   );
 }
 
-function ContextAssembly({ snapshot, index }: { snapshot: ContextSnapshot; index: number }) {
+function ContextChanges({ snapshot, index }: { snapshot: ContextSnapshot; index: number }) {
   const added = snapshot.segments.filter(({ diff }) => diff === "added");
   const addedBytes = added.reduce((sum, segment) => sum + segment.bytes, 0);
+  const note = snapshot.rewritten ? "切换模型，历史被压缩" : snapshot.removed > 0 ? `${snapshot.removed} 段未保留` : undefined;
+  if (!added.length && !note) return null;
+  return <div className="assembly-summary" title={`相对第 ${index} 轮`}>
+    {added.length > 0 && <span className="assembly-added">
+      <span className="context-marker" data-added aria-hidden="true" />新增 {added.length} 段 · {formatContextBytes(addedBytes)}
+    </span>}
+    {note && <span>{note}</span>}
+  </div>;
+}
+
+function ContextAssembly({ snapshot }: { snapshot: ContextSnapshot }) {
+  if (!snapshot.segments.length) return <p className="agent-status-empty">本轮没有可用的上下文内容。</p>;
   const groups: (ContextSegment | ContextSegment[])[] = [];
   for (const segment of snapshot.segments) {
     const last = groups.at(-1);
@@ -136,34 +138,18 @@ function ContextAssembly({ snapshot, index }: { snapshot: ContextSnapshot; index
     else if (segment.kind === "history") groups.push([segment]);
     else groups.push(segment);
   }
-  return (
-    <section className="agent-context" aria-labelledby="agent-context-heading">
-      <div className="agent-context-heading">
-        <h3 id="agent-context-heading">上下文装配</h3>
-        <span className="agent-request-label">{index < 0 ? "第 0 轮" : `第 ${index + 1} 轮结束`}</span>
-      </div>
-      <p className="assembly-summary">
-        {index < 0 ? "初始提示词和工具定义，还没有对话消息"
-          : `相对第 ${index} 轮：新增 ${added.length} 段 · ${formatContextBytes(addedBytes)}`}
-        {snapshot.rewritten && " · 切换模型，历史被压缩"}
-        {!snapshot.rewritten && snapshot.removed > 0 && ` · ${snapshot.removed} 段未保留`}
-      </p>
-      {snapshot.segments.length ? (
-        <div className="context-stack">
-          {groups.map((group, order) => Array.isArray(group)
-            ? <ContextHistory key={`history-${order}`} segments={group} />
-            : <ContextRow key={group.key} segment={group} />)}
-        </div>
-      ) : <p className="context-meta">这次请求没有可用的拼贴数据。</p>}
-    </section>
-  );
+  return <div className="context-stack">
+    {groups.map((group, order) => Array.isArray(group)
+      ? <ContextHistory key={`history-${order}`} segments={group} />
+      : <ContextRow key={group.key} segment={group} />)}
+  </div>;
 }
 
 function SnapshotState({ snapshot, calls, initial }: { snapshot: ContextSnapshot; calls: Call[]; initial: boolean }) {
   if (initial) return (
     <div className="snapshot-state">
       <span className="snapshot-model">{snapshot.call.name}</span>
-      <span>初始提示词与工具定义</span>
+      <span>初始配置</span>
     </div>
   );
   const occupied = contextTokens(snapshot.call);
@@ -173,9 +159,8 @@ function SnapshotState({ snapshot, calls, initial }: { snapshot: ContextSnapshot
   const revision = snapshot.segments.findLast((segment) => segment.kind === "injection" && segment.label === "画布索引")?.detail;
   return (
     <div className="snapshot-state">
-      <span className="snapshot-model">{snapshot.call.name}</span>
-      {snapshot.call.reasoning && <span>{snapshot.call.reasoning.label}</span>}
-      <span>本轮 {requests} 次请求 · {tools} 次工具</span>
+      <span><span className="snapshot-model">{snapshot.call.name}</span>{snapshot.call.reasoning && ` · ${snapshot.call.reasoning.label}`}</span>
+      <span>{requests} 次请求 · {tools} 次工具</span>
       {revision && <span>画布 {revision}</span>}
       <span>上下文 {formatK(occupied)}{occupied !== undefined && isDeepSeekFlash(model) && ` / ${formatK(flashContextWindow)}`}</span>
     </div>
@@ -222,6 +207,8 @@ function ToolDiagnosticsCopy({ calls, turnNumber, ended }: { calls: Call[]; turn
 
 export function AgentStatus({ turns, modelUsage, sampledUsage }: { turns: TraceTurn[]; modelUsage: UsageSummary; sampledUsage?: boolean }) {
   const [selected, setSelected] = useState<"initial" | number | null>(null);
+  const turnContent = useRef<HTMLDivElement>(null);
+  const slideOffset = useRef(0);
   const latest = Math.max(0, turns.length - 1);
   const found = typeof selected === "number" ? turns.findIndex((item) => item.id === selected) : -1;
   const index = selected === "initial" ? -1 : found >= 0 ? found : latest;
@@ -246,21 +233,34 @@ export function AgentStatus({ turns, modelUsage, sampledUsage }: { turns: TraceT
     return call ? buildSnapshot(call, turn, previous) : undefined;
   }, [index, turn, initial, previous]);
 
+  useLayoutEffect(() => {
+    const content = turnContent.current;
+    const offset = slideOffset.current;
+    slideOffset.current = 0;
+    if (!offset || typeof content?.animate !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const animation = content.animate([
+      { opacity: 0.4, transform: `translateX(${offset}px)` },
+      { opacity: 1, transform: "translateX(0)" },
+    ], { duration: 220, easing: "cubic-bezier(.22, 1, .36, 1)" });
+    return () => animation.cancel();
+  }, [index]);
+
   function selectTurn(next: number | null) {
+    const target = next ?? latest;
+    if (target === index) return;
+    slideOffset.current = target < index ? -12 : 12;
     setSelected(next === null ? null : next < 0 ? "initial" : turns[next]?.id ?? null);
   }
 
   return (
     <div className="agent-status-scroll">
-      {turns.length > 0 && <section className="agent-context" aria-labelledby="dialog-usage-heading">
-        <div className="agent-context-heading">
-          <h3 id="dialog-usage-heading">{sampledUsage ? "示例采样用量" : "用量汇总"}</h3>
-          {sampledUsage && <span className="context-meta">本次演示用量为零</span>}
-          {missing && <span className="context-meta">部分用量或费用缺失</span>}
-        </div>
+      {turns.length > 0 && <section className="agent-usage" aria-labelledby="dialog-usage-heading">
+        <h3 id="dialog-usage-heading" className="agent-usage-heading">{sampledUsage ? "示例采样用量" : "用量汇总"}</h3>
         <UsageNumbers usage={modelUsage} />
-        <Disclosure label={<><span>消息用量明细</span><span className="usage-breakdown-count">{turns.length} 条</span></>}
-          toggleClassName="usage-breakdown-toggle">
+        {(sampledUsage || missing) && <p className="usage-note">
+          {[sampledUsage && "本次演示用量为零", missing && "部分用量或费用缺失"].filter(Boolean).join(" · ")}
+        </p>}
+        <Disclosure label="消息用量明细" toggleClassName="usage-breakdown-toggle">
           <div className="usage-table-wrap">
             <table className="usage-table">
               <thead>
@@ -295,17 +295,24 @@ export function AgentStatus({ turns, modelUsage, sampledUsage }: { turns: TraceT
           </div>
         </Disclosure>
       </section>}
-      {turns.length > 0 && <div className="agent-turn-heading">
-        <TurnStepper turns={turns} index={index} onSelect={selectTurn} />
-        {turn && calls.some((call) => call.kind === "tool") &&
-          <ToolDiagnosticsCopy key={turn.id} calls={calls} turnNumber={index + 1} ended={turn.status !== "running"} />}
-      </div>}
-      {snapshot && <SnapshotState snapshot={snapshot} calls={calls} initial={index < 0} />}
-      {snapshot && <ContextAssembly snapshot={snapshot} index={index} />}
-      {!calls.length && index >= 0 && <p className="agent-status-empty">
-        {turn?.status === "running" ? "正在等待模型请求…" : "发送一条消息后，这里会显示上下文。"}
-      </p>}
-      {turn?.error && <p className="call-error trace-error"><code>{turn.error.code}</code> {turn.error.message}</p>}
+      <section className="agent-context" aria-labelledby="agent-context-heading">
+        <div className="agent-context-heading">
+          <h3 id="agent-context-heading">上下文装配</h3>
+          {snapshot && index >= 0 && <ContextChanges snapshot={snapshot} index={index} />}
+        </div>
+        {turns.length > 0 && <div className="agent-turn-heading">
+          <TurnStepper turns={turns} index={index} onSelect={selectTurn} />
+          {turn && calls.some((call) => call.kind === "tool") &&
+            <ToolDiagnosticsCopy key={turn.id} calls={calls} turnNumber={index + 1} ended={turn.status !== "running"} />}
+        </div>}
+        <div ref={turnContent} className="agent-turn-content">
+          {snapshot && <SnapshotState snapshot={snapshot} calls={calls} initial={index < 0} />}
+          {turn?.error && <p className="call-error trace-error"><code>{turn.error.code}</code> {turn.error.message}</p>}
+          {snapshot ? <ContextAssembly snapshot={snapshot} /> : <p className="agent-status-empty">
+            {turn?.status === "running" ? "正在等待模型请求…" : turns.length ? "本轮没有可用的上下文记录。" : "发送一条消息后，这里会显示上下文。"}
+          </p>}
+        </div>
+      </section>
     </div>
   );
 }
