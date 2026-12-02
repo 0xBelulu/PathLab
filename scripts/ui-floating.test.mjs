@@ -13,6 +13,8 @@ const { TutorialComposer } = require("../components/workbench/tutorial-composer.
 const { TutorialSplitPane } = require("../components/workbench/tutorial-notes.tsx");
 const { CanvasThoughtCard } = require("../components/canvas/canvas-thought.tsx");
 const { CanvasContinuationCard, CanvasQuestionCard } = require("../components/canvas/canvas-interactions.tsx");
+const { ExperienceDetail } = require("../components/experiences/experience-detail.tsx");
+const { ViewedPeoplePanel } = require("../components/favorites/viewed-people-panel.tsx");
 const { tutorialLessonTargets } = require("../lib/client/tutorial-lesson.ts");
 const { tutorialTurnCanvas } = require("../lib/client/tutorial.ts");
 const sampled = require("../lib/client/tutorial-scripts/passion.json");
@@ -256,4 +258,101 @@ test("the global button base no longer injects an active transform", () => {
   assert.ok(tokens.includes(":where(button)"));
   assert.ok(!tokens.includes("button:active"));
   assert.ok(tokens.includes(".primary:active"));
+});
+
+test("ViewedPeoplePanel split layout integrates the scrollable preview window with a soft author footer", () => {
+  const cardA = {
+    id: "exp-1",
+    groupId: "g-mirror",
+    title: "先拆掉「一碰就上瘾」的误区",
+    nickname: "阿砚",
+    personLabel: "三十多岁在舒适区里找天赋",
+    identity: "转型期产品经理",
+    summary: "重新用好奇心试错的小总结",
+    relevance: "贴合你挑选的标准",
+    sections: [{ heading: "卡住的地方", text: "工作变得重复且缺乏反馈。" }],
+    source: {
+      ref: "src-1",
+      title: "三十多岁，工作进入舒适区后开始想找天赋",
+      author: "撬动人生下半场",
+      url: "https://www.zhihu.com/question/123/answer/456",
+      excerpt: "这是来源原文摘录内容。",
+    },
+  };
+  const cardB = {
+    ...cardA,
+    id: "exp-2",
+    groupId: "g-solution",
+    title: "每周留五小时做没用但好奇的事",
+    source: { ...cardA.source, url: "javascript:alert(1)", author: "" },
+  };
+  const people = [{
+    visit: { conversationId: "conv-1", personKey: "k-1", cardId: "exp-1", viewedAt: 1700000000000 },
+    title: "一定要找到热爱的事吗",
+    branchId: "original",
+    cards: [{ item: cardA, role: "mirror" }, { item: cardB, role: "solution" }],
+  }];
+
+  const splitHtml = renderToStaticMarkup(React.createElement(ViewedPeoplePanel, {
+    people,
+    loading: false,
+    error: "",
+    layout: "split",
+    onLayout() {},
+    onRead() {},
+    onOpenExploration() {},
+    onFavorite() {},
+    isSaved: () => true,
+  }));
+  assert.match(splitHtml, /class="revisit-paper revisit-reader revisit-preview-window"/);
+  assert.match(splitHtml, /class="revisit-preview-head"[\s\S]*?阿砚[\s\S]*?当时怎么卡住[\s\S]*?后来怎么走[\s\S]*?已收藏/);
+  assert.doesNotMatch(splitHtml, /阅读昵称|三十多岁在舒适区里找天赋/);
+  assert.match(splitHtml, /class="revisit-preview-scroll"[^>]*tabindex="0"/);
+  assert.match(splitHtml, /class="revisit-author-foot"[\s\S]*?原文作者[\s\S]*?<a class="revisit-author-name is-link" href="https:\/\/www\.zhihu\.com\/question\/123\/answer\/456"[^>]*><span>撬动人生下半场<\/span>[\s\S]*?回到原探索[\s\S]*?class="revisit-reach-action is-toned"[^>]*>[\s\S]*?查看知乎原文/);
+  assert.doesNotMatch(splitHtml, /查看来源摘录|class="letter-source"/);
+
+  const singleActionPerson = [{ ...people[0], cards: [{ item: cardB, role: "solution" }] }];
+  const unsafeUrlHtml = renderToStaticMarkup(React.createElement(ViewedPeoplePanel, {
+    people: singleActionPerson,
+    loading: false,
+    error: "",
+    layout: "split",
+    onLayout() {},
+    onRead() {},
+    onOpenExploration() {},
+    isSaved: () => false,
+  }));
+  assert.match(unsafeUrlHtml, /<strong class="revisit-author-name">知乎分享者<\/strong>/);
+  assert.match(unsafeUrlHtml, /回到原探索/);
+  assert.doesNotMatch(unsafeUrlHtml, /查看知乎原文|revisit-author-name is-link/);
+
+  const cardsHtml = renderToStaticMarkup(React.createElement(ViewedPeoplePanel, {
+    people,
+    loading: false,
+    error: "",
+    layout: "cards",
+    onLayout() {},
+    onRead() {},
+    onOpenExploration() {},
+    isSaved: () => false,
+  }));
+  assert.match(cardsHtml, /postcard-grid revisit-list/);
+  assert.doesNotMatch(cardsHtml, /revisit-preview-window|revisit-author-foot/);
+
+  const detailHtml = renderToStaticMarkup(React.createElement(ExperienceDetail, {
+    item: cardA,
+    onBack() {},
+    headingRef: { current: null },
+  }));
+  assert.match(detailHtml, /<header class="letter-heading">[\s\S]*?<h1[^>]*>先拆掉「一碰就上瘾」的误区<\/h1>[\s\S]*?<p class="letter-intro">/);
+  assert.match(detailHtml, /class="letter-source"/);
+
+  const revisitCardsDetailHtml = renderToStaticMarkup(React.createElement(ExperienceDetail, {
+    item: cardA,
+    onBack() {},
+    headingRef: { current: null },
+    revisit: { backLabel: "返回我看过的人" },
+  }));
+  assert.match(revisitCardsDetailHtml, /返回我看过的人/);
+  assert.doesNotMatch(revisitCardsDetailHtml, /class="letter-source"|查看来源摘录/);
 });

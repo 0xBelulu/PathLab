@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { ExperienceDetail } from "@/components/experiences/experience-detail";
+import { ExperienceAuthorFooter, ExperienceDetail, ExperienceDetailContent } from "@/components/experiences/experience-detail";
 import { PersonCard, Portrait } from "@/components/experiences/experience-cards";
 import { FavoriteButton } from "@/components/favorites/favorite-button";
 import { Icon } from "@/components/ui/icons";
@@ -30,7 +30,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
   isSaved: (person: ViewedPerson, item: Experience) => boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
-  const reader = useRef<HTMLElement>(null);
+  const reader = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const listId = useId();
   const readerId = useId();
@@ -152,16 +152,37 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
           </li>;
         })}
       </ul>}
-      {person && card && <section className="revisit-paper revisit-reader" id={readerId} ref={reader}
-        aria-label="人物详情" tabIndex={layout === "split" ? 0 : undefined} data-paper={paperTone(person)} data-revisit-portrait="reader">
+      {person && card && (layout === "split" ? <section className="revisit-paper revisit-reader revisit-preview-window" id={readerId}
+        aria-label="人物详情预览" data-paper={paperTone(person)} data-revisit-portrait="reader">
+        <header className="revisit-preview-head">
+          <div className="revisit-preview-person">
+            <Portrait item={card.item} className="letter-avatar" />
+            <p className="letter-nickname">{experienceName(card.item)}</p>
+            <div className="revisit-preview-controls">
+              {phases(person, card)}
+              {onFavorite && <FavoriteButton saved={isSaved(person, card.item)} label="收藏经历"
+                onToggle={() => onFavorite(person, card.item)} />}
+            </div>
+          </div>
+        </header>
+        <div className="revisit-preview-scroll-wrap">
+          <div className="revisit-preview-scroll" ref={reader} tabIndex={0} aria-label="预览正文">
+            <article className="experience-letter">
+              <ExperienceDetailContent item={card.item} headingRef={heading} />
+            </article>
+          </div>
+        </div>
+        <ExperienceAuthorFooter item={card.item} opening={opening} openError={openError}
+          onOpenExploration={() => openExploration(person)} />
+      </section> : <section className="revisit-paper revisit-reader" id={readerId}
+        aria-label="人物详情" data-paper={paperTone(person)} data-revisit-portrait="reader">
         <ExperienceDetail item={card.item} role={card.role} headingRef={heading} onBack={back}
           saveAction={onFavorite && <FavoriteButton saved={isSaved(person, card.item)} label="收藏经历"
             onToggle={() => onFavorite(person, card.item)} />}
-          revisit={{ backLabel: layout === "cards" ? "返回我看过的人" : undefined, phases: phases(person, card),
-            openExploration: <button className="paper-action" type="button" disabled={opening}
-              onClick={() => openExploration(person)}>回到原探索</button> }} />
-        {openError && <p className="favorite-status" role="status">{openError}</p>}
-      </section>}
+          revisit={{ backLabel: "返回我看过的人", phases: phases(person, card) }} />
+        <ExperienceAuthorFooter item={card.item} opening={opening} openError={openError}
+          onOpenExploration={() => openExploration(person)} />
+      </section>)}
     </div>}
   </div>;
 }

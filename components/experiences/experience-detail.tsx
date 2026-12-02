@@ -34,13 +34,70 @@ export function GroupPage({ group, items, draftPeople, pairs, headingRef, onBack
   </div>;
 }
 
+export function ExperienceDetailContent({ item, headingRef, headingLeading, hasPair, children }: {
+  item: Experience; headingRef: React.RefObject<HTMLHeadingElement | null>;
+  headingLeading?: ReactNode; hasPair?: boolean; children?: ReactNode;
+}) {
+  return <>
+    <header className="letter-heading">
+      {headingLeading}
+      <h1 tabIndex={-1} ref={headingRef}>{item.title}</h1>
+      <p className="letter-intro">{item.summary}</p>
+    </header>
+    <div className={hasPair ? "letter-notes has-pair" : "letter-notes"}>
+      <aside className="letter-relevance"><span>为什么找到这段经历</span><p>{item.relevance}</p></aside>
+      {children}
+    </div>
+    <div className="letter-body">{item.sections.map((section, index) => <section key={index}>
+      <span className="letter-section-number" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+      <h2>{section.heading}</h2><p>{section.text}</p>
+    </section>)}</div>
+  </>;
+}
+
+export function ExperienceAuthorFooter({ item, opening, openError, onOpenExploration }: {
+  item: Experience;
+  opening: boolean;
+  openError: string;
+  onOpenExploration: () => void;
+}) {
+  const sourceHref = safeLink(item.source.url);
+  const author = item.source.author || "知乎分享者";
+  return <footer className="revisit-author-foot" aria-label="原文作者与延伸入口">
+    <div className="revisit-author-main">
+      <div className="revisit-author-meta">
+        <span className="revisit-author-label">原文作者</span>
+        {sourceHref ? <a className="revisit-author-name is-link" href={sourceHref} target="_blank" rel="noreferrer"
+          title={item.source.title ? `前往知乎查看 ${author} 的原分享：${item.source.title}` : `前往知乎查看 ${author} 的原分享`}>
+          <span>{author}</span>
+          <Icon name="external" size={13} />
+        </a> : <strong className="revisit-author-name">{author}</strong>}
+      </div>
+      <div className="revisit-reach-actions">
+        <button type="button" className="revisit-reach-action" disabled={opening} onClick={onOpenExploration}>
+          <Icon name="compass" size={15} />
+          <span>{opening ? "正在打开…" : "回到原探索"}</span>
+          <Icon name="arrow" size={14} className="arrow-nudge" />
+        </button>
+        {sourceHref && <a className="revisit-reach-action is-toned" href={sourceHref} target="_blank" rel="noreferrer"
+          title={item.source.title || undefined}>
+          <Icon name="external" size={15} />
+          <span>查看知乎原文</span>
+          <Icon name="arrow" size={14} className="arrow-nudge" />
+        </a>}
+      </div>
+    </div>
+    {openError && <p className="favorite-status revisit-reach-error" role="status">{openError}</p>}
+  </footer>;
+}
+
 export function ExperienceDetail({ item, role, pairedPerson, onReadPair, onBack, headingRef, favoritesEnabled, saveAction, backDisabled, highlightBack,
   highlightPair, revisit }: {
   item: Experience; onBack: () => void; headingRef: React.RefObject<HTMLHeadingElement | null>;
   role?: ExperienceRole; pairedPerson?: Experience; onReadPair?: () => void;
   favoritesEnabled?: boolean;
   saveAction?: ReactNode; backDisabled?: boolean; highlightBack?: boolean; highlightPair?: boolean;
-  revisit?: { backLabel?: string; phases?: ReactNode; openExploration: ReactNode };
+  revisit?: { backLabel?: string; phases?: ReactNode };
 }) {
   // 与搜索预览一致过滤非 http(s)/带凭证的链接；离线本机记录可被改写。
   const sourceHref = safeLink(item.source.url);
@@ -53,18 +110,14 @@ export function ExperienceDetail({ item, role, pairedPerson, onReadPair, onBack,
       {backLabel && <BackButton onBack={onBack} disabled={backDisabled} highlighted={highlightBack}>{backLabel}</BackButton>}
       {saveAction}
     </nav>}
-    <header className="letter-heading">
+    <ExperienceDetailContent item={item} headingRef={headingRef} hasPair={Boolean(pairedPerson)} headingLeading={<>
       <div className="letter-person"><Portrait item={item} className="letter-avatar" />
         <div>{item.nickname && <p className="letter-nickname">{item.nickname}<span>阅读昵称</span></p>}
           {item.nickname && item.personLabel && <p className="letter-person-description">{item.personLabel}</p>}
           <p className="letter-author">原文作者：{item.source.author || "知乎分享者"}
             {item.identity && <span>{item.identity}</span>}</p></div></div>
       {revisit?.phases}
-      <h1 tabIndex={-1} ref={headingRef}>{item.title}</h1>
-      <p className="letter-intro">{item.summary}</p>
-    </header>
-    <div className={pairedPerson ? "letter-notes has-pair" : "letter-notes"}>
-      <aside className="letter-relevance"><span>为什么找到这段经历</span><p>{item.relevance}</p></aside>
+    </>}>
       {pairedPerson && <button type="button" className="letter-pair" data-role={role} onClick={onReadPair} disabled={!onReadPair}
         data-tutorial-highlight={highlightPair ? "target" : undefined}
         aria-label={`${role === "mirror" ? "后来走出来了" : "早先的处境"}：${pairedPerson.title}，${pairActionLabel}`}>
@@ -76,19 +129,12 @@ export function ExperienceDetail({ item, role, pairedPerson, onReadPair, onBack,
         <strong className="letter-pair-title">{pairedPerson.title}</strong>
         <span className="letter-pair-summary">{pairedPerson.summary}</span>
       </button>}
-    </div>
-    <div className="letter-body">{item.sections.map((section, index) => <section key={index}>
-      <span className="letter-section-number" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
-      <h2>{section.heading}</h2><p>{section.text}</p>
-    </section>)}</div>
-    <footer className="letter-source">
+    </ExperienceDetailContent>
+    {!revisit && <footer className="letter-source">
       <p>整理自知乎分享，内容以来源实际交代的经历为限。</p>
-      {revisit ? <div className="letter-source-actions">
-        {revisit.openExploration}
-        {sourceHref && <a href={sourceHref} target="_blank" rel="noreferrer">查看知乎原文 <Icon name="external" size={13} /></a>}
-      </div> : sourceHref ? <a href={sourceHref} target="_blank" rel="noreferrer">{item.source.title} <Icon name="external" size={13} /></a>
+      {sourceHref ? <a href={sourceHref} target="_blank" rel="noreferrer">{item.source.title} <Icon name="external" size={13} /></a>
         : <span>{item.source.title}</span>}
       <details><summary>查看来源摘录</summary><p>{item.source.excerpt}</p></details>
-    </footer>
+    </footer>}
   </article>;
 }
