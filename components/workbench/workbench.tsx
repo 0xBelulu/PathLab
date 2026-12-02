@@ -183,8 +183,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const explorationTitle = titleInfo && (!historyItem || titleInfo.revision >= historyItem.revision)
     ? titleInfo.title : historyItem?.title ?? newExplorationTitle;
   const favorites = useWorkspaceFavorites({
-    accountId, connected, suspended, enabled: favoritesEnabled && !opening,
-    conversationId: liveChat.conversationId, experiences: liveExperiences, title: explorationTitle,
+    accountId, connected, suspended, enabled: favoritesEnabled && !opening, deleted: deletedConversations,
+    conversationId: liveChat.conversationId, branchId: liveChat.branchId, experiences: liveExperiences, title: explorationTitle,
     question: historyItem?.atlas?.question || liveExperiences?.query || liveChat.turns[0]?.message,
     onOpenExploration: (id, onOpened, onError) => { void sync.openConversation(id, "atlas", { onOpened, onError }); },
   });
@@ -765,7 +765,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               interactionError={playback.view ? "" : answerError} submitting={playback.view ? Boolean(playback.view.answer) : answerSubmitting}
               questionDraft={staging.questionDraftFor} onQuestionDraft={staging.updateQuestionDraft}
               stagedActionFor={staging.stagedActionFor} onStage={staging.stageCanvasAction} onUnstage={staging.removeStagedItem}
-              favorites={favorites.gallery}
+              favorites={favorites.gallery} onReadPerson={favorites.readPerson}
               overviewAction={(favorites.exploration || shareableCanvasId) && <>
                 {favorites.exploration && <FavoriteButton {...favorites.exploration} label="收藏探索" />}
                 {shareableCanvasId && <button type="button" className="paper-action canvas-share-button"

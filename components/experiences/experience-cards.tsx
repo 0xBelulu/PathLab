@@ -152,11 +152,12 @@ export function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot,
   </button>;
 }
 
-export function PersonCard({ item, role, paired, onOpen, idPrefix = "", favoritesEnabled, navigationDisabled, highlighted }: {
+export function PersonCard({ item, role, paired, onOpen, idPrefix = "", favoritesEnabled, navigationDisabled, highlighted, footer }: {
   item: Experience | DraftPerson; onOpen?: () => void; idPrefix?: string;
   role?: ExperienceRole; paired?: boolean;
   favoritesEnabled?: boolean;
   navigationDisabled?: boolean; highlighted?: boolean;
+  footer?: { content: ReactNode; label: string };
 }) {
   const saved = "source" in item ? item : undefined;
   const name = saved ? experienceName(saved) : item.nickname;
@@ -166,7 +167,7 @@ export function PersonCard({ item, role, paired, onOpen, idPrefix = "", favorite
     data-role={role} data-drawing={!saved || undefined} data-draft-entry={!saved || undefined} disabled={!saved || navigationDisabled}
     data-tutorial-highlight={highlighted ? "target" : undefined}
     aria-label={(saved ? "阅读" + name + "的经历" : name + "，草稿") +
-      (item.personLabel ? "，" + item.personLabel : "") + (pairNote ? "，" + pairNote : "")} onClick={onOpen}>
+      (item.personLabel ? "，" + item.personLabel : "") + (pairNote ? "，" + pairNote : "") + (footer ? "，" + footer.label : "")} onClick={onOpen}>
     <span className="person-postcard-content">
       <span className="person-postcard-front">
         <PortraitImage sourceRef={sourceRef} gender={item.gender} className="person-postcard-avatar" />
@@ -182,7 +183,7 @@ export function PersonCard({ item, role, paired, onOpen, idPrefix = "", favorite
         <span className="person-postcard-summary" data-favorite-quote={favoritesEnabled ? `person:${saved.id}` : undefined}>{saved.summary}</span>
       </span>}
     </span>
-    <span className="postcard-footer">{pairNote ? <>
+    <span className="postcard-footer">{footer ? footer.content : pairNote ? <>
       <span className="person-cross-note">{pairNote}</span>
       <span className="person-card-link">读这段经历 <Icon name="arrow" size={17} /></span>
     </> : saved ? <>读这段经历 <Icon name="arrow" size={17} /></> : "草稿"}</span>

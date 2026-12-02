@@ -1,27 +1,34 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { FavoritesPanel } from "@/components/favorites/favorites-panel";
+import { FavoritesPanel, type RevisitSection } from "@/components/favorites/favorites-panel";
 import { FavoriteSelection } from "@/components/favorites/favorite-selection";
+import { ViewedPeoplePanel, type RevisitLayout } from "@/components/favorites/viewed-people-panel";
 import { useFavorites } from "@/hooks/use-favorites";
+import { useViewedPeople } from "@/hooks/use-viewed-people";
 import type { CanvasSharePreview } from "@/lib/canvas-shares";
-import { experienceAvatar, type ExperienceCollection } from "@/lib/experiences";
+import { experienceAvatar, experiencePersonKey, newExplorationTitle, type Experience, type ExperienceCollection } from "@/lib/experiences";
 import { favoriteBodyLimit, favoriteQuoteLimit, type FavoriteCapture, type FavoriteTarget } from "@/lib/favorites";
+import { viewedPerson } from "@/lib/revisit";
 
 export function useWorkspaceFavorites({
-  accountId, connected, enabled, conversationId, experiences, title, question, ephemeral, suspended, demoPreview, onOpenExploration,
+  accountId, connected, enabled, conversationId, branchId = "original", experiences, title, question, ephemeral, suspended, deleted,
+  demoPreview, onOpenExploration,
 }: {
   accountId: string; connected: boolean; enabled: boolean; conversationId?: string;
   experiences?: ExperienceCollection; title: string; question?: string;
-  ephemeral?: boolean; suspended?: RefObject<boolean>;
+  branchId?: string; ephemeral?: boolean; suspended?: RefObject<boolean>; deleted?: RefObject<ReadonlySet<string>>;
   demoPreview?: (id: string) => CanvasSharePreview | undefined;
   onOpenExploration: (id: string, onOpened: () => void, onError: (message: string) => void) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [section, setSection] = useState<RevisitSection>("favorites");
+  const [layout, setLayout] = useState<RevisitLayout>("cards");
   const [notice, setNotice] = useState<{ text: string; added?: string }>();
   const tabRef = useRef<HTMLButtonElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const favorites = useFavorites(accountId, connected, open, { ephemeral, suspended });
+  const viewed = useViewedPeople(accountId, connected, open && section === "people", { ephemeral, suspended, deleted });
   const saved = useMemo(() => new Map(favorites.entries.filter((entry) => entry.kind !== "quote" && entry.conversationId === conversationId)
     .map(({ target, id }) => [target, id])), [conversationId, favorites.entries]);
   const canSave = enabled && !favorites.loading && Boolean(conversationId);
@@ -38,9 +45,12 @@ export function useWorkspaceFavorites({
     window.requestAnimationFrame(() => tabRef.current?.focus());
   }
 
-  async function capture(target: FavoriteTarget, quote?: string) {
-    if (!canSave || !conversationId || suspended?.current) return;
-    const existingId = quote === undefined && saved.get(target);
+  async function capture(target: FavoriteTarget, quote?: string, from?: { id: string; title: string; person: Experience }) {
+    const id = from?.id ?? conversationId;
+    if (!id || (from ? favorites.loading || deleted?.current.has(id) : !canSave) || suspended?.current) return;
+    const existingId = quote === undefined && (from
+      ? favorites.entries.find((entry) => entry.kind === "person" && entry.conversationId === id && entry.target === target)?.id
+      : saved.get(target));
     if (existingId) {
       await favorites.remove(existingId);
       setNotice({ text: "已取消收藏" });
@@ -50,16 +60,16 @@ export function useWorkspaceFavorites({
       setNotice({ text: `一次最多收藏 ${favoriteQuoteLimit} 字，请缩短选区。` });
       return;
     }
-    const exploration = title.trim().slice(0, 100) || "新探索";
-    const id = target.slice(target.indexOf(":") + 1);
-    const person = target.startsWith("person:") ? experiences?.items.find((item) => item.id === id) : undefined;
-    const note = target.startsWith("note:") ? experiences?.notes?.find((item) => item.id === id) : undefined;
+    const exploration = (from?.title ?? title).trim().slice(0, 100) || newExplorationTitle;
+    const targetId = target.slice(target.indexOf(":") + 1);
+    const person = from?.person ?? (target.startsWith("person:") ? experiences?.items.find((item) => item.id === targetId) : undefined);
+    const note = target.startsWith("note:") ? experiences?.notes?.find((item) => item.id === targetId) : undefined;
     const source = person ?? note;
     const isExploration = target.startsWith("exploration:");
     if (!source && !isExploration && !target.startsWith("reply:")) return;
     if (quote === undefined && !source && !isExploration) return;
     const entry: FavoriteCapture = {
-      conversationId, exploration, target, kind: quote !== undefined ? "quote" : person ? "person" : note ? "note" : "exploration",
+      conversationId: id, exploration, target, kind: quote !== undefined ? "quote" : person ? "person" : note ? "note" : "exploration",
       title: (source?.title ?? (isExploration ? exploration : "Agent 回复")).trim().slice(0, 240),
       text: (quote ?? person?.summary ?? (isExploration ? question ?? experiences?.query : "") ?? "").trim().slice(0, favoriteQuoteLimit),
     };
@@ -77,12 +87,26 @@ export function useWorkspaceFavorites({
     setNotice(added ? { text: entry.kind === "quote" ? "摘录已收藏" : "已收藏", added: added.id } : { text: "这条内容已收藏" });
   }
 
+  function readPerson(cardId: string) {
+    const item = experiences?.items.find(({ id }) => id === cardId);
+    if (!enabled || !conversationId || !item) return;
+    const visit = { conversationId, cardId, personKey: experiencePersonKey(item.source.ref, item.personRef), viewedAt: 0 };
+    const person = viewedPerson(visit, title || newExplorationTitle, branchId, experiences);
+    if (person) viewed.record(person, cardId);
+  }
+
+  function openOriginal(id: string, onError: (message: string) => void) {
+    onOpenExploration(id, () => setOpen(false), onError);
+  }
+
   return {
     open, tabRef, close,
+    readPerson, forgetDemoVisit: viewed.forgetDemo,
     hide: () => setOpen(false),
     toggle: () => {
       if (open) close();
       else {
+        setSection("favorites");
         setOpen(true);
         window.requestAnimationFrame(() => headingRef.current?.focus());
       }
@@ -96,7 +120,18 @@ export function useWorkspaceFavorites({
     turnProps: { favoritesEnabled: canSave },
     panel: open && <FavoritesPanel accountId={accountId} connected={connected} demoPreview={demoPreview}
       entries={favorites.entries} loading={favorites.loading} pending={favorites.pendingCount} error={favorites.error} headingRef={headingRef}
-      onOpenExploration={(id, onError) => onOpenExploration(id, () => setOpen(false), onError)}
+      section={section} onSection={setSection} onOpenExploration={openOriginal}
+      people={section === "people" && <ViewedPeoplePanel people={viewed.people} loading={viewed.loading} error={viewed.error}
+        layout={layout} onLayout={setLayout} onOpenExploration={openOriginal}
+        onRead={(person, cardId) => {
+          if (person.visit.cardId !== cardId) viewed.record(person, cardId, person.visit.viewedAt);
+        }}
+        onSync={connected && !ephemeral ? () => { void viewed.refresh(); } : undefined}
+        isSaved={(person, item) => favorites.entries.some((entry) => entry.kind === "person" &&
+          entry.conversationId === person.visit.conversationId && entry.target === `person:${item.id}`)}
+        onFavorite={favorites.loading ? undefined : (person, item) => {
+          void capture(`person:${item.id}`, undefined, { id: person.visit.conversationId, title: person.title, person: item });
+        }} />}
       onSync={connected && !ephemeral ? () => { void favorites.refresh(); } : undefined} onRemove={favorites.remove} />,
     feedback: <>
       {canSave && !open && <FavoriteSelection key={conversationId} onSave={(target, text) => { void capture(target, text); }} />}

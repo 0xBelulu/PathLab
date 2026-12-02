@@ -9,7 +9,7 @@
     radial-gradient(74% 62% at 102% 100%, rgb(92 106 89 / .055), rgb(92 106 89 / 0) 70%),
     radial-gradient(140% 100% at 50% 42%, rgb(94 76 51 / 0) 62%, rgb(94 76 51 / .05) 100%),
     var(--paper-fiber) 0 0 / 470px 470px,
-    linear-gradient(#f3eee4e9, #f3eee4e9), var(--paper-grain) #f3eee4;
+    linear-gradient(#f3eee4e9, #f3eee4e9), var(--paper-grain) var(--canvas-desk-paper);
 }
 .people-desk {
   width: min(1180px, 100%);
@@ -46,9 +46,9 @@
   padding: 4px 3px 12px;
 }
 .postcard {
-  --card-paper: #f7f8eb;
-  --card-edge: #d7dac4;
-  --card-ink: #4a644d;
+  --card-paper: var(--postcard-sage-paper);
+  --card-edge: var(--postcard-sage-edge);
+  --card-ink: var(--postcard-sage-ink);
   --card-tilt: -.65deg;
 }
 .postcard {
@@ -71,15 +71,15 @@
   transition: transform .25s var(--ease-out), box-shadow .25s var(--ease-out);
 }
 .person-postcard:nth-child(3n + 2), .group-postcard[data-paper="1"] {
-  --card-paper: #fcf0df;
-  --card-edge: #e6d2bb;
-  --card-ink: #8a5233;
+  --card-paper: var(--postcard-sand-paper);
+  --card-edge: var(--postcard-sand-edge);
+  --card-ink: var(--postcard-sand-ink);
   --card-tilt: .65deg;
 }
 .person-postcard:nth-child(3n), .group-postcard[data-paper="2"] {
-  --card-paper: #eaf0f7;
-  --card-edge: #cbd6e5;
-  --card-ink: #47617b;
+  --card-paper: var(--postcard-sky-paper);
+  --card-edge: var(--postcard-sky-edge);
+  --card-ink: var(--postcard-sky-ink);
   --card-tilt: -.25deg;
 }
 .person-postcard:nth-child(4n), .group-postcard[data-tilt="left"] { --card-tilt: -.45deg; }

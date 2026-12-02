@@ -550,7 +550,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
   }
   const sharedHooks = [
     "../components/workbench/conversation-workspace.tsx", "../components/workbench/workspace-favorites.tsx",
-    "../hooks/use-favorites.ts", "../hooks/use-canvas-staging.ts",
+    "../hooks/use-favorites.ts", "../hooks/use-viewed-people.ts", "../hooks/use-canvas-staging.ts",
   ];
   let savedNotebook = existingNotes;
   const mocks = {
@@ -1075,6 +1075,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
     assert.deepEqual(gallery().collection, finalCanvas(scripts[companion]));
     assert.equal(guide().cue.kind, "return");
     const companionGallery = gallery();
+    companionGallery.onReadPerson(companionGallery.collection.items[0].id);
     companionGallery.favorites.onSave(`person:${companionGallery.collection.items[0].id}`);
     await settle();
     propsOf(companionGallery.overviewAction, "FavoriteButton").onToggle();
@@ -1090,6 +1091,10 @@ test("each tutorial waits on its completed map until the user exits to the real 
     const demoPreview = favorites.demoPreview(companion).snapshot;
     assert.equal(demoPreview.experiences.query, finalCanvas(scripts[companion]).query);
     assert.equal(demoPreview.turns.length, scripts[companion].turns.length);
+    favorites.onSection("people");
+    const viewed = propsOf(renderTutorial(), "FavoritesPanel").people.props;
+    assert.deepEqual(viewed.people.filter(({ visit }) => visit.conversationId === companion).map(({ visit }) => visit.cardId),
+      [companionGallery.collection.items[0].id]);
     favorites.onOpenExploration(explorationFavorite.conversationId, (message) => assert.fail(message));
     assert.equal(tabs().favorites, false);
     assert.deepEqual(gallery().collection, finalCanvas(scripts[companion]));

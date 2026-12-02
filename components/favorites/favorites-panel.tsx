@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { FavoriteExplorationPreview } from "@/components/favorites/favorite-exploration-preview";
 import { Icon, type IconName } from "@/components/ui/icons";
 import { SafeMarkdown } from "@/components/ui/markdown";
@@ -15,15 +15,21 @@ const categoryDetails: Record<FavoriteKind, { label: string; icon: IconName; emp
   quote: { label: "摘录", icon: "quote", empty: "划选想留住的文字，点「收藏摘录」。" },
 };
 const favoriteCategories = favoriteKinds.map((value) => ({ value, label: categoryDetails[value].label }));
+const revisitSections = [
+  { value: "favorites", label: "已收藏" }, { value: "people", label: "我看过的人" },
+] as const;
+export type RevisitSection = typeof revisitSections[number]["value"];
 const collectedDate = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", timeZone: "Asia/Shanghai" });
 
-export function FavoritesPanel({ entries, accountId, connected, demoPreview, loading, pending, error, onSync, onRemove, onOpenExploration, headingRef }: {
+export function FavoritesPanel({ entries, accountId, connected, demoPreview, loading, pending, error, onSync, onRemove, onOpenExploration,
+  headingRef, section, onSection, people }: {
   entries: FavoriteEntry[]; accountId: string; connected: boolean;
   demoPreview?: (id: string) => CanvasSharePreview | undefined;
   loading: boolean; pending: number; error: string; onSync?: () => void;
   onRemove: (id: string) => Promise<void>;
   onOpenExploration: (id: string, onError: (message: string) => void) => void;
   headingRef: RefObject<HTMLHeadingElement | null>;
+  section: RevisitSection; onSection: (value: RevisitSection) => void; people?: ReactNode;
 }) {
   const [category, setCategory] = useState<FavoriteKind>("exploration");
   const [opened, setOpened] = useState<FavoriteEntry>();
@@ -67,34 +73,39 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
     }}>
     <div className="favorites-desk" hidden={Boolean(opened)}>
       <header className="favorites-heading">
-        <h1 id="favorites-title" ref={headingRef} tabIndex={-1}>收藏</h1>
-        <PaperSwitch label="收藏类型" value={category} options={favoriteCategories} onChange={setCategory} />
+        <h1 id="favorites-title" ref={headingRef} tabIndex={-1}>回看</h1>
+        <PaperSwitch label="回看栏目" value={section} options={revisitSections} onChange={onSection} />
       </header>
-      {error && <p className="favorite-status" role="status">{error}{onSync && <button className="text-button" type="button" onClick={onSync}>重试</button>}</p>}
-      {!error && pending > 0 && <p className="favorite-status" role="status">{pending} 条改动待同步</p>}
-      {visible.length === 0 ? <div key={category} className="favorites-empty" data-category={category} role="status">
-        <span className="favorite-entry-icon"><Icon name={current.icon} size={16} /></span>
-        <p>{loading ? "正在打开收藏…" : current.empty}</p>
-      </div> : <ul key={category} className="favorites-list" data-category={category} aria-label={`${current.label}收藏`}>
-        {visible.map((entry, index) => <li key={entry.id} style={{ "--favorite-index": Math.min(index, 5) } as CSSProperties}>
-          <button type="button" className="favorite-entry" aria-haspopup={category === "exploration" ? "dialog" : undefined}
-            onClick={(event) => open(entry, event.currentTarget)}>
-            <span className="favorite-entry-icon">
-              {category === "person" && entry.portrait ? <img src={entry.portrait} alt="" width={40} height={40} />
-                : <Icon name={current.icon} size={20} />}
-            </span>
-            <span className="favorite-entry-text">
-              <span className="favorite-entry-title">{category === "quote" ? entry.text : entry.title}</span>
-              <span className="favorite-entry-source">{category === "exploration" ? entry.text || "探索画布"
-                : category === "quote" ? `${entry.exploration} · ${entry.title}` : entry.exploration}</span>
-            </span>
-            <span className="favorite-entry-meta">
-              <time dateTime={new Date(entry.createdAt).toISOString()}>{collectedDate.format(entry.createdAt)}</time>
-              <Icon name="chevron" size={14} className="favorite-entry-chevron" />
-            </span>
-          </button>
-        </li>)}
-      </ul>}
+      {section === "people" ? people : <>
+        <div className="favorite-categories">
+          <PaperSwitch label="收藏类型" value={category} options={favoriteCategories} onChange={setCategory} />
+        </div>
+        {error && <p className="favorite-status" role="status">{error}{onSync && <button className="text-button" type="button" onClick={onSync}>重试</button>}</p>}
+        {!error && pending > 0 && <p className="favorite-status" role="status">{pending} 条改动待同步</p>}
+        {visible.length === 0 ? <div key={category} className="favorites-empty" data-category={category} role="status">
+          <span className="favorite-entry-icon"><Icon name={current.icon} size={16} /></span>
+          <p>{loading ? "正在打开收藏…" : current.empty}</p>
+        </div> : <ul key={category} className="favorites-list" data-category={category} aria-label={`${current.label}收藏`}>
+          {visible.map((entry, index) => <li key={entry.id} style={{ "--favorite-index": Math.min(index, 5) } as CSSProperties}>
+            <button type="button" className="favorite-entry" aria-haspopup={category === "exploration" ? "dialog" : undefined}
+              onClick={(event) => open(entry, event.currentTarget)}>
+              <span className="favorite-entry-icon">
+                {category === "person" && entry.portrait ? <img src={entry.portrait} alt="" width={40} height={40} />
+                  : <Icon name={current.icon} size={20} />}
+              </span>
+              <span className="favorite-entry-text">
+                <span className="favorite-entry-title">{category === "quote" ? entry.text : entry.title}</span>
+                <span className="favorite-entry-source">{category === "exploration" ? entry.text || "探索画布"
+                  : category === "quote" ? `${entry.exploration} · ${entry.title}` : entry.exploration}</span>
+              </span>
+              <span className="favorite-entry-meta">
+                <time dateTime={new Date(entry.createdAt).toISOString()}>{collectedDate.format(entry.createdAt)}</time>
+                <Icon name="chevron" size={14} className="favorite-entry-chevron" />
+              </span>
+            </button>
+          </li>)}
+        </ul>}
+      </>}
     </div>
     {opened && <div className="favorites-desk favorites-reader" data-category={category} key={opened.id}>
       <div className="favorites-reader-actions">

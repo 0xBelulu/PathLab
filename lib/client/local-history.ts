@@ -3,9 +3,13 @@ import type { AtlasChange, AtlasSnapshot } from "@/lib/atlas";
 import type { ConversationDetail, ConversationSummary } from "@/lib/probe-events";
 import type { ProbeReplay } from "@/lib/probe-replay";
 import type { FavoriteChange, FavoritesSnapshot } from "@/lib/favorites";
+import type { PendingPersonVisit, PersonVisit } from "@/lib/revisit";
 
 export type LocalFavorites = FavoritesSnapshot & { pending: FavoriteChange[] };
 export const emptyFavorites: LocalFavorites = { version: -1, entries: [], pending: [] };
+
+export type LocalVisits = { visits: PersonVisit[]; pending: PendingPersonVisit[] };
+export const emptyVisits: LocalVisits = { visits: [], pending: [] };
 
 export type LocalAtlasLayout = AtlasSnapshot & { pending: AtlasChange[] };
 export const emptyAtlasLayout: LocalAtlasLayout = { version: -1, folders: [], placements: [], pending: [] };
@@ -121,6 +125,25 @@ export async function changeLocalFavorites(account: string, change: (current: Lo
   if (next !== saved) store.put(next, key);
   await done;
   return next;
+}
+
+export async function changeLocalVisits(account: string, change: (current: LocalVisits) => LocalVisits) {
+  const transaction = (await database()).transaction(["history", "details"], "readwrite");
+  const done = completion(transaction);
+  const store = transaction.objectStore("details");
+  const key = [account, "revisit", "visits"];
+  const [saved, history] = await Promise.all([
+    value(store.get(key)) as Promise<LocalVisits | undefined>,
+    value(transaction.objectStore("history").get(account)) as Promise<CachedManifest | undefined>,
+  ]);
+  const next = change(saved ?? emptyVisits);
+  const removed = new Set(history?.removed);
+  const visits = next.visits.filter(({ conversationId }) => !removed.has(conversationId));
+  const pending = next.pending.filter(({ conversationId }) => !removed.has(conversationId));
+  const result = visits.length < next.visits.length || pending.length < next.pending.length ? { visits, pending } : next;
+  if (result !== saved) store.put(result, key);
+  await done;
+  return result;
 }
 
 export async function changeLocalAtlasLayout(account: string, change: (current: LocalAtlasLayout) => LocalAtlasLayout) {

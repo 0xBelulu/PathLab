@@ -12,11 +12,13 @@ import * as atlas from "@/lib/server/routes/atlas";
 import * as canvasShares from "@/lib/server/routes/canvas-shares";
 import * as diagnostics from "@/lib/server/routes/diagnostics";
 import * as favorites from "@/lib/server/routes/favorites";
+import * as revisit from "@/lib/server/routes/revisit";
 
 type Handler = (request: Request, waitUntil?: (task: Promise<void>) => void) => Promise<Response>;
 const routes = new Map<string, Record<string, Handler>>([
   ["/api/session", session], ["/api/conversations", conversations], ["/api/atlas", atlas],
   ["/api/favorites", { GET: favorites.GET, POST: favorites.POST, DELETE: favorites.DELETE }],
+  ["/api/revisit", revisit],
   ["/api/shares", { GET: canvasShares.GET, POST: canvasShares.POST, DELETE: canvasShares.DELETE }],
   ["/api/shared-canvas", { GET: canvasShares.publicCanvas }],
   ["/api/probe", probe], ["/api/llm", llm], ["/api/search", search],

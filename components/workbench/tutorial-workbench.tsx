@@ -261,6 +261,7 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onExit, onOp
     const key = id as TutorialExplorationId;
     if (key !== tutorialTimeId) replay.cancel(key);
     replay.dispatch({ type: "delete", id: key });
+    favorites.forgetDemoVisit(id);
     if (id === guidedId) {
       staging.clearStaging();
       advance({ type: "reset" });
@@ -387,7 +388,7 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onExit, onOp
             stagedActionFor={guidedCanvas ? staging.stagedActionFor : undefined} onStage={stage} onUnstage={staging.removeStagedItem}
             orientSlot={orienting ? <TutorialSplitPane zone="canvas" /> : undefined}
             overviewAction={favorites.exploration && <FavoriteButton {...favorites.exploration} label="收藏探索" />}
-            favorites={favorites.gallery} />
+            favorites={favorites.gallery} onReadPerson={favorites.readPerson} />
         </div>}
         <ConversationWorkspace inResearch={inResearch} sidebarOpen={sidebarOpen} sidebarView={inResearch ? sidebarView : "conversation"}
           conversationToggle={conversationToggle} conversationCollapse={conversationCollapse} follow={follow}

@@ -54,7 +54,7 @@ export function WorkspaceTabs({
       <button className="toolbar-button" type="button" ref={favoritesRef}
         aria-current={favorites ? "page" : undefined} aria-controls={favorites ? "favorites-page" : undefined}
         onClick={onFavorites}>
-        <Icon name="bookmark" />收藏
+        <Icon name="bookmark" />回看
       </button>
       {onAbout && <button className="toolbar-button" type="button" ref={aboutRef}
         aria-current={active === "about" ? "page" : undefined}

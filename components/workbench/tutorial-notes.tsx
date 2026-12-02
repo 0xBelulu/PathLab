@@ -333,7 +333,7 @@ function tutorialCopy(cue: TutorialCue, riemann: boolean): NoteCopy {
         "这轮留了一份参考文档",
         [
           `「${cue.title}」默认是固定高度，可以在卡片里滚动。想摊开对照时，点底部的「展开全部」。`,
-          cue.hasExperiment ? "点右上角「收藏整理」，就能稍后在本次演示的「收藏」里打开这份计划。"
+          cue.hasExperiment ? "点右上角「收藏整理」，就能稍后在本次演示的「回看 → 已收藏」里打开这份计划。"
             : "卡片下方还有继续探索的邀约。这次示例先走到这里。",
         ],
       ];

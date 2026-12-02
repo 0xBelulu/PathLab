@@ -67,7 +67,7 @@ function canvasDrafts(collection: SharedCanvasContent, paths: ExperienceDraftPat
 
 export function ExperienceGallery({
   title, collection, draftPaths, draftFallbacks, draftedTitles, snapshot, paused, activity, finished, failed, canStage, activeInteraction, interactionError, submitting,
-  questionDraft, onQuestionDraft, stagedActionFor, onStage, onUnstage, navigation, shared, overviewAction, favorites,
+  questionDraft, onQuestionDraft, stagedActionFor, onStage, onUnstage, navigation, shared, overviewAction, favorites, onReadPerson,
   thoughtGuide, questionGuide, continuationGuide, tutorialNoteId, tutorialExperimentId, orientSlot,
 }: {
   title: string; collection: SharedCanvasContent; activity?: string; finished: boolean; failed: boolean; canStage?: boolean;
@@ -92,6 +92,7 @@ export function ExperienceGallery({
     onChange: (view: ExperienceView) => void;
   };
   favorites?: { saved: ReadonlyMap<FavoriteTarget, string>; onSave: (target: `person:${string}` | `note:${string}`) => void };
+  onReadPerson?: (id: string) => void;
 }) {
   const [localView, setLocalView] = useState<ExperienceView>({});
   const { groupId, personId } = navigation?.view ?? localView;
@@ -163,6 +164,7 @@ export function ExperienceGallery({
     rememberPosition();
     positions.current.delete("person-" + item.id);
     changeView({ groupId: item.groupId, personId: item.id });
+    onReadPerson?.(item.id);
   }
 
   const blocks = new Map<ExperienceBlockRef, ReactNode>();
