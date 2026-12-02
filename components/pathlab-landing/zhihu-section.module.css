@@ -1,9 +1,9 @@
 .zhihu {
-  color: var(--pl-ink);
-  background-color: var(--pl-sage-wash);
+  color: var(--ink);
+  background-color: var(--sage-wash);
   background-image:
     radial-gradient(85% 65% at 80% 15%, rgb(255 253 247 / .34), transparent 68%),
-    url('/pathlab/paper-tooth.webp');
+    var(--paper-tooth);
   background-size: auto, 360px 360px;
   background-blend-mode: normal, multiply;
   border-top: 1px solid #d1d6c4;
@@ -20,19 +20,19 @@
   align-items: center;
   gap: 10px;
   margin-bottom: 14px;
-  color: var(--pl-rust);
-  font: 600 clamp(.94rem, 1.2vw, 1.08rem)/1.4 var(--pl-sans);
+  color: var(--accent);
+  font: 600 clamp(.94rem, 1.2vw, 1.08rem)/1.4 var(--font-sans);
   letter-spacing: .13em;
 }
 .eyebrow span { display: block; width: 22px; height: 1.5px; background: currentColor; }
 .copy h2 {
-  font: 600 clamp(1.85rem, 11.8cqi, 3.65rem)/1.22 var(--pl-serif-cn);
+  font: 600 clamp(1.85rem, 11.8cqi, 3.65rem)/1.22 var(--font-serif-cn);
   letter-spacing: -.022em;
 }
 .copy p:not(.eyebrow) {
   max-width: 24em;
   margin-top: clamp(14px, 1.8vw, 22px);
-  color: var(--pl-ink-soft);
+  color: var(--ink-soft);
   font-size: clamp(1rem, 1.3vw, 1.08rem);
   line-height: 1.84;
   text-wrap: pretty;
@@ -63,7 +63,7 @@
   background-color: #fcf9f1;
   background-image:
     linear-gradient(140deg, rgb(255 254 250 / .58), transparent 54%),
-    url('/pathlab/paper-tooth.webp');
+    var(--paper-tooth);
   background-size: auto, 340px 340px;
   background-blend-mode: normal, multiply;
   color: var(--paper-ink);
@@ -76,7 +76,7 @@
   position: relative;
   width: min(100%, 29rem);
   transform: rotate(var(--lean)) translateY(0);
-  transition: transform 260ms var(--pl-lift-ease), box-shadow 260ms var(--pl-lift-ease);
+  transition: transform 260ms var(--ease-out), box-shadow 260ms var(--ease-out);
 }
 .paper::before {
   content: "";
@@ -104,23 +104,23 @@
 .paperCode {
   display: block;
   margin-bottom: 5px;
-  color: var(--pl-rust-soft);
-  font: 500 11px/1 var(--pl-mono);
+  color: var(--accent-muted);
+  font: 500 11px/1 var(--font-mono);
   letter-spacing: .12em;
 }
 .paper h3 {
-  font: 600 clamp(1.06rem, 1.5vw, 1.34rem)/1.42 var(--pl-serif-cn);
+  font: 600 clamp(1.06rem, 1.5vw, 1.34rem)/1.42 var(--font-serif-cn);
   letter-spacing: -.015em;
-  color: var(--pl-ink);
+  color: var(--ink);
 }
 .paper p {
   margin-top: .38em;
-  color: var(--pl-ink-soft);
+  color: var(--ink-soft);
   font-size: clamp(.9rem, 1.1vw, 1.01rem);
   line-height: 1.68;
   text-wrap: pretty;
 }
-.artNote { color: var(--pl-ink-faint); font-size: .8rem; text-align: end; margin-top: 15px; }
+.artNote { color: var(--ink-faint); font-size: .8rem; text-align: end; margin-top: 15px; }
 
 @media (max-width: 850px) {
   .plate { grid-template-columns: minmax(0, 1fr); gap: 20px; }
@@ -130,7 +130,7 @@
   .composition { max-width: 620px; margin-inline: auto; }
   .paper:nth-child(n) { width: min(94%, 29rem); }
 }
-.copy h2 span { display: block; color: var(--pl-sage); }
+.copy h2 span { display: block; color: var(--paper-pencil); }
 
 @media (min-width: 1080px) {
   .zhihu {
@@ -138,7 +138,7 @@
       radial-gradient(76% 72% at 31% 42%, rgb(255 254 248 / .52), transparent 64%),
       radial-gradient(64% 58% at 84% 24%, rgb(255 253 246 / .28), transparent 66%),
       radial-gradient(132% 114% at 50% 50%, transparent 56%, rgb(138 152 124 / .18) 100%),
-      url('/pathlab/paper-tooth.webp');
+      var(--paper-tooth);
     background-size: auto, auto, auto, 360px 360px;
     background-blend-mode: normal, normal, normal, multiply;
   }

@@ -1,32 +1,6 @@
 .landing {
-  --pl-paper: #f3ede0;
-  --pl-paper-raised: #fcf9f2;
-  --pl-paper-sunken: #eae3d4;
-  --pl-ink: #1b1a18;
-  --pl-ink-soft: #494640;
-  --pl-ink-faint: #6c675e;
-  --pl-sage: #455947;
-  --pl-sage-wash: #e5eadb;
-  --pl-forest: #18251d;
-  --pl-rust: #b3222a;
-  --pl-rust-soft: #944133;
-  --pl-enter-ease: cubic-bezier(.2,.68,.24,1);
-  --pl-lift-ease: cubic-bezier(.22,.61,.36,1);
-  --pl-serif-cn: var(--font-landing-serif-cn), "Songti SC", "Noto Serif CJK SC", "Noto Serif SC", "Source Han Serif SC", "STSong", Georgia, serif;
-  --pl-serif: var(--font-instrument-serif), var(--pl-serif-cn);
-  --pl-sans: var(--font-instrument-sans), "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
-  --pl-mono: var(--font-plex-mono), "SFMono-Regular", Consolas, monospace;
   --pl-gutter: clamp(21px, 5.4vw, 70px);
-  --pl-rule: #d3c9b4;
   --pl-header-height: 59px;
-  background-color: var(--pl-paper);
-  background-image:
-    radial-gradient(110% 60% at 50% 0%, rgb(255 253 247 / .52), transparent 65%),
-    url('/pathlab/paper-tooth.webp');
-  background-size: auto, 360px 360px;
-  background-blend-mode: normal, multiply;
-  color: var(--pl-ink);
-  font-family: var(--pl-sans);
   font-size: 16px;
   min-height: 100vh;
   line-height: 1.58;
@@ -37,12 +11,11 @@
   position: relative;
   z-index: 1;
 }
-.landing, .landing *, .landing *::before, .landing *::after { box-sizing: border-box; }
-:where(.landing h1, .landing h2, .landing h3, .landing p, .landing figure) { margin: 0; }
+:where(.landing figure) { margin: 0; }
 :where(.landing) a { color: inherit; }
 :where(.landing) button { font: inherit; }
-.landing :focus-visible { outline: 2px solid var(--pl-rust); outline-offset: 4px; }
-.skip { position: absolute; left: 8px; top: 8px; transform: translateY(-150%); background: var(--pl-paper-raised); padding: 12px; z-index: 99; }
+.landing :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.skip { position: absolute; left: 8px; top: 8px; transform: translateY(-150%); background: var(--paper-raised); padding: 12px; z-index: 99; }
 .skip:focus { transform: none; }
 
 /* Minimal floating header: air-light at y=0, frosted archival paper once scrolling. */
@@ -51,13 +24,13 @@
   inset: 0 0 auto;
   z-index: 40;
   border-bottom: 1px solid transparent;
-  transition: background-color 260ms var(--pl-lift-ease), border-color 260ms var(--pl-lift-ease);
+  transition: background-color 260ms var(--ease-out), border-color 260ms var(--ease-out);
 }
 /* 固定在视口上的全宽 backdrop-filter 会让 GPU 在滚动时逐帧重算整条模糊；
    纸张底色本来足够均匀，改用接近不透明的底色即可保持观感。 */
 .header[data-scrolled="true"] {
-  background: rgb(243 237 224 / .94);
-  border-bottom-color: rgb(211 201 180 / .88);
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
+  border-bottom-color: var(--line);
 }
 .headerInner {
   width: min(100%, 1400px);
@@ -77,19 +50,19 @@
   min-width: 0;
 }
 .headerWordmark {
-  font: 400 25px/1 var(--pl-serif);
+  font: 400 25px/1 var(--font-display);
   letter-spacing: -.03em;
-  color: var(--pl-ink);
+  color: var(--ink);
 }
-.headerWordmark span { color: var(--pl-rust); }
+.headerWordmark span { color: var(--accent); }
 .headerDivider {
   width: 1px;
   height: 12px;
-  background: var(--pl-rule);
+  background: var(--line);
   align-self: center;
 }
 .headerName {
-  color: var(--pl-ink-faint);
+  color: var(--ink-faint);
   font-size: 12px;
   font-weight: 500;
   letter-spacing: .12em;
@@ -106,9 +79,9 @@
   font-size: 13px;
   font-weight: 500;
   letter-spacing: .04em;
-  color: var(--pl-ink-faint);
+  color: var(--ink-faint);
   padding-block: 4px;
-  transition: color 180ms var(--pl-lift-ease);
+  transition: color 180ms var(--ease-out);
 }
 .headerNavLink::after {
   content: "";
@@ -117,14 +90,14 @@
   right: 0;
   bottom: 0;
   height: 1.5px;
-  background: var(--pl-rust);
+  background: var(--accent);
   transform: scaleX(0);
   transform-origin: center;
-  transition: transform 220ms var(--pl-lift-ease);
+  transition: transform 220ms var(--ease-out);
 }
 .headerNavLink:hover,
 .headerNavLink[aria-current="location"] {
-  color: var(--pl-ink);
+  color: var(--ink);
 }
 .headerNavLink[aria-current="location"]::after {
   transform: scaleX(1);
@@ -136,13 +109,13 @@
   padding: 7px 14px;
   border-radius: 999px;
   border: 1px solid #c9c1b0;
-  background: rgb(255 253 248 / .84);
-  color: var(--pl-ink);
+  background: color-mix(in srgb, var(--paper-raised) 84%, transparent);
+  color: var(--ink);
   font-size: 13px;
   font-weight: 550;
   text-decoration: none;
   white-space: nowrap;
-  transition: background-color 180ms var(--pl-lift-ease), border-color 180ms var(--pl-lift-ease), color 180ms var(--pl-lift-ease), box-shadow 180ms var(--pl-lift-ease), opacity 180ms var(--pl-lift-ease), transform 180ms var(--pl-lift-ease), visibility 0s;
+  transition: background-color 180ms var(--ease-out), border-color 180ms var(--ease-out), color 180ms var(--ease-out), box-shadow 180ms var(--ease-out), opacity 180ms var(--ease-out), transform 180ms var(--ease-out), visibility 0s;
 }
 /* 首屏已有入口时先收起右上角按钮，滚过首屏再回来接棒。 */
 .headerCta[data-hidden] {
@@ -150,43 +123,39 @@
   visibility: hidden;
   pointer-events: none;
   transform: translateY(-4px);
-  transition: opacity 160ms var(--pl-lift-ease), transform 160ms var(--pl-lift-ease), visibility 0s 160ms;
+  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out), visibility 0s 160ms;
 }
 .headerCta:hover {
-  background: var(--pl-forest);
-  border-color: var(--pl-forest);
+  background: var(--ink-forest);
+  border-color: var(--ink-forest);
   color: #f8f5ed;
   box-shadow: 0 6px 16px -10px rgb(29 28 26 / .42);
 }
 /* 首屏入口离场后，右上角按钮接棒成为主入口。 */
 .headerCta[data-primary] {
-  background: var(--pl-forest);
-  border-color: var(--pl-forest);
+  background: var(--ink-forest);
+  border-color: var(--ink-forest);
   color: #f8f5ed;
   box-shadow: 0 6px 16px -10px rgb(29 28 26 / .42);
 }
 .headerCta[data-primary]:hover {
-  background: #142019;
-  border-color: #142019;
+  background: var(--ink-forest-hover);
+  border-color: var(--ink-forest-hover);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .headerCta[data-primary] { animation: header-cta-handoff 420ms var(--pl-lift-ease); }
+  .headerCta[data-primary] { animation: header-cta-handoff 420ms var(--ease-out); }
 }
 @keyframes header-cta-handoff {
   0% { transform: scale(.96); }
   60% { transform: scale(1.02); }
   100% { transform: none; }
 }
-.arrowNudge { transition: transform 200ms var(--pl-lift-ease); }
-@media (prefers-reduced-motion: no-preference) {
-  :is(.headerCta, .closingAction):hover .arrowNudge { transform: translateX(3px); }
-}
 
-.footerWord { font: 400 32px/.98 var(--pl-serif); letter-spacing: -.035em; text-decoration: none; }
-.footerWord span { color: var(--pl-rust); }
-.footerName { color: var(--pl-ink-faint); font-size: 13px; letter-spacing: .12em; white-space: nowrap; }
-.back { font-size: 14px; text-decoration: none; white-space: nowrap; color: var(--pl-ink-soft); }
-.back:hover { color: var(--pl-rust); text-decoration: underline; text-underline-offset: 4px; }
+.footerWord { font: 400 32px/.98 var(--font-display); letter-spacing: -.035em; text-decoration: none; }
+.footerWord span { color: var(--accent); }
+.footerName { color: var(--ink-faint); font-size: 13px; letter-spacing: .12em; white-space: nowrap; }
+.back { font-size: 14px; text-decoration: none; white-space: nowrap; color: var(--ink-soft); }
+.back:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 4px; }
 
 .landing .closing {
   display: flex;
@@ -194,28 +163,28 @@
   align-items: stretch;
   background-color: #ebe4d6;
   background-image:
-    radial-gradient(90% 65% at 25% 30%, rgb(255 253 248 / .44), transparent 68%),
-    url('/pathlab/paper-tooth.webp');
+    radial-gradient(90% 65% at 25% 30%, color-mix(in srgb, var(--paper-raised) 44%, transparent), transparent 68%),
+    var(--paper-tooth);
   background-size: auto, 360px 360px;
   background-blend-mode: normal, multiply;
   border-top: 1px solid #d3c8b2;
 }
 .closingInner { flex: 1; display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: clamp(22px, 6vw, 84px); }
 .closingText h2 {
-  font: 600 clamp(2.15rem, 4.1vw, 3.85rem)/1.2 var(--pl-serif-cn);
+  font: 600 clamp(2.15rem, 4.1vw, 3.85rem)/1.2 var(--font-serif-cn);
   letter-spacing: -.022em;
   margin: 16px 0;
-  color: var(--pl-ink);
+  color: var(--ink);
 }
-.closingText > p:not(.eyebrow) { color: var(--pl-ink-soft); font-size: clamp(1rem, 1.45vw, 1.12rem); max-width: 24em; text-wrap: pretty; }
-.eyebrow { font: 600 clamp(.94rem, 1.2vw, 1.08rem)/1.5 var(--pl-sans); letter-spacing: .13em; color: var(--pl-rust); display: flex; align-items: center; gap: 10px; }
+.closingText > p:not(.eyebrow) { color: var(--ink-soft); font-size: clamp(1rem, 1.45vw, 1.12rem); max-width: 24em; text-wrap: pretty; }
+.eyebrow { font: 600 clamp(.94rem, 1.2vw, 1.08rem)/1.5 var(--font-sans); letter-spacing: .13em; color: var(--accent); display: flex; align-items: center; gap: 10px; }
 .eyebrow span { display: block; width: 22px; height: 1.5px; background: currentColor; }
 .closingText .closingNote {
   margin: 1em 0 0;
   padding-left: 14px;
-  border-left: 2px solid var(--pl-rust);
-  color: var(--pl-ink);
-  font: 500 clamp(1rem, 1.35vw, 1.14rem)/1.72 var(--pl-serif-cn);
+  border-left: 2px solid var(--accent);
+  color: var(--ink);
+  font: 500 clamp(1rem, 1.35vw, 1.14rem)/1.72 var(--font-serif-cn);
   max-width: 25em;
   text-wrap: pretty;
 }
@@ -224,7 +193,7 @@
   align-items: center;
   gap: 8px;
   margin-top: 28px;
-  background: var(--pl-forest);
+  background: var(--ink-forest);
   color: #fffdf6 !important;
   text-decoration: none;
   font-size: 15px;
@@ -232,10 +201,10 @@
   padding: 13px 22px;
   border-radius: 4px;
   box-shadow: 0 10px 24px -14px rgb(30 45 36 / .65);
-  transition: background-color 180ms var(--pl-lift-ease), transform 180ms var(--pl-lift-ease), box-shadow 180ms var(--pl-lift-ease);
+  transition: background-color 180ms var(--ease-out), transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
 }
 .closingAction:hover {
-  background: #142019;
+  background: var(--ink-forest-hover);
   transform: translateY(-1px);
   box-shadow: 0 14px 28px -14px rgb(30 45 36 / .72);
 }
@@ -248,13 +217,13 @@
   background-color: #fbf8f0;
   background-image:
     radial-gradient(120% 90% at 15% 15%, rgb(255 254 249 / .78), transparent 65%),
-    url('/pathlab/paper-tooth.webp');
+    var(--paper-tooth);
   background-size: auto, 340px 340px;
   background-blend-mode: normal, multiply;
   border: 1px solid #c9c1ae;
   border-radius: 3px;
   transform: perspective(1000px) rotateX(0deg) rotateY(0deg) rotate(1.4deg) translateY(0);
-  transition: transform 260ms var(--pl-lift-ease), box-shadow 260ms var(--pl-lift-ease);
+  transition: transform 260ms var(--ease-out), box-shadow 260ms var(--ease-out);
   isolation: isolate;
   box-shadow:
     1px 4px 0 -1px #d7d0bf8c,
@@ -286,7 +255,7 @@
   filter: drop-shadow(0 8px 12px rgb(30 45 36 / .08));
 }
 .postmark {
-  font: 500 .66rem/1 var(--pl-mono);
+  font: 500 .66rem/1 var(--font-mono);
   position: absolute;
   top: 9%;
   left: 6.5%;
@@ -301,16 +270,16 @@
   place-items: center;
   width: 48px;
   height: 48px;
-  border: 1px dashed rgb(179 34 42 / .55);
+  border: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent);
   border-radius: 50%;
-  color: rgb(179 34 42 / .78);
-  font: 500 9px/1.15 var(--pl-mono);
+  color: color-mix(in srgb, var(--accent) 78%, transparent);
+  font: 500 9px/1.15 var(--font-mono);
   letter-spacing: .08em;
   text-align: center;
   transform: rotate(-11deg);
   pointer-events: none;
 }
-.footer { padding-block: 18px 26px; display: flex; align-items: baseline; gap: clamp(7px, 1.8vw, 12px); border-block-start: 1px solid var(--pl-rule); }
+.footer { padding-block: 18px 26px; display: flex; align-items: baseline; gap: clamp(7px, 1.8vw, 12px); border-block-start: 1px solid var(--line); }
 .back { margin-left: auto; }
 
 @media (min-width: 920px) {
@@ -320,7 +289,7 @@
       radial-gradient(92% 74% at 28% 12%, rgb(255 254 249 / .62), transparent 60%),
       radial-gradient(75% 65% at 78% 62%, rgb(255 251 242 / .34), transparent 64%),
       radial-gradient(135% 118% at 50% 48%, transparent 56%, rgb(184 170 144 / .18) 100%),
-      url('/pathlab/paper-tooth.webp');
+      var(--paper-tooth);
     background-size: auto, auto, auto, 360px 360px;
     background-blend-mode: normal, normal, normal, multiply;
   }

@@ -329,7 +329,7 @@ export function ExperienceGallery({
   const firstRowSpan = (firstRowEnd < 0 ? orderedBlocks.length : firstRowEnd) - firstCard;
   const seatOnSection = orderedBlocks[firstCard - 1]?.roleSection;
 
-  return <section className="people-workspace" ref={scrollRef} aria-label="探索画布" data-replay-paused={paused || undefined}
+  return <section className="people-workspace paper-desk" ref={scrollRef} aria-label="探索画布" data-replay-paused={paused || undefined}
     data-tutorial-orient={page === "categories" && orientSlot ? "true" : undefined}
     onClickCapture={(event) => {
       if (!favorites || event.detail === 0 || !(event.target instanceof Element)) return;

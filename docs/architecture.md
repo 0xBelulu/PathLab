@@ -18,6 +18,8 @@ Next.js App Router 导出静态站点到 `out/`。Cloudflare Pages Functions 将
 
 前端通过 `@/` 导入代码。[`workbench.tsx`](../components/workbench/workbench.tsx) 管画布导航和输入联动。共享的 [`components/agent/`](../components/agent/) 提供对话、轮次、输入、模型和工具回执，以及「Agent 状态」。[`agent-turn.ts`](../lib/client/agent-turn.ts) 将模型和工具事件归并为同一份轮次轨迹，对话与状态面板都从这里读取。人物详情由 [`experience-gallery.tsx`](../components/experiences/experience-gallery.tsx) 渲染。
 
+站点以「关于」的纸面和文字层次为视觉基准。[`tokens.css`](../app/styles/tokens.css) 定义字体、纸色、墨色、边线、阴影与动效节奏，[`base.css`](../app/styles/base.css) 提供桌面纸纹、纸卡内框、目录选中态和分段控件。版式、地图地貌、封面胶带和图表演出由各页面维护。相同的纸卡色调与控件状态直接复用共享定义。
+
 搜索回执展示链接，读取回执展示人物，编辑回执按照服务端 `changes` 显示名称、实际改动字段和确认状态，删除后仍保留名称。在「Agent 状态」展开上下文段可查看原始 JSON。
 
 基础 Agent 用 `AgentRole` 注册提示词和工具。工具注册包括模型可见的参数定义和执行函数，可提供显示名称。`runAgentTurn` 使用同一运行时执行并返回最终回复，按调用次数限制可恢复错误的重试。工具错误作为带调用 ID 的结果交回模型。通用 `AgentWorkspace` 提供对话、输入、状态切换和工具默认回执，宿主负责提供登录态、模型目录和会话数据。画布接入已存检查点、回放、并行搜索和专用回执。仅注册提示词与工具的测试角色覆盖同一条调用和渲染链路。

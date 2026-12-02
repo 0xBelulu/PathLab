@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: '半年研究计划｜PathLab' };
 
 export default function ResearchPlanPage() {
   return (
-    <div className={landing.landing}>
+    <div className={`${landing.landing} paper-desk`}>
       <main className={s.referencePage}>
         <a href="/#takeaway" className={s.referenceBack}>返回首页演示</a>
         <JourneyReference standalone />

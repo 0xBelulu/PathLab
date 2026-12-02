@@ -79,7 +79,7 @@ export default function AdminPage() {
   }
 
   return (
-    <div className="admin-shell">
+    <div className="admin-shell paper-desk">
       <header className="entry-topbar admin-topbar">
         <a className="wordmark" href="/" aria-label="PathLab 首页">PathLab<span>.</span></a>
         <div className="admin-actions">

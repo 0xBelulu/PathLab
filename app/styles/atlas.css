@@ -23,6 +23,7 @@
   margin-bottom: clamp(18px, 3vw, 34px);
 }
 .atlas-heading h1 {
+  color: var(--ink-heading);
   font-family: var(--font-serif-cn);
   font-size: clamp(1.85rem, 4.2vw, 3.45rem);
   font-weight: 600;
@@ -218,7 +219,7 @@
   margin-top: 3px;
   overflow: hidden;
   border-radius: 2px;
-  background: rgb(92 106 89 / .12);
+  background: color-mix(in srgb, var(--sage) 12%, transparent);
 }
 .atlas-survey-bar i {
   position: absolute;
@@ -415,7 +416,7 @@ button.atlas-place-label > .atlas-marker::before {
 .atlas-place[data-merge-target] > .atlas-place-label {
   border-color: var(--sage);
   border-style: dashed;
-  box-shadow: 0 0 0 4px rgb(92 106 89 / .2), var(--shadow-md);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--sage) 20%, transparent), var(--shadow-md);
   scale: 1.045;
 }
 .atlas-merge-hint {
@@ -446,16 +447,11 @@ button.atlas-place-label > .atlas-marker::before {
   z-index: 6;
   pointer-events: none;
 }
-.atlas-place.atlas-drag-ghost[data-tone="1"] { --place-rim: #9eafb4; --place-ink: #5a737d; --place-paper: #f1f7f7; }
-.atlas-place.atlas-drag-ghost[data-tone="2"] { --place-rim: #c2a394; --place-ink: #936150; --place-paper: #fbf1eb; }
-.atlas-place.atlas-drag-ghost[data-tone="3"] { --place-rim: #baaa88; --place-ink: #826841; --place-paper: #fbf6e8; }
-.atlas-place.atlas-drag-ghost[data-tone="4"] { --place-rim: #b7a4b3; --place-ink: #815f77; --place-paper: #f9f1f6; }
 .atlas-place.atlas-drag-ghost > .atlas-place-label {
   box-shadow: var(--shadow-lg);
 }
 
 /* 重命名在详情卡片里就地发生，地图纸签保持原样。 */
-.atlas-place[data-renaming] { z-index: 3; }
 
 .atlas-place-detail {
   position: absolute;
@@ -504,7 +500,7 @@ button.atlas-place-label > .atlas-marker::before {
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius-xs);
-  background: rgb(92 106 89 / .055);
+  background: color-mix(in srgb, var(--sage) 5.5%, transparent);
 }
 .atlas-detail-preview h3 { color: var(--ink-faint); font-size: .72rem; }
 .atlas-detail-preview ul { margin: 4px 0 0; padding: 0; list-style: none; }
@@ -633,7 +629,7 @@ button.atlas-place-label > .atlas-marker::before {
   border-radius: var(--radius-xs);
   color: var(--ink-faint);
 }
-.atlas-folder-item-eject:hover:not(:disabled) { background: rgb(92 106 89 / .12); color: var(--place-ink); }
+.atlas-folder-item-eject:hover:not(:disabled) { background: color-mix(in srgb, var(--sage) 12%, transparent); color: var(--place-ink); }
 
 .atlas-folder-crumb {
   grid-column: 1 / -1;
@@ -671,7 +667,7 @@ button.atlas-place-label > .atlas-marker::before {
   color: var(--ink);
   font: 600 clamp(1.03rem, 1.9cqw, 1.35rem)/1.45 var(--font-serif-cn);
 }
-.atlas-detail-inline-rename input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgb(179 34 42 / .1); }
+.atlas-detail-inline-rename input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent); }
 .atlas-detail-rename-error { color: var(--error); font-size: .76rem; }
 .atlas-detail-origin { margin-top: 10px; }
 .atlas-detail-question { color: var(--ink-soft); font-size: .84rem; line-height: 1.55; white-space: pre-wrap; }

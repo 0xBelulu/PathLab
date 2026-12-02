@@ -28,14 +28,14 @@ export function AgentViewTabs({ view, onSelect, conversationId, statusId, conver
 
   useSlidingIndicator(tabsRef, indicatorRef, '[aria-selected="true"]', view);
 
-  return <div className="sidebar-view-tabs" role="tablist" aria-label="侧栏视图" ref={tabsRef} onKeyDown={(event) => {
+  return <div className="sidebar-view-tabs paper-switch" role="tablist" aria-label="侧栏视图" ref={tabsRef} onKeyDown={(event) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "Home" && event.key !== "End") return;
     event.preventDefault();
     const next = event.key === "Home" ? "conversation" : event.key === "End" ? "agent" : agentActive ? "conversation" : "agent";
     onSelect(next);
     (next === "conversation" ? conversationTab : agentTab).current?.focus();
   }}>
-    <span className="sliding-tab-indicator sidebar-tab-indicator" aria-hidden="true" ref={indicatorRef} />
+    <span className="sliding-tab-indicator paper-switch-indicator" aria-hidden="true" ref={indicatorRef} />
     <button type="button" role="tab" ref={conversationTab} id={conversationTabId}
       className="sidebar-view-tab" aria-selected={!agentActive} aria-controls={conversationId}
       data-tutorial-highlight={highlightConversation ? "target" : undefined}

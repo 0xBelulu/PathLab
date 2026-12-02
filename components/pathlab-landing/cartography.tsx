@@ -223,7 +223,7 @@ export function AtlasFinishSvg({ className }: { className?: string }) {
         />
         <path
           d="M340 210C372 248 394 294 395 315"
-          stroke="#b3222a"
+          stroke="var(--accent)"
           strokeWidth="1.4"
           strokeOpacity=".46"
           strokeDasharray="2.5 5.5"

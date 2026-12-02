@@ -82,7 +82,7 @@ export function ExperienceNoteCard({ note, saved, onSave, tutorialTarget }: {
     setExpanded(true);
   }
 
-  return <article ref={cardRef} className="canvas-exhibit canvas-note"
+  return <article ref={cardRef} className="canvas-exhibit canvas-note paper-inset"
     data-expanded={expanded || undefined} data-overflows={overflows || undefined} data-tutorial-note={tutorialTarget || undefined}>
     <header className="note-head">
       <div className="note-head-main">

@@ -29,12 +29,12 @@ export const plexMono = localFont({
   fallback: ["Consolas", "monospace"],
 });
 
-export const landingSerifCn = localFont({
+export const notoSerifSc = localFont({
   src: [
     { path: "./fonts/noto-serif-sc-regular.woff", weight: "400", style: "normal" },
     { path: "./fonts/noto-serif-sc-semibold.woff", weight: "600", style: "normal" },
   ],
-  variable: "--font-landing-serif-cn",
+  variable: "--font-noto-serif-sc",
   display: "swap",
   fallback: ["Songti SC", "Noto Serif CJK SC", "Noto Serif SC", "Source Han Serif SC", "Georgia", "serif"],
 });

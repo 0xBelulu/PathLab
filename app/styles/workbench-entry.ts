@@ -1,4 +1,3 @@
-import "@/app/styles/base.css";
 import "@/app/styles/entry.css";
 import "@/app/styles/workbench.css";
 import "@/app/styles/workbench-quota.css";

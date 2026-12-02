@@ -31,7 +31,7 @@ export function ViewportNotice() {
   }
 
   return (
-    <div className={visible ? "viewport-notice" : "visually-hidden"}>
+    <div className={visible ? "viewport-notice" : "viewport-notice-placeholder visually-hidden"}>
       <div role="status" aria-atomic="true">
         {visible && <>
           <h2>大屏体验更好</h2>

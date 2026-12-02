@@ -235,6 +235,7 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
       return;
     }
 
+    const style = getComputedStyle(panel);
     panel.style.overflow = "hidden";
     const animation = panel.animate(
       [
@@ -242,8 +243,8 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
         { height: `${nextHeight}px` },
       ],
       {
-        duration: 340,
-        easing: "cubic-bezier(.22, .86, .34, 1)",
+        duration: Number(style.getPropertyValue("--page-resize-ms")),
+        easing: style.getPropertyValue("--ease-page").trim(),
       },
     );
     logHeightAnim.current = animation;
@@ -284,7 +285,7 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
     <main
       id="workbench-about"
       ref={containerRef}
-      className="workbench-about"
+      className="workbench-about paper-desk"
       data-reveal={reveal}
       aria-labelledby="about-title"
     >
@@ -347,15 +348,15 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
               <path
                 className="about-contour-route"
                 d="M28 316C116 278 148 286 218 242M438 82C468 70 494 64 514 70"
-                stroke="#b3222a"
+                stroke="var(--accent)"
                 strokeOpacity=".48"
                 strokeWidth="1.5"
                 strokeDasharray="2 6"
                 strokeLinecap="round"
               />
               <circle className="about-contour-start" cx="28" cy="316" r="3.5" fill="#455947" fillOpacity=".75" />
-              <circle className="about-contour-end" cx="514" cy="70" r="3.5" fill="#b3222a" fillOpacity=".82" />
-              <circle className="about-contour-ring" cx="514" cy="70" r="8.5" stroke="#b3222a" strokeOpacity=".26" strokeWidth="1" />
+              <circle className="about-contour-end" cx="514" cy="70" r="3.5" fill="var(--accent)" fillOpacity=".82" />
+              <circle className="about-contour-ring" cx="514" cy="70" r="8.5" stroke="var(--accent)" strokeOpacity=".26" strokeWidth="1" />
             </svg>
 
             <div className="about-cover-deck">
@@ -405,7 +406,7 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
             {principles.map((item) => (
               <li
                 key={item.code}
-                className="about-principle-card"
+                className="about-principle-card paper-card paper-inset paper-tone"
                 data-paper={item.tone}
               >
                 <div className="about-principle-meta">
@@ -482,7 +483,7 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
                         aria-selected={selected}
                         aria-controls="about-log-panel"
                         tabIndex={selected ? 0 : -1}
-                        className="about-journal-tab"
+                        className="about-journal-tab paper-index-item"
                         onClick={() => chooseLog(index)}
                       >
                         <span className="about-journal-tab-meta">
@@ -502,7 +503,7 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
                 ref={logDetailRef}
                 role="tabpanel"
                 aria-labelledby={`about-log-tab-${activeLogIndex}`}
-                className="about-journal-detail"
+                className="about-journal-detail paper-card paper-inset"
               >
                 <article
                   key={`${activeEntry.date}/${activeEntry.title}`}

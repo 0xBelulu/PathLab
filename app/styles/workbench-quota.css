@@ -29,7 +29,7 @@
 .daily-quota-trigger:hover,
 .daily-quota-trigger[aria-expanded="true"] {
   background: var(--quota-wash);
-  border-color: rgb(92 106 89 / .22);
+  border-color: color-mix(in srgb, var(--sage) 22%, transparent);
 }
 .daily-quota[data-low="true"] .daily-quota-trigger:hover,
 .daily-quota[data-low="true"] .daily-quota-trigger[aria-expanded="true"] {

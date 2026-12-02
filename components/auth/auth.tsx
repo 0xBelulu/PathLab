@@ -60,10 +60,10 @@ export function AccessForm({ login }: { login: Login }) {
   }
 
   return (
-    <div className="access-card" data-mode={applying ? "apply" : "login"}>
+    <div className="access-card paper-card paper-inset" data-mode={applying ? "apply" : "login"}>
       <div className="access-card-head">
         <div
-          className="access-tabs"
+          className="access-tabs paper-switch"
           role="tablist"
           aria-label="通行方式"
           ref={tabsRef}
@@ -75,14 +75,13 @@ export function AccessForm({ login }: { login: Login }) {
             (next ? applyTabRef : loginTabRef).current?.focus();
           }}
         >
-          <span className="sliding-tab-indicator access-tab-indicator" aria-hidden="true" ref={indicatorRef} />
+          <span className="sliding-tab-indicator paper-switch-indicator" aria-hidden="true" ref={indicatorRef} />
           <button
             ref={loginTabRef}
             type="button"
             role="tab"
             aria-selected={!applying}
             tabIndex={!applying ? 0 : -1}
-            className="access-tab"
             disabled={pending}
             onClick={() => switchMode(false)}
           >
@@ -94,7 +93,6 @@ export function AccessForm({ login }: { login: Login }) {
             role="tab"
             aria-selected={applying}
             tabIndex={applying ? 0 : -1}
-            className="access-tab"
             disabled={pending}
             onClick={() => switchMode(true)}
           >
@@ -219,10 +217,10 @@ export function EntryShowcase() {
           <path d="M8 152C96 118 172 152 252 114S386 74 474 106" stroke="currentColor" strokeOpacity=".2" strokeWidth="1" />
           <path d="M16 446C106 418 176 458 264 422S384 382 464 410" stroke="currentColor" strokeOpacity=".24" strokeWidth="1" />
           <path d="M34 480C122 456 186 490 272 456S394 418 468 442" stroke="currentColor" strokeOpacity=".16" strokeWidth="1" />
-          <path d="M36 416C116 378 188 386 266 340S374 236 446 186" stroke="#b3222a" strokeOpacity=".42" strokeWidth="1.4" strokeDasharray="2 6" strokeLinecap="round" />
+          <path d="M36 416C116 378 188 386 266 340S374 236 446 186" stroke="var(--accent)" strokeOpacity=".42" strokeWidth="1.4" strokeDasharray="2 6" strokeLinecap="round" />
           <circle cx="36" cy="416" r="3.5" fill="#455947" fillOpacity=".72" />
-          <circle cx="446" cy="186" r="3.5" fill="#b3222a" fillOpacity=".82" />
-          <circle cx="446" cy="186" r="8.5" stroke="#b3222a" strokeOpacity=".28" strokeWidth="1" />
+          <circle cx="446" cy="186" r="3.5" fill="var(--accent)" fillOpacity=".82" />
+          <circle cx="446" cy="186" r="8.5" stroke="var(--accent)" strokeOpacity=".28" strokeWidth="1" />
         </svg>
 
         <div className="entry-deck">

@@ -335,7 +335,7 @@ export function ExplorationAtlas({
       setSelectedTopic(question);
     },
   };
-  return <main className="exploration-atlas" id="exploration-atlas" aria-labelledby="atlas-title" inert={managing}
+  return <main className="exploration-atlas paper-desk" id="exploration-atlas" aria-labelledby="atlas-title" inert={managing}
     data-reveal={reveal}
     onClick={(event) => {
       if (opening || (!selected && !pendingTopic)) return;

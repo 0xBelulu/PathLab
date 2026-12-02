@@ -3,7 +3,7 @@
   min-block-size: 100svh;
   display: grid;
   align-items: center;
-  color: var(--pl-ink);
+  color: var(--ink);
 }
 
 .rail {

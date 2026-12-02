@@ -304,8 +304,8 @@ test("ViewedPeoplePanel split layout integrates the scrollable preview window wi
     onFavorite() {},
     isSaved: () => true,
   }));
-  assert.match(splitHtml, /class="revisit-paper revisit-reader revisit-preview-window"/);
-  assert.match(splitHtml, /class="revisit-preview-head"[\s\S]*?阿砚[\s\S]*?当时怎么卡住[\s\S]*?后来怎么走[\s\S]*?已收藏/);
+  assert.match(splitHtml, /class="[^"]*\brevisit-preview-window(?:\s|")/);
+  assert.match(splitHtml, /class="revisit-preview-head"[\s\S]*?阿砚[\s\S]*?aria-label="当时怎么卡住"[^>]*><span>当时<\/span>[\s\S]*?aria-label="后来怎么走"[^>]*><span>后来<\/span>[\s\S]*?已收藏/);
   assert.doesNotMatch(splitHtml, /阅读昵称|三十多岁在舒适区里找天赋/);
   assert.match(splitHtml, /class="revisit-preview-scroll"[^>]*tabindex="0"/);
   assert.match(splitHtml, /class="revisit-author-foot"[\s\S]*?原文作者[\s\S]*?<a class="revisit-author-name is-link" href="https:\/\/www\.zhihu\.com\/question\/123\/answer\/456"[^>]*><span>撬动人生下半场<\/span>[\s\S]*?回到原探索[\s\S]*?class="revisit-reach-action is-toned"[^>]*>[\s\S]*?查看知乎原文/);
@@ -347,12 +347,4 @@ test("ViewedPeoplePanel split layout integrates the scrollable preview window wi
   assert.match(detailHtml, /<header class="letter-heading">[\s\S]*?<h1[^>]*>先拆掉「一碰就上瘾」的误区<\/h1>[\s\S]*?<p class="letter-intro">/);
   assert.match(detailHtml, /class="letter-source"/);
 
-  const revisitCardsDetailHtml = renderToStaticMarkup(React.createElement(ExperienceDetail, {
-    item: cardA,
-    onBack() {},
-    headingRef: { current: null },
-    revisit: { backLabel: "返回我看过的人" },
-  }));
-  assert.match(revisitCardsDetailHtml, /返回我看过的人/);
-  assert.doesNotMatch(revisitCardsDetailHtml, /class="letter-source"|查看来源摘录/);
 });

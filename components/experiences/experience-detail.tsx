@@ -92,31 +92,28 @@ export function ExperienceAuthorFooter({ item, opening, openError, onOpenExplora
 }
 
 export function ExperienceDetail({ item, role, pairedPerson, onReadPair, onBack, headingRef, favoritesEnabled, saveAction, backDisabled, highlightBack,
-  highlightPair, revisit }: {
+  highlightPair }: {
   item: Experience; onBack: () => void; headingRef: React.RefObject<HTMLHeadingElement | null>;
   role?: ExperienceRole; pairedPerson?: Experience; onReadPair?: () => void;
   favoritesEnabled?: boolean;
   saveAction?: ReactNode; backDisabled?: boolean; highlightBack?: boolean; highlightPair?: boolean;
-  revisit?: { backLabel?: string; phases?: ReactNode };
 }) {
   // 与搜索预览一致过滤非 http(s)/带凭证的链接；离线本机记录可被改写。
   const sourceHref = safeLink(item.source.url);
   const pairActionLabel = pairedPerson && (role === "mirror"
     ? `看看 ${experienceName(pairedPerson)} 是怎么走出来的`
     : `回看 ${experienceName(pairedPerson)} 当时的处境`);
-  const backLabel = revisit ? revisit.backLabel : "返回人物卡片";
   return <article className="experience-letter" data-favorite-quote={favoritesEnabled ? `person:${item.id}` : undefined}>
-    {(backLabel || saveAction) && <nav className="letter-nav">
-      {backLabel && <BackButton onBack={onBack} disabled={backDisabled} highlighted={highlightBack}>{backLabel}</BackButton>}
+    <nav className="letter-nav">
+      <BackButton onBack={onBack} disabled={backDisabled} highlighted={highlightBack}>返回人物卡片</BackButton>
       {saveAction}
-    </nav>}
+    </nav>
     <ExperienceDetailContent item={item} headingRef={headingRef} hasPair={Boolean(pairedPerson)} headingLeading={<>
       <div className="letter-person"><Portrait item={item} className="letter-avatar" />
         <div>{item.nickname && <p className="letter-nickname">{item.nickname}<span>阅读昵称</span></p>}
           {item.nickname && item.personLabel && <p className="letter-person-description">{item.personLabel}</p>}
           <p className="letter-author">原文作者：{item.source.author || "知乎分享者"}
             {item.identity && <span>{item.identity}</span>}</p></div></div>
-      {revisit?.phases}
     </>}>
       {pairedPerson && <button type="button" className="letter-pair" data-role={role} onClick={onReadPair} disabled={!onReadPair}
         data-tutorial-highlight={highlightPair ? "target" : undefined}
@@ -130,11 +127,11 @@ export function ExperienceDetail({ item, role, pairedPerson, onReadPair, onBack,
         <span className="letter-pair-summary">{pairedPerson.summary}</span>
       </button>}
     </ExperienceDetailContent>
-    {!revisit && <footer className="letter-source">
+    <footer className="letter-source">
       <p>整理自知乎分享，内容以来源实际交代的经历为限。</p>
       {sourceHref ? <a href={sourceHref} target="_blank" rel="noreferrer">{item.source.title} <Icon name="external" size={13} /></a>
         : <span>{item.source.title}</span>}
       <details><summary>查看来源摘录</summary><p>{item.source.excerpt}</p></details>
-    </footer>}
+    </footer>
   </article>;
 }

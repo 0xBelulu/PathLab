@@ -22,7 +22,7 @@
   margin-inline: auto;
 }
 .admin-main { width: min(1200px, calc(100% - 48px)); margin: 0 auto; padding: 36px 0 72px; }
-.admin-main h1 { margin-bottom: 16px; font-size: clamp(1.55rem, 4vw, 2.2rem); }
+.admin-main h1 { margin-bottom: 16px; color: var(--ink-heading); font: 600 clamp(1.55rem, 4vw, 2.2rem)/1.25 var(--font-serif-cn); }
 .admin-tabs { display: flex; gap: 4px; margin-bottom: 22px; border-bottom: 1px solid var(--line); }
 .admin-tabs button {
   padding: 8px 14px;
@@ -36,13 +36,13 @@
   padding: 22px;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  background: var(--paper-raised);
-  box-shadow: var(--shadow-xs);
+  background: var(--paper-sheet);
+  box-shadow: var(--paper-shadow-rest);
 }
 .admin-login { max-width: 446px; }
 .admin-login .access-field { margin-top: 0; }
 .admin-panel-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
-.admin-panel-heading h2 { font-size: 1.18rem; }
+.admin-panel-heading h2 { font: 600 1.18rem/1.4 var(--font-serif-cn); }
 .admin-panel-heading p, .admin-notice { color: var(--ink-faint); font-size: .84rem; }
 .admin-notice, .admin-panel .error { margin-bottom: 12px; }
 .admin-actions { display: flex; align-items: center; gap: 6px; }

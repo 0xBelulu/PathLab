@@ -474,12 +474,12 @@ test("switching from the revisit preview to postcards always shows the card grid
   const assertGrid = () => {
     const html = renderToStaticMarkup(render());
     assert.match(html, /postcard-grid revisit-list/);
-    assert.equal((html.match(/class="postcard person-postcard"/g) ?? []).length, people.length);
+    assert.equal((html.match(/class="[^"]*\bperson-postcard(?:\s|")/g) ?? []).length, people.length);
     assert.doesNotMatch(html, /revisit-reader/);
   };
 
   switchLayout("split");
-  propsWhere(render(), ({ props }) => props.className === "revisit-row" && !props["aria-pressed"], "second person").onClick();
+  propsWhere(render(), ({ props }) => props.className?.split(" ").includes("revisit-row") && !props["aria-pressed"], "second person").onClick();
   propsWhere(render(), ({ props }) => props.label === "经历段落", "经历段落").onChange("later-card");
   switchLayout("cards");
   assertGrid();
@@ -487,7 +487,9 @@ test("switching from the revisit preview to postcards always shows the card grid
   assert.equal(propsOf(render(), "ExperienceDetailContent").item.id, "later-card");
   switchLayout("cards");
   propsOf(render(), "PersonCard").onOpen();
-  assert.equal(propsOf(render(), "ExperienceDetail").item.id, "first-card");
+  const cardDetail = render();
+  assert.equal(propsOf(cardDetail, "ExperienceDetailContent").item.id, "first-card");
+  assert.match(renderToStaticMarkup(cardDetail), /返回列表/);
   switchLayout("split");
   switchLayout("cards");
   assertGrid();

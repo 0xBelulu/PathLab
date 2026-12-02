@@ -24,14 +24,14 @@
   .openingTitle {
     display: flex;
     align-items: baseline;
-    color: var(--pl-ink);
+    color: var(--ink);
     gap: .08em;
-    font: 600 clamp(1.9rem, min(4.8cqw, 7.6svh), 4.35rem)/1.18 var(--pl-serif-cn);
+    font: 600 clamp(1.9rem, min(4.8cqw, 7.6svh), 4.35rem)/1.18 var(--font-serif-cn);
     letter-spacing: -.02em;
   }
-  .openingTitle > span:last-child { color: var(--pl-sage); }
+  .openingTitle > span:last-child { color: var(--paper-pencil); }
   .openingDescription {
-    color: var(--pl-ink-soft);
+    color: var(--ink-soft);
     font-size: clamp(.95rem, 1.35cqw, 1.12rem);
     letter-spacing: .01em;
   }
@@ -76,8 +76,8 @@
     display: grid;
     justify-items: center;
     gap: 6px;
-    color: var(--pl-ink-faint);
-    font: 500 11.5px/1 var(--pl-mono);
+    color: var(--ink-faint);
+    font: 500 11.5px/1 var(--font-mono);
     letter-spacing: .14em;
     pointer-events: none;
     z-index: 2;
@@ -87,7 +87,7 @@
     display: block;
     width: 1px;
     height: 16px;
-    background: linear-gradient(to bottom, var(--pl-sage), transparent);
+    background: linear-gradient(to bottom, var(--paper-pencil), transparent);
   }
   :global([data-pathlab][data-atlas-scroll="on"]) .scene .opening { animation-name: opening-exit; }
   :global([data-pathlab][data-atlas-scroll="on"]) .scene .mapGroup { animation-name: atlas-move; }

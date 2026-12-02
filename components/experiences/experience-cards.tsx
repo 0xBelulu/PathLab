@@ -20,6 +20,7 @@ export function PortraitImage({ sourceRef, gender, className, arrived }: {
 
 export type DraftPerson = ExperienceDraftPerson & { sourceRef: string; nickname: string };
 export const noDraftPeople: DraftPerson[] = [];
+export const postcardTones = ["sage", "apricot", "mist"] as const;
 export const draftKey = (title: string) => "draft-path:" + title;
 export const draftPersonKey = ({ sourceRef, personRef }: DraftPerson) => experiencePersonKey(sourceRef, personRef);
 export const savedPersonKey = ({ source, personRef }: Experience) => experiencePersonKey(source.ref, personRef);
@@ -103,8 +104,8 @@ export function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot,
     clue: [personLabel, ...(tags ?? []), title, summary]
       .find((text) => text && text !== group.title && text !== nickname) ?? title,
   }));
-  return <button className="postcard group-postcard" type="button" id={idPrefix + "category-" + group.id}
-    data-role={group.role} data-paper={position % 3} data-tilt={position % 4 === 3 ? "left" : undefined}
+  return <button className="postcard group-postcard paper-card paper-tone" type="button" id={idPrefix + "category-" + group.id}
+    data-role={group.role} data-paper={postcardTones[position % postcardTones.length]} data-tilt={position % 4 === 3 ? "left" : undefined}
     data-drawing={drafting || undefined} data-draft-entry={!onOpen || undefined} disabled={!onOpen || navigationDisabled}
     data-tutorial-highlight={highlighted ? "target" : undefined}
     aria-label={onOpen ? group.title + "，" + items.length + " 位" : group.title + "，草稿"}
@@ -163,7 +164,7 @@ export function PersonCard({ item, role, paired, onOpen, idPrefix = "", favorite
   const name = saved ? experienceName(saved) : item.nickname;
   const sourceRef = "source" in item ? item.source.ref : item.sourceRef;
   const pairNote = paired ? (role === "mirror" ? "后来走出来了" : "有早期处境") : "";
-  return <button className="postcard person-postcard" type="button" id={saved ? idPrefix + "person-" + saved.id : undefined}
+  return <button className="postcard person-postcard paper-card paper-inset paper-tone" type="button" id={saved ? idPrefix + "person-" + saved.id : undefined}
     data-role={role} data-drawing={!saved || undefined} data-draft-entry={!saved || undefined} disabled={!saved || navigationDisabled}
     data-tutorial-highlight={highlighted ? "target" : undefined}
     aria-label={(saved ? "阅读" + name + "的经历" : name + "，草稿") +

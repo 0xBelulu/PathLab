@@ -7,6 +7,9 @@ import { CanvasSubmissionCard } from "@/components/canvas/canvas-submission";
 import { ExperienceGallery } from "@/components/experiences/experience-gallery";
 import { AssistantMessage, ConversationProcess } from "@/components/workbench/conversation-body";
 import { InlineCall } from "@/components/workbench/inline-call";
+import { PaperSwitch } from "@/components/ui/paper-switch";
+
+const sharedViews = [{ value: "canvas", label: "探索画布" }, { value: "conversation", label: "探索对话" }] as const;
 
 function SharedConversationTurn({ turn, number }: { turn: SharedTurn; number: number }) {
   const last = turn.entries.at(-1);
@@ -41,9 +44,8 @@ export function SharedCanvas({ snapshot, spread = false }: { snapshot: CanvasSna
   if (!snapshot.turns) return canvas;
 
   return <div className="shared-exploration" data-layout={spread ? "spread" : undefined}>
-    {!spread && <div className="shared-view-switch" role="group" aria-label="快照视图">
-      <button type="button" aria-pressed={view === "canvas"} onClick={() => setView("canvas")}>探索画布</button>
-      <button type="button" aria-pressed={view === "conversation"} onClick={() => setView("conversation")}>探索对话</button>
+    {!spread && <div className="shared-view-switch">
+      <PaperSwitch label="快照视图" value={view} options={sharedViews} onChange={setView} />
     </div>}
     <div className={spread ? "shared-exploration-panes paper-surface" : "shared-exploration-panes"} data-view={spread ? undefined : view}>
       <div className="shared-exploration-canvas">{canvas}</div>

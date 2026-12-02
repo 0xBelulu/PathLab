@@ -155,7 +155,7 @@ export default function WorkbenchPage({ changelog }: { changelog: readonly Chang
 
 function WorkbenchEntry({ booting, login }: { booting: boolean; login: Login }) {
   return (
-    <div className="entry-stage">
+    <div className="entry-stage paper-desk">
       <div className="entry-shell">
         <header className="entry-topbar">
           <a className="entry-brand" href="/" aria-label="PathLab 首页">

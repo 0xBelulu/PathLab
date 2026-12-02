@@ -39,7 +39,7 @@
 .head h2 {
   margin-block: clamp(16px, 2.3vw, 28px) 0;
   color: #f6f0e4;
-  font: 600 clamp(1.85rem, 5.55cqi, 3.95rem)/1.22 var(--pl-serif-cn);
+  font: 600 clamp(1.85rem, 5.55cqi, 3.95rem)/1.22 var(--font-serif-cn);
   letter-spacing: -.024em;
 }
 .phrase { display: inline-block; }
@@ -56,7 +56,7 @@
 .copy p {
   color: #c2cdc2;
   max-width: 22em;
-  font: 500 clamp(1.06rem, 1.5vw, 1.26rem)/1.72 var(--pl-serif-cn);
+  font: 500 clamp(1.06rem, 1.5vw, 1.26rem)/1.72 var(--font-serif-cn);
   text-wrap: pretty;
 }
 
@@ -92,7 +92,7 @@
     inset 0 1px 0 rgb(255 255 255 / .05),
     0 20px 38px -22px rgb(0 0 0 / .72);
   rotate: var(--lean, 0deg);
-  transition: translate 240ms var(--pl-lift-ease), rotate 240ms var(--pl-lift-ease), border-color 240ms var(--pl-lift-ease), box-shadow 260ms var(--pl-lift-ease), filter 200ms var(--pl-lift-ease);
+  transition: translate 240ms var(--ease-out), rotate 240ms var(--ease-out), border-color 240ms var(--ease-out), box-shadow 260ms var(--ease-out), filter 200ms var(--ease-out);
 }
 
 .card::after {
@@ -114,7 +114,7 @@
 }
 
 .cardText {
-  font: 600 clamp(1.06rem, 1.42vw, 1.24rem)/1.42 var(--pl-serif-cn);
+  font: 600 clamp(1.06rem, 1.42vw, 1.24rem)/1.42 var(--font-serif-cn);
   letter-spacing: -.012em;
   color: #f6f0e4;
 }
@@ -178,7 +178,7 @@
   background-color: #e4e9da;
   background-image:
     radial-gradient(105% 95% at 24% 20%, rgb(255 253 247 / .72), transparent 62%),
-    url('/pathlab/paper-tooth.webp');
+    var(--paper-tooth);
   background-size: auto, 280px 280px;
   background-blend-mode: normal, multiply;
   border: 1px solid rgb(243 237 224 / .42);

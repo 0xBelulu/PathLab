@@ -28,7 +28,7 @@ export function PublicTutorial() {
     <ViewportNotice />
   </>;
 
-  return <main className="entry-stage">
+  return <main className="entry-stage paper-desk">
     <dialog className="share-dialog paper-surface tutorial-entry-dialog" ref={dialogRef}
       aria-labelledby={heading} aria-describedby={description}
       onCancel={(event) => { event.preventDefault(); returnToSignIn(); }}>

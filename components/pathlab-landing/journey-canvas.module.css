@@ -5,8 +5,8 @@
   min-width: 0;
   margin: 0;
   container-type: inline-size;
-  color: var(--pl-ink);
-  font-family: var(--pl-sans);
+  color: var(--ink);
+  font-family: var(--font-sans);
 }
 .paper {
   position: relative;
@@ -18,7 +18,7 @@
     radial-gradient(118% 86% at 14% 10%, rgb(255 254 250 / .84), transparent 62%),
     linear-gradient(to right, rgb(120 134 112 / .09) 1px, transparent 1px),
     linear-gradient(to bottom, rgb(120 134 112 / .09) 1px, transparent 1px),
-    url('/pathlab/paper-tooth.webp');
+    var(--paper-tooth);
   background-size: auto, 28px 28px, 28px 28px, 340px 340px;
   background-blend-mode: normal, normal, normal, multiply;
   box-shadow: inset 0 1px 0 rgb(255 255 252 / .92), 0 3px 0 -1px #f4efe3,
@@ -35,14 +35,14 @@
 .body { position: relative; padding: clamp(20px, 4.1cqw, 31px); }
 .kicker {
   margin: 0;
-  color: var(--pl-sage);
-  font: 600 11.5px/1.4 var(--pl-mono);
+  color: var(--paper-pencil);
+  font: 600 11.5px/1.4 var(--font-mono);
   letter-spacing: .09em;
 }
 .titleRow { margin-bottom: clamp(12px, 2.7cqw, 18px); }
 .titleRow h3 {
   margin: 4px 0 0;
-  font: 600 clamp(22px, 4.6cqw, 33px)/1.24 var(--pl-serif-cn);
+  font: 600 clamp(22px, 4.6cqw, 33px)/1.24 var(--font-serif-cn);
   letter-spacing: -.02em;
   text-wrap: balance;
 }
@@ -55,12 +55,12 @@
   padding: 4px 8px;
   border-inline-start: 2px solid #a75645;
   background: #eee7d7;
-  color: var(--pl-ink-soft);
+  color: var(--ink-soft);
   font-size: .76rem;
 }
 .dispatch time {
   color: #884737;
-  font: 600 .75rem/1.4 var(--pl-mono);
+  font: 600 .75rem/1.4 var(--font-mono);
   white-space: nowrap;
 }
 .thought, .alignment {
@@ -103,7 +103,7 @@
   border-radius: 4px;
   background: color-mix(in srgb, #fffaf0, #eaf0e2 calc(var(--selected, 0) * 100%));
   color: #445440;
-  font: 550 clamp(11.5px, 2cqw, 13px)/1.25 var(--pl-sans);
+  font: 550 clamp(11.5px, 2cqw, 13px)/1.25 var(--font-sans);
 }
 .choiceFace i {
   display: grid;
@@ -144,7 +144,7 @@
 .submitFace {
   display: grid;
   padding: 5px 8px;
-  background: color-mix(in srgb, var(--pl-forest), #e3eddf calc(var(--submitted) * 100%));
+  background: color-mix(in srgb, var(--ink-forest), #e3eddf calc(var(--submitted) * 100%));
   color: color-mix(in srgb, #fffaf2, #40543b calc(var(--submitted) * 100%));
   border-radius: 4px;
   font-size: 12px;
@@ -203,8 +203,8 @@
 .work, .results, .alignment, .noteSlot { padding-block-start: 10px; }
 .resultsTitle {
   margin: 0 0 6px;
-  color: var(--pl-ink-soft);
-  font: 600 clamp(12.5px, 2.25cqw, 15px)/1.3 var(--pl-serif-cn);
+  color: var(--ink-soft);
+  font: 600 clamp(12.5px, 2.25cqw, 15px)/1.3 var(--font-serif-cn);
 }
 .tiles {
   display: grid;
@@ -227,7 +227,7 @@
 }
 .mirror { border-style: dashed; background: #f9f5eb; color: #625747; }
 .tile span { font-size: 11px; line-height: 1.25; }
-.tile strong { color: var(--pl-ink); font: 600 clamp(12.5px, 2.55cqw, 16px)/1.28 var(--pl-serif-cn); }
+.tile strong { color: var(--ink); font: 600 clamp(12.5px, 2.55cqw, 16px)/1.28 var(--font-serif-cn); }
 .tile p { margin: 0; font-size: clamp(11px, 2cqw, 12.5px); line-height: 1.44; }
 .alignmentSlot { padding-block-start: 10px; }
 .alignment {
@@ -257,7 +257,7 @@
 }
 .note h4 {
   margin: 3px 0 0;
-  font: 650 clamp(16px, 3.25cqw, 21px)/1.24 var(--pl-serif-cn);
+  font: 650 clamp(16px, 3.25cqw, 21px)/1.24 var(--font-serif-cn);
 }
 .note p:not(.kicker) { color: #38483a; }
 .months {
@@ -310,7 +310,7 @@
   font-size: clamp(11px, 2.1cqw, 13px);
   font-weight: 600;
 }
-.continuation span { color: var(--pl-ink-soft); font-weight: 400; }
+.continuation span { color: var(--ink-soft); font-weight: 400; }
 .continuation svg { margin-inline-start: auto; flex: none; }
 
 .reference {
@@ -320,7 +320,7 @@
   padding: clamp(20px, 4.1cqw, 31px);
   background-image:
     radial-gradient(118% 86% at 14% 10%, rgb(255 254 250 / .84), transparent 62%),
-    url('/pathlab/paper-tooth.webp');
+    var(--paper-tooth);
   background-size: auto, 340px 340px;
   background-blend-mode: normal, multiply;
 }
@@ -334,8 +334,8 @@
 }
 .referenceHead :is(h1, h3) {
   margin-block-start: 4px;
-  color: var(--pl-forest);
-  font: 600 clamp(1.3rem, 4.2cqw, 2rem)/1.32 var(--pl-serif-cn);
+  color: var(--ink-forest);
+  font: 600 clamp(1.3rem, 4.2cqw, 2rem)/1.32 var(--font-serif-cn);
   text-wrap: balance;
 }
 .referenceActions {
@@ -348,7 +348,7 @@
   border: 1px solid #d5cbb8;
   border-radius: 4px;
   background: #fffdf7;
-  color: var(--pl-sage);
+  color: var(--paper-pencil);
   font-size: .81rem;
   font-weight: 650;
   text-decoration: none;
@@ -373,7 +373,7 @@
 .saved { opacity: var(--clicked); }
 .referenceReading {
   min-block-size: 0;
-  color: var(--pl-ink-soft);
+  color: var(--ink-soft);
   font-size: clamp(.87rem, 2.28cqw, 1rem);
   line-height: 1.69;
 }
@@ -381,8 +381,8 @@
   margin: 1.3em 0 .48em;
   padding-block-end: .3em;
   border-block-end: 1px dashed #dcd0bc;
-  color: var(--pl-forest);
-  font: 600 clamp(1rem, 2.9cqw, 1.3rem)/1.4 var(--pl-serif-cn);
+  color: var(--ink-forest);
+  font: 600 clamp(1rem, 2.9cqw, 1.3rem)/1.4 var(--font-serif-cn);
 }
 .referenceReading :is(h2, h4):first-child { margin-block-start: 0; }
 .referenceReading :is(ol, ul) { margin: 0; padding-inline-start: 1.35em; }
@@ -390,7 +390,7 @@
 .referenceReading > ol:first-of-type > li:first-child {
   padding-block: .35em;
   background: #e9eee1;
-  color: var(--pl-forest);
+  color: var(--ink-forest);
 }
 .referenceTable { overflow-x: auto; }
 .referenceTable table {
@@ -406,14 +406,14 @@
 .referenceTable th {
   border-block-start: 1px solid #778773;
   background: #eee9dc;
-  color: var(--pl-forest);
+  color: var(--ink-forest);
   font-weight: 650;
   text-align: start;
 }
 .referenceTable td:first-child { min-inline-size: 4em; font-weight: 650; }
 .referencePage { width: min(100%, 850px); margin-inline: auto; padding: 28px var(--pl-gutter) 48px; }
 .referencePage .referenceReading { font-size: 1rem; }
-.referencePage .referenceBack { display: inline-block; margin-block-end: 16px; color: var(--pl-sage); text-underline-offset: 3px; }
+.referencePage .referenceBack { display: inline-block; margin-block-end: 16px; color: var(--paper-pencil); text-underline-offset: 3px; }
 
 @media (min-width: 1080px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   :global([data-scroll-motion="on"]) .reference {

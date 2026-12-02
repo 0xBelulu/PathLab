@@ -115,7 +115,7 @@ export default function LandingHeader({
           data-hidden={entryPrimary ? undefined : true}
         >
           <span>{workspaceHref ? '进入 PathLab' : '看看探索画布'}</span>
-          <ArrowIcon size={14} className={styles.arrowNudge} />
+          <ArrowIcon size={14} className="arrow-nudge" />
         </a>
       </div>
     </header>

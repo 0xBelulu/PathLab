@@ -29,6 +29,8 @@ export function GrowthPanel({ growth }: { growth: CodeGrowth }) {
   }));
   const maxRise = netChanges.reduce((best, item) => (item.delta > best.delta ? item : best), netChanges[0]);
   const maxFall = netChanges.reduce((best, item) => (item.delta < best.delta ? item : best), netChanges[0]);
+  const annotations = [maxRise.delta > 0 ? maxRise : null, maxFall.delta < 0 ? maxFall : null]
+    .filter((item) => item !== null);
 
   const chartW = 720;
   const chartH = 190;
@@ -41,9 +43,17 @@ export function GrowthPanel({ growth }: { growth: CodeGrowth }) {
   const lineY = (lines: number) => lineMax === lineMin
     ? (plotTop + plotBottom) / 2
     : plotBottom - ((lines - lineMin) / (lineMax - lineMin)) * (plotBottom - plotTop);
-  const linePoints = days.map((day, index) => `${x(index).toFixed(1)} ${lineY(day.lines).toFixed(1)}`);
-  const linePath = `M ${linePoints.join(" L ")}`;
-  const areaPath = `${linePath} L ${x(days.length - 1).toFixed(1)} ${plotBottom} L ${x(0).toFixed(1)} ${plotBottom} Z`;
+  const linePoints = days.map((day, index) => ({ x: x(index), y: lineY(day.lines) }));
+  const linePath = `M ${linePoints.map((point) => `${point.x} ${point.y}`).join(" L ")}`;
+  const areaPath = `${linePath} L ${linePoints.at(-1)!.x} ${plotBottom} L ${linePoints[0].x} ${plotBottom} Z`;
+  // 折线按路径长度匀速绘制，点和批注在线经过时出现。
+  let lineLength = 0;
+  const distanceAtPoint = linePoints.map((point, index) => {
+    const previous = linePoints[index - 1];
+    if (previous) lineLength += Math.hypot(point.x - previous.x, point.y - previous.y);
+    return lineLength;
+  });
+  const progressStyle = (index: number) => ({ "--growth-progress": distanceAtPoint[index] / lineLength }) as CSSProperties;
   const barWidth = Math.max(4, step * 0.5);
 
   const hoverDay = hover === undefined ? undefined : days[hover];
@@ -59,7 +69,7 @@ export function GrowthPanel({ growth }: { growth: CodeGrowth }) {
   }
 
   return (
-    <article className="about-growth-card" aria-labelledby="about-growth-title">
+    <article className="about-growth-card paper-card paper-inset" aria-labelledby="about-growth-title">
       <span className="about-tape is-growth" aria-hidden="true" />
       <header className="about-growth-head">
         <div className="about-growth-head-main">
@@ -158,22 +168,17 @@ export function GrowthPanel({ growth }: { growth: CodeGrowth }) {
               );
             })}
 
-            <line
-              className="about-growth-annotation-line"
-              x1={x(maxRise.index)}
-              x2={x(maxRise.index)}
-              y1={plotTop}
-              y2={lineY(maxRise.day.lines)}
-            />
-            {maxFall.delta < 0 ? (
+            {annotations.map(({ index }) => (
               <line
+                key={index}
                 className="about-growth-annotation-line"
-                x1={x(maxFall.index)}
-                x2={x(maxFall.index)}
+                x1={linePoints[index].x}
+                x2={linePoints[index].x}
                 y1={plotTop}
-                y2={lineY(maxFall.day.lines)}
+                y2={linePoints[index].y}
+                style={progressStyle(index)}
               />
-            ) : null}
+            ))}
 
             <path className="about-growth-total-halo" d={linePath} pathLength={1} />
             <path className="about-growth-total-line" d={linePath} pathLength={1} />
@@ -182,27 +187,23 @@ export function GrowthPanel({ growth }: { growth: CodeGrowth }) {
               <circle
                 key={day.date}
                 className={`about-growth-total-dot${index === days.length - 1 ? " is-last" : ""}`}
-                cx={x(index)}
-                cy={lineY(day.lines)}
+                cx={linePoints[index].x}
+                cy={linePoints[index].y}
                 r={index === days.length - 1 ? 3.6 : 2.4}
-                style={{ "--dot-index": index } as CSSProperties}
+                style={progressStyle(index)}
               />
             ))}
 
-            <circle
-              className="about-growth-annotation-dot"
-              cx={x(maxRise.index)}
-              cy={lineY(maxRise.day.lines)}
-              r={3.4}
-            />
-            {maxFall.delta < 0 ? (
+            {annotations.map(({ index }) => (
               <circle
+                key={index}
                 className="about-growth-annotation-dot"
-                cx={x(maxFall.index)}
-                cy={lineY(maxFall.day.lines)}
+                cx={linePoints[index].x}
+                cy={linePoints[index].y}
                 r={3.4}
+                style={progressStyle(index)}
               />
-            ) : null}
+            ))}
 
             {hover !== undefined ? (
               <g>
@@ -223,22 +224,17 @@ export function GrowthPanel({ growth }: { growth: CodeGrowth }) {
             ) : null}
           </svg>
 
-          <span
-            className="about-growth-annotation is-down"
-            style={{ left: `${(x(maxFall.index) / chartW) * 100}%` }}
-            aria-hidden="true"
-          >
-            <em>{shortDate(maxFall.day.date)}</em>
-            <b>−{numberFormat.format(Math.abs(maxFall.delta))}</b>
-          </span>
-          <span
-            className="about-growth-annotation is-up"
-            style={{ left: `${(x(maxRise.index) / chartW) * 100}%` }}
-            aria-hidden="true"
-          >
-            <em>{shortDate(maxRise.day.date)}</em>
-            <b>+{numberFormat.format(maxRise.delta)}</b>
-          </span>
+          {annotations.map(({ day, index, delta }) => (
+            <span
+              key={index}
+              className={`about-growth-annotation ${delta > 0 ? "is-up" : "is-down"}`}
+              style={{ ...progressStyle(index), left: `${(linePoints[index].x / chartW) * 100}%` }}
+              aria-hidden="true"
+            >
+              <em>{shortDate(day.date)}</em>
+              <b>{delta > 0 ? "+" : "−"}{numberFormat.format(Math.abs(delta))}</b>
+            </span>
+          ))}
 
           {hoverDay ? (
             <div

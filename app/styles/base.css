@@ -8,8 +8,78 @@
   --scrim-mid: rgb(var(--scrim-ink) / .26);
   --scrim-soft: rgb(var(--scrim-ink) / .12);
   --scrim-faint: rgb(var(--scrim-ink) / .07);
-  --paper-note-ink: #354132;
-  --paper-note-accent: #4e604a;
+}
+
+/* 桌面、纸卡和活页的共用材质。组件决定尺寸、布局与摆放角度。 */
+.paper-desk {
+  background: var(--paper-desk);
+  background-blend-mode: normal, normal, multiply;
+}
+
+:where(.paper-tone[data-paper], .postcard-grid > .paper-tone) {
+  --card-paper: var(--postcard-sage-paper);
+  --card-edge: var(--postcard-sage-edge);
+  --card-ink: var(--postcard-sage-ink);
+}
+:where(.paper-tone[data-paper="apricot"], .postcard-grid > .paper-tone:not([data-paper]):nth-child(3n + 2)) {
+  --card-paper: var(--postcard-apricot-paper);
+  --card-edge: var(--postcard-apricot-edge);
+  --card-ink: var(--postcard-apricot-ink);
+}
+:where(.paper-tone[data-paper="mist"], .postcard-grid > .paper-tone:not([data-paper]):nth-child(3n)) {
+  --card-paper: var(--postcard-mist-paper);
+  --card-edge: var(--postcard-mist-edge);
+  --card-ink: var(--postcard-mist-ink);
+}
+
+:where(.paper-card) {
+  border: 1px solid var(--card-edge, var(--line));
+  border-radius: var(--radius-xs);
+  box-shadow: var(--paper-shadow-rest);
+}
+:where(.paper-inset) { position: relative; }
+:where(.paper-inset.paper-tone) { --paper-inset-line: color-mix(in srgb, var(--card-edge), transparent 40%); }
+:where(.paper-inset)::after {
+  content: "";
+  position: absolute;
+  inset: var(--paper-inset-gap, 6px);
+  border: 1px solid var(--paper-inset-line, var(--paper-inner-line));
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.paper-index-item { position: relative; }
+.paper-index-item::before {
+  content: "";
+  position: absolute;
+  inset-block: 9px;
+  inset-inline-start: 5px;
+  inline-size: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transform: scaleY(.35);
+  pointer-events: none;
+  transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-page) var(--ease-page);
+}
+.paper-index-item:is([aria-selected="true"], [aria-pressed="true"]) {
+  border-color: var(--sage-line);
+  background: var(--sage-paper);
+  color: var(--ink);
+  box-shadow: var(--shadow-xs);
+}
+.paper-index-item:is([aria-selected="true"], [aria-pressed="true"])::before {
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+@keyframes paper-page-in {
+  from { opacity: 0; transform: translate(var(--page-enter-x, 0px), var(--page-enter-y, 0px)); }
+  to { opacity: 1; transform: translate(0, 0); }
+}
+@keyframes paper-rule-in {
+  from { opacity: 0; transform: scaleX(0); }
+  to { opacity: 1; transform: scaleX(1); }
 }
 
 /* 暖纸浮层：HistoryPanel 抽屉与 ShareDialog 弹窗共用的底纹、内高光和暖棕阴影。 */
@@ -40,7 +110,7 @@
 }
 .tutorial-title,
 .viewport-notice h2 {
-  color: var(--paper-note-ink);
+  color: var(--ink-heading);
   font: 600 1.12rem/1.38 var(--font-serif-cn);
   letter-spacing: -.015em;
 }
@@ -61,8 +131,8 @@
   padding: 0 15px;
   border: 1px solid transparent;
   border-radius: 3px;
-  background: var(--paper-note-accent);
-  color: #fffdf8;
+  background: var(--paper-pencil);
+  color: var(--paper-raised);
   font-size: .88rem;
   font-weight: 600;
   box-shadow: 0 4px 12px -7px rgb(47 64 44 / .48);
@@ -83,6 +153,11 @@
   padding: 13px 16px 14px;
   rotate: -.55deg;
   pointer-events: none;
+}
+/* 收起的播报区域留在视口内，避免在整屏工作台之后撑出滚动条。 */
+.viewport-notice-placeholder.visually-hidden {
+  position: fixed;
+  inset: 0 auto auto 0;
 }
 .viewport-notice button {
   min-height: 44px;
@@ -131,22 +206,41 @@
 }
 .panel-heading .panel-close { flex: none; }
 
+/* 滑块的几何位置由控件测量，所有分段控件共用过渡。 */
+.sliding-tab-indicator {
+  position: absolute;
+  left: 0;
+  width: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.sliding-tab-indicator[data-visible="true"] { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .sliding-tab-indicator[data-ready="true"] {
+    transition:
+      transform var(--dur-page) var(--ease-page),
+      width var(--dur-page) var(--ease-page),
+      opacity var(--dur-2) var(--ease-out);
+  }
+}
+
 .paper-switch {
-  --paper-switch-ink: #18251d;
+  --paper-switch-idle-weight: 560;
+  --paper-switch-selected-weight: 640;
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 2px;
   padding: 3px;
   overflow: clip;
-  border: 1px solid rgb(199 190 172 / .7);
+  border: 1px solid var(--paper-control-line);
   border-radius: 7px;
-  background: #ede6d6;
+  background: var(--paper-control);
 }
 .paper-switch-indicator {
   inset-block: 3px;
   border-radius: 5px;
-  background: #fcf9f2;
+  background: var(--paper-raised);
   box-shadow: 0 1px 2px rgb(45 38 28 / .12);
 }
 .paper-switch button {
@@ -159,12 +253,24 @@
   background: transparent;
   color: var(--ink-faint);
   font-size: .82rem;
-  font-weight: 560;
+  font-weight: var(--paper-switch-idle-weight);
   white-space: nowrap;
 }
-.paper-switch button:hover:not([aria-pressed="true"]) { color: var(--ink); }
-.paper-switch button[aria-pressed="true"] { color: var(--paper-switch-ink); font-weight: 640; }
-.paper-switch button:focus-visible { outline: 2px solid var(--paper-switch-ink); outline-offset: -2px; }
+.paper-switch button[data-switch-label] { display: inline-grid; }
+.paper-switch button[data-switch-label] > span,
+.paper-switch button[data-switch-label]::before,
+.paper-switch button[data-switch-label]::after { grid-area: 1 / 1; }
+/* 提前给两种字重留出宽度，滑块移动时各按钮保持在原位。 */
+.paper-switch button[data-switch-label]::before,
+.paper-switch button[data-switch-label]::after {
+  content: attr(data-switch-label);
+  visibility: hidden;
+}
+.paper-switch button[data-switch-label]::before { font-weight: var(--paper-switch-idle-weight); }
+.paper-switch button[data-switch-label]::after { font-weight: var(--paper-switch-selected-weight); }
+.paper-switch button:hover:not(:disabled, [aria-pressed="true"], [aria-selected="true"]) { color: var(--ink); }
+.paper-switch button:is([aria-pressed="true"], [aria-selected="true"]) { color: var(--ink-forest); font-weight: var(--paper-switch-selected-weight); }
+.paper-switch button:focus-visible { outline: 2px solid var(--ink-forest); outline-offset: -2px; }
 @media (pointer: coarse) {
   .paper-switch button { block-size: 44px; }
 }
@@ -198,9 +304,9 @@
   color: var(--ink);
 }
 .paper-action.is-primary {
-  border-color: #c8d1be;
+  border-color: var(--sage-line);
   background: #eff3e8;
-  color: #364734;
+  color: var(--ink-heading);
 }
 .paper-action.is-primary:hover:not(:disabled) {
   border-color: #93a189;
@@ -219,9 +325,9 @@
 }
 /* 状态类必须带上悬停分支，避免被通用 :hover 规则覆盖。 */
 .paper-action[data-copied="true"] {
-  border-color: #c2ccb9;
+  border-color: var(--sage-line);
   background: var(--sage-wash);
-  color: var(--paper-pencil, var(--sage));
+  color: var(--paper-pencil);
 }
 .paper-action[data-copied="true"]:hover:not(:disabled) {
   border-color: #9fad94;
@@ -234,8 +340,8 @@
   color: #fff;
 }
 .paper-action.is-danger:hover:not(:disabled) {
-  border-color: #7c2c1f;
-  background: #7c2c1f;
+  border-color: var(--error-deep);
+  background: var(--error-deep);
   color: #fff;
 }
 .paper-action.is-danger-quiet {
@@ -246,7 +352,7 @@
 .paper-action.is-danger-quiet:hover:not(:disabled) {
   border-color: rgb(157 56 40 / .34);
   background: var(--error-wash);
-  color: #7c2c1f;
+  color: var(--error-deep);
 }
 
 /* 双环空状态：居中衬线标题 + 可选说明与操作。 */
@@ -267,7 +373,7 @@
   border: 0;
   background: var(--sage-wash);
   color: var(--sage);
-  box-shadow: inset 0 0 0 1px rgb(92 106 89 / .16);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sage) 16%, transparent);
 }
 .empty-state .empty-mark::before {
   content: "";
@@ -318,17 +424,4 @@
   --skeleton-gap: 6px;
   --skeleton-height: 61px;
   --skeleton-border: 0;
-}
-
-.people-workspace,
-.conversation-question,
-.favorites-page {
-  --paper-ink: #3f352a;
-  --paper-pencil: #4e604a;
-}
-.people-workspace {
-  --paper-rule: #9a866146;
-  /* 纸片阴影：同一色系两档高度，rest 为平放，lift 为悬起（hover / 悬浮纸条 / 信纸） */
-  --paper-shadow-rest: 1px 3px 0 -1px #c8bead80, 0 9px 18px -14px #4e433b80;
-  --paper-shadow-lift: 1px 3px 0 -1px #c8bead80, 0 13px 23px -12px #4e433b75;
 }

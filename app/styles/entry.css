@@ -1,28 +1,7 @@
 .entry-stage {
-  --entry-paper: #f3ede0;
-  --entry-paper-raised: #fcf9f2;
-  --entry-paper-sunken: #eae3d4;
-  --entry-ink: #1b1a18;
-  --entry-ink-soft: #494640;
-  --entry-ink-faint: #6c675e;
-  --entry-rule: #d3c9b4;
-  --entry-forest: #18251d;
-  --entry-forest-hover: #142019;
-  --entry-sage: #455947;
-  --entry-rust: #b3222a;
-  --entry-rust-soft: #944133;
-  --entry-serif-cn: var(--font-landing-serif-cn), var(--font-serif-cn);
   display: flex;
   flex-direction: column;
   min-height: 100dvh;
-  background-color: var(--entry-paper);
-  background-image:
-    radial-gradient(110% 70% at 18% 0%, rgb(255 253 247 / .58), transparent 64%),
-    radial-gradient(85% 65% at 88% 92%, rgb(92 106 89 / .075), transparent 66%),
-    url("/pathlab/paper-tooth.webp");
-  background-size: auto, auto, 360px 360px;
-  background-blend-mode: normal, normal, multiply;
-  color: var(--entry-ink);
 }
 
 .entry-shell {
@@ -105,7 +84,7 @@
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  color: var(--entry-sage);
+  color: var(--paper-pencil);
   font-size: .81rem;
   font-weight: 600;
   text-decoration: underline;
@@ -114,11 +93,11 @@
   white-space: nowrap;
 }
 .entry-tutorial-link:hover {
-  color: var(--entry-forest);
+  color: var(--ink-forest);
   text-decoration-color: currentColor;
 }
 .entry-tutorial-link:focus-visible {
-  outline: 2px solid var(--entry-sage);
+  outline: 2px solid var(--paper-pencil);
   outline-offset: 3px;
 }
 
@@ -129,7 +108,7 @@
   padding: 7px 14px;
   border: 1px solid #c9c1b0;
   border-radius: var(--radius-pill);
-  background: rgb(255 253 248 / .84);
+  background: color-mix(in srgb, var(--paper-raised) 84%, transparent);
   color: var(--ink);
   font-size: .81rem;
   font-weight: 550;
@@ -142,8 +121,8 @@
     box-shadow var(--dur-2) var(--ease-out);
 }
 .entry-home-link:hover {
-  background: var(--entry-forest);
-  border-color: var(--entry-forest);
+  background: var(--ink-forest);
+  border-color: var(--ink-forest);
   color: #f8f5ed;
   box-shadow: 0 6px 16px -10px rgb(29 28 26 / .42);
 }
@@ -171,7 +150,7 @@
   align-items: center;
   gap: 10px;
   margin-bottom: 14px;
-  color: var(--entry-rust);
+  color: var(--accent);
   font-size: .86rem;
   font-weight: 600;
   letter-spacing: .12em;
@@ -183,8 +162,8 @@
 }
 
 .entry-title {
-  color: var(--entry-ink);
-  font-family: var(--entry-serif-cn);
+  color: var(--ink);
+  font-family: var(--font-serif-cn);
   font-size: clamp(2.05rem, 3.65vw, 3.15rem);
   font-weight: 600;
   line-height: 1.2;
@@ -194,45 +173,24 @@
   display: block;
 }
 .entry-title span:last-child {
-  color: var(--entry-sage);
+  color: var(--paper-pencil);
 }
 
 .entry-intro {
   max-width: 31em;
   margin-top: 16px;
-  color: var(--entry-ink-soft);
+  color: var(--ink-soft);
   font-size: .97rem;
   line-height: 1.78;
   text-wrap: pretty;
 }
 
-/* 桌面通行笺：纸纹卡片 + 内框线 + 顶部纸签分段切换 */
+/* 通行笺用干净的内页承载表单。 */
 .access-card {
-  position: relative;
   max-width: 446px;
   margin-top: 24px;
   padding: 20px 22px 22px;
-  border: 1px solid #ccc4b0;
-  border-radius: 6px;
-  background-color: #fcf9f2;
-  background-image:
-    radial-gradient(118% 86% at 14% 10%, rgb(255 254 250 / .84), transparent 62%),
-    url("/pathlab/paper-tooth.webp");
-  background-size: auto, 340px 340px;
-  background-blend-mode: normal, multiply;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 252 / .92),
-    0 3px 0 -1px #f4efe3,
-    0 4px 0 -1px #c8bfab,
-    0 22px 44px -26px rgb(36 50 38 / .34);
-}
-.access-card::after {
-  content: "";
-  position: absolute;
-  inset: 6px;
-  border: 1px solid rgb(154 146 128 / .22);
-  border-radius: 3px;
-  pointer-events: none;
+  background: var(--paper-sheet);
 }
 
 .entry-booting {
@@ -251,68 +209,8 @@
   gap: 12px;
 }
 
-.access-tabs {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  overflow: clip;
-  border: 1px solid rgb(199 190 172 / .7);
-  border-radius: 7px;
-  background: #ede6d6;
-}
-
-.access-tab-indicator {
-  position: absolute;
-  left: 0;
-  width: 0;
-  inset-block: 3px;
-  border-radius: 5px;
-  background: #fcf9f2;
-  box-shadow: 0 1px 2px rgb(45 38 28 / .12);
-  opacity: 0;
-  pointer-events: none;
-}
-.access-tab-indicator[data-visible="true"] {
-  opacity: 1;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .access-tab-indicator[data-ready="true"] {
-    transition:
-      transform var(--dur-3) var(--ease-spring),
-      width var(--dur-3) var(--ease-spring),
-      opacity var(--dur-2) var(--ease-out);
-  }
-}
-
-.access-tab {
-  position: relative;
-  z-index: 1;
-  height: 30px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--ink-faint);
-  font-size: .82rem;
-  font-weight: 560;
-  white-space: nowrap;
-}
-.access-tab:hover:not(:disabled, [aria-selected="true"]) {
-  color: var(--ink);
-}
-.access-tab:focus-visible {
-  outline: 2px solid var(--entry-forest, #18251d);
-  outline-offset: -2px;
-}
-.access-tab[aria-selected="true"] {
-  color: var(--entry-forest, #18251d);
-  font-weight: 640;
-}
-
 .access-serial {
-  color: var(--entry-rust-soft, #944133);
+  color: var(--accent-muted);
   font-family: var(--font-mono);
   font-size: .68rem;
   font-weight: 500;
@@ -389,7 +287,7 @@
   padding: 0 13px;
   border: 1px solid #cbc2af;
   border-radius: 5px;
-  background: #fffdf8;
+  background: var(--paper-raised);
   color: var(--ink);
   font-size: .93rem;
   letter-spacing: .015em;
@@ -409,7 +307,7 @@
   border-color: #a99f8b;
 }
 .access-input-wrap input:focus {
-  border-color: var(--entry-forest, #18251d);
+  border-color: var(--ink-forest);
   background: #fff;
   box-shadow: 0 0 0 3px rgb(24 37 29 / .09);
 }
@@ -423,7 +321,7 @@
   transition: background-color 5000s ease-in-out 0s;
 }
 .access-input-wrap input:-webkit-autofill:focus {
-  border-color: var(--entry-forest, #18251d);
+  border-color: var(--ink-forest);
   -webkit-box-shadow: 0 0 0 1000px #fcf9f2 inset, 0 0 0 3px rgb(24 37 29 / .09);
   box-shadow: 0 0 0 1000px #fcf9f2 inset, 0 0 0 3px rgb(24 37 29 / .09);
 }
@@ -457,9 +355,9 @@
   width: 100%;
   height: 44px;
   margin-top: 16px;
-  border: 1px solid var(--entry-forest, #18251d);
+  border: 1px solid var(--ink-forest);
   border-radius: 5px;
-  background: var(--entry-forest, #18251d);
+  background: var(--ink-forest);
   color: #fffdf6;
   font-size: .92rem;
   font-weight: 560;
@@ -467,13 +365,13 @@
   box-shadow: 0 10px 24px -14px rgb(24 37 29 / .62);
 }
 .access-submit:hover:not(:disabled) {
-  border-color: var(--entry-forest-hover, #142019);
-  background: var(--entry-forest-hover, #142019);
+  border-color: var(--ink-forest-hover);
+  background: var(--ink-forest-hover);
   box-shadow: 0 14px 28px -14px rgb(24 37 29 / .72);
   transform: translateY(-1px);
 }
 .access-submit:focus-visible {
-  outline: 2px solid var(--entry-forest, #18251d);
+  outline: 2px solid var(--ink-forest);
   outline-offset: 3px;
 }
 
@@ -513,7 +411,7 @@
   border: 1px solid #b5c3aa;
   border-radius: 50%;
   background: #fcf9f2;
-  color: var(--entry-sage, #455947);
+  color: var(--paper-pencil);
 }
 .access-receipt-copy strong {
   display: block;
@@ -557,7 +455,7 @@
   inset: 4% 2% 10%;
   z-index: -1;
   border-radius: 50%;
-  background: radial-gradient(ellipse at 54% 46%, rgb(92 106 89 / .12), rgb(179 34 42 / .045) 46%, transparent 72%);
+  background: radial-gradient(ellipse at 54% 46%, color-mix(in srgb, var(--sage) 12%, transparent), color-mix(in srgb, var(--accent) 4.5%, transparent) 46%, transparent 72%);
   filter: blur(10px);
 }
 
@@ -580,7 +478,7 @@
 .entry-card-back {
   position: absolute;
   border-radius: 4px;
-  background-image: url("/pathlab/paper-tooth.webp");
+  background-image: var(--paper-tooth);
   background-size: 300px 300px;
   background-blend-mode: multiply;
   box-shadow:
@@ -618,7 +516,7 @@
   background-color: #fcf9f1;
   background-image:
     radial-gradient(120% 90% at 15% 15%, rgb(255 254 249 / .8), transparent 65%),
-    url("/pathlab/paper-tooth.webp");
+    var(--paper-tooth);
   background-size: auto, 340px 340px;
   background-blend-mode: normal, multiply;
   box-shadow:
@@ -672,7 +570,7 @@
   gap: 12px;
 }
 .entry-postcard-code {
-  color: var(--entry-rust-soft);
+  color: var(--accent-muted);
   font-family: var(--font-mono);
   font-size: .68rem;
   font-weight: 500;
@@ -694,8 +592,8 @@
   margin-top: 22px;
 }
 .entry-postcard-quote {
-  color: var(--entry-ink);
-  font-family: var(--entry-serif-cn);
+  color: var(--ink);
+  font-family: var(--font-serif-cn);
   font-size: clamp(1.38rem, 2.05vw, 1.68rem);
   font-weight: 600;
   line-height: 1.42;
@@ -703,7 +601,7 @@
 }
 .entry-postcard-excerpt {
   margin-top: 10px;
-  color: var(--entry-ink-soft);
+  color: var(--ink-soft);
   font-size: .85rem;
   line-height: 1.72;
 }
@@ -747,8 +645,8 @@
   gap: 3px 8px;
 }
 .entry-sample-person strong {
-  color: var(--entry-ink);
-  font-family: var(--entry-serif-cn);
+  color: var(--ink);
+  font-family: var(--font-serif-cn);
   font-size: .92rem;
   font-weight: 600;
 }
@@ -767,7 +665,7 @@
   padding: 1px 6px;
   border: 1px solid rgb(186 196 172 / .65);
   border-radius: 2px;
-  background: rgb(255 253 248 / .84);
+  background: color-mix(in srgb, var(--paper-raised) 84%, transparent);
   color: #364734;
   font-size: .68rem;
   line-height: 1.45;
@@ -782,7 +680,7 @@
   margin-top: 18px;
   padding-top: 12px;
   border-top: 1px dashed rgb(164 156 138 / .45);
-  color: var(--entry-ink-faint);
+  color: var(--ink-faint);
   font-size: .75rem;
 }
 .entry-postcard-foot span:last-child {
@@ -796,7 +694,7 @@
   align-items: center;
   gap: 9px;
   margin: 12px 18px 0;
-  color: var(--entry-ink-faint);
+  color: var(--ink-faint);
   font-size: .77rem;
   letter-spacing: .04em;
 }
@@ -804,7 +702,7 @@
   content: "";
   width: 18px;
   height: 1.5px;
-  background: var(--entry-rust);
+  background: var(--accent);
 }
 
 .entry-footer {
@@ -814,7 +712,7 @@
   gap: 18px;
   padding: 16px 0 24px;
   border-top: 1px solid rgb(211 201 180 / .78);
-  color: var(--entry-ink-faint);
+  color: var(--ink-faint);
   font-size: .74rem;
 }
 

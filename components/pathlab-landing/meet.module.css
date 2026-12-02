@@ -4,7 +4,7 @@
   background-color: var(--meet-wash);
   background-image:
     radial-gradient(85% 60% at 25% 25%, rgb(255 253 247 / .34), transparent 68%),
-    url('/pathlab/paper-tooth.webp');
+    var(--paper-tooth);
   background-size: auto, 360px 360px;
   background-blend-mode: normal, multiply;
   overflow: clip;
@@ -19,14 +19,14 @@
 }
 .label {
   margin-bottom: clamp(10px, 1.5vw, 18px);
-  color: var(--pl-rust);
+  color: var(--accent);
   font-size: clamp(1.15rem, 1.9vw, 1.5rem);
   line-height: 1.25;
   font-weight: 600;
   letter-spacing: .12em;
 }
 .copy h2 {
-  font: 600 clamp(2.1rem, 5.2vw, 4.6rem)/1.12 var(--pl-serif-cn);
+  font: 600 clamp(2.1rem, 5.2vw, 4.6rem)/1.12 var(--font-serif-cn);
   color: var(--meet-green);
   letter-spacing: -.022em;
   margin-bottom: clamp(15px, 2.3vw, 28px);
@@ -34,16 +34,16 @@
 .copy h2 span {
   display: block;
   margin-top: .06em;
-  font-family: var(--pl-serif-cn);
+  font-family: var(--font-serif-cn);
   font-weight: 600;
   font-style: normal;
   font-size: 1.02em;
   letter-spacing: -.02em;
-  color: var(--pl-ink);
+  color: var(--ink);
 }
 .copy p:not(.label) {
   max-width: 25em;
-  color: var(--pl-ink-soft);
+  color: var(--ink-soft);
   font-size: clamp(1rem, 1.5vw, 1.11rem);
   line-height: 1.84;
   text-wrap: pretty;
@@ -56,7 +56,7 @@
 .mascot img { width: 100%; height: auto; display: block; }
 .artNote {
   margin-top: 6px;
-  color: var(--pl-ink-faint);
+  color: var(--ink-faint);
   font-size: .85rem;
   text-align: center;
   letter-spacing: .04em;
@@ -77,7 +77,7 @@
       radial-gradient(76% 68% at 70% 44%, rgb(255 254 248 / .48), transparent 64%),
       radial-gradient(65% 55% at 22% 24%, rgb(255 253 247 / .28), transparent 68%),
       radial-gradient(132% 112% at 50% 50%, transparent 56%, rgb(138 152 124 / .16) 100%),
-      url('/pathlab/paper-tooth.webp');
+      var(--paper-tooth);
     background-size: auto, auto, auto, 360px 360px;
     background-blend-mode: normal, normal, normal, multiply;
   }
@@ -113,14 +113,14 @@
     translate: -50% calc(var(--labels-out) * -8px);
     opacity: calc(1 - var(--labels-out));
     color: var(--meet-green);
-    font: 500 clamp(1.05rem, 1.65vw, 1.38rem)/1.4 var(--pl-serif-cn);
+    font: 500 clamp(1.05rem, 1.65vw, 1.38rem)/1.4 var(--font-serif-cn);
     letter-spacing: .04em;
     white-space: nowrap;
   }
   :global([data-pathlab][data-scroll-motion="on"]) .mapName {
     top: 61%;
     left: 71%;
-    font-family: var(--pl-serif-cn);
+    font-family: var(--font-serif-cn);
     font-weight: 600;
     font-style: normal;
   }

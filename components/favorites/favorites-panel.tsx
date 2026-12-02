@@ -35,7 +35,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
   const [opened, setOpened] = useState<FavoriteEntry>();
   const [preview, setPreview] = useState<FavoriteEntry>();
   const readerHeading = useRef<HTMLHeadingElement>(null);
-  const scroll = useRef<HTMLElement>(null);
+  const listScroll = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const readerStart = useRef(0);
   const visible = entries.filter((entry) => entry.kind === category);
@@ -47,25 +47,22 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
       return;
     }
     trigger.current = button;
-    readerStart.current = scroll.current?.scrollTop ?? 0;
+    readerStart.current = listScroll.current?.scrollTop ?? 0;
     setOpened(entry);
-    window.requestAnimationFrame(() => {
-      if (scroll.current) scroll.current.scrollTop = 0;
-      readerHeading.current?.focus({ preventScroll: true });
-    });
+    window.requestAnimationFrame(() => readerHeading.current?.focus({ preventScroll: true }));
   }
 
   function back(removed = false) {
     setOpened(undefined);
     window.requestAnimationFrame(() => {
-      if (scroll.current) scroll.current.scrollTop = readerStart.current;
+      if (listScroll.current) listScroll.current.scrollTop = readerStart.current;
       const row = trigger.current;
       if (removed || !row?.isConnected) headingRef.current?.focus({ preventScroll: true });
       else row.focus({ preventScroll: true });
     });
   }
 
-  return <section id="favorites-page" className="favorites-page" ref={scroll} aria-labelledby={opened ? "favorite-reader-title" : "favorites-title"}
+  return <section id="favorites-page" className="favorites-page paper-desk" aria-labelledby={opened ? "favorite-reader-title" : "favorites-title"}
     onKeyDown={(event) => {
       if (!opened || event.defaultPrevented || event.key !== "Escape") return;
       event.stopPropagation();
@@ -80,31 +77,33 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
         <div className="favorite-categories">
           <PaperSwitch label="收藏类型" value={category} options={favoriteCategories} onChange={setCategory} />
         </div>
-        {error && <p className="favorite-status" role="status">{error}{onSync && <button className="text-button" type="button" onClick={onSync}>重试</button>}</p>}
-        {!error && pending > 0 && <p className="favorite-status" role="status">{pending} 条改动待同步</p>}
-        {visible.length === 0 ? <div key={category} className="favorites-empty" data-category={category} role="status">
-          <span className="favorite-entry-icon"><Icon name={current.icon} size={16} /></span>
-          <p>{loading ? "正在打开收藏…" : current.empty}</p>
-        </div> : <ul key={category} className="favorites-list" data-category={category} aria-label={`${current.label}收藏`}>
-          {visible.map((entry, index) => <li key={entry.id} style={{ "--favorite-index": Math.min(index, 5) } as CSSProperties}>
-            <button type="button" className="favorite-entry" aria-haspopup={category === "exploration" ? "dialog" : undefined}
-              onClick={(event) => open(entry, event.currentTarget)}>
-              <span className="favorite-entry-icon">
-                {category === "person" && entry.portrait ? <img src={entry.portrait} alt="" width={40} height={40} />
-                  : <Icon name={current.icon} size={20} />}
-              </span>
-              <span className="favorite-entry-text">
-                <span className="favorite-entry-title">{category === "quote" ? entry.text : entry.title}</span>
-                <span className="favorite-entry-source">{category === "exploration" ? entry.text || "探索画布"
-                  : category === "quote" ? `${entry.exploration} · ${entry.title}` : entry.exploration}</span>
-              </span>
-              <span className="favorite-entry-meta">
-                <time dateTime={new Date(entry.createdAt).toISOString()}>{collectedDate.format(entry.createdAt)}</time>
-                <Icon name="chevron" size={14} className="favorite-entry-chevron" />
-              </span>
-            </button>
-          </li>)}
-        </ul>}
+        <div className="favorites-body" ref={listScroll}>
+          {error && <p className="favorite-status" role="status">{error}{onSync && <button className="text-button" type="button" onClick={onSync}>重试</button>}</p>}
+          {!error && pending > 0 && <p className="favorite-status" role="status">{pending} 条改动待同步</p>}
+          {visible.length === 0 ? <div key={category} className="favorites-empty" data-category={category} role="status">
+            <span className="favorite-entry-icon"><Icon name={current.icon} size={16} /></span>
+            <p>{loading ? "正在打开收藏…" : current.empty}</p>
+          </div> : <ul key={category} className="favorites-list" data-category={category} aria-label={`${current.label}收藏`}>
+            {visible.map((entry, index) => <li key={entry.id} style={{ "--favorite-index": Math.min(index, 5) } as CSSProperties}>
+              <button type="button" className="favorite-entry" aria-haspopup={category === "exploration" ? "dialog" : undefined}
+                onClick={(event) => open(entry, event.currentTarget)}>
+                <span className="favorite-entry-icon">
+                  {category === "person" && entry.portrait ? <img src={entry.portrait} alt="" width={40} height={40} />
+                    : <Icon name={current.icon} size={20} />}
+                </span>
+                <span className="favorite-entry-text">
+                  <span className="favorite-entry-title">{category === "quote" ? entry.text : entry.title}</span>
+                  <span className="favorite-entry-source">{category === "exploration" ? entry.text || "探索画布"
+                    : category === "quote" ? `${entry.exploration} · ${entry.title}` : entry.exploration}</span>
+                </span>
+                <span className="favorite-entry-meta">
+                  <time dateTime={new Date(entry.createdAt).toISOString()}>{collectedDate.format(entry.createdAt)}</time>
+                  <Icon name="chevron" size={14} className="favorite-entry-chevron" />
+                </span>
+              </button>
+            </li>)}
+          </ul>}
+        </div>
       </>}
     </div>
     {opened && <div className="favorites-desk favorites-reader" data-category={category} key={opened.id}>
@@ -112,7 +111,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
         <button className="paper-action" type="button" onClick={() => back()}><Icon name="chevron" size={14} />返回收藏</button>
         <button className="text-button" type="button" onClick={() => { void onRemove(opened.id); back(true); }}>取消收藏</button>
       </div>
-      <article className="favorite-reader-paper">
+      <article className="favorite-reader-paper paper-card">
         <p className="favorite-reader-source">{opened.exploration}
           {category === "quote" && ` · ${opened.title}`}</p>
         <h1 id="favorite-reader-title" ref={readerHeading} tabIndex={-1}>{category === "quote" ? "摘录" : opened.title}</h1>

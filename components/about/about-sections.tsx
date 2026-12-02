@@ -80,7 +80,7 @@ export function TrailDivider({
           strokeLinecap="round"
         />
         <circle className="about-trail-dot is-start" cx="12" cy="20" r="2.5" fill="currentColor" opacity=".5" />
-        <circle className="about-trail-dot is-mid" cx="330" cy="17" r="3" fill="#b3222a" opacity=".68" />
+        <circle className="about-trail-dot is-mid" cx="330" cy="17" r="3" fill="var(--accent)" opacity=".68" />
         <circle className="about-trail-dot is-end" cx="628" cy="21" r="2.5" fill="currentColor" opacity=".5" />
       </svg>
     </div>

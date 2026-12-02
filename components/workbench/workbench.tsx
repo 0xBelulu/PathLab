@@ -684,7 +684,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   if (tutorialEntry) return <TutorialWorkbench accountId={accountId} onExit={finishTutorial} onOptOut={optOutOfTutorial} />;
 
   return (
-    <div className={inResearch ? "workbench canvas-workbench experience-workbench" : "workbench"} onKeyDown={(event) => {
+    <div className={`workbench paper-desk${inResearch ? " canvas-workbench experience-workbench" : ""}`} onKeyDown={(event) => {
       if (event.key !== "Escape") return;
       if (historyOpen) closeHistory();
       else if (aboutOpen) {

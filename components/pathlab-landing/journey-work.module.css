@@ -11,7 +11,7 @@
   align-items: baseline;
   gap: 8px;
   padding-block: 8px;
-  color: var(--pl-ink-soft);
+  color: var(--ink-soft);
   font-size: clamp(11px, 2.05cqw, 13px);
   line-height: 1.35;
   --part: clamp(0, calc((var(--work-progress, 1) - var(--cue, 0)) * 3.8), 1);
@@ -21,5 +21,5 @@
 .row:nth-child(2) { --cue: .28; }
 .row:nth-child(3) { --cue: .54; }
 .row + .row { border-block-start: 1px solid #e9e1d2; }
-.row > strong { color: var(--pl-ink); white-space: nowrap; }
-.row > svg { color: var(--pl-sage); align-self: center; }
+.row > strong { color: var(--ink); white-space: nowrap; }
+.row > svg { color: var(--paper-pencil); align-self: center; }

@@ -24,19 +24,19 @@ export default function MeetKanshan() {
                     <rect x="238" y="48" width="228" height="170" rx="6" fill="#fcfaf2" stroke="#6f8065" strokeWidth="1.45" />
                     <rect x="243" y="53" width="218" height="160" rx="4" stroke="#7f8f74" strokeOpacity=".26" strokeWidth=".9" />
                     <path d="M238 77H466M262 63h46" stroke="#6f8065" strokeOpacity=".55" strokeLinecap="round" />
-                    <circle cx="251" cy="63" r="3" fill="#b3222a" />
+                    <circle cx="251" cy="63" r="3" fill="var(--accent)" />
                     <g stroke="#75866a" strokeWidth=".8" strokeOpacity=".2">
                       <path d="M250 96H454M250 116H454M250 136H454M250 156H454M250 176H454M250 196H454M264 85V206M284 85V206M304 85V206M324 85V206M344 85V206M364 85V206M384 85V206M404 85V206M424 85V206M444 85V206" />
                     </g>
                     <path d="M284 162C308 162 314 140 342 140C364 140 366 112 392 112M342 140C364 140 366 176 424 176" stroke="#5d7357" strokeWidth="1.6" strokeLinecap="round" />
-                    <path d="M406 112C420 112 424 130 442 130" stroke="#b3222a" strokeOpacity=".75" strokeDasharray="2 4.5" strokeLinecap="round" />
+                    <path d="M406 112C420 112 424 130 442 130" stroke="var(--accent)" strokeOpacity=".75" strokeDasharray="2 4.5" strokeLinecap="round" />
                     <rect x="266" y="148" width="34" height="26" rx="2.5" fill="#e9f0e2" stroke="#5d7357" strokeWidth="1.15" />
                     <path d="M273 156H292M273 162H286" stroke="#5d7357" strokeLinecap="round" />
                     <circle cx="342" cy="140" r="5" fill="#507b91" stroke="#fcfaf2" strokeWidth="2.4" />
                     <rect x="382" y="102" width="28" height="21" rx="2.5" fill="#f7ebd8" stroke="#a6523f" strokeWidth="1.15" />
                     <path d="M388 109H403M388 115H399" stroke="#a6523f" strokeOpacity=".8" strokeLinecap="round" />
                     <circle cx="424" cy="176" r="6.5" stroke="#5d7357" strokeDasharray="2 2" />
-                    <circle cx="443" cy="130" r="3.2" fill="#b3222a" />
+                    <circle cx="443" cy="130" r="3.2" fill="var(--accent)" />
                   </g>
                 </svg>
                 <span className={styles.mapName} lang="en" aria-hidden="true">PathLab</span>

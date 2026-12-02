@@ -47,7 +47,7 @@ export default function Hero({ workspaceHref }: { workspaceHref?: string }) {
             <span aria-hidden="true">{intro}</span>
             <a className={styles.openingEnter} href={entryHref} data-hero-entry>
               {entryLabel}
-              <ArrowIcon size={12} className={styles.arrowNudge} />
+              <ArrowIcon size={12} className="arrow-nudge" />
             </a>
           </span>
         </div>
@@ -59,7 +59,7 @@ export default function Hero({ workspaceHref }: { workspaceHref?: string }) {
             <p className={styles.marginNote}>先不急着找答案。</p>
             <a className={styles.enter} href={entryHref} data-hero-entry>
               <span>{entryLabel}</span>
-              <ArrowIcon size={15} className={styles.arrowNudge} />
+              <ArrowIcon size={15} className="arrow-nudge" />
             </a>
           </div>
         </div>

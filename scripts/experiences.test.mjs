@@ -954,7 +954,7 @@ test("Thought has its own section between saved cards and streamed drafts", () =
   const drafted = render(["thought:focus"], [], [{ index: 0, title: "在周末给自己留一点时间", people: [] }]).split(rule);
   assert.equal(drafted.length, 2);
   assert.match(drafted[0], /class="canvas-exhibit canvas-thought"/);
-  assert.match(drafted[1], /class="postcard group-postcard"/);
+  assert.match(drafted[1], /class="[^"]*\bgroup-postcard(?:\s|")/);
 });
 
 

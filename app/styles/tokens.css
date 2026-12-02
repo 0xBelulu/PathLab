@@ -2,43 +2,61 @@
   color-scheme: light;
 
   --font-sans: var(--font-instrument-sans), "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
-  --font-display: var(--font-instrument-serif), "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
-  --font-serif-cn: "Songti SC", "Noto Serif SC", "Source Han Serif SC", "SimSun", Georgia, serif;
+  --font-serif-cn: var(--font-noto-serif-sc), "Songti SC", "Noto Serif SC", "Source Han Serif SC", "SimSun", Georgia, serif;
+  --font-display: var(--font-instrument-serif), var(--font-serif-cn);
   --font-mono: var(--font-plex-mono), "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 
   --paper: #f6f3ec;
   --paper-raised: #fffdf8;
   --paper-sunken: #efebe2;
   --paper-deep: #e7e1d6;
-  --canvas-desk-paper: #f3eee4;
+  --paper-control: #ede6d6;
+  --paper-control-line: rgb(199 190 172 / .7);
+  --paper-sheet: linear-gradient(175deg, var(--paper-raised), #faf6eb);
+  --paper-inner-line: rgb(207 198 180 / .35);
+  --paper-rule: #9a866146;
   --postcard-sage-paper: #f7f8eb;
-  --postcard-sage-edge: #d7dac4;
-  --postcard-sage-ink: #4a644d;
-  --postcard-sand-paper: #fcf0df;
-  --postcard-sand-edge: #e6d2bb;
-  --postcard-sand-ink: #8a5233;
-  --postcard-sky-paper: #eaf0f7;
-  --postcard-sky-edge: #cbd6e5;
-  --postcard-sky-ink: #47617b;
+  --postcard-sage-edge: #d4dac2;
+  --postcard-sage-ink: #405641;
+  --postcard-apricot-paper: #fcf0df;
+  --postcard-apricot-edge: #e6d2bb;
+  --postcard-apricot-ink: #8a5233;
+  --postcard-mist-paper: #eaf0f7;
+  --postcard-mist-edge: #cbd6e5;
+  --postcard-mist-ink: #47617b;
   --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   /* 纸纤维：低频噪声形成大尺度云斑，透明度已烘焙，可直接叠在纯色或渐变背景上。
      位图由同一张 feTurbulence SVG 预渲染，避免 Safari 每次重绘都重新执行滤镜。 */
   --paper-fiber: url("/textures/paper-fiber.png");
+  --paper-tooth: url("/pathlab/paper-tooth.webp");
+  --paper-tooth-size: 360px 360px;
+  --paper-desk-light: radial-gradient(105% 60% at 50% 0%, rgb(255 253 247 / .72), transparent 64%),
+    radial-gradient(70% 50% at 88% 34%, color-mix(in srgb, var(--sage) 5.5%, transparent), transparent 68%);
+  --paper-desk: var(--paper-desk-light), var(--paper-tooth) 0 0 / var(--paper-tooth-size) var(--paper);
   --ink: #1d1c1a;
   --ink-soft: #4c4943;
   --ink-faint: #6e6a62;
   --ink-ghost: #9a958b;
+  --ink-heading: #344435;
+  --ink-forest: #18251d;
+  --ink-forest-hover: #142019;
+  --paper-ink: #3f352a;
+  --paper-pencil: #4e604a;
   --line: #ddd7cb;
   --line-strong: #c7c0b2;
   --accent: #b3222a;
   --accent-deep: #8e1820;
   --accent-bright: #cc3038;
+  --accent-muted: #944133;
   --accent-wash: #f5e7e3;
   --amber: #9c722c;
   --amber-wash: #f5ecd9;
   --sage: #5c6a59;
   --sage-wash: #e0e7d8;
+  --sage-line: #c2ccb9;
+  --sage-paper: linear-gradient(155deg, var(--paper-raised), #f4f6ec);
   --error: #9d3828;
+  --error-deep: #7c2c1f;
   --error-wash: #f7e7e2;
 
   --radius-xs: 4px;
@@ -52,23 +70,24 @@
   --shadow-sm: 0 1px 2px rgb(45 38 28 / .04), 0 6px 16px -8px rgb(45 38 28 / .12);
   --shadow-md: 0 2px 4px rgb(45 38 28 / .04), 0 18px 44px -20px rgb(45 38 28 / .24);
   --shadow-lg: 0 4px 8px rgb(45 38 28 / .04), 0 36px 90px -32px rgb(45 38 28 / .34);
-  --shadow-accent: 0 10px 26px -12px rgb(179 34 42 / .5);
+  --shadow-accent: 0 10px 26px -12px color-mix(in srgb, var(--accent) 50%, transparent);
+  --paper-shadow-rest: 1px 3px 0 -1px #c8bead80, 0 12px 26px -16px rgb(46 42 30 / .34);
+  --paper-shadow-lift: 1px 4px 0 -1px #c8bead94, 0 20px 38px -18px rgb(46 42 30 / .42);
 
   --ease-out: cubic-bezier(.16, 1, .3, 1);
   --ease-spring: cubic-bezier(.34, 1.35, .64, 1);
   --ease-in-out: cubic-bezier(.65, .05, .36, 1);
+  --ease-page: cubic-bezier(.22, .86, .34, 1);
   --dur-1: 130ms;
   --dur-2: 220ms;
   --dur-3: 380ms;
   --dur-4: 640ms;
   --dur-5: 960ms;
+  --dur-page: 300ms;
+  --page-resize-ms: 340;
 
   --header-h: 64px;
   --measure: 68ch;
-
-  --muted: var(--ink-faint);
-  --surface: var(--paper-sunken);
-  --line-default: var(--line);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -82,10 +101,7 @@ html {
 body {
   margin: 0;
   min-height: 100%;
-  background:
-    radial-gradient(120% 80% at 50% 0%, #fbf8f1, rgb(251 248 241 / 0) 62%),
-    radial-gradient(90% 70% at 100% 100%, #f2ede1, rgb(242 237 225 / 0) 70%),
-    var(--paper);
+  background: var(--paper-desk-light), var(--paper);
   color: var(--ink);
   font-family: var(--font-sans);
   font-size: 15px;
@@ -287,10 +303,6 @@ textarea { resize: vertical; }
   to { background-position: 220% 0; }
 }
 @keyframes draw-line {
-  from { stroke-dashoffset: 1; }
-  to { stroke-dashoffset: 0; }
-}
-@keyframes draw-line-long {
   from { stroke-dashoffset: 1; }
   to { stroke-dashoffset: 0; }
 }

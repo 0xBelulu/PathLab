@@ -16,7 +16,7 @@
     rgb(255 250 236 / .66),
     transparent 72%
   );
-  transition: opacity 220ms var(--pl-lift-ease);
+  transition: opacity 220ms var(--ease-out);
 }
 
 [data-paper="dark"] > [data-paper-sheen] {
@@ -36,10 +36,10 @@
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   [data-pathlab][data-desk-pointer="on"] [data-depth-layer="transform"] {
-    transition: transform 520ms var(--pl-lift-ease);
+    transition: transform 520ms var(--ease-out);
   }
 
   [data-pathlab][data-desk-pointer="on"] [data-depth-layer="translate"] {
-    transition: translate 520ms var(--pl-lift-ease);
+    transition: translate 520ms var(--ease-out);
   }
 }
