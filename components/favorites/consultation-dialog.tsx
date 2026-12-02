@@ -40,8 +40,8 @@ function questionGroup(turns: ConsultationTurn[], before = turns.length) {
   return call && items ? { id: call.id, items } : undefined;
 }
 
-export function ConsultationDialog({ target, author, sourceUrl, open, connected, accountId, modelCatalog, defaultSelection, onClose, onModelUse }: {
-  target: ConsultationTarget; author: string; sourceUrl: string; open: boolean; connected: boolean; accountId: string;
+export function ConsultationDialog({ target, sourceUrl, open, connected, accountId, modelCatalog, defaultSelection, onClose, onModelUse }: {
+  target: ConsultationTarget; sourceUrl: string; open: boolean; connected: boolean; accountId: string;
   modelCatalog: ModelCatalog; defaultSelection?: ModelSelection;
   onClose: () => void; onModelUse?: () => void;
 }) {
@@ -272,11 +272,11 @@ export function ConsultationDialog({ target, author, sourceUrl, open, connected,
   }
 
   if (!open) return null;
-  return <ShareDialog title={`向${author}请教`} size="wide" className="consultation-dialog" closeLabel="关闭请教" onClose={close}>
+  return <ShareDialog title="写消息给作者" size="wide" className="consultation-dialog" closeLabel="关闭窗口" onClose={close}>
     <div className="consultation-layout">
-      <section className="consultation-paper" aria-label="请教草稿" aria-busy={draftPreview !== undefined}>
+      <section className="consultation-paper" aria-label="草稿" aria-busy={draftPreview !== undefined}>
         <header className="consultation-paper-head">
-          <label htmlFor={draftId}>请教草稿</label>
+          <label htmlFor={draftId}>草稿</label>
           {drafts.versions.length > 1 && <div className="consultation-versions" role="group" aria-label="草稿版本">
             <button type="button" className="icon-button" aria-label="上一版草稿" disabled={drafts.current <= 0} onClick={() => showVersion(-1)}>
               <Icon name="chevron" size={15} />

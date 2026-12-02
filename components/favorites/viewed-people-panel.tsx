@@ -41,7 +41,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
   const [selection, setSelection] = useState<{ key: string; cardId: string; postcardOpen: boolean }>();
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState("");
-  const [letter, setLetter] = useState<{ key: string; target: ConsultationTarget; author: string; sourceUrl: string; open: boolean }>();
+  const [letter, setLetter] = useState<{ key: string; target: ConsultationTarget; sourceUrl: string; open: boolean }>();
   const tones = useMemo(() => revisitPersonTones(people), [people]);
   const split = layout === "split";
   const selected = selection && people.find(({ visit }) => personVisitKey(visit) === selection.key);
@@ -53,11 +53,11 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
   const author = card?.item.source.author?.trim();
   const authorSource = card && consultationSourceUrl(card.item.source.url);
 
-  function openLetter(target: ViewedPerson, item: Experience, author: string, sourceUrl: string) {
+  function openLetter(target: ViewedPerson, item: Experience, sourceUrl: string) {
     const { conversationId } = target.visit;
     const key = JSON.stringify([conversationId, target.branchId, item.id]);
     setLetter((previous) => previous?.key === key ? { ...previous, open: true }
-      : { key, target: { conversationId, branchId: target.branchId, cardId: item.id }, author, sourceUrl, open: true });
+      : { key, target: { conversationId, branchId: target.branchId, cardId: item.id }, sourceUrl, open: true });
   }
 
   useLayoutEffect(() => {
@@ -199,12 +199,12 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
             </article>
           </div>
           <ExperienceAuthorFooter item={card.item} opening={opening} openError={openError}
-            onConsult={consultation && author && authorSource ? () => openLetter(person, card.item, author, authorSource) : undefined}
+            onConsult={consultation && author && authorSource ? () => openLetter(person, card.item, authorSource) : undefined}
             onOpenExploration={() => openExploration(person)} />
         </section>}
       </div>}
     </div>
-    {letter && consultation && <ConsultationDialog key={JSON.stringify([consultation.accountId, letter.key])} target={letter.target} author={letter.author}
+    {letter && consultation && <ConsultationDialog key={JSON.stringify([consultation.accountId, letter.key])} target={letter.target}
       sourceUrl={letter.sourceUrl} open={letter.open} {...consultation}
       onClose={() => setLetter((previous) => previous && { ...previous, open: false })} />}
   </div>;

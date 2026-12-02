@@ -76,7 +76,7 @@ export function ExperienceAuthorFooter({ item, opening, openError, onOpenExplora
       </div>
       <div className="revisit-reach-actions">
         {onConsult && <button type="button" className="revisit-reach-action is-toned" aria-haspopup="dialog" onClick={onConsult}>
-          <Icon name="edit" size={15} /><span>向作者请教</span>
+          <Icon name="edit" size={15} /><span>写消息给作者</span>
         </button>}
         <button type="button" className="revisit-reach-action" disabled={opening} onClick={onOpenExploration}>
           <Icon name="compass" size={15} />
