@@ -65,6 +65,7 @@ function toolInput(input: unknown) {
 export function interviewTrace(answer: string, publish?: (event: InterviewCallEvent) => void) {
   const events: InterviewCallEvent[] = [];
   const committed: InterviewCallEvent[] = [];
+  const writes = new Set<string>();
   const thoughts = new Map<string, string>();
 
   function stream(event: ModelStreamEvent) {
@@ -88,12 +89,13 @@ export function interviewTrace(answer: string, publish?: (event: InterviewCallEv
         break;
       case "tool.start":
         receipt = { ...event, callId: shortened(event.callId, 160) ?? "", name: shortened(event.name, 80) ?? "", input: toolInput(event.input) };
+        if (event.name === "recommend_next_stops") writes.add(event.id);
         break;
       case "tool.finish": receipt = event; break;
       default: return;
     }
     events.push(receipt);
-    if (receipt.type === "tool.finish" && !receipt.error) committed.push(receipt);
+    if (receipt.type === "tool.finish" && writes.delete(receipt.id) && !receipt.error) committed.push(receipt);
     else publish?.(receipt);
   }
 

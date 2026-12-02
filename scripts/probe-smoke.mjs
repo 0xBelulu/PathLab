@@ -880,7 +880,7 @@ async function main() {
     console.log("PASS  轻量状态同步接口与服务端/浏览器断连诊断持久化、后台鉴权查询");
     await checkMessageBranches(origin, await signIn(origin, branching), calls);
     await verifyInterview({
-      origin, cookie: extraCookie, otherCookie, signInAgain: () => signIn(origin, extra), request, post, calls, multi,
+      origin, cookie: extraCookie, otherCookie, signInAgain: () => signIn(origin, extra), request, post, calls, searches, multi,
       saveLegacyFeedback: (revision) => d1(dir, state, `UPDATE atlas_interviews SET phase = 'feedback' WHERE owner = '${extra.id}';
         UPDATE atlas_interview_turns SET body = json_set(body, '$.reply.text', json_extract(body, '$.reply.text') || '符合你的预期吗？')
         WHERE owner = '${extra.id}' AND revision = ${revision};`),

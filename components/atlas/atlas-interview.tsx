@@ -5,6 +5,7 @@ import { AgentComposer } from "@/components/agent/agent-composer";
 import { AgentConversation } from "@/components/agent/agent-conversation";
 import { AssistantMessage } from "@/components/agent/conversation-body";
 import { AgentQuestionCard, AgentQuestionFields } from "@/components/agent/question-card";
+import { SearchToolCall } from "@/components/agent/search-tool-call";
 import { AgentToolCall } from "@/components/agent/tool-call";
 import type { AgentToolRenderer } from "@/components/agent/agent-turn";
 import { atlasPreviewConfirmId } from "@/components/atlas/atlas-preview";
@@ -19,6 +20,7 @@ import type { AgentTurn } from "@/lib/client/agent-turn";
 import { record } from "@/lib/client/call-utils";
 import { restoreInterviewTurn } from "@/lib/client/interview-turn";
 import { configuredSelection, type ModelCatalog, type ModelSelection } from "@/lib/model-options";
+import { toolNames } from "@/lib/tool-names";
 
 type Interview = ReturnType<typeof useAtlasInterview>;
 
@@ -68,6 +70,7 @@ function RecommendationList({ recommendations, pendingTopic, activePreviewKey, d
 }
 
 const interviewTool: AgentToolRenderer = (call, { ended }) => {
+  if (call.name === toolNames.searchWeb) return <SearchToolCall call={call} ended={ended} />;
   if (call.name !== "recommend_next_stops") return;
   const result = record(call.output);
   const recommendations = result?.recommendations as InterviewRecommendation[] | undefined;
@@ -261,7 +264,7 @@ function InterviewDialog({ interview, nextStops, connected, modelCatalog, defaul
         <div aria-live="polite">
           {nextStops.length ? <RecommendationList recommendations={nextStops} disabled={working} onSelect={onSelect} />
             : <p className="muted">{snapshot?.recommendations.length ? "这组题目已探索过。聊聊新的情况，再看看下一站。"
-              : "聊过三到五轮后，小山会把推荐放在这里。"}</p>}
+              : "聊清想探索的方向后，小山会把推荐放在这里。"}</p>}
         </div>
       </section>
     </div>

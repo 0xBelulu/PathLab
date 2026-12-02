@@ -24,6 +24,7 @@ export type InterviewWork = {
   modelName?: string;
   reasoningLabel?: string;
   reasoningText?: string;
+  directionChoices?: true;
   recommendations?: InterviewRecommendation[];
   recommendationUnchanged?: true;
   events?: InterviewCallEvent[];

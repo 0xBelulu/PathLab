@@ -6,7 +6,7 @@ import { deletionResponse } from "../deletion-fixture.mjs";
 import { recoveryResponse, resumeQueries } from "../recovery-fixture.mjs";
 import { lastMessage, lastUser, seamText, toolCall, searchCall } from "./fixture-llm.mjs";
 import { experiencesResponse, experienceSearchItems } from "../experiences-fixture.mjs";
-import { interviewResponse } from "../interview-fixture.mjs";
+import { interviewDirectionSearches, interviewResponse } from "../interview-fixture.mjs";
 
 export const prompts = {
   stopModel: "测试中止模型",
@@ -200,6 +200,14 @@ export function createModelMock({ calls, searches, resumeSearches, deepseek }) {
         searches.push(url.pathname);
         assert.equal(request.headers.authorization, "Bearer pathlab-test-zhihu");
         const query = url.searchParams.get("Query");
+        if (interviewDirectionSearches.has(query)) {
+          assert.equal(url.pathname, "/zhihu/global_search");
+          assert.equal(url.searchParams.get("Count"), "6");
+          const item = interviewDirectionSearches.get(query);
+          response.writeHead(200, { "Content-Type": "application/json" });
+          response.end(JSON.stringify(item ? { Code: 0, Data: { Items: [item], HasMore: false } } : { Code: 10001 }));
+          return;
+        }
         if (query === publicFactQuery) {
           assert.equal(url.pathname, "/zhihu/global_search");
           assert.equal(url.searchParams.get("Count"), "8");

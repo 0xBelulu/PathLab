@@ -30,13 +30,13 @@ Cloudflare Pages Functions 为工作台提供同源 `/api/*` 接口。请求体�
 | 方法 | 调用方式 |
 | --- | --- |
 | `GET` | 读取当前账号的采访和推荐。未开始时返回版本 `0`、空对话和空推荐。 |
-| `POST` | `{revision,operationId,action:"answer",text,modelId?,reasoningLevel?,stream?}` 提交快捷选项或最多 600 字的自定义回答。模型和档位使用与 Probe 相同的已配置选项，调用信息保存在轮次中。三至五轮后给首次推荐，后续聊天仍使用同一请求。已提交的 `operationId` 重试会返回已保存的结果。 |
+| `POST` | `{revision,operationId,action:"answer",text,modelId?,reasoningLevel?,stream?}` 提交快捷选项或最多 600 字的自定义回答。模型和档位使用与 Probe 相同的已配置选项，调用信息保存在轮次中。至少三轮且方向明确后给首次推荐。后续聊天仍使用同一请求。已提交的 `operationId` 重试会返回已保存的结果。 |
 | `POST` | `{revision,action:"revert",targetTurnId}` 撤回指定轮次及后续轮次，恢复作答前的阶段、计数和推荐，并递增版本。目标为当前账号的 `turns[].id`，不存在时返回 `404 interview_turn_missing`。 |
 | `DELETE` | `{revision}` 清空本账号采访和推荐，并递增版本。工作台在用户确认后调用。 |
 
 版本冲突返回 `409 interview_changed`，已有一轮正在处理时返回 `409 interview_busy`。推荐题目由工作台确认后作为普通 `message` 进入 `/api/probe`。
 
-回答提交设 `stream:true` 时，新轮使用 NDJSON。采访与 Probe 共用 `model.start`、`model.stream`、`model.finish`、`tool.start` 和 `tool.finish`。校验失败可在一次回答中看到带 `error` 的调用回执，以及后续模型调用。推荐工具成功回执在 D1 提交后发送。`interview.end` 返回已保存的 `snapshot`，打开流后整轮失败以 `interview.error {status,error}` 结束。保活帧为空行。新的采访轮次通过 `work.events` 保存调用回执和用量，`model.start` 包含系统提示词原文，浏览器收到已保存快照后更新「下一站」。
+回答提交设 `stream:true` 时，新轮使用 NDJSON。采访与 Probe 共用 `model.start`、`model.stream`、`model.finish`、`tool.start` 和 `tool.finish`。全网搜索结束后立即发送回执。搜索轮的 `work.directionChoices` 为 `true`，可提交 `reply.options` 中的方向或「换一批方向」，也可自填。校验失败可在一次回答中看到带 `error` 的调用回执，以及后续模型调用。推荐工具成功回执在 D1 提交后发送。`interview.end` 返回已保存的 `snapshot`，打开流后整轮失败以 `interview.error {status,error}` 结束。保活帧为空行。新的采访轮次通过 `work.events` 保存调用回执和用量，`model.start` 包含系统提示词原文，浏览器收到已保存快照后更新「下一站」。
 
 ## Probe 探索请求
 
