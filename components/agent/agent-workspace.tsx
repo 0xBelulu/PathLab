@@ -4,11 +4,17 @@ import { useId, useState, type ReactNode } from "react";
 import { AgentComposer, type AgentComposerProps } from "@/components/agent/agent-composer";
 import { AgentConversation, type AgentConversationProps, type AgentView } from "@/components/agent/agent-conversation";
 import { AgentViewTabs } from "@/components/agent/agent-view-tabs";
+import { TurnBranchMenu } from "@/components/agent/turn-user";
+import type { AgentTurn } from "@/lib/client/agent-turn";
+import type { TurnBranch } from "@/lib/turn-branches";
 
-export function AgentWorkspace({ heading, composerProps, ...conversation }: Pick<AgentConversationProps,
-  "turns" | "opening" | "notice" | "renderTool"> & {
+export function AgentWorkspace<T extends AgentTurn>({ heading, composerProps, branches, controlsDisabled, onSwitchBranch, ...conversation }: Pick<AgentConversationProps<T>,
+  "turns" | "opening" | "notice" | "renderTool" | "controlsFor" | "follow" | "statusKey"> & {
   heading?: ReactNode;
   composerProps: AgentComposerProps;
+  branches?: TurnBranch[];
+  controlsDisabled?: boolean;
+  onSwitchBranch?: (id: string) => void;
 }) {
   const id = useId();
   const [view, setView] = useState<AgentView>("conversation");
@@ -19,6 +25,7 @@ export function AgentWorkspace({ heading, composerProps, ...conversation }: Pick
   return <div className="agent-workspace">
     <header className="panel-heading agent-workspace-heading">
       {heading}
+      {view === "conversation" && onSwitchBranch && <TurnBranchMenu branches={branches} disabled={controlsDisabled} onSelect={onSwitchBranch} />}
       <AgentViewTabs view={view} onSelect={setView} conversationId={conversationId} conversationTabId={conversationTabId}
         statusId={statusId} statusTabId={statusTabId} />
     </header>

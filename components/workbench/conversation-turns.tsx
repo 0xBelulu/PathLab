@@ -6,12 +6,11 @@ import { turnCanvasQuestions, type Turn } from "@/lib/client/chat-state";
 import type { CanvasAction, CanvasQuestion, QuestionAnswer, QuestionDraft } from "@/lib/canvas-interactions";
 import type { ExperienceCollection } from "@/lib/experiences";
 import { AgentTurnView } from "@/components/agent/agent-turn";
-import { TurnRevertButton, TurnUser } from "@/components/agent/turn-user";
+import { TurnMessage, type TurnEdit } from "@/components/agent/turn-user";
 import { InlineCall } from "@/components/workbench/inline-call";
 import { ModelDraftRows } from "@/components/workbench/canvas-model-drafts";
 import { CanvasSubmissionCard } from "@/components/canvas/canvas-submission";
 import { ConversationQuestion } from "@/components/canvas/conversation-question";
-import { Icon } from "@/components/ui/icons";
 
 /** 对话轮次流：用户消息 / 画布提交、研究过程折叠、问题卡与恢复按钮。 */
 export function ConversationTurns({
@@ -52,7 +51,7 @@ export function ConversationTurns({
   onRevert: (turnIndex: number) => void;
   onEdit?: (turnIndex: number) => void;
   onSwitchBranch?: (id: string) => void;
-  edit?: { turnIndex: number; draft: string; error: string; canSubmit: boolean; onChange: (value: string) => void; onCancel: () => void; onSubmit: () => void };
+  edit?: Omit<TurnEdit, "maxLength" | "busy"> & { turnIndex: number };
 }) {
   const [touchActions, setTouchActions] = useState<number>();
   return <>
@@ -66,6 +65,12 @@ export function ConversationTurns({
       const versions = turn.versions;
       const editable = !turn.canvasSubmission ? onEdit : undefined;
       const editing = edit?.turnIndex === turnIndex ? edit : undefined;
+      const controls = !readOnly && !playbackView && !debugMode ? {
+        versions: versions && onSwitchBranch ? { value: versions, enabled: canRevert, onSelect: onSwitchBranch } : undefined,
+        edit: editable ? { enabled: revertEnabled, hint: "联网后可编辑有轮前快照的消息", onEdit: () => editable(turnIndex) } : undefined,
+        revert: { enabled: revertEnabled, hint: revertHint, onRevert: () => onRevert(turnIndex) },
+        editing: editing ? { ...editing, busy, maxLength: 2000 } : undefined,
+      } : undefined;
       const canvasQuestions = turnCanvasQuestions(turn.entries.filter((entry) => entry.kind === "assistant" || !entry.interrupted));
       const ended = turn.status !== "running";
       return (
@@ -73,49 +78,10 @@ export function ConversationTurns({
           favoriteReplies={favoritesEnabled} activeModel={turn === latest ? activeModel : undefined}
           live={visibleStreaming && turn === latest && !ended} pendingLabel={false}
           renderTool={(call, state) => <InlineCall call={call} {...state} />}
-          user={<TurnUser actionsOpen={touchActions === turnIndex}
+          user={<TurnMessage message={turn.message} controls={controls} actionsOpen={touchActions === turnIndex}
             onToggleActions={() => setTouchActions(touchActions === turnIndex ? undefined : turnIndex)}>
-            {editing && !readOnly ? <form className="turn-edit" onSubmit={(event) => { event.preventDefault(); editing.onSubmit(); }}
-              onKeyDown={(event) => {
-                if (event.key === "Escape" && !busy) { event.stopPropagation(); editing.onCancel(); }
-                if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
-                  event.preventDefault(); editing.onSubmit();
-                }
-              }}>
-              <textarea autoFocus aria-label="编辑消息" rows={3} maxLength={2000} value={editing.draft} disabled={busy}
-                onChange={(event) => editing.onChange(event.target.value)} />
-              <div className="turn-edit-actions">
-                <button type="button" aria-label="取消编辑" title="取消编辑" disabled={busy} onClick={editing.onCancel}>
-                  <Icon name="close" size={17} />
-                </button>
-                <button type="submit" aria-label="发送为新版本" title="发送为新版本"
-                  disabled={!editing.canSubmit || !editing.draft.trim() || editing.draft.trim() === turn.message.trim()}>
-                  <Icon name="send" size={17} />
-                </button>
-              </div>
-              {editing.error && <p className="call-error" role="alert">{editing.error}</p>}
-            </form> : <>
-              {turn.canvasSubmission ? <CanvasSubmissionCard submission={turn.canvasSubmission} />
-                : <p className="user-message">{turn.message}</p>}
-              {!readOnly && !playbackView && !debugMode && <div className="turn-actions" role="group" aria-label="消息操作">
-                {versions && onSwitchBranch && <div className="turn-versions" role="group" aria-label={`消息版本 ${versions.index + 1}/${versions.ids.length}`}>
-                  {([-1, 1] as const).map((step) => {
-                    const id = versions.ids[versions.index + step];
-                    const label = step < 0 ? "上一个版本" : "下一个版本";
-                    return <button type="button" key={step} aria-label={label} aria-disabled={!canRevert || !id}
-                      title={`${label}（${versions.index + 1}/${versions.ids.length}）`}
-                      onClick={canRevert && id ? () => onSwitchBranch(id) : undefined}>
-                      <Icon name="chevron" size={15} className={step < 0 ? "turn-prev" : undefined} />
-                    </button>;
-                  })}
-                </div>}
-                {editable && <button type="button" aria-label="编辑消息" title="编辑消息" aria-disabled={!revertEnabled}
-                  aria-description={revertEnabled ? undefined : "联网后可编辑有轮前快照的消息"}
-                  onClick={revertEnabled ? () => editable(turnIndex) : undefined}><Icon name="edit" size={16} /></button>}
-                <TurnRevertButton enabled={revertEnabled} hint={revertHint} onRevert={() => onRevert(turnIndex)} />
-              </div>}
-            </>}
-          </TurnUser>}
+            {turn.canvasSubmission ? <CanvasSubmissionCard submission={turn.canvasSubmission} /> : undefined}
+          </TurnMessage>}
           afterReply={<>
             <ModelDraftRows drafts={turn === latest ? liveDrafts : undefined} />
             {canvasQuestions.map(({ key, canvasId, question }) => {

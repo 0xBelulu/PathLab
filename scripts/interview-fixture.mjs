@@ -115,7 +115,7 @@ export function interviewResponse(input, index) {
     choices: [{ message, finish_reason: message.tool_calls ? "tool_calls" : "stop" }], usage: { prompt_tokens: 30, completion_tokens: 10 } } };
 }
 
-export async function verifyInterview({ origin, cookie, otherCookie, signInAgain, request, post, calls, searches, multi, saveLegacyFeedback }) {
+export async function verifyInterview({ origin, cookie, otherCookie, directionCookie, signInAgain, request, post, calls, searches, multi, saveLegacyFeedback }) {
   async function data(response, status = 200) {
     const result = await response.json();
     assert.equal(response.status, status, JSON.stringify(result));
@@ -126,6 +126,8 @@ export async function verifyInterview({ origin, cookie, otherCookie, signInAgain
     post(origin, path, { revision, operationId: randomUUID(), action: "answer", text, ...model }, session);
   const revert = (revision, targetTurnId, session = cookie) =>
     post(origin, path, { revision, action: "revert", targetTurnId }, session);
+  const switchBranch = (revision, branchId, session = cookie) =>
+    post(origin, path, { revision, action: "switch_branch", branchId }, session);
   const reset = (revision, session = cookie) => request(origin, path, session, "DELETE", { revision }).then(data);
   function empty(snapshot) {
     assert.equal(snapshot.rounds, 0);
@@ -258,6 +260,31 @@ export async function verifyInterview({ origin, cookie, otherCookie, signInAgain
   assert.equal(snapshot.turns.at(-1).work.recommendationUnchanged, true);
   assert.deepEqual(snapshot.turns.at(-1).reply, { text: "眼下的题目还能从这个方向继续。", options: [] });
   const [first, second, thirdTurn, chatted, adjusted, continued] = snapshot.turns;
+  const original = snapshot;
+  const editedAnswer = "我只看过介绍，想先从小练习做起。";
+  const edit = { targetTurnId: second.id };
+  assert.equal((await data(await submit(original.revision - 1, editedAnswer, edit), 409)).error.code, "interview_changed");
+  assert.equal((await data(await submit(other.revision, editedAnswer, edit, otherCookie), 404)).error.code, "interview_turn_missing");
+  if (multi) {
+    assert.equal((await data(await submit(original.revision, editedAnswer, { ...edit, modelId: "missing" }), 400)).error.code, "invalid_model");
+    assert.deepEqual(await read(), original, "failed edits keep the original transcript and recommendations active");
+  }
+  const edited = await data(await submit(original.revision, editedAnswer, edit));
+  assert.equal(edited.revision, original.revision + 1);
+  assert.deepEqual(edited.turns.map(({ answer }) => answer), [first.answer, editedAnswer]);
+  assert.deepEqual(edited.recommendations, []);
+  assert.equal(edited.phase, "interview");
+  assert.equal(edited.rounds, 2);
+  assert.doesNotMatch(JSON.stringify(calls.at(-1).input.messages), /平时看过教程|我想做网页/);
+  assert.deepEqual(edited.turnVersions[1], { index: 1, ids: ["original", edited.branchId] });
+  assert.deepEqual(await read(await signInAgain()), edited);
+  const beforeSwitch = calls.length;
+  assert.equal((await data(await switchBranch(other.revision, edited.branchId, otherCookie), 404)).error.code, "interview_branch_missing");
+  snapshot = await data(await switchBranch(edited.revision, "original"));
+  assert.deepEqual(snapshot.turns, original.turns);
+  assert.deepEqual(snapshot.recommendations, recommendations);
+  assert.deepEqual(snapshot.turnVersions[1], { index: 0, ids: ["original", edited.branchId] });
+  assert.equal(calls.length, beforeSwitch);
   assert.equal((await data(await revert(snapshot.revision - 1, continued.id), 409)).error.code, "interview_changed");
   assert.equal((await data(await revert(snapshot.revision, "missing"), 404)).error.code, "interview_turn_missing");
   assert.equal((await data(await revert(other.revision, continued.id, otherCookie), 404)).error.code, "interview_turn_missing");
@@ -277,6 +304,7 @@ export async function verifyInterview({ origin, cookie, otherCookie, signInAgain
   assert.equal(snapshot.rounds, 1);
   assert.deepEqual(snapshot.recommendations, []);
   assert.deepEqual(snapshot.turns, [first]);
+  assert.deepEqual(snapshot.otherBranches, [{ id: edited.branchId, title: editedAnswer }]);
   assert.deepEqual(await read(await signInAgain()), snapshot);
   assert.equal(calls.length, beforeRevertCalls);
 
@@ -290,21 +318,25 @@ export async function verifyInterview({ origin, cookie, otherCookie, signInAgain
     assert.deepEqual(await read(), snapshot);
     snapshot = await reset(snapshot.revision);
     empty(snapshot);
+    assert.equal((await data(await switchBranch(snapshot.revision, edited.branchId), 404)).error.code, "interview_branch_missing");
   } finally {
     calls.findLast(({ releaseInterview }) => releaseInterview)?.releaseInterview();
     assert.equal((await data(await pending, 409)).error.code, "interview_changed");
   }
   assert.deepEqual(await read(), snapshot);
 
+  // 方向阶段使用另一账号，以免和上面的历史与编辑用例共用采访限流窗口。
+  snapshot = await read(directionCookie);
   for (const answer of ["最近开始留意身边的街道", "我在看几个方向", "想先做个小作品", "每周大约能留三小时"]) {
-    snapshot = await data(await submit(snapshot.revision, answer));
+    snapshot = await data(await submit(snapshot.revision, answer, undefined, directionCookie));
     assert.deepEqual(snapshot.recommendations, []);
   }
   const searchStart = searches.length;
   const directionsResponse = await submit(snapshot.revision, growingDirection, { stream: true,
-    ...(multi && { modelId: "deepseek", reasoningLevel: "max" }) });
+    ...(multi && { modelId: "deepseek", reasoningLevel: "max" }) }, directionCookie);
   assert.equal(directionsResponse.status, 200);
   const directionEvents = (await directionsResponse.text()).trim().split("\n").filter((line) => line.trim()).map((line) => JSON.parse(line));
+  assert.equal(directionEvents.at(-1).type, "interview.end", JSON.stringify(directionEvents.at(-1)));
   assert.deepEqual(searches.slice(searchStart), ["/zhihu/global_search"]);
   const webStart = directionEvents.findIndex(({ type, name }) => type === "tool.start" && name === "search_web");
   assert.ok(webStart > 0);
@@ -312,16 +344,15 @@ export async function verifyInterview({ origin, cookie, otherCookie, signInAgain
   assert.equal(directionEvents[webStart + 1].output.items[0].url, "https://example.com/grow");
   assert.equal(directionEvents[webStart + 2].type, "model.start", "read-only search result arrives before the next model request");
   assert.match(directionEvents.find(({ error }) => error)?.error?.message, /等下一轮回答再推荐/);
-  assert.equal(directionEvents.at(-1).type, "interview.end");
   snapshot = directionEvents.at(-1).snapshot;
   assert.equal(snapshot.rounds, 5);
   assert.equal(snapshot.phase, "interview");
   assert.deepEqual(snapshot.recommendations, []);
   assert.deepEqual(snapshot.turns.at(-1).reply.options, [...growingOptions, refreshDirections]);
   assert.equal(snapshot.turns.at(-1).work.directionChoices, true);
-  assert.deepEqual(await read(), snapshot);
+  assert.deepEqual(await read(directionCookie), snapshot);
 
-  snapshot = await data(await submit(snapshot.revision, growingOptions[0], multi ? { modelId: "deepseek", reasoningLevel: "max" } : undefined));
+  snapshot = await data(await submit(snapshot.revision, growingOptions[0], multi ? { modelId: "deepseek", reasoningLevel: "max" } : undefined, directionCookie));
   assert.equal(snapshot.rounds, 6);
   assert.equal(snapshot.phase, "recommended");
   assert.equal(snapshot.recommendations[0].question, "第一次在窗边育苗怎么开始？");
@@ -342,5 +373,5 @@ export async function verifyInterview({ origin, cookie, otherCookie, signInAgain
   assert.deepEqual(other.turns.at(-1).reply.options, [...newOptions, refreshDirections]);
   assert.deepEqual(other.recommendations, []);
   assert.deepEqual(searches.slice(failedSearchStart), ["/zhihu/global_search", "/zhihu/global_search"]);
-  console.log("PASS  地图采访开场、联网选方向、失败后换一批、选定后推荐、历史兼容、撤回和并发保护");
+  console.log("PASS  地图采访联网选方向、历史兼容、编辑分支、切换与撤回、并发保护");
 }

@@ -436,7 +436,7 @@ export function experiencesResponse(input, index, toolCall) {
     usage: { prompt_tokens: 180, completion_tokens: 150, total_tokens: 330, prompt_cache_hit_tokens: 100, prompt_cache_miss_tokens: 80 } } };
 }
 
-export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCookie, continuationCookie, calls, searches, post, request, readProbeStream, followProbe, multi, streaming, checkTrace, adminCookie, seedLegacyShare, runState, removeSnapshot }) {
+export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCookie, continuationCookie, calls, searches, post, request, readProbeStream, followProbe, multi, streaming, checkTrace, adminCookie, seedLegacyShare, runState, removeSnapshot, consultationUsage }) {
   const historyPath = "/api/conversations";
   const history = async (owner = cookie) => (await (await request(origin, historyPath, owner)).json()).conversations;
   const revert = (id, targetTurnIndex, revision, owner = continuationCookie) =>
@@ -1181,7 +1181,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.deepEqual((await atlasGet(otherCookie)).folders, []);
 
   const consultationDetail = (await (await request(origin, `/api/conversations?id=${id}`, cookie)).json()).conversation;
-  await verifyConsultation({ origin, cookie, otherCookie, post, request, multi,
+  await verifyConsultation({ origin, cookie, otherCookie, post, request, multi, consultationUsage,
     target: { conversationId: id, branchId: consultationDetail.branchId, cardId: consultationDetail.experiences.items[0].id } });
   const usageBeforeRestart = await dashboard();
   // 复用主流程紧接着的后台密钥重启，一次验证所有画布形态的持久化，省去每个形态单独启动。

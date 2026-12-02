@@ -31,7 +31,7 @@ import { replaceActiveConversation } from "@/lib/client/conversation-url";
 import { useCanvasStaging } from "@/hooks/use-canvas-staging";
 import { useConversationSync } from "@/hooks/use-conversation-sync";
 import { useProbeRunner, type LocalRun, type RetryProbeSubmission } from "@/hooks/use-probe-runner";
-import { RevertDialog } from "@/components/workbench/revert-dialog";
+import { RevertDialog } from "@/components/agent/turn-revert-dialog";
 import { api, ApiRequestError } from "@/lib/client/client-api";
 import { saveLocalConversation } from "@/lib/client/local-history";
 import { useWorkspaceFavorites } from "@/components/workbench/workspace-favorites";

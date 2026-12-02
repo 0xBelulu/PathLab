@@ -1,25 +1,19 @@
 import { randomUUID } from "node:crypto";
-import { interviewAnswerTimeoutMs, type InterviewPhase, type InterviewRecommendation, type InterviewSnapshot, type InterviewTurn } from "@/lib/atlas-interview";
+import { advanceInterview, interviewAnswerTimeoutMs, interviewProgress, type InterviewPhase, type InterviewRecommendation,
+  type InterviewSnapshot, type InterviewTurn } from "@/lib/atlas-interview";
+import { turnBranchNavigation } from "@/lib/turn-branches";
 import type { Database } from "./environment";
 import { ApiError } from "./http";
 
-type InterviewRow = { revision: number; rounds: number; phase: InterviewPhase | "feedback" | "revision" | "accepted"; recommendations: string };
-type TurnRow = { revision: number; body: string };
-type InterviewProgress = Pick<InterviewSnapshot, "rounds" | "phase" | "recommendations">;
-
-const initialProgress: InterviewProgress = { rounds: 0, phase: "interview", recommendations: [] };
+type InterviewRow = { revision: number; rounds: number; phase: InterviewPhase | "feedback" | "revision" | "accepted";
+  recommendations: string; branch_id: string };
+type TurnRow = { revision: number; operation_id: string; body: string };
+type BranchRow = { id: string; title: string | null; keys: string };
+type Claim = [owner: string, revision: number, token: string];
+const hasClaim = "EXISTS (SELECT 1 FROM atlas_interviews WHERE owner = ? AND revision = ? AND claim_token = ?)";
 
 function emptyInterview(revision = 0): InterviewSnapshot {
-  return { ...initialProgress, revision, turns: [] };
-}
-
-function advanceInterview(state: InterviewProgress, turn: InterviewTurn): InterviewProgress {
-  const recommendations = turn.work?.recommendations;
-  return {
-    phase: recommendations?.length ? "recommended" : state.phase,
-    rounds: state.rounds + Number(state.phase === "interview" && turn.action === "answer"),
-    recommendations: recommendations ?? state.recommendations,
-  };
+  return { ...interviewProgress([]), revision, turns: [] };
 }
 
 function restoreInterviewReply(body: string): InterviewTurn {
@@ -40,18 +34,29 @@ export class AtlasInterviewStore {
   constructor(private readonly db: Database, private readonly owner: string) {}
 
   private async read() {
-    const [interview, turns] = await this.db.batch([
-      this.db.prepare(`SELECT revision, rounds, phase, recommendations FROM atlas_interviews WHERE owner = ?`).bind(this.owner),
-      this.db.prepare(`SELECT revision, body FROM atlas_interview_turns WHERE owner = ? ORDER BY revision`).bind(this.owner),
+    const [interview, turns, archives] = await this.db.batch([
+      this.db.prepare(`SELECT revision, rounds, phase, recommendations, branch_id FROM atlas_interviews WHERE owner = ?`).bind(this.owner),
+      this.db.prepare(`SELECT revision, operation_id, body FROM atlas_interview_turns WHERE owner = ? ORDER BY revision`).bind(this.owner),
+      this.db.prepare(`SELECT b.id,
+        (SELECT json_group_array(key) FROM (
+          SELECT revision || ':' || operation_id AS key FROM atlas_interview_branch_turns
+          WHERE owner = b.owner AND branch_id = b.id ORDER BY revision)) AS keys,
+        (SELECT substr(json_extract(body, '$.answer'), 1, 80) FROM atlas_interview_branch_turns
+          WHERE owner = b.owner AND branch_id = b.id ORDER BY revision DESC LIMIT 1) AS title
+        FROM atlas_interview_branches b WHERE b.owner = ? ORDER BY b.viewed_at DESC, b.id`).bind(this.owner),
     ]);
     const row = interview.results[0] as InterviewRow | undefined;
     const rows = turns.results as TurnRow[];
+    const branches = archives.results as BranchRow[];
+    const navigation = row && (branches.length || row.branch_id !== "original") ? turnBranchNavigation(row.branch_id,
+      rows.map(({ revision, operation_id }) => `${revision}:${operation_id}`),
+      branches.map(({ id, title, keys }) => ({ id, title: title || "采访开场", keys: JSON.parse(keys) as string[] }))) : undefined;
     const snapshot: InterviewSnapshot = row ? {
       revision: row.revision, rounds: row.rounds, phase: row.phase === "interview" ? "interview" : "recommended",
       recommendations: JSON.parse(row.recommendations) as InterviewRecommendation[],
-      turns: rows.map(({ body }) => restoreInterviewReply(body)),
+      turns: rows.map(({ body }) => restoreInterviewReply(body)), ...navigation,
     } : emptyInterview();
-    return { snapshot, rows };
+    return { snapshot, rows, branches };
   }
 
   async snapshot(): Promise<InterviewSnapshot> {
@@ -76,19 +81,41 @@ export class AtlasInterviewStore {
     throw new ApiError(409, "interview_busy", "小山正在处理上一条回答，请稍后再试。");
   }
 
-  async save(previous: InterviewSnapshot, token: string, turn: InterviewTurn): Promise<InterviewSnapshot> {
+  private archiveCurrent(claim: Claim) {
+    const [owner] = claim;
+    return [
+      this.db.prepare(`INSERT INTO atlas_interview_branches (owner, id, viewed_at)
+        SELECT owner, branch_id, ? FROM atlas_interviews WHERE owner = ? AND revision = ? AND claim_token = ?`)
+        .bind(Date.now(), ...claim),
+      this.db.prepare(`INSERT INTO atlas_interview_branch_turns (owner, branch_id, revision, operation_id, body)
+        SELECT t.owner, i.branch_id, t.revision, t.operation_id, t.body FROM atlas_interview_turns t
+        JOIN atlas_interviews i ON t.owner = i.owner WHERE t.owner = ? AND ${hasClaim}`).bind(owner, ...claim),
+    ];
+  }
+
+  async save(previous: InterviewSnapshot, token: string, turn: InterviewTurn, editIndex?: number): Promise<InterviewSnapshot> {
     const revision = previous.revision + 1;
-    const next = advanceInterview(previous, turn);
-    const [inserted] = await this.db.batch([
+    const claim: Claim = [this.owner, previous.revision, token];
+    const editing = editIndex !== undefined;
+    const next = advanceInterview(editing ? interviewProgress(previous.turns.slice(0, editIndex)) : previous, turn);
+    const changes = editing ? [...this.archiveCurrent(claim),
+      this.db.prepare(`DELETE FROM atlas_interview_turns WHERE owner = ? AND revision >=
+        (SELECT revision FROM atlas_interview_turns WHERE owner = ? AND operation_id = ?) AND ${hasClaim}`)
+        .bind(this.owner, this.owner, previous.turns[editIndex].id, ...claim),
+    ] : [];
+    const results = await this.db.batch([
+      ...changes,
       this.db.prepare(`INSERT INTO atlas_interview_turns (owner, revision, operation_id, body)
         SELECT owner, ?, ?, ? FROM atlas_interviews WHERE owner = ? AND revision = ? AND claim_token = ?`)
-        .bind(revision, turn.id, JSON.stringify(turn), this.owner, previous.revision, token),
-      this.db.prepare(`UPDATE atlas_interviews SET revision = ?, rounds = ?, phase = ?, recommendations = ?, claim_token = NULL, claim_until = 0
+        .bind(revision, turn.id, JSON.stringify(turn), ...claim),
+      this.db.prepare(`UPDATE atlas_interviews SET revision = ?, rounds = ?, phase = ?, recommendations = ?, branch_id = ?,
+        claim_token = NULL, claim_until = 0
         WHERE owner = ? AND revision = ? AND claim_token = ?`)
-        .bind(revision, next.rounds, next.phase, JSON.stringify(next.recommendations), this.owner, previous.revision, token),
+        .bind(revision, next.rounds, next.phase, JSON.stringify(next.recommendations),
+          editing ? randomUUID() : previous.branchId ?? "original", ...claim),
     ]);
-    if (!inserted.meta.changes) throw interviewChanged();
-    return { ...next, revision, turns: [...previous.turns, turn] };
+    if (!results.at(-1)?.meta.changes) throw interviewChanged();
+    return this.snapshot();
   }
 
   async release(token: string) {
@@ -102,7 +129,7 @@ export class AtlasInterviewStore {
     const index = snapshot.turns.findIndex(({ id }) => id === targetTurnId);
     if (index < 0) throw new ApiError(404, "interview_turn_missing", "找不到要撤回的这一轮。");
     const turns = snapshot.turns.slice(0, index);
-    const progress = turns.reduce(advanceInterview, initialProgress);
+    const progress = interviewProgress(turns);
     const cutoff = rows[index].revision;
     const now = Date.now();
     const [deleted, updated] = await this.db.batch([
@@ -115,19 +142,52 @@ export class AtlasInterviewStore {
     ]);
     if (!updated.meta.changes) return this.changeConflict(revision);
     if (!deleted.meta.changes) throw interviewChanged();
-    return { ...progress, revision: revision + 1, turns };
+    return this.snapshot();
+  }
+
+  async switchBranch(revision: number, branchId: string): Promise<InterviewSnapshot> {
+    const { snapshot, branches } = await this.read();
+    if (snapshot.revision !== revision) throw interviewChanged();
+    if ((snapshot.branchId ?? "original") === branchId) return snapshot;
+    if (!branches.some(({ id }) => id === branchId)) throw new ApiError(404, "interview_branch_missing", "找不到这个消息版本。");
+    const token = await this.claim(revision);
+    const claim: Claim = [this.owner, revision, token];
+    try {
+      const { results } = await this.db.prepare(`SELECT body FROM atlas_interview_branch_turns
+        WHERE owner = ? AND branch_id = ? ORDER BY revision`).bind(this.owner, branchId).all<Pick<TurnRow, "body">>();
+      const progress = interviewProgress(results.map(({ body }) => restoreInterviewReply(body)));
+      const changes = await this.db.batch([
+        ...this.archiveCurrent(claim),
+        this.db.prepare(`DELETE FROM atlas_interview_turns WHERE owner = ? AND ${hasClaim}`).bind(this.owner, ...claim),
+        this.db.prepare(`INSERT INTO atlas_interview_turns (owner, revision, operation_id, body)
+          SELECT owner, revision, operation_id, body FROM atlas_interview_branch_turns
+          WHERE owner = ? AND branch_id = ? AND ${hasClaim}`).bind(this.owner, branchId, ...claim),
+        this.db.prepare(`DELETE FROM atlas_interview_branches WHERE owner = ? AND id = ? AND ${hasClaim}`)
+          .bind(this.owner, branchId, ...claim),
+        this.db.prepare(`UPDATE atlas_interviews SET revision = revision + 1, branch_id = ?, rounds = ?, phase = ?, recommendations = ?,
+          claim_token = NULL, claim_until = 0 WHERE owner = ? AND revision = ? AND claim_token = ?`)
+          .bind(branchId, progress.rounds, progress.phase, JSON.stringify(progress.recommendations), ...claim),
+      ]);
+      if (!changes.at(-1)?.meta.changes) throw interviewChanged();
+      return this.snapshot();
+    } catch (error) {
+      await this.release(token).catch((failure) => console.error("interview claim release failed", failure));
+      throw error;
+    }
   }
 
   async reset(revision: number) {
     // 保留递增的版本号，让重置之前已经发出的请求无法重新写回记录。
-    const [, , updated] = await this.db.batch([
+    const changes = await this.db.batch([
       this.db.prepare(`INSERT OR IGNORE INTO atlas_interviews (owner) VALUES (?)`).bind(this.owner),
       this.db.prepare(`DELETE FROM atlas_interview_turns WHERE owner = ? AND EXISTS
         (SELECT 1 FROM atlas_interviews WHERE owner = ? AND revision = ?)`).bind(this.owner, this.owner, revision),
-      this.db.prepare(`UPDATE atlas_interviews SET revision = revision + 1, rounds = 0, phase = 'interview',
+      this.db.prepare(`DELETE FROM atlas_interview_branches WHERE owner = ? AND EXISTS
+        (SELECT 1 FROM atlas_interviews WHERE owner = ? AND revision = ?)`).bind(this.owner, this.owner, revision),
+      this.db.prepare(`UPDATE atlas_interviews SET revision = revision + 1, branch_id = 'original', rounds = 0, phase = 'interview',
         recommendations = '[]', claim_token = NULL, claim_until = 0 WHERE owner = ? AND revision = ?`).bind(this.owner, revision),
     ]);
-    if (!updated.meta.changes) throw interviewChanged();
+    if (!changes.at(-1)?.meta.changes) throw interviewChanged();
     return emptyInterview(revision + 1);
   }
 }

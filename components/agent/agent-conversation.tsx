@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { AgentTurnView, type AgentToolRenderer } from "@/components/agent/agent-turn";
-import { TurnRevertButton, TurnUser, type TurnRevertProps } from "@/components/agent/turn-user";
+import { TurnMessage, type TurnMessageControls } from "@/components/agent/turn-user";
 import { AgentStatus, type AgentStatusContext } from "@/components/agent/trace-inspector";
 import type { AgentTurn } from "@/lib/client/agent-turn";
 import type { ModelCall } from "@/lib/client/call-utils";
@@ -17,7 +17,7 @@ export type AgentConversationProps<T extends AgentTurn = AgentTurn> = {
   notice?: ReactNode;
   composer?: ReactNode;
   renderReply?: (turn: T) => ReactNode;
-  revertFor?: (turn: T) => TurnRevertProps | undefined;
+  controlsFor?: (turn: T, index: number) => TurnMessageControls | undefined;
   renderTool?: AgentToolRenderer;
   conversationId?: string;
   conversationLabelId?: string;
@@ -37,7 +37,7 @@ export type AgentConversationProps<T extends AgentTurn = AgentTurn> = {
   children?: ReactNode;
 };
 
-export function AgentConversation<T extends AgentTurn>({ turns, view = "conversation", opening, notice, composer, renderReply, renderTool, revertFor,
+export function AgentConversation<T extends AgentTurn>({ turns, view = "conversation", opening, notice, composer, renderReply, renderTool, controlsFor,
   conversationId, conversationLabelId, statusId, statusLabelId, label = "对话", className = "conversation", scrollClassName = "conversation-scroll",
   contentClassName = "conversation-content", follow, active = true, context, modelUsage, sampledUsage, statusKey, paneData, children,
 }: AgentConversationProps<T>) {
@@ -68,15 +68,12 @@ export function AgentConversation<T extends AgentTurn>({ turns, view = "conversa
           <div className={contentClassName} role="log" aria-label={`${label}记录`}>
             {opening}
             {turns.map((turn, index) => {
-              const revert = revertFor?.(turn);
+              const controls = controlsFor?.(turn, index);
               return <AgentTurnView key={turn.id} turn={turn} number={index + 1}
                 live={turn === latest && turn.status === "running"} activeModel={turn === latest ? activeModel : undefined}
                 renderReply={renderReply && (() => renderReply(turn))} renderTool={renderTool}
-                user={revert && <TurnUser actionsOpen={touchActions === turn.id}
-                  onToggleActions={() => setTouchActions((current) => current === turn.id ? undefined : turn.id)}>
-                  <p className="user-message">{turn.message}</p>
-                  <div className="turn-actions" role="group" aria-label="消息操作"><TurnRevertButton {...revert} /></div>
-                </TurnUser>} />;
+                user={controls && <TurnMessage message={turn.message} controls={controls} actionsOpen={touchActions === turn.id}
+                  onToggleActions={() => setTouchActions((current) => current === turn.id ? undefined : turn.id)} />} />;
             })}
           </div>
           {notice}

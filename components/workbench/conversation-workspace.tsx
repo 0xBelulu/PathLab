@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { AgentConversation } from "@/components/agent/agent-conversation";
+import { TurnBranchMenu } from "@/components/agent/turn-user";
 import { modelDraftActivity } from "@/components/workbench/canvas-model-drafts";
 import { Icon } from "@/components/ui/icons";
 import { canvasStatusContext } from "@/components/workbench/canvas-agent-status";
@@ -61,7 +62,6 @@ export function ConversationWorkspace({
 }) {
   const conversationTab = useRef<HTMLButtonElement>(null);
   const agentTab = useRef<HTMLButtonElement>(null);
-  const branchMenu = useRef<HTMLDetailsElement>(null);
   const agentOpen = sidebarView === "agent";
   const { turns } = turnProps;
 
@@ -81,16 +81,7 @@ export function ConversationWorkspace({
       {(inResearch || agentOpen) && <header className="panel-heading workspace-sidebar-heading">
         <SidebarViewTabs view={sidebarView} conversationRef={conversationTab} agentRef={agentTab} onSelect={onSelect}
           highlightConversation={highlightedControl === "conversation"} />
-        {!agentOpen && Boolean(otherBranches?.length) && <details className="branch-menu" ref={branchMenu}>
-          <summary className="icon-button" aria-label="切换其他分支" title="切换其他分支"><Icon name="branch" size={17} /></summary>
-          <div className="branch-menu-options paper-surface" aria-label="其他分支">
-            {otherBranches?.map(({ id, title }, index) => <button key={id} type="button" className="paper-action"
-              disabled={branchMenuDisabled} onClick={() => {
-                if (branchMenu.current) branchMenu.current.open = false;
-                onSwitchBranch?.(id);
-              }}>{title}{otherBranches.some((branch, i) => i !== index && branch.title === title) ? ` · ${index + 1}` : ""}</button>)}
-          </div>
-        </details>}
+        {!agentOpen && onSwitchBranch && <TurnBranchMenu branches={otherBranches} disabled={branchMenuDisabled} onSelect={onSwitchBranch} />}
         <button type="button" className="icon-button sidebar-collapse" ref={conversationCollapse}
           aria-label={inResearch ? "收起侧栏" : "关闭 Agent 状态"} aria-expanded
           data-tutorial-highlight={highlightedControl === "collapse-sidebar" ? "target" : undefined}

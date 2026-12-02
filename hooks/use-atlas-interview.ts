@@ -7,7 +7,9 @@ function interviewError(error: unknown, fallback: string) {
   return error instanceof ApiRequestError ? error.message : fallback;
 }
 
-type InterviewHistoryAction = { action: "reset"; revision: number } | { action: "revert"; revision: number; targetTurnId: string };
+type InterviewHistoryAction = { action: "reset"; revision: number }
+  | { action: "revert"; revision: number; targetTurnId: string }
+  | { action: "switch_branch"; revision: number; branchId: string };
 
 export function useAtlasInterview(accountId: string, connected: boolean, onModelUse: () => void) {
   const [snapshot, setSnapshot] = useState<InterviewSnapshot>();
@@ -49,23 +51,30 @@ export function useAtlasInterview(accountId: string, connected: boolean, onModel
 
   async function submit(action: InterviewAction | InterviewHistoryAction) {
     if (!snapshot || !connected || busy.current) return false;
+    const answering = action.action === "answer";
     const resetting = action.action === "reset";
     const reverting = action.action === "revert";
-    const changingHistory = resetting || reverting;
-    const revision = changingHistory ? action.revision : snapshot.revision;
-    const operationId = changingHistory ? undefined : crypto.randomUUID();
+    const switching = action.action === "switch_branch";
+    const edit = answering ? action.edit : undefined;
+    const revision = answering ? edit?.revision ?? snapshot.revision : action.revision;
+    const operationId = answering ? crypto.randomUUID() : undefined;
     const retained = reverting ? snapshot.turns.findIndex(({ id }) => id === action.targetTurnId) : -1;
+    const editIndex = edit ? snapshot.turns.findIndex(({ id }) => id === edit.targetTurnId) : -1;
+    if (edit && (revision !== snapshot.revision || editIndex < 0)) {
+      setError("采访已更新，请重新选择要编辑的回答。");
+      return false;
+    }
     busy.current = true;
     setWorking(true);
     setError("");
-    if (!changingHistory) setActiveTurn({
-      id: snapshot.turns.length + 1, status: "running", entries: [],
+    if (answering) setActiveTurn({
+      id: (edit ? editIndex : snapshot.turns.length) + 1, status: "running", entries: [],
       message: action.text,
     });
     try {
-      const body = { ...action, revision, operationId };
-      const next = action.action === "answer" ? await readInterviewAnswer(body, accountId, showActivity)
-        : await api<InterviewSnapshot>(interviewPath, body, resetting ? "DELETE" : "POST", accountId);
+      const next = answering ? await readInterviewAnswer({ action: "answer", text: action.text, modelId: action.modelId,
+        reasoningLevel: action.reasoningLevel, revision, operationId, targetTurnId: edit?.targetTurnId }, accountId, showActivity)
+        : await api<InterviewSnapshot>(interviewPath, action, resetting ? "DELETE" : "POST", accountId);
       apply(next);
       setActiveTurn(undefined);
       return true;
@@ -73,6 +82,7 @@ export function useAtlasInterview(accountId: string, connected: boolean, onModel
       if (!(failure instanceof ApiRequestError) || failure.status === 409 || failure.status === 408 || failure.status >= 500) {
         const current = await refresh();
         if (current && (resetting ? current.revision > revision && !current.turns.length
+          : switching ? (current.branchId ?? "original") === action.branchId
           : reverting ? !(failure instanceof ApiRequestError && failure.status === 409) &&
             current.revision === revision + 1 && current.turns.length === retained &&
               current.turns.every((turn, index) => turn.id === snapshot.turns[index]?.id)
@@ -81,13 +91,17 @@ export function useAtlasInterview(accountId: string, connected: boolean, onModel
           return true;
         }
       }
-      const message = interviewError(failure, resetting ? "未能清空采访，请重试。" : reverting ? "暂时无法撤回，请重试。" : "回答发送失败，请重试。");
-      if (changingHistory) setError(message);
+      const message = interviewError(failure, resetting ? "未能清空采访，请重试。" : reverting ? "暂时无法撤回，请重试。"
+        : switching ? "暂时无法切换版本，请重试。" : "回答发送失败，请重试。");
+      if (!answering || edit) {
+        setError(message);
+        if (edit) setActiveTurn(undefined);
+      }
       else setActiveTurn((turn) => turn && reduceAgentTurn(turn, { type: "run.error",
         error: { message, code: failure instanceof ApiRequestError ? failure.code : "interview_response" } }));
       return false;
     } finally {
-      if (action.action === "answer") onModelUse();
+      if (answering) onModelUse();
       busy.current = false;
       setWorking(false);
     }

@@ -632,6 +632,10 @@ async function main() {
     const verifyPersisted = await verifyExperiences({ origin, cookie, otherCookie: await signIn(origin, other),
       thoughtCookie: extraCookie, continuationCookie: stopCookie, seedLegacyShare,
       calls, searches, post, request, multi, streaming: deepseek, checkTrace, adminCookie,
+      consultationUsage: (id) => d1First(state, `SELECT m.model, m.input_tokens AS input, m.output_tokens AS output,
+        m.cost_units AS cost, q.units AS quota, q.pending_until AS pending FROM model_usage_calls m
+        LEFT JOIN daily_model_budget_calls q ON q.id = m.id AND q.owner = m.owner
+        WHERE m.id = '${id}' AND m.owner = '${account.id}'`),
       readProbeStream: (origin, cookie, input, onEvent) => readProbeStream(origin, cookie, input, onEvent, archiveFixtureBatch),
       followProbe: (origin, cookie, response, onEvent, streamDetails) => followProbe(origin, cookie, response, onEvent, streamDetails, archiveFixtureBatch),
       removeSnapshot: (id, index) => d1(dir, state,
@@ -878,9 +882,11 @@ async function main() {
     assert.ok(diagnostics.some(({ source, code, runId }) => source === "client" && code === "stream_closed" && runId === "smoke-client-run"));
     assert.ok(diagnostics.some(({ source, code, d1Queries }) => source === "server" && code === "daily_quota_exhausted" && d1Queries > 0));
     console.log("PASS  轻量状态同步接口与服务端/浏览器断连诊断持久化、后台鉴权查询");
-    await checkMessageBranches(origin, await signIn(origin, branching), calls);
+    const branchingCookie = await signIn(origin, branching);
+    await checkMessageBranches(origin, branchingCookie, calls);
     await verifyInterview({
-      origin, cookie: extraCookie, otherCookie, signInAgain: () => signIn(origin, extra), request, post, calls, searches, multi,
+      origin, cookie: extraCookie, otherCookie, directionCookie: branchingCookie, signInAgain: () => signIn(origin, extra),
+      request, post, calls, searches, multi,
       saveLegacyFeedback: (revision) => d1(dir, state, `UPDATE atlas_interviews SET phase = 'feedback' WHERE owner = '${extra.id}';
         UPDATE atlas_interview_turns SET body = json_set(body, '$.reply.text', json_extract(body, '$.reply.text') || '符合你的预期吗？')
         WHERE owner = '${extra.id}' AND revision = ${revision};`),

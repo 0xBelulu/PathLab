@@ -1,5 +1,6 @@
 import type { ModelSelection } from "@/lib/model-options";
 import type { ProbeError, ProbeEvent } from "@/lib/probe-events";
+import type { TurnBranchNavigation } from "@/lib/turn-branches";
 
 export const interviewPath = "/api/atlas/interview";
 export const interviewAnswerLimit = 600;
@@ -38,7 +39,7 @@ export type InterviewTurn = {
   work?: InterviewWork;
 };
 
-export type InterviewSnapshot = {
+export type InterviewSnapshot = Partial<TurnBranchNavigation> & {
   revision: number;
   rounds: number;
   phase: InterviewPhase;
@@ -46,7 +47,22 @@ export type InterviewSnapshot = {
   recommendations: InterviewRecommendation[];
 };
 
-export type InterviewAction = { action: "answer"; text: string; modelId?: string; reasoningLevel?: string };
+export type InterviewAction = { action: "answer"; text: string; modelId?: string; reasoningLevel?: string; edit?: { revision: number; targetTurnId: string } };
+
+export type InterviewProgress = Pick<InterviewSnapshot, "rounds" | "phase" | "recommendations">;
+
+export function advanceInterview(state: InterviewProgress, turn: InterviewTurn): InterviewProgress {
+  const recommendations = turn.work?.recommendations;
+  return {
+    phase: recommendations?.length ? "recommended" : state.phase,
+    rounds: state.rounds + Number(state.phase === "interview" && turn.action === "answer"),
+    recommendations: recommendations ?? state.recommendations,
+  };
+}
+
+export function interviewProgress(turns: InterviewTurn[]): InterviewProgress {
+  return turns.reduce<InterviewProgress>(advanceInterview, { rounds: 0, phase: "interview", recommendations: [] });
+}
 
 export type InterviewCallEvent = Extract<ProbeEvent, {
   type: "model.start" | "model.stream" | "model.finish" | "tool.start" | "tool.finish";

@@ -1,5 +1,5 @@
 import {
-  interviewAnswerLimit, interviewAnswerTimeoutMs, type InterviewActivity, type InterviewEvent,
+  interviewAnswerLimit, interviewAnswerTimeoutMs, interviewProgress, type InterviewActivity, type InterviewEvent,
   type InterviewSnapshot, type InterviewTurn,
 } from "@/lib/atlas-interview";
 import { interviewModelTurn } from "../agent/atlas-interview";
@@ -67,6 +67,9 @@ export function POST(request: Request) {
     if (requestedAction === "revert") {
       return json(await interviews.revert(revision, requiredText(input.targetTurnId, 64, "轮次编号")));
     }
+    if (requestedAction === "switch_branch") {
+      return json(await interviews.switchBranch(revision, requiredText(input.branchId, 64, "消息版本")));
+    }
     const id = requiredText(input.operationId, 64, "操作编号");
     if (requestedAction !== "answer") {
       throw new ApiError(400, "invalid_input", "请选择采访操作。");
@@ -75,15 +78,22 @@ export function POST(request: Request) {
     const snapshot = await interviews.snapshot();
     if (snapshot.turns.some((turn) => turn.id === id)) return json(snapshot);
     if (snapshot.revision !== revision) throw interviewChanged();
+    const targetTurnId = input.targetTurnId === undefined ? undefined : requiredText(input.targetTurnId, 64, "轮次编号");
+    const editIndex = targetTurnId === undefined ? undefined : snapshot.turns.findIndex(({ id }) => id === targetTurnId);
+    const target = editIndex === undefined ? undefined : snapshot.turns[editIndex];
+    if (editIndex !== undefined && target?.action !== "answer") throw new ApiError(404, "interview_turn_missing", "找不到要编辑的回答。");
+    if (target?.answer.trim() === answer) throw new ApiError(400, "invalid_input", "请修改回答后再发送。");
+    const prefix = editIndex === undefined ? snapshot.turns : snapshot.turns.slice(0, editIndex);
+    const before = editIndex === undefined ? snapshot : { ...interviewProgress(prefix), revision, turns: prefix };
     const token = await interviews.claim(revision);
     async function run(signal: AbortSignal, publish?: (event: InterviewActivity) => void) {
       try {
         limit(`atlas-interview:${owner}`, 16, 60);
-        const rounds = snapshot.rounds + Number(snapshot.phase === "interview");
-        const { reply, work, committed } = await interviewModelTurn(snapshot, rounds, answer, owner, signal, input, publish);
+        const rounds = before.rounds + Number(before.phase === "interview");
+        const { reply, work, committed } = await interviewModelTurn(before, rounds, answer, owner, signal, input, publish);
         const turn: InterviewTurn = { id, action: "answer", answer, reply, work };
         signal.throwIfAborted();
-        const next = await interviews.save(snapshot, token, turn);
+        const next = await interviews.save(snapshot, token, turn, editIndex);
         for (const event of committed) publish?.(event);
         return next;
       } catch (error) {

@@ -5,6 +5,7 @@ export const consultationTimeoutMs = 75_000;
 export const consultationMessageLimit = 800;
 export const consultationDraftLimit = 1_200;
 export const consultationHistoryLimit = 8;
+export const consultationOpeningMessage = "想向这篇原文的作者请教";
 export const consultationTools = {
   read: "read_context",
   ask: "ask_user_question",
@@ -29,7 +30,7 @@ export type ConsultationEvent = Extract<ProbeEvent, {
   | { type: "consultation.draft"; body: string };
 
 export function consultationMessage(action: ConsultationAction, message?: string) {
-  return action === "open" ? "想向这篇原文的作者请教" : action === "draft" ? "先写一版" : message ?? "";
+  return action === "open" ? consultationOpeningMessage : action === "draft" ? "先写一版" : message ?? "";
 }
 
 export function consultationSourceUrl(value: string) {

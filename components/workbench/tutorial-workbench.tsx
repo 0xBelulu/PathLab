@@ -7,7 +7,7 @@ import { FavoriteButton } from "@/components/favorites/favorite-button";
 import { ConversationWorkspace, useTurnPresentation } from "@/components/workbench/conversation-workspace";
 import { QaDialog } from "@/components/workbench/help-dialog";
 import { HistoryPanel } from "@/components/workbench/history-panel";
-import { RevertDialog } from "@/components/workbench/revert-dialog";
+import { RevertDialog } from "@/components/agent/turn-revert-dialog";
 import { TutorialComposer } from "@/components/workbench/tutorial-composer";
 import { TutorialInstruction, TutorialSplitPane } from "@/components/workbench/tutorial-notes";
 import { useWorkspaceFavorites } from "@/components/workbench/workspace-favorites";
