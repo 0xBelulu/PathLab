@@ -1,11 +1,12 @@
 "use client";
 
-import { useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { FavoriteExplorationPreview } from "@/components/favorites/favorite-exploration-preview";
 import { Icon, type IconName } from "@/components/ui/icons";
 import { SafeMarkdown } from "@/components/ui/markdown";
 import { PaperSwitch } from "@/components/ui/paper-switch";
 import type { CanvasSharePreview } from "@/lib/canvas-shares";
+import { afterNextPaint } from "@/lib/client/motion";
 import { favoriteKinds, type FavoriteEntry, type FavoriteKind } from "@/lib/favorites";
 
 const categoryDetails: Record<FavoriteKind, { label: string; icon: IconName; empty: string }> = {
@@ -22,24 +23,50 @@ export type RevisitSection = typeof revisitSections[number]["value"];
 const collectedDate = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", timeZone: "Asia/Shanghai" });
 
 export function FavoritesPanel({ entries, accountId, connected, demoPreview, loading, pending, error, onSync, onRemove, onOpenExploration,
-  headingRef, section, onSection, people }: {
+  headingRef, section, onSection, people, peopleView }: {
   entries: FavoriteEntry[]; accountId: string; connected: boolean;
   demoPreview?: (id: string) => CanvasSharePreview | undefined;
   loading: boolean; pending: number; error: string; onSync?: () => void;
   onRemove: (id: string) => Promise<void>;
   onOpenExploration: (id: string, onError: (message: string) => void) => void;
   headingRef: RefObject<HTMLHeadingElement | null>;
-  section: RevisitSection; onSection: (value: RevisitSection) => void; people?: ReactNode;
+  section: RevisitSection; onSection: (value: RevisitSection) => void; people?: ReactNode; peopleView: string;
 }) {
   const [category, setCategory] = useState<FavoriteKind>("exploration");
   const [opened, setOpened] = useState<FavoriteEntry>();
   const [preview, setPreview] = useState<FavoriteEntry>();
+  const desk = useRef<HTMLDivElement>(null);
   const readerHeading = useRef<HTMLHeadingElement>(null);
   const listScroll = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const readerStart = useRef(0);
   const visible = entries.filter((entry) => entry.kind === category);
   const current = categoryDetails[category];
+  const view = section === "people" ? peopleView : section;
+  const previousView = useRef(view);
+
+  useLayoutEffect(() => {
+    if (previousView.current === view) return;
+    previousView.current = view;
+    const panel = desk.current;
+    if (!panel?.getAnimations || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    let cancelled = false;
+    panel.dataset.revisitReveal = "pending";
+    const cancelFrame = afterNextPaint(() => {
+      panel.dataset.revisitReveal = "playing";
+      const animations = panel.getAnimations({ subtree: true }).filter(({ effect }) =>
+        effect && Number.isFinite(effect.getComputedTiming().endTime));
+      void Promise.allSettled(animations.map(({ finished }) => finished)).then(() => {
+        if (!cancelled) delete panel.dataset.revisitReveal;
+      });
+    });
+    return () => {
+      cancelled = true;
+      cancelFrame();
+      delete panel.dataset.revisitReveal;
+    };
+  }, [view]);
 
   function open(entry: FavoriteEntry, button: HTMLButtonElement) {
     if (entry.kind === "exploration") {
@@ -68,7 +95,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
       event.stopPropagation();
       back();
     }}>
-    <div className="favorites-desk" hidden={Boolean(opened)}>
+    <div className="favorites-desk" ref={desk} hidden={Boolean(opened)}>
       <header className="favorites-heading">
         <h1 id="favorites-title" ref={headingRef} tabIndex={-1}>回看</h1>
         <PaperSwitch label="回看栏目" value={section} options={revisitSections} onChange={onSection} />

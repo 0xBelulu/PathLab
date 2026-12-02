@@ -122,7 +122,7 @@ export function useWorkspaceFavorites({
     turnProps: { favoritesEnabled: canSave },
     panel: open && <FavoritesPanel accountId={accountId} connected={connected} demoPreview={demoPreview}
       entries={favorites.entries} loading={favorites.loading} pending={favorites.pendingCount} error={favorites.error} headingRef={headingRef}
-      section={section} onSection={setSection} onOpenExploration={openOriginal}
+      section={section} onSection={setSection} onOpenExploration={openOriginal} peopleView={`${layout}:${viewed.people.length > 0}`}
       people={section === "people" && <ViewedPeoplePanel people={viewed.people} loading={viewed.loading} error={viewed.error}
         layout={layout} onLayout={setLayout} onOpenExploration={openOriginal}
         consultation={consultation && !ephemeral ? { accountId, connected, ...consultation } : undefined}

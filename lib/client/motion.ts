@@ -5,6 +5,17 @@ const fallbackDuration = 320;
 let transitionActive = false;
 let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
 
+export function afterNextPaint(callback: () => void) {
+  let inner = 0;
+  const outer = window.requestAnimationFrame(() => {
+    inner = window.requestAnimationFrame(callback);
+  });
+  return () => {
+    window.cancelAnimationFrame(outer);
+    window.cancelAnimationFrame(inner);
+  };
+}
+
 export function motionAvailable() {
   return typeof document !== "undefined" && Boolean(document.startViewTransition)
     && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;

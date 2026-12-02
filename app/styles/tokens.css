@@ -81,6 +81,8 @@
   --ease-spring: cubic-bezier(.34, 1.35, .64, 1);
   --ease-in-out: cubic-bezier(.65, .05, .36, 1);
   --ease-page: cubic-bezier(.22, .86, .34, 1);
+  --ease-paper-rise: cubic-bezier(.2, .62, .36, 1);
+  --ease-paper-settle: cubic-bezier(.22, .9, .34, 1);
   --dur-1: 130ms;
   --dur-2: 220ms;
   --dur-3: 380ms;
@@ -88,6 +90,12 @@
   --dur-5: 960ms;
   --dur-page: 300ms;
   --page-resize-ms: 340;
+  --dur-paper-reveal: 200ms;
+  --paper-rail-reveal: paper-rise 440ms var(--ease-paper-rise) 120ms backwards;
+  --paper-detail-reveal: paper-rise 460ms var(--ease-paper-rise) 210ms backwards;
+  --paper-card-reveal: paper-settle 620ms var(--ease-paper-settle) backwards;
+  --paper-card-reveal-delay: 140ms;
+  --paper-card-reveal-stagger: 120ms;
 
   --header-h: 64px;
   --measure: 68ch;

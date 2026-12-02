@@ -82,6 +82,20 @@
   from { opacity: 0; transform: translate(var(--page-enter-x, 0px), var(--page-enter-y, 0px)); }
   to { opacity: 1; transform: translate(0, 0); }
 }
+@keyframes paper-rise {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes paper-settle {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--card-drop, 0px) + 22px)) scale(.97) rotate(calc(var(--card-tilt, 0deg) * -.8));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(var(--card-drop, 0px)) scale(1) rotate(var(--card-tilt, 0deg));
+  }
+}
 @keyframes paper-rule-in {
   from { opacity: 0; transform: scaleX(0); }
   to { opacity: 1; transform: scaleX(1); }

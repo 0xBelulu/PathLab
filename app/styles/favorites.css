@@ -525,6 +525,20 @@
 @media (prefers-reduced-motion: no-preference) {
   .favorites-page { --page-enter-y: 8px; }
   .favorites-heading h1::before { transform-origin: left; animation: paper-rule-in var(--dur-page) var(--ease-page) 40ms backwards; }
+  .favorites-desk[data-revisit-reveal="pending"] :is(.favorite-categories, .favorites-body) { opacity: 0; }
+  .favorites-desk[data-revisit-reveal="playing"] :is(.favorite-categories, .favorites-body) {
+    animation: fade-in var(--dur-paper-reveal) ease-out;
+  }
+  .favorites-desk[data-revisit-reveal="playing"] .revisit-people[data-layout="split"] .revisit-list {
+    animation: var(--paper-rail-reveal);
+  }
+  .favorites-desk[data-revisit-reveal="playing"] .revisit-preview-window {
+    animation: var(--paper-detail-reveal);
+  }
+  .favorites-desk[data-revisit-reveal="playing"] .revisit-list.postcard-grid > li {
+    animation: var(--paper-card-reveal);
+    animation-delay: calc(var(--paper-card-reveal-delay) + var(--revisit-index, 0) * var(--paper-card-reveal-stagger));
+  }
   .favorites-list .favorite-entry { animation: paper-page-in var(--dur-page) var(--ease-page) calc(var(--favorite-index) * 28ms) backwards; }
   .favorites-empty, .favorites-reader, .favorite-notice { animation: paper-page-in var(--dur-2) var(--ease-page) backwards; }
   .favorite-entry { transition: background-color var(--dur-2) var(--ease-out); }

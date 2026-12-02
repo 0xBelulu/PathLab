@@ -8,6 +8,7 @@ import { GrowthPanel } from "@/components/about/growth-panel";
 import { SectionHeading, TrailDivider } from "@/components/about/about-sections";
 import codeGrowth from "@/data/code-growth.json";
 import type { CodeGrowth } from "@/lib/code-growth";
+import { afterNextPaint } from "@/lib/client/motion";
 
 export type ChangelogEntry = {
   date: string;
@@ -124,14 +125,7 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
       setReveal("playing");
       return;
     }
-    let inner = 0;
-    const outer = window.requestAnimationFrame(() => {
-      inner = window.requestAnimationFrame(() => setReveal("playing"));
-    });
-    return () => {
-      window.cancelAnimationFrame(outer);
-      window.cancelAnimationFrame(inner);
-    };
+    return afterNextPaint(() => setReveal("playing"));
   }, []);
 
   // 滚动容器为 .workbench-about 本身，每个分段首次入屏时显现一次后即断开观测。

@@ -630,7 +630,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .about-growth-card {
-    animation: about-rise 420ms var(--about-text-ease, ease-out) backwards;
+    animation: paper-rise 420ms var(--ease-paper-rise) backwards;
   }
 }
 
@@ -1206,42 +1206,38 @@
 /* 入场与手记细节动效：遵循尊重动画设置与首帧后播放。 */
 
 @media (prefers-reduced-motion: no-preference) {
-  .workbench-about {
-    --about-text-ease: cubic-bezier(.2, .62, .36, 1);
-    --about-card-ease: cubic-bezier(.22, .9, .34, 1);
-  }
   .workbench-about[data-reveal="pending"] {
     opacity: 0;
   }
   .workbench-about[data-reveal="playing"] {
-    animation: fade-in 200ms ease-out;
+    animation: fade-in var(--dur-paper-reveal) ease-out;
   }
 
   /* 首屏开篇：容器迅速显纸，随后由缓入稳地错峰摊开（红章保持静止） */
   .workbench-about[data-reveal="playing"] .about-eyebrow {
-    animation: fade-in 360ms var(--about-text-ease) 110ms backwards;
+    animation: fade-in 360ms var(--ease-paper-rise) 110ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-eyebrow span {
     transform-origin: left center;
     animation: paper-rule-in 400ms var(--ease-in-out) 90ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-intro h1 {
-    animation: about-rise 480ms var(--about-text-ease) 150ms backwards;
+    animation: paper-rise 480ms var(--ease-paper-rise) 150ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-intro .about-opening {
-    animation: about-rise 440ms var(--about-text-ease) 240ms backwards;
+    animation: paper-rise 440ms var(--ease-paper-rise) 240ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-lead {
-    animation: about-rise 440ms var(--about-text-ease) 320ms backwards;
+    animation: paper-rise 440ms var(--ease-paper-rise) 320ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-jump-link {
-    animation: about-rise 400ms var(--about-text-ease) calc(390ms + var(--jump-index, 0) * 75ms) backwards;
+    animation: paper-rise 400ms var(--ease-paper-rise) calc(390ms + var(--jump-index, 0) * 75ms) backwards;
   }
   .workbench-about[data-reveal="playing"] .about-jump-link:nth-child(2) { --jump-index: 1; }
   .workbench-about[data-reveal="playing"] .about-jump-link:nth-child(3) { --jump-index: 2; }
 
   .workbench-about[data-reveal="playing"] .about-contour-lines {
-    animation: fade-in 580ms var(--about-text-ease) 100ms backwards;
+    animation: fade-in 580ms var(--ease-paper-rise) 100ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-contour-start {
     --dot-opacity: 1;
@@ -1261,19 +1257,19 @@
   .workbench-about[data-reveal="playing"] .about-contour-ring {
     transform-box: fill-box;
     transform-origin: center;
-    animation: about-ring-settle 620ms var(--about-text-ease) 1020ms backwards;
+    animation: about-ring-settle 620ms var(--ease-paper-rise) 1020ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-cover-back.is-sage {
-    animation: about-deck-sage 660ms var(--about-card-ease) 210ms backwards;
+    animation: about-deck-sage 660ms var(--ease-paper-settle) 210ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-cover-back.is-apricot {
-    animation: about-deck-apricot 660ms var(--about-card-ease) 290ms backwards;
+    animation: about-deck-apricot 660ms var(--ease-paper-settle) 290ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-cover-card {
-    animation: about-paper-settle 680ms var(--about-card-ease) 160ms backwards;
+    animation: paper-settle 680ms var(--ease-paper-settle) 160ms backwards;
   }
   .workbench-about[data-reveal="playing"] .about-tape.is-hero {
-    animation: about-tape-stick 340ms var(--about-text-ease) 720ms backwards;
+    animation: about-tape-stick 340ms var(--ease-paper-rise) 720ms backwards;
   }
 
   /* 滚入分段：首次进入视口前静候，入屏一次显形后定格 */
@@ -1305,7 +1301,7 @@
   }
 
   .workbench-about[data-reveal="playing"] [data-section-reveal="visible"] .about-section-head {
-    animation: about-rise 430ms var(--about-text-ease) 70ms backwards;
+    animation: paper-rise 430ms var(--ease-paper-rise) 70ms backwards;
   }
   .workbench-about[data-reveal="playing"] [data-section-reveal="visible"] .about-kicker-rule {
     transform-origin: left center;
@@ -1313,16 +1309,17 @@
   }
 
   .workbench-about[data-reveal="playing"] .about-principles[data-section-reveal="visible"] .about-principle-card {
-    animation: about-paper-settle 620ms var(--about-card-ease) calc(140ms + var(--card-index, 0) * 120ms) backwards;
+    animation: var(--paper-card-reveal);
+    animation-delay: calc(var(--paper-card-reveal-delay) + var(--card-index, 0) * var(--paper-card-reveal-stagger));
   }
   .about-principle-card:nth-child(2) { --card-index: 1; }
   .about-principle-card:nth-child(3) { --card-index: 2; }
 
   .workbench-about[data-reveal="playing"] .about-updates[data-section-reveal="visible"] .about-journal-rail {
-    animation: about-rise 440ms var(--about-text-ease) 120ms backwards;
+    animation: var(--paper-rail-reveal);
   }
   .workbench-about[data-reveal="playing"] .about-updates[data-section-reveal="visible"] :is(.about-journal-detail, .about-release-blank) {
-    animation: about-rise 460ms var(--about-text-ease) 210ms backwards;
+    animation: var(--paper-detail-reveal);
   }
 
   .about-polaroid:nth-child(4n + 2) { --card-index: 1; }
@@ -1330,16 +1327,11 @@
   .about-polaroid:nth-child(4n) { --card-index: 3; }
 
   .workbench-about[data-reveal="playing"] .about-album[data-section-reveal="visible"] .about-polaroid {
-    animation: about-paper-settle 600ms var(--about-card-ease) calc(110ms + var(--card-index, 0) * 115ms) backwards;
+    animation: paper-settle 600ms var(--ease-paper-settle) calc(110ms + var(--card-index, 0) * 115ms) backwards;
   }
   .workbench-about[data-reveal="playing"] .about-album[data-section-reveal="visible"] .about-tape.is-polaroid {
-    animation: about-tape-stick 310ms var(--about-text-ease) calc(410ms + var(--card-index, 0) * 115ms) backwards;
+    animation: about-tape-stick 310ms var(--ease-paper-rise) calc(410ms + var(--card-index, 0) * 115ms) backwards;
   }
-}
-
-@keyframes about-rise {
-  from { opacity: 0; transform: translateY(16px); }
-  to { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes about-clip-sweep {
@@ -1367,17 +1359,6 @@
 @keyframes about-deck-apricot {
   0% { opacity: 0; transform: rotate(0deg) translate(0, 18px) scale(.96); }
   100% { opacity: 1; transform: rotate(2.1deg) translate(6px, 5px); }
-}
-
-@keyframes about-paper-settle {
-  0% {
-    opacity: 0;
-    transform: translateY(calc(var(--card-drop, 0px) + 22px)) scale(.97) rotate(calc(var(--card-tilt, 0deg) * -.8));
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(var(--card-drop, 0px)) scale(1) rotate(var(--card-tilt, 0deg));
-  }
 }
 
 @keyframes about-tape-stick {

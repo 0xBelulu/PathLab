@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties } from "react";
 import { ExperienceAuthorFooter, ExperienceDetailContent } from "@/components/experiences/experience-detail";
 import { BackButton, PersonCard, Portrait } from "@/components/experiences/experience-cards";
 import { FavoriteButton } from "@/components/favorites/favorite-button";
@@ -37,7 +37,6 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
   const postcardScroll = useRef(0);
   const listId = useId();
   const readerId = useId();
-  const previousPortraits = useRef<Map<string, DOMRect> | undefined>(undefined);
   const [selection, setSelection] = useState<{ key: string; cardId: string; postcardOpen: boolean }>();
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState("");
@@ -64,39 +63,12 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
     if (split && reader.current) reader.current.scrollTop = 0;
   }, [split, activeKey, activeCardId]);
 
-  function portraits() {
-    return [...(root.current?.querySelectorAll<HTMLElement>("[data-revisit-portrait]") ?? [])]
-      .flatMap((slot) => {
-        const image = slot.querySelector<HTMLImageElement>(".person-postcard-avatar, .revisit-avatar, .letter-avatar");
-        return image ? [{ key: slot.dataset.revisitPortrait!, image }] : [];
-      });
-  }
-
   useLayoutEffect(() => {
     if (content.current) content.current.scrollTop = 0;
-    const previous = previousPortraits.current;
-    previousPortraits.current = undefined;
-    if (!previous) return;
-    const easing = "cubic-bezier(.22,.78,.24,1)";
-    for (const { key, image } of portraits()) {
-      const before = previous.get(key);
-      const after = image.getBoundingClientRect();
-      if (!before?.width || !after.width) continue;
-      const x = before.left + before.width / 2 - after.left - after.width / 2;
-      const y = before.top + before.height / 2 - after.top - after.height / 2;
-      image.animate([{ transform: `translate(${x}px, ${y}px) scale(${before.width / after.width})` }, { transform: "none" }],
-        { duration: 370, easing });
-    }
-    root.current?.querySelector(".revisit-reader")?.animate([
-      { opacity: .65, translate: layout === "split" ? "10px 6px" : "-10px 6px" }, { opacity: 1, translate: "0 0" },
-    ], { duration: 340, easing });
   }, [layout]);
 
   function switchLayout(next: RevisitLayout) {
     if (next === layout) return;
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches && typeof Element.prototype.animate === "function") {
-      previousPortraits.current = new Map(portraits().map(({ key, image }) => [key, image.getBoundingClientRect()]));
-    }
     setSelection((current) => current?.postcardOpen ? { ...current, postcardOpen: false } : current);
     onLayout(next);
   }
@@ -118,8 +90,8 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
     setOpenError("");
     requestAnimationFrame(() => {
       if (content.current) content.current.scrollTop = postcardScroll.current;
-      const row = [...(root.current?.querySelectorAll<HTMLElement>("[data-revisit-portrait]") ?? [])]
-        .find((slot) => slot.dataset.revisitPortrait === key);
+      const row = [...(root.current?.querySelectorAll<HTMLElement>("[data-revisit-person]") ?? [])]
+        .find((slot) => slot.dataset.revisitPerson === key);
       row?.querySelector("button")?.focus({ preventScroll: true });
     });
   }
@@ -158,14 +130,15 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
       </div> : <div className="revisit-views">
         {(!person || layout === "split") && <ul className={layout === "cards" ? "postcard-grid revisit-list" : "revisit-list"}
           aria-label="看过的人物">
-          {people.map((target) => {
+          {people.map((target, index) => {
             const key = personVisitKey(target.visit);
             const { item } = recentCard(target);
             const time = new Date(target.visit.viewedAt);
             const date = dateFormat.format(time);
             const count = target.cards.length > 1 ? `${target.cards.length} 段经历` : "";
             const active = key === activeKey;
-            return <li key={key} className="paper-tone" data-paper={tones.get(target.visit.personKey)} data-revisit-portrait={key}>
+            return <li key={key} className="paper-tone" data-paper={tones.get(target.visit.personKey)} data-revisit-person={key}
+              style={split ? undefined : { "--revisit-index": Math.min(index, 3) } as CSSProperties}>
               {layout === "cards" ? <PersonCard item={item} idPrefix={listId} onOpen={() => read(target)}
                 footer={{ label: [target.title, date, count].filter(Boolean).join("，"), content: <>
                   <span>{target.title}{count && <small>{count}</small>}</span><time dateTime={time.toISOString()}>{date}</time>
@@ -181,7 +154,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
         </ul>}
         {person && card && <section className={`revisit-reader paper-inset paper-tone ${split ? "revisit-preview-window" : "revisit-reader-letter"}`}
           id={readerId} aria-label={split ? "人物详情预览" : "人物详情"}
-          data-paper={tones.get(person.visit.personKey)} data-revisit-portrait="reader">
+          data-paper={tones.get(person.visit.personKey)}>
           <header className="revisit-preview-head">
             <div className="revisit-preview-person">
               <Portrait item={card.item} className="letter-avatar" />
