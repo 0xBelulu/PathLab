@@ -1,6 +1,7 @@
 import type { ModelSelection } from "@/lib/model-options";
 import type { ProbeError, ProbeEvent } from "@/lib/probe-events";
 import type { TurnBranchNavigation } from "@/lib/turn-branches";
+import { agentQuestionTextLimit, type AgentQuestion, type AgentQuestionResponse } from "@/lib/agent-questions";
 
 export const interviewPath = "/api/atlas/interview";
 export const interviewAnswerLimit = 600;
@@ -10,7 +11,7 @@ export const interviewMaxRounds = 5;
 
 export type InterviewPhase = "interview" | "recommended";
 
-export type InterviewReply = { text: string; options: string[] };
+export type InterviewReply = { text: string; options: string[]; questions?: AgentQuestion[] };
 
 export type InterviewRecommendation = {
   question: string;
@@ -35,6 +36,7 @@ export type InterviewTurn = {
   id: string;
   action: "answer" | "accept" | "reject";
   answer: string;
+  response?: AgentQuestionResponse;
   reply: InterviewReply;
   work?: InterviewWork;
 };
@@ -47,7 +49,9 @@ export type InterviewSnapshot = Partial<TurnBranchNavigation> & {
   recommendations: InterviewRecommendation[];
 };
 
-export type InterviewAction = { action: "answer"; text: string; modelId?: string; reasoningLevel?: string; edit?: { revision: number; targetTurnId: string } };
+export type InterviewAction = AgentQuestionResponse & {
+  action: "answer"; modelId?: string; reasoningLevel?: string; edit?: { revision: number; targetTurnId: string };
+};
 
 export type InterviewProgress = Pick<InterviewSnapshot, "rounds" | "phase" | "recommendations">;
 
@@ -87,4 +91,15 @@ const previousOpeningText = "先聊聊你最近在想什么。有没有一件事
 
 export function interviewOpeningText(firstTurn?: InterviewTurn) {
   return firstTurn ? firstTurn.work?.openingText ?? previousOpeningText : interviewOpening.text;
+}
+
+export function interviewQuestionGroup(reply: InterviewReply) {
+  if (reply.questions?.length) return { text: reply.text, items: reply.questions };
+  if (!reply.options.length) return { text: reply.text, items: [] };
+  const match = [...reply.text.matchAll(/[^。！？!?\n]+[？?]+/gu)].at(-1);
+  const question = (match?.[0].trim() || reply.text).slice(0, agentQuestionTextLimit);
+  const text = match?.index === undefined ? ""
+    : [reply.text.slice(0, match.index).trim(), reply.text.slice(match.index + match[0].length).trim()].filter(Boolean).join("\n\n");
+  const item: AgentQuestion = { label: "采访问题", question, type: "single_choice", options: reply.options };
+  return { text, items: [item] };
 }

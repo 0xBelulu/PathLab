@@ -2,13 +2,15 @@
 
 import type { ComponentProps, FormEventHandler, ReactNode, RefObject } from "react";
 import { ComposerLetter, ComposerModelOptions, ComposerTextarea } from "@/components/agent/composer-controls";
+import { ComposerQuestions, type ComposerQuestionGroup } from "@/components/agent/composer-questions";
 import { Icon } from "@/components/ui/icons";
+import { normalizeQuestionAnswer, type AgentQuestionAnswer } from "@/lib/agent-questions";
 import type { ModelOptions, ModelSelection } from "@/lib/model-options";
 
-export function ComposerSendButton({ disabled, highlightSend, description, title }: {
-  disabled: boolean; highlightSend?: boolean; description?: string; title: string;
+export function ComposerSendButton({ disabled, highlightSend, description, title, label }: {
+  disabled: boolean; highlightSend?: boolean; description?: string; title: string; label?: string;
 }) {
-  return <button className="primary send-button" type="submit" disabled={disabled} aria-label="发送消息"
+  return <button className="primary send-button" type="submit" disabled={disabled} aria-label={label ?? "发送消息"}
     data-tutorial-highlight={highlightSend ? "accent" : undefined} aria-describedby={description} title={title}>
     <Icon name="send" size={19} />
   </button>;
@@ -20,6 +22,8 @@ export type AgentComposerProps = {
   draft: string;
   onDraftChange: (text: string) => void;
   onSubmitText?: (text: string) => void;
+  onSubmitAnswers?: (text: string, answers: AgentQuestionAnswer[]) => void;
+  questions?: ComposerQuestionGroup & { answers: AgentQuestionAnswer[]; onChange: (answers: AgentQuestionAnswer[]) => void };
   onSubmit?: FormEventHandler<HTMLFormElement>;
   models: ModelOptions[];
   selection?: ModelSelection;
@@ -45,12 +49,18 @@ export type AgentComposerProps = {
   letter?: Pick<ComponentProps<typeof ComposerLetter>, "inResearch" | "entering" | "onSettled" | "greeting" | "staged">;
 };
 
-export function AgentComposer({ draft, onDraftChange, onSubmitText, onSubmit, models, selection, onChangeSelection,
+export function AgentComposer({ draft, onDraftChange, onSubmitText, onSubmitAnswers, questions, onSubmit, models, selection, onChangeSelection,
   disabled = false, busy = false, inputDisabled = disabled || busy, inputRequired = true, selectionLocked = disabled || busy,
-  sendDisabled = disabled || busy || !draft.trim(), preferencesReady, placeholder = "发送消息…", label, maxLength, inputRef,
+  sendDisabled: submitDisabled, preferencesReady, placeholder = "发送消息…", label, maxLength, inputRef,
   quickReplies, quickRepliesLabel = "快捷回答", quickRepliesClassName, hideInput, disabledReason, sendDescription,
   action, letter = { inResearch: true },
 }: AgentComposerProps) {
+  const answers = questions?.answers.flatMap(({ question, answer }) => {
+    const normalized = normalizeQuestionAnswer(answer);
+    return normalized === undefined ? [] : [{ question, answer: normalized }];
+  }) ?? [];
+  const sendDisabled = submitDisabled ?? (disabled || busy || (!draft.trim() && !answers.length));
+  const sendLabel = questions ? (answers.length ? `发送 ${answers.length} 项回答` : "发送") : undefined;
   const choices = quickReplies?.length ? <div
     className={quickRepliesClassName ? `agent-quick-replies ${quickRepliesClassName}` : "agent-quick-replies"}
     role="group" aria-label={quickRepliesLabel}>
@@ -60,17 +70,20 @@ export function AgentComposer({ draft, onDraftChange, onSubmitText, onSubmit, mo
 
   return <>
     {choices}
-    {!hideInput && <ComposerLetter {...letter} formClassName={models.length ? "composer with-model" : "composer"}
+    {questions && <ComposerQuestions key={questions.id} {...questions} disabled={inputDisabled} />}
+    {!hideInput && <ComposerLetter {...letter} formClassName={`composer${models.length ? " with-model" : ""}${questions ? " is-compact" : ""}`}
       onSubmit={onSubmit ?? ((event) => {
         event.preventDefault();
         const text = draft.trim();
-        if (!sendDisabled && text) onSubmitText?.(text);
+        if (sendDisabled) return;
+        if (onSubmitAnswers && (text || answers.length)) onSubmitAnswers(text, answers);
+        else if (text) onSubmitText?.(text);
       })}
-      input={<ComposerTextarea value={draft} inputRef={inputRef} label={label} maxLength={maxLength} required={inputRequired}
+      input={<ComposerTextarea value={draft} inputRef={inputRef} label={label} maxLength={maxLength} rows={questions ? 1 : undefined} required={inputRequired && !answers.length}
         disabled={inputDisabled} onChange={onDraftChange} placeholder={placeholder} />}
       options={(open, setOpen) => <ComposerModelOptions models={models} selection={selection} ready={preferencesReady}
         disabled={selectionLocked} open={open} onOpenChange={setOpen} onChange={onChangeSelection} />}
-      action={action ?? <ComposerSendButton disabled={sendDisabled} description={sendDescription}
-        title={disabledReason || (busy ? "正在处理" : draft.trim() ? "发送消息" : "请输入消息")} />} />}
+      action={action ?? <ComposerSendButton disabled={sendDisabled} description={sendDescription} label={sendLabel}
+        title={disabledReason || (busy ? "正在处理" : sendLabel ?? (draft.trim() ? "发送消息" : "请输入消息"))} />} />}
   </>;
 }

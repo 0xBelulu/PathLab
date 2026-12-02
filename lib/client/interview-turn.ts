@@ -1,6 +1,30 @@
 import type { InterviewCallEvent, InterviewTurn } from "@/lib/atlas-interview";
+import type { AgentQuestionResponse } from "@/lib/agent-questions";
 import { reduceAgentTurn, type AgentTurn } from "@/lib/client/agent-turn";
 import { record } from "@/lib/client/call-utils";
+
+export type InterviewInputDraft = AgentQuestionResponse & { revision: number };
+
+function interviewDraftKey(accountId: string) {
+  return `pathlab:atlas-interview-input:${accountId}`;
+}
+
+export function readInterviewInput(accountId: string, storage?: Pick<Storage, "getItem">): InterviewInputDraft | undefined {
+  try {
+    const saved = JSON.parse((storage ?? localStorage).getItem(interviewDraftKey(accountId)) ?? "null") as InterviewInputDraft | null;
+    if (saved && Number.isSafeInteger(saved.revision) && typeof saved.text === "string" &&
+        (saved.answers === undefined || Array.isArray(saved.answers))) return saved;
+  } catch { /* 浏览器存储可能不可用。 */ }
+}
+
+export function writeInterviewInput(accountId: string, draft?: InterviewInputDraft, storage?: Pick<Storage, "setItem" | "removeItem">) {
+  try {
+    const target = storage ?? localStorage;
+    const key = interviewDraftKey(accountId);
+    if (draft?.text || draft?.answers?.length) target.setItem(key, JSON.stringify(draft));
+    else target.removeItem(key);
+  } catch { /* 当前仍可作答。 */ }
+}
 
 function restoreCall(event: InterviewCallEvent): InterviewCallEvent {
   if (event.type !== "model.start") return event;
@@ -14,7 +38,7 @@ function restoreCall(event: InterviewCallEvent): InterviewCallEvent {
 }
 
 export function restoreInterviewTurn(turn: InterviewTurn, id: number): AgentTurn {
-  let view: AgentTurn = { id, message: turn.answer, status: "running", entries: [] };
+  let view: AgentTurn = { id, message: turn.answer, response: turn.response, status: "running", entries: [] };
   const { work } = turn;
   if (work?.events) {
     view = work.events.reduce((state, event) => reduceAgentTurn(state, restoreCall(event)), view);

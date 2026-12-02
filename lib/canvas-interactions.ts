@@ -1,7 +1,7 @@
-export type UserQuestion = { id: string; question: string } & (
+export type QuestionKind =
   | { type: "text" }
-  | { type: "single_choice" | "multiple_choice"; options: string[] }
-);
+  | { type: "single_choice" | "multiple_choice"; options: string[] };
+export type UserQuestion = { id: string; question: string } & QuestionKind;
 export type QuestionAnswer = string | string[] | { choices: string[]; custom: string } | null;
 export type QuestionAnswers = Record<string, QuestionAnswer>;
 
@@ -180,7 +180,7 @@ export function questionDraftKey(card: Pick<CanvasQuestion, "id" | "version">, i
   return itemId && itemId !== card.id ? `${base}:${itemId}` : base;
 }
 
-export function draftFromQuestionAnswer(question: UserQuestion, answer: NonNullable<QuestionAnswer>): QuestionDraft {
+export function draftFromQuestionAnswer(question: QuestionKind, answer: NonNullable<QuestionAnswer>): QuestionDraft {
   const selectedOption = question.type === "single_choice" && typeof answer === "string" && question.options.includes(answer);
   return typeof answer === "string"
     ? selectedOption ? { choices: [answer], custom: "" } : { choices: [], custom: answer }

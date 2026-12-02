@@ -1,4 +1,5 @@
 import type { ProbeEvent } from "./probe-events";
+import { askUserQuestionName, type AgentQuestionAnswer } from "./agent-questions";
 
 export const consultationPath = "/api/consultation";
 export const consultationTimeoutMs = 75_000;
@@ -8,17 +9,17 @@ export const consultationHistoryLimit = 8;
 export const consultationOpeningMessage = "想向这篇原文的作者请教";
 export const consultationTools = {
   read: "read_context",
-  ask: "ask_user_question",
+  ask: askUserQuestionName,
   write: "write_draft",
 } as const;
 
 export type ConsultationTarget = { conversationId: string; branchId: string; cardId: string };
 export type ConsultationAction = "open" | "chat" | "draft";
-export type ConsultationExchange = { message: string; reply?: string; question?: string };
-export type ConsultationQuestion = { question: string; options: string[] };
+export type ConsultationExchange = { message: string; reply?: string; question?: string; questions?: string[] };
 export type ConsultationRequest = ConsultationTarget & {
   action: ConsultationAction;
   message?: string;
+  answers?: AgentQuestionAnswer[];
   history: ConsultationExchange[];
   draft: string;
   modelId?: string;

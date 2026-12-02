@@ -9,7 +9,7 @@ import type { AgentTurn } from "@/lib/client/agent-turn";
 import type { TurnBranch } from "@/lib/turn-branches";
 
 export function AgentWorkspace<T extends AgentTurn>({ heading, composerProps, branches, controlsDisabled, onSwitchBranch, ...conversation }: Pick<AgentConversationProps<T>,
-  "turns" | "opening" | "notice" | "renderTool" | "controlsFor" | "follow" | "statusKey"> & {
+  "turns" | "opening" | "notice" | "renderTool" | "questionsFor" | "controlsFor" | "follow" | "statusKey"> & {
   heading?: ReactNode;
   composerProps: AgentComposerProps;
   branches?: TurnBranch[];

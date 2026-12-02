@@ -2,6 +2,8 @@ import {
   interviewAnswerLimit, interviewAnswerTimeoutMs, interviewProgress, type InterviewActivity, type InterviewEvent,
   type InterviewSnapshot, type InterviewTurn,
 } from "@/lib/atlas-interview";
+import { agentQuestionReplyExtra, formatQuestionResponse } from "@/lib/agent-questions";
+import { readQuestionResponse } from "../agent/ask-user-question";
 import { interviewModelTurn } from "../agent/atlas-interview";
 import { AtlasInterviewStore, interviewChanged } from "../atlas-interview-store";
 import { serverEnvironment } from "../environment";
@@ -60,7 +62,7 @@ export function GET(request: Request) {
 export function POST(request: Request) {
   return guard(async () => {
     const owner = await requireSession(request);
-    const input = await readJson(request);
+    const input = await readJson(request, 16 * 1024);
     const revision = revisionOf(input);
     const requestedAction = input.action;
     const interviews = store(owner);
@@ -74,7 +76,6 @@ export function POST(request: Request) {
     if (requestedAction !== "answer") {
       throw new ApiError(400, "invalid_input", "请选择采访操作。");
     }
-    const answer = requiredText(input.text, interviewAnswerLimit, "回答");
     const snapshot = await interviews.snapshot();
     if (snapshot.turns.some((turn) => turn.id === id)) return json(snapshot);
     if (snapshot.revision !== revision) throw interviewChanged();
@@ -82,6 +83,9 @@ export function POST(request: Request) {
     const editIndex = targetTurnId === undefined ? undefined : snapshot.turns.findIndex(({ id }) => id === targetTurnId);
     const target = editIndex === undefined ? undefined : snapshot.turns[editIndex];
     if (editIndex !== undefined && target?.action !== "answer") throw new ApiError(404, "interview_turn_missing", "找不到要编辑的回答。");
+    const response = readQuestionResponse(input.text, input.answers,
+      interviewAnswerLimit + (input.answers === undefined ? agentQuestionReplyExtra : 0), "回答");
+    const answer = formatQuestionResponse(response);
     if (target?.answer.trim() === answer) throw new ApiError(400, "invalid_input", "请修改回答后再发送。");
     const prefix = editIndex === undefined ? snapshot.turns : snapshot.turns.slice(0, editIndex);
     const before = editIndex === undefined ? snapshot : { ...interviewProgress(prefix), revision, turns: prefix };
@@ -90,8 +94,8 @@ export function POST(request: Request) {
       try {
         limit(`atlas-interview:${owner}`, 16, 60);
         const rounds = before.rounds + Number(before.phase === "interview");
-        const { reply, work, committed } = await interviewModelTurn(before, rounds, answer, owner, signal, input, publish);
-        const turn: InterviewTurn = { id, action: "answer", answer, reply, work };
+        const { reply, work, committed } = await interviewModelTurn(before, rounds, response, owner, signal, input, publish);
+        const turn: InterviewTurn = { id, action: "answer", answer, ...(response.answers && { response }), reply, work };
         signal.throwIfAborted();
         const next = await interviews.save(snapshot, token, turn, editIndex);
         for (const event of committed) publish?.(event);

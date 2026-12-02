@@ -7,12 +7,104 @@ import { transpiledRequire } from "./helpers/transpile.mjs";
 
 const { require, restore } = transpiledRequire(import.meta.url);
 const { AgentWorkspace } = require("../components/agent/agent-workspace.tsx");
+const { AgentComposer } = require("../components/agent/agent-composer.tsx");
 const { reduceAgentTurn } = require("../lib/client/agent-turn.ts");
 const { readAgentTurnResult } = require("../lib/client/client-api.ts");
 const { runAgentTurn } = require("../lib/server/agent/agent-runtime.ts");
 const { draftBodyPreview } = require("../lib/server/agent/consultation.ts");
+const { formatQuestionResponse, hasQuestionAnswer, nextUnansweredQuestion, normalizeQuestionAnswer } = require("../lib/agent-questions.ts");
+const { readQuestionResponse } = require("../lib/server/agent/ask-user-question.ts");
+const { restoreConsultationSession } = require("../lib/client/consultation-session.ts");
+const { readInterviewInput, restoreInterviewTurn, writeInterviewInput } = require("../lib/client/interview-turn.ts");
+
+test("question navigation retains answered items and advances to the next unanswered item", () => {
+  const items = ["方向", "时间", "限制"].map((question) => ({ question, label: question, type: "text" }));
+  const answers = [{ question: "方向", answer: "写作" }, { question: "时间", answer: "两小时" }];
+  assert.equal(nextUnansweredQuestion(items, 0, answers), 2);
+  assert.equal(nextUnansweredQuestion(items, -1, answers), 2);
+  assert.equal(nextUnansweredQuestion(items, 2, [{ question: "限制", answer: "周末" }]), 0);
+  assert.equal(nextUnansweredQuestion(items, 2, answers), -1);
+  assert.equal(formatQuestionResponse({ text: "我想先试试。", answers }), "方向\n写作\n\n时间\n两小时\n\n我想先试试。");
+});
+
+test("interrupted consultation restores the input and keeps the completed drafts", () => {
+  const response = { text: "补充一个细节", answers: [{ question: "方向", answer: "写作" }] };
+  const draftsBefore = { versions: ["旧草稿"], current: 0 };
+  const turn = { id: 4, message: formatQuestionResponse(response), entries: [], status: "running", draftsBefore, response };
+  const saved = { branchId: "edited", archives: [{ id: "original", turns: [], drafts: draftsBefore }], lastTurnId: 4,
+    turns: [turn], chat: "", questionDraft: { group: "followup", answers: response.answers },
+    drafts: { versions: ["旧草稿", "新草稿"], current: 1 } };
+  const restored = restoreConsultationSession(saved);
+  assert.deepEqual(restored, { ...saved, chat: response.text, turns: [{ ...turn, status: "stopped", elapsedMs: undefined }] });
+  assert.strictEqual(restoreConsultationSession(restored), restored);
+});
+
+test("unsent interview answers and notes are saved per account and can be cleared after submission", () => {
+  const values = new Map();
+  const storage = { getItem: values.get.bind(values), setItem: values.set.bind(values), removeItem: values.delete.bind(values) };
+  const draft = { revision: 7, text: "补充一个细节", answers: [{ question: "方向", answer: "写作" }] };
+  writeInterviewInput("first", draft, storage);
+  assert.deepEqual(readInterviewInput("first", storage), draft);
+  assert.equal(readInterviewInput("second", storage), undefined);
+  writeInterviewInput("first", undefined, storage);
+  assert.equal(readInterviewInput("first", storage), undefined);
+});
 const { configuredProfile } = require("../lib/server/llm-profiles.ts");
 restore();
+
+test("a choice can be answered in the user's own words without selecting a preset", () => {
+  const question = "你最想问什么？";
+  const items = [{ label: "想问什么", question, type: "single_choice", options: ["决定", "做法"] }];
+  const answer = { choices: [], custom: "  那段时间怎么和同伴商量？  " };
+  const answers = [{ question, answer }];
+  const response = readQuestionResponse(undefined, answers, 800, "消息");
+  assert.deepEqual(response.answers, [{ question, answer: normalizeQuestionAnswer(answer) }]);
+  assert.equal(formatQuestionResponse(response), `${question}\n那段时间怎么和同伴商量？`);
+  assert.equal(hasQuestionAnswer({ choices: [], custom: "   " }), false);
+  assert.deepEqual(normalizeQuestionAnswer({ choices: ["做法"], custom: "  " }), ["做法"]);
+  assert.throws(() => readQuestionResponse(undefined, [{ question, answer: { choices: [], custom: " " } }], 800, "消息"),
+    { code: "invalid_input" });
+
+  const markup = renderToStaticMarkup(createElement(AgentComposer, {
+    draft: "", onDraftChange() {}, onSubmitAnswers() {}, models: [], onChangeSelection() {},
+    questions: { id: "self-answer", items, answers, onChange() {} },
+  }));
+  assert.match(markup, /aria-expanded="true"[^>]*>[\s\S]*自己填写/);
+  assert.match(markup, /textarea[^>]*>  那段时间怎么和同伴商量？  <\/textarea>/);
+  assert.doesNotMatch(markup, /<input[^>]*checked/);
+  assert.match(markup, /<button class="primary send-button" type="submit" aria-label="发送 1 项回答"/);
+});
+
+test("submitted Agent answers render as a question card both while sending and after restoring interview history", () => {
+  const questions = [
+    { label: "方向", question: "想请教哪个方向？", type: "single_choice", options: ["写作", "阅读"] },
+    { label: "细节", question: "想问哪些细节？", type: "multiple_choice", options: ["见面频率", "协调时间"] },
+    { label: "经历", question: "你遇到过什么？", type: "text" },
+  ];
+  const response = { text: "希望口语一点。", answers: [
+    { question: questions[0].question, answer: "写作" },
+    { question: questions[1].question, answer: { choices: ["见面频率", "协调时间"], custom: "还想知道怎么分担车费。" } },
+    { question: questions[2].question, answer: "我也在外地工作。" },
+  ] };
+  const answer = formatQuestionResponse(response);
+  const reply = { text: "可以这样问。", options: [] };
+  const restored = restoreInterviewTurn({ id: "saved", action: "answer", answer, response, reply }, 2);
+  const legacy = restoreInterviewTurn({ id: "legacy", action: "answer", answer: "一条旧消息", reply }, 1);
+  const composerProps = { draft: "", onDraftChange() {}, models: [], onChangeSelection() {} };
+  for (const turn of [restored, { ...restored, status: "running", entries: [] }]) {
+    const markup = renderToStaticMarkup(createElement(AgentWorkspace, {
+      turns: [legacy, turn], composerProps, questionsFor: (index) => index === 1 ? questions : undefined,
+    }));
+    const dialogue = markup.slice(0, markup.indexOf('class="agent-status-panel"'));
+    assert.match(dialogue, /<p class="user-message">一条旧消息<\/p>/);
+    assert.equal((dialogue.match(/class="user-message"/g) ?? []).length, 1);
+    assert.equal((dialogue.match(/class="submitted-question-entry"/g) ?? []).length, 3);
+    assert.equal((dialogue.match(/class="submitted-choices"/g) ?? []).length, 2);
+    assert.match(dialogue, /submitted-text">还想知道怎么分担车费。/);
+    assert.match(dialogue, /submitted-question-prompt">你遇到过什么？<\/span><p class="submitted-text">我也在外地工作。<\/p>/);
+    assert.match(dialogue, /submitted-follow-up">希望口语一点。/);
+  }
+});
 
 test("consultation previews a complete text prefix while draft tool arguments are still streaming", () => {
   assert.equal(draftBodyPreview('{"body":"你好，\\n想问\\u4f'), "你好，\n想问");

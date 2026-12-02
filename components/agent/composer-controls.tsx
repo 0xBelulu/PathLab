@@ -5,7 +5,7 @@ import { ModelPicker, ReasoningPicker } from "@/components/agent/model-pickers";
 import { preferredForModel } from "@/lib/client/model-preferences";
 import { configuredSelection, type ModelOptions, type ModelSelection } from "@/lib/model-options";
 
-export function ComposerTextarea({ value, inputRef, readOnly, disabled, required, placeholder, label = "你的消息", maxLength = 2000, onChange }: {
+export function ComposerTextarea({ value, inputRef, readOnly, disabled, required, placeholder, label = "你的消息", maxLength = 2000, rows = 2, onChange }: {
   value: string;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   readOnly?: boolean;
@@ -14,12 +14,13 @@ export function ComposerTextarea({ value, inputRef, readOnly, disabled, required
   placeholder?: string;
   label?: string;
   maxLength?: number;
+  rows?: number;
   onChange?: (value: string) => void;
 }) {
   const id = useId();
   return <>
     <label className="visually-hidden" htmlFor={id}>{label}</label>
-    <textarea id={id} ref={inputRef} value={value} maxLength={maxLength} rows={2} required={required}
+    <textarea id={id} ref={inputRef} value={value} maxLength={maxLength} rows={rows} required={required}
       disabled={disabled} readOnly={readOnly}
       onChange={onChange ? (event) => onChange(event.target.value) : undefined}
       onKeyDown={readOnly || disabled ? undefined : (event) => {

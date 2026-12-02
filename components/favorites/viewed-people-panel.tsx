@@ -204,7 +204,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
         </section>}
       </div>}
     </div>
-    {letter && consultation && <ConsultationDialog key={letter.key} target={letter.target} author={letter.author}
+    {letter && consultation && <ConsultationDialog key={JSON.stringify([consultation.accountId, letter.key])} target={letter.target} author={letter.author}
       sourceUrl={letter.sourceUrl} open={letter.open} {...consultation}
       onClose={() => setLetter((previous) => previous && { ...previous, open: false })} />}
   </div>;

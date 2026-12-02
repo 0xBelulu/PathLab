@@ -4,7 +4,6 @@ import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "rea
 import { AgentComposer } from "@/components/agent/agent-composer";
 import { AgentConversation } from "@/components/agent/agent-conversation";
 import { AssistantMessage } from "@/components/agent/conversation-body";
-import { AgentQuestionCard, AgentQuestionFields } from "@/components/agent/question-card";
 import { SearchToolCall } from "@/components/agent/search-tool-call";
 import { AgentToolCall } from "@/components/agent/tool-call";
 import type { AgentToolRenderer } from "@/components/agent/agent-turn";
@@ -15,40 +14,22 @@ import { KanshanGreeting } from "@/components/ui/kanshan";
 import { RevertDialog } from "@/components/agent/turn-revert-dialog";
 import { useAtlasInterview } from "@/hooks/use-atlas-interview";
 import {
-  interviewAnswerLimit, interviewOpening, interviewOpeningText, interviewProgress, type InterviewRecommendation, type InterviewTurn,
+  interviewAnswerLimit, interviewOpening, interviewOpeningText, interviewProgress, interviewQuestionGroup,
+  type InterviewRecommendation, type InterviewTurn,
 } from "@/lib/atlas-interview";
+import { agentQuestionReplyExtra, askUserQuestionName, type AgentQuestion, type AgentQuestionAnswer,
+  type AgentQuestionResponse } from "@/lib/agent-questions";
 import type { AgentTurn } from "@/lib/client/agent-turn";
 import { record } from "@/lib/client/call-utils";
-import { restoreInterviewTurn } from "@/lib/client/interview-turn";
+import { readInterviewInput, restoreInterviewTurn, writeInterviewInput, type InterviewInputDraft } from "@/lib/client/interview-turn";
 import { resolveModelSelection, type ModelCatalog, type ModelSelection } from "@/lib/model-options";
 import { toolNames } from "@/lib/tool-names";
 
 type Interview = ReturnType<typeof useAtlasInterview>;
 
-function splitQuestion(text: string, required: boolean) {
-  const match = [...text.matchAll(/[^。！？!?\n]+[？?]+/gu)].at(-1);
-  if (match?.index !== undefined) {
-    return { before: text.slice(0, match.index).trim(), title: match[0].trim(), after: text.slice(match.index + match[0].length).trim() };
-  }
-  if (required) return { title: text };
-}
-
-function InterviewQuestion({ title, options, answered, disabled, working, onAnswer }: {
-  title: string; options: string[]; answered: boolean; disabled: boolean; working: boolean;
-  onAnswer: (text: string) => void;
-}) {
-  const [choice, setChoice] = useState("");
-  const [custom, setCustom] = useState("");
-  if (answered) return <AgentQuestionCard title={title} answered />;
-  const value = custom.trim() || choice;
-  return <AgentQuestionCard title={title} disabled={disabled} alwaysOpen
-    state={value ? "draft" : "idle"} status={working ? "提交中" : undefined}
-    onSubmit={(event) => { event.preventDefault(); if (value && !disabled) onAnswer(value); }}
-    fields={<AgentQuestionFields title={title} maxLength={interviewAnswerLimit} options={options.length ? options : undefined}
-      choices={choice ? [choice] : []} custom={custom}
-      onChoice={(next) => { setChoice(next); setCustom(""); }}
-      onCustom={(text) => { setCustom(text); if (text.trim()) setChoice(""); }} />}
-    actions={<button className="cq-submit" type="submit" disabled={disabled || !value}>提交回答 <Icon name="arrow" size={14} /></button>} />;
+function interviewQuestions(turn?: InterviewTurn) {
+  const { items } = interviewQuestionGroup(turn?.reply ?? interviewOpening);
+  return items.length ? { id: turn?.id ?? "opening", items } : undefined;
 }
 
 function RecommendationList({ recommendations, pendingTopic, activePreviewKey, disabled, onSelect }: {
@@ -72,6 +53,11 @@ function RecommendationList({ recommendations, pendingTopic, activePreviewKey, d
 
 const interviewTool: AgentToolRenderer = (call, { ended }) => {
   if (call.name === toolNames.searchWeb) return <SearchToolCall call={call} ended={ended} />;
+  if (call.name === askUserQuestionName) {
+    const items = record(call.output)?.items as AgentQuestion[] | undefined;
+    return <AgentToolCall call={call} ended={ended} icon="question"
+      result={items && <ul className="agent-question-receipt">{items.map(({ question }) => <li key={question}>{question}</li>)}</ul>} />;
+  }
   if (call.name !== "recommend_next_stops") return;
   const result = record(call.output);
   const recommendations = result?.recommendations as InterviewRecommendation[] | undefined;
@@ -110,7 +96,8 @@ function ResetInterviewDialog({ working, error, onCancel, onConfirm }: {
   </dialog>;
 }
 
-function InterviewDialog({ interview, exploredQuestions, connected, modelCatalog, defaultSelection, onClose, onSelect }: {
+function InterviewDialog({ accountId, interview, exploredQuestions, connected, modelCatalog, defaultSelection, onClose, onSelect }: {
+  accountId: string;
   interview: Interview;
   exploredQuestions: ReadonlySet<string>;
   connected: boolean;
@@ -126,13 +113,15 @@ function InterviewDialog({ interview, exploredQuestions, connected, modelCatalog
   const follow = useRef(true);
   const closeButton = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const [draft, setDraft] = useState("");
+  const [storedDraft, setStoredDraft] = useState(() => readInterviewInput(accountId));
   const [agentStatusOpen, setAgentStatusOpen] = useState(false);
   const [modelChoice, setModelChoice] = useState<ModelSelection>();
   const [resetRevision, setResetRevision] = useState<number>();
   const [revertTarget, setRevertTarget] = useState<{ turnIndex: number; laterTurns: number; turn: InterviewTurn; revision: number }>();
   const [editTarget, setEditTarget] = useState<{ targetTurnId: string; revision: number; draft: string }>();
   const { snapshot, working, activeTurn, error, loadError, submit, refresh, clearError } = interview;
+  const input = snapshot && storedDraft?.revision === snapshot.revision ? storedDraft : undefined;
+  const draft = input?.text ?? "";
   const turns = snapshot?.turns ?? [];
   const history = useMemo(() => snapshot?.turns.map((turn, index) => restoreInterviewTurn(turn, index + 1)) ?? [], [snapshot?.turns]);
   const visibleTurns = activeTurn ? [...history.slice(0, activeTurn.id - 1), activeTurn] : history;
@@ -141,7 +130,7 @@ function InterviewDialog({ interview, exploredQuestions, connected, modelCatalog
   const nextStops = recommendations.filter(({ question }) => !exploredQuestions.has(question));
   const latest = turns.at(-1);
   const phase = snapshot?.phase;
-  const firstRecommendation = turns.findIndex(({ work }) => work?.recommendations?.length);
+  const pending = working ? undefined : interviewQuestions(latest);
   const savedModel = turns.findLast(({ work }) => work?.modelSelection)?.work?.modelSelection;
   const selection = resolveModelSelection(modelCatalog, modelChoice, savedModel, defaultSelection);
   const canRespond = Boolean(snapshot && connected && !working);
@@ -154,11 +143,19 @@ function InterviewDialog({ interview, exploredQuestions, connected, modelCatalog
     closeButton.current?.focus();
     return () => element?.close();
   }, []);
-  async function answer(text: string) {
+
+  function saveInput(next?: InterviewInputDraft) {
+    writeInterviewInput(accountId, next);
+    setStoredDraft(next);
+  }
+
+  async function answer(response: AgentQuestionResponse) {
     if (editTarget) return;
     follow.current = true;
-    if (canAnswer && selection && text.trim() && await submit({ action: "answer", text: text.trim(),
-      modelId: selection.modelId, reasoningLevel: selection.reasoningLevel ?? undefined })) setDraft("");
+    if (canAnswer && selection && await submit({ action: "answer", ...response,
+      modelId: selection.modelId, reasoningLevel: selection.reasoningLevel ?? undefined })) {
+      saveInput();
+    }
   }
 
   async function sendEdit() {
@@ -168,7 +165,7 @@ function InterviewDialog({ interview, exploredQuestions, connected, modelCatalog
     if (await submit({ action: "answer", text: draft.trim(), edit,
       modelId: selection.modelId, reasoningLevel: selection.reasoningLevel ?? undefined })) {
       setEditTarget(undefined);
-      setDraft("");
+      saveInput();
     }
   }
 
@@ -177,14 +174,14 @@ function InterviewDialog({ interview, exploredQuestions, connected, modelCatalog
     follow.current = false;
     if (await submit({ action: "switch_branch", revision: snapshot.revision, branchId })) {
       setEditTarget(undefined);
-      setDraft("");
+      saveInput();
     }
   }
 
   async function reset() {
     if (resetRevision === undefined) return;
     if (await submit({ action: "reset", revision: resetRevision })) {
-      setDraft("");
+      saveInput();
       setEditTarget(undefined);
       setResetRevision(undefined);
       requestAnimationFrame(() => closeButton.current?.focus());
@@ -198,12 +195,14 @@ function InterviewDialog({ interview, exploredQuestions, connected, modelCatalog
       return;
     }
     const { turn, revision } = revertTarget;
-    if (!await submit({ action: "revert", revision, targetTurnId: turn.id })) return;
+    const next = await submit({ action: "revert", revision, targetTurnId: turn.id });
+    if (!next) return;
     follow.current = true;
     setRevertTarget(undefined);
     setEditTarget(undefined);
     setAgentStatusOpen(false);
-    setDraft(turn.action === "answer" ? turn.answer : "");
+    saveInput(turn.action === "answer" ? { revision: next.revision, text: turn.response?.text ?? turn.answer,
+      answers: turn.response?.answers } : undefined);
     requestAnimationFrame(() => inputRef.current?.focus());
   }
 
@@ -211,26 +210,14 @@ function InterviewDialog({ interview, exploredQuestions, connected, modelCatalog
     const index = view.id - 1;
     const turn = turns[index];
     if (turn?.action !== "answer" || turn.work?.recommendations?.length || turn.work?.recommendationUnchanged) return;
-    const next = turns[index + 1];
-    const required = turn.reply.options.length > 0 || firstRecommendation < 0 || index < firstRecommendation;
-    const question = splitQuestion(turn.reply.text, required);
-    if (!question) return;
-
-    return <>
-      {question.before && <AssistantMessage text={question.before} />}
-      <InterviewQuestion key={`${turn.id}:${next ? "answered" : "open"}`} title={question.title}
-        options={turn.reply.options} answered={Boolean(next)} disabled={!canAnswer || Boolean(editTarget)} working={turn === latest && working}
-        onAnswer={(text) => { void answer(text); }} />
-      {question.after && <AssistantMessage text={question.after} />}
-    </>;
+    const { text, items } = interviewQuestionGroup(turn.reply);
+    if (!items.length) return;
+    const content = [text, ...(pending?.id === turn.id ? [] : items.map(({ question }) => question))].filter(Boolean).join("\n\n");
+    return <>{content && <AssistantMessage text={content} />}</>;
   }
 
   const resetExpired = resetRevision !== undefined && snapshot?.revision !== resetRevision;
   const revertExpired = revertTarget !== undefined && snapshot?.revision !== revertTarget.revision;
-  const quickReplies = !latest && !activeTurn && !working ? interviewOpening.options.map((label) => ({
-    label, disabled: !canAnswer, onClick: () => { void answer(label); },
-  })) : undefined;
-
   return <dialog className="share-dialog atlas-interview-dialog paper-surface" data-size="wide" ref={dialog}
     aria-labelledby={title} onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}
     onCancel={(event) => { event.preventDefault(); onClose(); }}>
@@ -252,6 +239,7 @@ function InterviewDialog({ interview, exploredQuestions, connected, modelCatalog
         <AgentConversation turns={visibleTurns} view={agentStatusOpen ? "agent" : "conversation"} follow={follow}
           conversationId={conversationId} statusId={statusId} statusKey={snapshot?.branchId} label="采访对话"
           scrollClassName="atlas-interview-scroll" contentClassName="atlas-interview-log" renderReply={renderReply} renderTool={interviewTool}
+          questionsFor={(index) => interviewQuestions(turns[index - 1])?.items}
           controlsFor={(view, turnIndex) => {
             const turn = turns[turnIndex];
             if (!turn || !snapshot || view === activeTurn) return;
@@ -274,7 +262,7 @@ function InterviewDialog({ interview, exploredQuestions, connected, modelCatalog
               } : undefined,
               editing: editTarget?.targetTurnId === turn.id ? {
                 draft: editTarget.draft, error, canSubmit: canAnswer && editTarget.revision === snapshot.revision,
-                busy: working, maxLength: interviewAnswerLimit,
+                busy: working, maxLength: interviewAnswerLimit + agentQuestionReplyExtra,
                 onChange: (draft) => { clearError(); setEditTarget({ ...editTarget, draft }); },
                 onCancel: () => { clearError(); setEditTarget(undefined); },
                 onSubmit: () => { void sendEdit(); },
@@ -282,7 +270,7 @@ function InterviewDialog({ interview, exploredQuestions, connected, modelCatalog
               versions: versions && { value: versions, enabled: canRespond, onSelect: (id) => { void switchBranch(id); } },
             };
           }}
-          opening={snapshot && <AssistantMessage text={interviewOpeningText(turns[0])} />}
+          opening={snapshot && (latest || activeTurn) && <AssistantMessage text={interviewOpeningText(turns[0])} />}
           notice={!snapshot ? (loadError || !connected ? <div className="atlas-interview-load">
             <p role="alert">{loadError || "联网后可以打开采访。"}</p>
             {connected && <button className="paper-action" type="button" onClick={() => { void refresh(); }}>重试</button>}
@@ -290,19 +278,22 @@ function InterviewDialog({ interview, exploredQuestions, connected, modelCatalog
             : !editTarget && error && !revertTarget && resetRevision === undefined ? <p className="atlas-interview-load" role="alert">{error}</p>
             : activeTurn?.status === "error" && <div className="atlas-interview-retry">
               <button className="paper-action" type="button" disabled={!canAnswer}
-                onClick={() => { void answer(activeTurn.message); }}>重新发送</button>
+                onClick={() => { void answer(activeTurn.response); }}>重新发送</button>
             </div>}
           composer={snapshot && <div className="atlas-interview-compose">
             {disabledReason && <p className="muted" role="status">{disabledReason}</p>}
-            <AgentComposer draft={activeTurn?.status === "running" ? "" : draft} onDraftChange={setDraft} inputRef={inputRef}
+            <AgentComposer draft={activeTurn?.status === "running" ? "" : draft} inputRef={inputRef}
+              onDraftChange={(text) => saveInput({ revision: snapshot.revision, text, answers: input?.answers })}
               models={modelCatalog.models} selection={selection} onChangeSelection={setModelChoice}
-              busy={working} disabled={!canAnswer} sendDisabled={!canAnswer || Boolean(editTarget) || !draft.trim()}
-              quickReplies={quickReplies} quickRepliesClassName="atlas-interview-options"
-              label="自定义回答" maxLength={interviewAnswerLimit}
+              busy={working} disabled={!canAnswer} inputDisabled={!canAnswer || Boolean(editTarget)}
+              sendDisabled={editTarget ? true : undefined}
+              questions={pending && { ...pending, answers: input?.answers ?? [],
+                onChange: (answers) => saveInput({ revision: snapshot.revision, text: draft, answers }) }}
+              label="自定义回答" maxLength={draft.length > interviewAnswerLimit ? interviewAnswerLimit + agentQuestionReplyExtra : interviewAnswerLimit}
               disabledReason={disabledReason}
               placeholder={phase === "recommended" ? "想继续聊的话就写在这里…"
                 : latest ? "也可以自己说一句…" : "也可以直接说想从哪件事聊起…"}
-              onSubmitText={(text) => { void answer(text); }} />
+              onSubmitAnswers={(text, answers: AgentQuestionAnswer[]) => { void answer({ text, answers: answers.length ? answers : undefined }); }} />
           </div>} />
       </section>
       <section className="atlas-interview-destinations" aria-label="下一站">
@@ -372,7 +363,7 @@ export function AtlasInterviewTopics({ accountId, connected, modelCatalog, defau
       </div>
       <KanshanGreeting pose="atlas" active={revealing} />
     </section>
-    {open && <InterviewDialog interview={interview} exploredQuestions={exploredQuestions} connected={connected} modelCatalog={modelCatalog} defaultSelection={defaultSelection}
+    {open && <InterviewDialog accountId={accountId} interview={interview} exploredQuestions={exploredQuestions} connected={connected} modelCatalog={modelCatalog} defaultSelection={defaultSelection}
       onClose={() => setOpen(false)} onSelect={(question) => {
         triggerRef.current = launch.current;
         setOpen(false);

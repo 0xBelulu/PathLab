@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { AgentQuestionCard } from "@/components/agent/question-card";
+import type { ComposerQuestionDraft } from "@/components/agent/composer-questions";
 import { AgentToolCall } from "@/components/agent/tool-call";
 import { AgentWorkspace } from "@/components/agent/agent-workspace";
 import { RevertDialog } from "@/components/agent/turn-revert-dialog";
@@ -10,24 +10,34 @@ import { Icon } from "@/components/ui/icons";
 import { reduceAgentTurn, type AgentTurn } from "@/lib/client/agent-turn";
 import { readAgentTurnResult } from "@/lib/client/client-api";
 import { copyText } from "@/lib/client/clipboard";
+import { restoreConsultationSession, type ConsultationBranch, type ConsultationDrafts, type ConsultationSession,
+  type ConsultationTurn } from "@/lib/client/consultation-session";
+import { localConsultation, saveLocalConsultation } from "@/lib/client/local-history";
+import { agentQuestionReplyExtra, agentQuestionTextLimit, formatQuestionResponse,
+  type AgentQuestion, type AgentQuestionResponse } from "@/lib/agent-questions";
 import { consultationDraftLimit, consultationHistoryLimit, consultationMessageLimit, consultationOpeningMessage, consultationPath,
-  consultationTimeoutMs, consultationTools, type ConsultationEvent, type ConsultationQuestion,
+  consultationTimeoutMs, consultationTools, type ConsultationEvent,
   type ConsultationTarget } from "@/lib/consultation";
 import { resolveModelSelection, type ModelCatalog, type ModelSelection } from "@/lib/model-options";
 import { turnBranchNavigation } from "@/lib/turn-branches";
 
-type Drafts = { versions: string[]; current: number };
-type ConsultationTurn = AgentTurn & { draftsBefore: Drafts };
-type ConsultationBranch = { id: string; turns: ConsultationTurn[]; drafts: Drafts };
-
-function questionOf(value: unknown): ConsultationQuestion | undefined {
-  if (value === null || typeof value !== "object" || !("question" in value) || !("options" in value)) return;
-  const { question, options } = value;
-  if (typeof question === "string" && Array.isArray(options) && options.every((option) => typeof option === "string")) return { question, options };
+function followup(entry: AgentTurn["entries"][number]): AgentQuestion[] | undefined {
+  if (entry.kind !== "tool" || entry.name !== consultationTools.ask || entry.error) return;
+  const value = entry.output;
+  if (!value || typeof value !== "object") return;
+  if ("items" in value && Array.isArray(value.items) && value.items.length) return value.items as AgentQuestion[];
+  if ("question" in value && typeof value.question === "string" && "options" in value &&
+      Array.isArray(value.options) && value.options.every((option) => typeof option === "string")) {
+    return [{ label: "请教问题", question: value.question.slice(0, agentQuestionTextLimit), type: "single_choice", options: value.options }];
+  }
 }
 
-function followup(entry: AgentTurn["entries"][number]) {
-  return entry.kind === "tool" && entry.name === consultationTools.ask && !entry.error ? questionOf(entry.output) : undefined;
+function questionGroup(turns: ConsultationTurn[], before = turns.length) {
+  let index = before - 1;
+  while (index >= 0 && turns[index].status !== "done") index--;
+  const call = turns[index]?.entries.findLast((entry) => followup(entry));
+  const items = call && followup(call);
+  return call && items ? { id: call.id, items } : undefined;
 }
 
 export function ConsultationDialog({ target, author, sourceUrl, open, connected, accountId, modelCatalog, defaultSelection, onClose, onModelUse }: {
@@ -39,7 +49,10 @@ export function ConsultationDialog({ target, author, sourceUrl, open, connected,
   const [branchId, setBranchId] = useState("original");
   const [archives, setArchives] = useState<ConsultationBranch[]>([]);
   const [chat, setChat] = useState<string>(consultationOpeningMessage);
-  const [drafts, setDrafts] = useState<Drafts>({ versions: [], current: -1 });
+  const [questionDraft, setQuestionDraft] = useState<ComposerQuestionDraft>();
+  const [drafts, setDrafts] = useState<ConsultationDrafts>({ versions: [], current: -1 });
+  const [restored, setRestored] = useState(false);
+  const [storageError, setStorageError] = useState(false);
   const [draftPreview, setDraftPreview] = useState<string>();
   const [copyStatus, setCopyStatus] = useState("");
   const [modelChoice, setModelChoice] = useState<ModelSelection>();
@@ -53,17 +66,52 @@ export function ConsultationDialog({ target, author, sourceUrl, open, connected,
   const active = useRef<AbortController | undefined>(undefined);
   const nextTurn = useRef(0);
   const editRevision = useRef(0);
+  const savedSession = useRef<ConsultationSession | undefined>(undefined);
   const draft = drafts.versions[drafts.current] ?? "";
   const selection = resolveModelSelection(modelCatalog, modelChoice, defaultSelection);
-  const canSend = connected && Boolean(selection);
-  const disabledReason = !connected ? "联网后可以继续请教。" : !selection ? modelCatalog.error ?? "模型尚未配置。" : "";
+  const canSend = restored && connected && Boolean(selection);
+  const disabledReason = !restored ? "正在读取本机的请教记录…" : !connected ? "联网后可以继续请教。"
+    : !selection ? modelCatalog.error ?? "模型尚未配置。" : "";
   const latest = turns.at(-1);
   const busy = latest?.status === "running";
-  const canChange = connected && !busy;
+  const canChange = restored && connected && !busy;
   const navigation = turnBranchNavigation(branchId, turns.map(({ id }) => String(id)), archives.map((branch) => ({
     id: branch.id, title: branch.turns.at(-1)?.message.slice(0, 80) || "请教开场", keys: branch.turns.map(({ id }) => String(id)),
   })));
-  const pendingQuestion = latest?.status === "done" ? latest.entries.findLast((entry) => Boolean(followup(entry)))?.id : undefined;
+  const pending = busy ? undefined : questionGroup(turns);
+
+  useEffect(() => {
+    let cancelled = false;
+    void localConsultation(accountId, target).then((record) => {
+      if (!record || cancelled) return;
+      const session = restoreConsultationSession(record);
+      savedSession.current = session;
+      nextTurn.current = session.lastTurnId;
+      setBranchId(session.branchId);
+      setArchives(session.archives);
+      setTurns(session.turns);
+      setDrafts(session.drafts);
+      setChat(session.chat);
+      setQuestionDraft(session.questionDraft);
+    }).catch(() => { if (!cancelled) setStorageError(true); })
+      .finally(() => { if (!cancelled) setRestored(true); });
+    return () => { cancelled = true; };
+  }, [accountId, target]);
+
+  useLayoutEffect(() => {
+    if (!restored) return;
+    const previous = savedSession.current;
+    if (!previous && !turns.length && !drafts.versions.length && !questionDraft && chat === consultationOpeningMessage) return;
+    if (previous?.branchId === branchId && previous.archives === archives && previous.drafts === drafts &&
+        previous.chat === chat && previous.questionDraft === questionDraft) {
+      const lastSavedTurn = previous.turns.at(-1);
+      // 流式片段完成后统一保存，已写入的草稿仍在收到时立即保存。
+      if (previous.turns === turns || (lastSavedTurn?.status === "running" && latest?.status === "running" && lastSavedTurn.id === latest.id)) return;
+    }
+    const session = { branchId, archives, turns, drafts, chat, questionDraft, lastTurnId: nextTurn.current };
+    savedSession.current = session;
+    void saveLocalConsultation(accountId, target, session).then(() => setStorageError(false), () => setStorageError(true));
+  }, [accountId, target, restored, branchId, archives, turns, latest, drafts, chat, questionDraft]);
 
   useLayoutEffect(() => {
     const input = draftInput.current;
@@ -74,9 +122,9 @@ export function ConsultationDialog({ target, author, sourceUrl, open, connected,
     setTurns((previous) => previous.map((turn) => turn.id === id ? reduceAgentTurn(turn, event) : turn));
   }
 
-  async function send(text: string, fromTurnId?: number) {
-    if (!connected || !selection || active.current) return;
-    const message = text.trim();
+  async function send(response: AgentQuestionResponse, fromTurnId?: number) {
+    if (!canSend || !selection || active.current) return;
+    const message = formatQuestionResponse(response);
     if (!message) return;
     const index = fromTurnId === undefined ? turns.length : turns.findIndex(({ id }) => id === fromTurnId);
     if (index < 0) return;
@@ -100,14 +148,15 @@ export function ConsultationDialog({ target, author, sourceUrl, open, connected,
       .map((turn) => ({
         message: turn.message,
         reply: turn.entries.filter((entry) => entry.kind === "assistant").map(({ text }) => text).join("\n").trim().slice(0, 900) || undefined,
-        question: turn.entries.map(followup).findLast(Boolean)?.question,
+        questions: turn.entries.map(followup).findLast(Boolean)?.map(({ question }) => question),
       }));
     setChat("");
     setCopyStatus("");
-    setTurns([...retained, { id, message, status: "running", entries: [], draftsBefore }]);
+    setTurns([...retained, { id, message, status: "running", entries: [], draftsBefore, response }]);
     try {
       await readAgentTurnResult<ConsultationEvent, true>(consultationPath, {
-        ...target, action: "chat", message, history, draft: (draftsBefore.versions[draftsBefore.current] ?? "").trim(), modelId: selection.modelId,
+        ...target, action: "chat", message: response.text, answers: response.answers, history,
+        draft: (draftsBefore.versions[draftsBefore.current] ?? "").trim(), modelId: selection.modelId,
         reasoningLevel: selection.reasoningLevel ?? undefined,
       }, accountId, {
         signal: controller.signal, timeoutMs: consultationTimeoutMs, errorPrefix: "consultation",
@@ -130,7 +179,8 @@ export function ConsultationDialog({ target, author, sourceUrl, open, connected,
           if (event.type === "model.start" || event.type === "run.end" || event.type === "run.error" ||
               ((event.type === "tool.finish" || event.type === "model.finish") && event.error)) setDraftPreview(undefined);
           updateTurn(id, event);
-          if (event.type === "run.error") setChat(message);
+          if (event.type === "run.error") setChat(response.text);
+          if (event.type === "run.end") setQuestionDraft(undefined);
           if (event.type === "run.end" || event.type === "run.error") return true;
         },
       });
@@ -139,7 +189,7 @@ export function ConsultationDialog({ target, author, sourceUrl, open, connected,
       setDraftPreview(undefined);
       updateTurn(id, { type: "run.error", error: { code: "consultation_request_failed",
         message: error instanceof Error ? error.message : "暂时无法继续请教，请重试。" } });
-      setChat(message);
+      setChat(response.text);
     } finally {
       if (active.current === controller) {
         active.current = undefined;
@@ -160,7 +210,10 @@ export function ConsultationDialog({ target, author, sourceUrl, open, connected,
     if (active.current) {
       active.current.abort();
       active.current = undefined;
-      if (latest?.status === "running") updateTurn(latest.id, { type: "run.stopped" });
+      if (latest?.status === "running") {
+        updateTurn(latest.id, { type: "run.stopped" });
+        setChat(latest.response.text);
+      }
       onModelUse?.();
     }
     onClose();
@@ -176,6 +229,7 @@ export function ConsultationDialog({ target, author, sourceUrl, open, connected,
     setTurns(branch.turns);
     setDrafts(branch.drafts);
     setChat("");
+    setQuestionDraft(undefined);
     setCopyStatus("");
     setEditTarget(undefined);
   }
@@ -185,10 +239,13 @@ export function ConsultationDialog({ target, author, sourceUrl, open, connected,
     const turn = turns[revertIndex];
     if (!turn) return;
     follow.current = true;
-    setTurns(turns.slice(0, revertIndex));
+    const retained = turns.slice(0, revertIndex);
+    setTurns(retained);
     setDrafts(turn.draftsBefore);
     setCopyStatus("");
-    setChat(turn.message);
+    const questions = questionGroup(retained);
+    setChat(turn.response.text);
+    setQuestionDraft(questions && turn.response.answers ? { group: questions.id, answers: turn.response.answers } : undefined);
     setEditTarget(undefined);
     setRevertIndex(undefined);
     requestAnimationFrame(() => chatInput.current?.focus());
@@ -230,7 +287,7 @@ export function ConsultationDialog({ target, author, sourceUrl, open, connected,
             </button>
           </div>}
         </header>
-        <textarea id={draftId} ref={draftInput} value={draftPreview ?? draft} onChange={(event) => edit(event.currentTarget.value)}
+        <textarea id={draftId} ref={draftInput} value={draftPreview ?? draft} disabled={!restored} onChange={(event) => edit(event.currentTarget.value)}
           onScroll={(event) => {
             const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
             followDraft.current = scrollHeight - scrollTop - clientHeight <= 12;
@@ -244,11 +301,13 @@ export function ConsultationDialog({ target, author, sourceUrl, open, connected,
             }}>复制草稿</button>
             <a className="text-button" href={sourceUrl} target="_blank" rel="noreferrer"><Icon name="external" size={14} />查看知乎原文</a>
           </div>
-          <p className="consultation-copy-status" role="status">{draftPreview !== undefined ? "正在写草稿…" : copyStatus}</p>
+          <p className="consultation-copy-status" role="status">{draftPreview !== undefined ? "正在写草稿…" :
+            copyStatus || (storageError ? "暂时无法在本机保存请教记录。" : "")}</p>
         </footer>
       </section>
       <AgentWorkspace turns={turns} follow={follow} statusKey={branchId}
         branches={navigation.otherBranches} controlsDisabled={!canChange} onSwitchBranch={switchBranch}
+        questionsFor={(index) => questionGroup(turns, index)?.items}
         controlsFor={(turn, index) => {
           if (turn.status === "running") return;
           const versions = navigation.turnVersions?.[index];
@@ -258,10 +317,10 @@ export function ConsultationDialog({ target, author, sourceUrl, open, connected,
             revert: { enabled: canChange, hint: !connected ? "联网后可撤回" : busy ? "请教空闲后可撤回" : undefined,
               onRevert: () => setRevertIndex(index) },
             editing: editTarget?.id === turn.id ? {
-              draft: editTarget.draft, error: "", busy, canSubmit: canSend && canChange, maxLength: consultationMessageLimit,
+              draft: editTarget.draft, error: "", busy, canSubmit: canSend && canChange, maxLength: consultationMessageLimit + agentQuestionReplyExtra,
               onChange: (draft) => setEditTarget({ id: turn.id, draft }),
               onCancel: () => setEditTarget(undefined),
-              onSubmit: () => { void send(editTarget.draft, turn.id); },
+              onSubmit: () => { void send({ text: editTarget.draft.trim() }, turn.id); },
             } : undefined,
             versions: versions && { value: versions, enabled: canChange, onSelect: switchBranch },
           };
@@ -273,22 +332,22 @@ export function ConsultationDialog({ target, author, sourceUrl, open, connected,
               result={call.error ? null : <p className="tool-result-note">{call.output ? "已写入草稿。" :
                 ended ? "写稿中断。" : "正在写入草稿…"}</p>} />;
           }
-          const question = followup(call);
-          if (!question) return;
-          const card = call.id === pendingQuestion && <AgentQuestionCard title={question.question}
-            alwaysOpen state="idle" disabled={!canSend || busy || Boolean(editTarget)}
-            onSubmit={(event) => event.preventDefault()} fields={<div className="agent-quick-replies">
-              {question.options.map((option) => <button className="paper-action" type="button" key={option}
-                onClick={() => { void send(option); }}>{option}</button>)}
-            </div>} actions={null} />;
-          return <AgentToolCall call={call} ended={ended} icon="question"
-            result={<p className="tool-result-note">{question.question}</p>} after={card} />;
+          const items = followup(call);
+          if (items) return <AgentToolCall call={call} ended={ended} icon="question"
+            result={<ul className="agent-question-receipt">{items.map(({ question }) => <li key={question}>{question}</li>)}</ul>} />;
         }}
         composerProps={{
-          draft: chat, onDraftChange: setChat, onSubmitText: (text) => { void send(text); },
+          draft: chat, onDraftChange: setChat, onSubmitAnswers: (text, answers) => {
+            void send({ text, answers: answers.length ? answers : undefined });
+          },
           models: modelCatalog.models, selection, onChangeSelection: setModelChoice, busy, disabled: !canSend,
-          inputRef: chatInput, sendDisabled: !canSend || busy || Boolean(editTarget) || !chat.trim(),
-          maxLength: consultationMessageLimit, disabledReason, placeholder: "想问什么，或想怎么改？",
+          inputRef: chatInput, inputDisabled: !canSend || busy || Boolean(editTarget),
+          sendDisabled: editTarget ? true : undefined,
+          maxLength: chat.length > consultationMessageLimit ? consultationMessageLimit + agentQuestionReplyExtra : consultationMessageLimit,
+          disabledReason, placeholder: pending ? "也可以补充你想问的事…" : "想问什么，或想怎么改？",
+          questions: pending && { ...pending,
+            answers: questionDraft?.group === pending.id ? questionDraft.answers : [],
+            onChange: (answers) => setQuestionDraft({ group: pending.id, answers }) },
         }} />
     </div>
     {revertIndex !== undefined && <RevertDialog turnIndex={revertIndex} laterTurns={turns.length - revertIndex - 1}

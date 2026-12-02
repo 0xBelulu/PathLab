@@ -1444,10 +1444,6 @@ button.conversation-question-head:hover { background: var(--paper-sunken); }
 .conversation-question .cq-answer-list .cq-answer { margin-top: 0; }
 .conversation-question .cq-answer-item-q { color: var(--ink-faint); }
 .conversation-question .cq-status[data-state="draft"] i { background: var(--sage); opacity: .55; }
-.submitted-question-group { display: grid; gap: 6px; margin: 5px 0 0; padding: 0; list-style: none; }
-.submitted-question-entry { padding: 5px 8px; border-radius: 5px; background: color-mix(in srgb, var(--paper-raised) 62%, transparent); border: 1px solid rgb(164 156 138 / .22); }
-.submitted-question-prompt { display: block; color: var(--ink-faint); font-size: .74rem; line-height: 1.35; margin-bottom: 1px; }
-.submitted-question-skipped { margin-top: 5px; color: var(--ink-faint); font-size: .75rem; font-style: italic; }
 .conversation-question-receipt {
   display: flex;
   flex-wrap: wrap;

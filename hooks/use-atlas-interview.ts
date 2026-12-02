@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { interviewPath, type InterviewAction, type InterviewActivity, type InterviewSnapshot } from "@/lib/atlas-interview";
+import { formatQuestionResponse, type AgentQuestionResponse } from "@/lib/agent-questions";
 import { reduceAgentTurn, type AgentTurn } from "@/lib/client/agent-turn";
 import { ApiRequestError, api, readInterviewAnswer } from "@/lib/client/client-api";
 
@@ -15,7 +16,7 @@ export function useAtlasInterview(accountId: string, connected: boolean, onModel
   const [snapshot, setSnapshot] = useState<InterviewSnapshot>();
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
-  const [activeTurn, setActiveTurn] = useState<AgentTurn>();
+  const [activeTurn, setActiveTurn] = useState<AgentTurn & { response: AgentQuestionResponse }>();
   const [working, setWorking] = useState(false);
   const busy = useRef(false);
   const loading = useRef<AbortController>(null);
@@ -49,8 +50,8 @@ export function useAtlasInterview(accountId: string, connected: boolean, onModel
     setActiveTurn((current) => current && reduceAgentTurn(current, event));
   }
 
-  async function submit(action: InterviewAction | InterviewHistoryAction) {
-    if (!snapshot || !connected || busy.current) return false;
+  async function submit(action: InterviewAction | InterviewHistoryAction): Promise<InterviewSnapshot | undefined> {
+    if (!snapshot || !connected || busy.current) return;
     const answering = action.action === "answer";
     const resetting = action.action === "reset";
     const reverting = action.action === "revert";
@@ -62,22 +63,22 @@ export function useAtlasInterview(accountId: string, connected: boolean, onModel
     const editIndex = edit ? snapshot.turns.findIndex(({ id }) => id === edit.targetTurnId) : -1;
     if (edit && (revision !== snapshot.revision || editIndex < 0)) {
       setError("采访已更新，请重新选择要编辑的回答。");
-      return false;
+      return;
     }
     busy.current = true;
     setWorking(true);
     setError("");
     if (answering) setActiveTurn({
       id: (edit ? editIndex : snapshot.turns.length) + 1, status: "running", entries: [],
-      message: action.text,
+      message: formatQuestionResponse(action), response: { text: action.text, answers: action.answers },
     });
     try {
-      const next = answering ? await readInterviewAnswer({ action: "answer", text: action.text, modelId: action.modelId,
+      const next = answering ? await readInterviewAnswer({ action: "answer", text: action.text, answers: action.answers, modelId: action.modelId,
         reasoningLevel: action.reasoningLevel, revision, operationId, targetTurnId: edit?.targetTurnId }, accountId, showActivity)
         : await api<InterviewSnapshot>(interviewPath, action, resetting ? "DELETE" : "POST", accountId);
       apply(next);
       setActiveTurn(undefined);
-      return true;
+      return next;
     } catch (failure) {
       if (!(failure instanceof ApiRequestError) || failure.status === 409 || failure.status === 408 || failure.status >= 500) {
         const current = await refresh();
@@ -88,7 +89,7 @@ export function useAtlasInterview(accountId: string, connected: boolean, onModel
               current.turns.every((turn, index) => turn.id === snapshot.turns[index]?.id)
             : current.turns.some((turn) => turn.id === operationId))) {
           setActiveTurn(undefined);
-          return true;
+          return current;
         }
       }
       const message = interviewError(failure, resetting ? "未能清空采访，请重试。" : reverting ? "暂时无法撤回，请重试。"
@@ -99,7 +100,6 @@ export function useAtlasInterview(accountId: string, connected: boolean, onModel
       }
       else setActiveTurn((turn) => turn && reduceAgentTurn(turn, { type: "run.error",
         error: { message, code: failure instanceof ApiRequestError ? failure.code : "interview_response" } }));
-      return false;
     } finally {
       if (answering) onModelUse();
       busy.current = false;

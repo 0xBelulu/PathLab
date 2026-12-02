@@ -34,42 +34,9 @@
 .atlas-interview-destinations .atlas-topic-list { grid-template-columns: minmax(0, 1fr); }
 .atlas-interview-log { display: grid; gap: 18px; }
 .atlas-interview-conversation > .agent-status-panel { min-height: 0; flex: 1; }
-.atlas-interview-compose > :is(.muted, .agent-quick-replies) { margin-bottom: 10px; }
+.atlas-interview-compose > .muted { margin-bottom: 10px; }
 .atlas-interview-log > .turn { display: grid; gap: 13px; min-width: 0; padding: 0; margin: 0; }
 .atlas-interview-log .response-flow { gap: 8px; }
-.atlas-interview-log .conversation-question[data-always-open] { max-width: none; padding-block-start: 16px; }
-.atlas-interview-log .conversation-question[data-always-open] .conversation-question-head { gap: 7px; }
-.atlas-interview-log .conversation-question[data-always-open] .cq-question { display: block; font-size: 1.125rem; }
-.atlas-interview-log .conversation-question[data-always-open] .cq-options { gap: 8px; }
-.atlas-interview-log .conversation-question[data-always-open] .cq-option {
-  align-items: center;
-  gap: 12px;
-  min-block-size: 48px;
-  padding: 10px 13px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--paper-raised);
-  color: var(--ink);
-  font-size: 1rem;
-  line-height: 1.45;
-}
-.atlas-interview-log .conversation-question[data-always-open] .cq-option:has(:enabled):hover { border-color: var(--sage); }
-.atlas-interview-log .conversation-question[data-always-open] .cq-option:has(:checked) {
-  border-color: var(--sage);
-  background: var(--sage-wash);
-}
-.atlas-interview-log .conversation-question[data-always-open] .cq-option:has(:focus-visible) {
-  outline: 2px solid var(--sage);
-  outline-offset: 2px;
-}
-.atlas-interview-log .conversation-question[data-always-open] .cq-option:has(:disabled) { cursor: default; }
-.atlas-interview-log .conversation-question[data-always-open] .cq-option input { width: 18px; height: 18px; margin: 0; }
-.atlas-interview-log .conversation-question[data-always-open] .cq-option input::after { width: 8px; height: 8px; }
-.atlas-interview-log .conversation-question[data-always-open] .cq-custom {
-  min-block-size: 44px;
-  padding: 8px 2px;
-  font-size: 1rem;
-}
 .atlas-interview-receipts { display: grid; gap: 7px; padding-inline-start: 1.25em; }
 .atlas-interview-receipts small { display: block; color: var(--ink-faint); }
 .atlas-interview-load { display: grid; justify-items: start; gap: 8px; }

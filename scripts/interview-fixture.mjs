@@ -23,6 +23,10 @@ const unavailableQuery = "自然观察 入门 实践项目";
 const newDirectionsQuery = "城市自然观察 鸟类 物候 记录项目";
 const growingOptions = ["窗边育苗 · 记录一周出芽情况", "厨房香草 · 养出能摘的第一茬"];
 const newOptions = ["街区观鸟 · 记下三种常见鸟", "物候观察 · 给一棵树做生长日记"];
+const directionQuestion = "你对哪件事更感兴趣？";
+const timeQuestion = "你一周大概能留多少时间？";
+const timeOptions = ["一小时左右", "两三个小时", "还不确定"];
+const timeItem = { label: "能留多少时间", type: "single_choice", question: timeQuestion, options: timeOptions };
 export const interviewDirectionSearches = new Map([
   [growingQuery, { Title: "居家种植实践", ContentText: "从窗边育苗和盆栽香草开始。", Url: "https://example.com/grow" }],
   [unavailableQuery, null],
@@ -51,7 +55,10 @@ export function interviewResponse(input, index) {
   const answers = transcript ? [...transcript.history, transcript.current].map(({ answer }) => answer)
     : userMessages.filter(({ content }) => /^第 \d+ 轮的回答\n/.test(content))
       .map(({ content }) => content.split("\n").slice(1).join("\n"));
-  const latest = answers.at(-1);
+  const lastAnswer = answers.at(-1);
+  const selected = transcript?.current.answers?.find(({ question }) => question === directionQuestion || question === opening)?.answer;
+  const typedSelection = [directionQuestion, opening].find((question) => lastAnswer?.startsWith(question + "\n"));
+  const latest = selected ?? (typedSelection ? lastAnswer.split("\n")[1] : lastAnswer);
   const rounds = answers.length;
   const openingQuestion = rounds === 1 ? openingQuestions.get(latest) : undefined;
   assert.equal(transcript ? transcript.opening : input.messages[1].content, opening);
@@ -72,7 +79,7 @@ export function interviewResponse(input, index) {
   assert.equal(typeof input.stream, "boolean");
   const liveInterview = input.stream && latest === liveAnswer;
   const expectedTools = [...(!openingQuestion && !picked ? ["search_web"] : []),
-    ...(!refreshing && (rounds >= 3 || alreadyRecommended) ? ["recommend_next_stops"] : [])];
+    ...(!refreshing && (rounds >= 3 || alreadyRecommended) ? ["recommend_next_stops"] : []), "ask_user_question"];
   assert.deepEqual(input.tools?.map(({ function: { name } }) => name) ?? [], expectedTools);
   if (input.tools) assert.equal(input.tool_choice, "auto");
   if (thinking && input.tools) {
@@ -95,6 +102,12 @@ export function interviewResponse(input, index) {
       : { content: null, tool_calls: [toolCall("next-stop", "recommend_next_stops", recommendation)] }),
   } : { role: "assistant", content: alreadyRecommended ? "好，想继续时再来跟我聊。" : JSON.stringify(questions[Math.min(rounds, questions.length) - 1]) };
   if (openingQuestion) message = { role: "assistant", content: openingQuestion };
+  if (rounds === 1 && latest === design) message = { role: "assistant", content: null, tool_calls: [
+    toolCall("interview-questions", "ask_user_question", { intro: "先从一件能完成的小作品聊起。", items: [
+      { label: "先试什么", type: "single_choice", question: questions[0].text, options: questions[0].options },
+      timeItem,
+    ] }),
+  ] };
   if (latest === plainAnswer) message = { role: "assistant", content: repairedModel
     ? questions[1].text + "\n快捷选项：选项格式有误" : " " };
   if (query) {
@@ -107,7 +120,12 @@ export function interviewResponse(input, index) {
       message = { role: "assistant", content: "这次搜索没有成功。你更想在城市周边还是在家附近观察？" };
     } else {
       const options = refreshing ? newOptions : growingOptions;
-      message = { role: "assistant", content: `你对哪件事更感兴趣？\n快捷选项：${JSON.stringify(options)}` };
+      message = { role: "assistant", content: null, tool_calls: [toolCall("direction-questions", "ask_user_question", {
+        intro: "这两件事可以从一个周末开始。", items: [
+          { label: "想试哪件事", type: "single_choice", question: directionQuestion, options },
+          timeItem,
+        ],
+      })] };
     }
   }
   if (thinking || liveInterview) message.reasoning_content = thought;
@@ -152,7 +170,7 @@ export async function verifyInterview({ origin, cookie, otherCookie, directionCo
   snapshot = await data(await submit(snapshot.revision, design, multi ? { modelId: "backup", reasoningLevel: "low" } : undefined));
   assert.equal(snapshot.rounds, 1);
   assert.deepEqual(snapshot.recommendations, []);
-  assert.ok(snapshot.turns.at(-1).reply.options.length);
+  assert.equal(snapshot.turns.at(-1).reply.questions.length, 2);
   assert.equal(snapshot.turns[0].work.openingText, opening);
   if (multi) {
     assert.equal(calls.at(-1).input.model, "deepseek-alt");
@@ -348,11 +366,19 @@ export async function verifyInterview({ origin, cookie, otherCookie, directionCo
   assert.equal(snapshot.rounds, 5);
   assert.equal(snapshot.phase, "interview");
   assert.deepEqual(snapshot.recommendations, []);
-  assert.deepEqual(snapshot.turns.at(-1).reply.options, [...growingOptions, refreshDirections]);
+  assert.deepEqual(snapshot.turns.at(-1).reply.questions[0].options, [...growingOptions, refreshDirections]);
+  assert.deepEqual(snapshot.turns.at(-1).reply.questions[1], timeItem);
   assert.equal(snapshot.turns.at(-1).work.directionChoices, true);
   assert.deepEqual(await read(directionCookie), snapshot);
 
-  snapshot = await data(await submit(snapshot.revision, growingOptions[0], multi ? { modelId: "deepseek", reasoningLevel: "max" } : undefined, directionCookie));
+  const selectedDirections = [{ question: directionQuestion, answer: growingOptions[0] },
+    { question: timeQuestion, answer: { choices: [], custom: "周末能留出半天" } }];
+  const note = "希望在周末做。";
+  snapshot = await data(await submit(snapshot.revision, note, { answers: selectedDirections,
+    ...(multi && { modelId: "deepseek", reasoningLevel: "max" }) }, directionCookie));
+  assert.deepEqual(snapshot.turns.at(-1).response, { text: note, answers: selectedDirections });
+  assert.match(snapshot.turns.at(-1).answer, /你一周大概能留多少时间？\n周末能留出半天/);
+  assert.deepEqual((await read(directionCookie)).turns.at(-1).response, { text: note, answers: selectedDirections });
   assert.equal(snapshot.rounds, 6);
   assert.equal(snapshot.phase, "recommended");
   assert.equal(snapshot.recommendations[0].question, "第一次在窗边育苗怎么开始？");
@@ -370,7 +396,7 @@ export async function verifyInterview({ origin, cookie, otherCookie, directionCo
   assert.deepEqual(other.turns[0].reply.options, [refreshDirections]);
   assert.deepEqual(other.recommendations, []);
   other = await data(await submit(other.revision, refreshDirections, multi ? { modelId: "generic" } : undefined, otherCookie));
-  assert.deepEqual(other.turns.at(-1).reply.options, [...newOptions, refreshDirections]);
+  assert.deepEqual(other.turns.at(-1).reply.questions[0].options, [...newOptions, refreshDirections]);
   assert.deepEqual(other.recommendations, []);
   assert.deepEqual(searches.slice(failedSearchStart), ["/zhihu/global_search", "/zhihu/global_search"]);
   console.log("PASS  地图采访联网选方向、历史兼容、编辑分支、切换与撤回、并发保护");

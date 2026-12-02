@@ -42,8 +42,6 @@
 .consultation-layout .agent-workspace > .agent-status-panel { flex: 1; min-height: 0; overflow: auto; }
 .consultation-layout .compose-area { flex: none; padding: 10px 14px 14px; border-top: 1px solid var(--line); }
 .consultation-layout .turn { padding: 0; }
-.consultation-layout .conversation-question { max-width: 100%; }
-.consultation-layout .conversation-question .agent-quick-replies { margin: 0; }
 .consultation-offline { padding: 12px 16px; color: var(--ink-faint); }
 
 @media (max-width: 650px) {

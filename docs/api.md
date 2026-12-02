@@ -30,7 +30,7 @@ Cloudflare Pages Functions 为工作台提供同源 `/api/*` 接口。请求体�
 | 方法 | 调用方式 |
 | --- | --- |
 | `GET` | 读取当前账号的采访和推荐。未开始时返回版本 `0`、空对话和空推荐。 |
-| `POST` | `{revision,operationId,action:"answer",text,modelId?,reasoningLevel?,stream?}` 提交快捷选项或最多 600 字的自定义回答。模型和档位使用与 Probe 相同的已配置选项，调用信息保存在轮次中。至少三轮且方向明确后给首次推荐。后续聊天仍使用同一请求。已提交的 `operationId` 重试会返回已保存的结果。 |
+| `POST` | `{revision,operationId,action:"answer",text?,answers?,modelId?,reasoningLevel?,stream?}` 提交回答。补充文字最多 600 字，可与 `answers` 一起发送，也可单独发送。模型和档位使用与 Probe 相同的已配置选项，调用信息保存在轮次中。至少三轮且方向明确后给首次推荐。已提交的 `operationId` 重试会返回已保存的结果。 |
 | `POST` | `{revision,action:"revert",targetTurnId}` 撤回指定轮次及后续轮次，恢复作答前的阶段、计数和推荐，并递增版本。目标为当前账号的 `turns[].id`，不存在时返回 `404 interview_turn_missing`。 |
 | `POST` | 回答请求额外带 `targetTurnId` 时，从该轮之前重新作答。新回答保存时一并归档原分支，返回 `branchId`、可切换的 `turnVersions` 和其他分支 `otherBranches`。 |
 | `POST` | `{revision,action:"switch_branch",branchId}` 恢复目标分支的回答和推荐。找不到该分支时返回 `404 interview_branch_missing`。 |
@@ -38,13 +38,15 @@ Cloudflare Pages Functions 为工作台提供同源 `/api/*` 接口。请求体�
 
 版本冲突返回 `409 interview_changed`，已有一轮正在处理时返回 `409 interview_busy`。推荐题目由工作台确认后作为普通 `message` 进入 `/api/probe`。
 
-回答提交设 `stream:true` 时，新轮使用 NDJSON。采访与 Probe 共用 `model.start`、`model.stream`、`model.finish`、`tool.start` 和 `tool.finish`。全网搜索结束后立即发送回执。搜索轮的 `work.directionChoices` 为 `true`，可提交 `reply.options` 中的方向或「换一批方向」，也可自填。校验失败可在一次回答中看到带 `error` 的调用回执，以及后续模型调用。推荐工具成功回执在 D1 提交后发送。`interview.end` 返回已保存的 `snapshot`，打开流后整轮失败以 `interview.error {status,error}` 结束。保活帧为空行。新的采访轮次通过 `work.events` 保存调用回执和用量，`model.start` 包含系统提示词原文，浏览器收到已保存快照后更新「下一站」。
+回答提交设 `stream:true` 时，新轮使用 NDJSON。采访与 Probe 共用 `model.start`、`model.stream`、`model.finish`、`tool.start` 和 `tool.finish`。新提问保存在 `reply.questions`，已提交的选项与补充文字保存在 `turn.response`。搜索轮的 `work.directionChoices` 为 `true`，第一题可选搜索方向或「换一批方向」，也可直接输入。旧轮次仍可读取 `reply.options`。校验失败可看到带 `error` 的工具回执。推荐工具成功回执在 D1 提交后发送。`interview.end` 返回已保存的 `snapshot`，打开流后整轮失败以 `interview.error {status,error}` 结束。保活帧为空行。`work.events` 保存调用回执和用量，`model.start` 包含系统提示词原文。
 
 ## 原文作者请教
 
-`POST /api/consultation` 要求登录。传 `{conversationId,branchId,cardId,action,message?,history,draft,modelId?,reasoningLevel?}`。服务端从本人探索的当前分支读取人物卡及知乎出处。分支变化返回 `409 consultation_context_changed`。打开信纸时前端不请求 API。发送消息和选择方向都传 `action:"chat"` 及最多 800 字的 `message`，起草和改稿要求通过消息表达。旧客户端的 `action:"open"` 沿用默认开场，`action:"draft"` 仍可直接起草。此前请教聊天以最多八条 `{message,reply?,question?}` 传入，当前编辑稿最多 1,200 字。每轮使用发送时选择的已配置模型和思考强度。
+`POST /api/consultation` 要求登录。传 `{conversationId,branchId,cardId,action,message?,answers?,history,draft,modelId?,reasoningLevel?}`。服务端从本人探索的当前分支读取人物卡及知乎出处。分支变化返回 `409 consultation_context_changed`。打开信纸时前端不请求 API。提交时传 `action:"chat"`，可发送 `answers`、最多 800 字的补充 `message` 或两者。旧客户端的 `action:"open"` 沿用默认开场，`action:"draft"` 仍可直接起草。此前请教聊天以最多八条 `{message,reply?,questions?}` 传入，兼容旧的 `question`。当前编辑稿最多 1,200 字。
 
-响应使用 NDJSON，复用共享的模型、思考、正文与工具回执。普通回复通过 `assistant.delta` 发出。写稿参数还在生成时，`consultation.draft.preview {body}` 推送当前可显示的正文前缀。工具通过校验后，`consultation.draft {body}` 提交一版完整草稿，同轮可以出现多次。写稿结束当前轮时，成功回执之后用 `assistant.delta` 发送确认。追问通过 `ask_user_question` 的成功回执提供 `{question,options}`。以 `run.end` 或 `run.error` 结束，空行保活。模型调用登记在当前账号的用量中，DeepSeek Flash 调用还会计入每日额度。
+响应使用 NDJSON，复用共享的模型、思考、正文与工具回执。普通回复通过 `assistant.delta` 发出。写稿参数还在生成时，`consultation.draft.preview {body}` 推送当前可显示的正文前缀。工具通过校验后，`consultation.draft {body}` 提交一版完整草稿，同轮可以出现多次。写稿结束当前轮时，成功回执之后用 `assistant.delta` 发送确认。以 `run.end` 或 `run.error` 结束，空行保活。模型调用登记在当前账号的用量中，DeepSeek Flash 调用还会计入每日额度。
+
+地图采访和作者请教使用相同的 `ask_user_question` 工具。一次成功回执带 `{intro?,items}`，包含一到三道 `{label,question,type,options?}`。题型支持 `single_choice`、`multiple_choice` 和 `text`。客户端的 `answers` 是已回答的 `{question,answer}` 数组。`answer` 支持字符串、选中项数组以及带自填文字的 `{choices,custom}`。自填文字最多 240 字，单选自填或多选只自填时传 `choices:[]`。未答的题省略。编辑合并后的已发送消息时可提交整条文字。
 
 ## Probe 探索请求
 

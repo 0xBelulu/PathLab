@@ -1,10 +1,12 @@
 import { readModelUsage } from "@/lib/model-usage";
+import type { AgentQuestionResponse } from "@/lib/agent-questions";
 import type { ProbeError, ProbeEvent } from "@/lib/probe-events";
 import { responseMessage, thinkingText, type AssistantText, type Call } from "@/lib/client/call-utils";
 
 export type AgentTurn = {
   id: number;
   message: string;
+  response?: AgentQuestionResponse;
   status: "running" | "done" | "stopped" | "error";
   elapsedMs?: number;
   error?: ProbeError;

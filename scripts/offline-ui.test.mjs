@@ -233,7 +233,15 @@ function memoryIndexedDB() {
           return request;
         },
         put(value, key) { data.set(JSON.stringify(key), structuredClone(value)); complete(); },
-        delete(key) { data.delete(JSON.stringify(key)); complete(); },
+        delete(key) {
+          if (key?.lower) {
+            for (const saved of data.keys()) {
+              const actual = JSON.parse(saved);
+              if (Array.isArray(actual) && key.lower.every((part, index) => actual[index] === part)) data.delete(saved);
+            }
+          } else data.delete(JSON.stringify(key));
+          complete();
+        },
       };
     } };
     return transaction;
@@ -247,13 +255,23 @@ function memoryIndexedDB() {
 
 test("offline deletion survives stale history, late details and confirmation", async () => {
   const previous = globalThis.indexedDB;
+  const previousRange = globalThis.IDBKeyRange;
   globalThis.indexedDB = memoryIndexedDB();
+  globalThis.IDBKeyRange = { bound: (lower, upper) => ({ lower, upper }) };
   try {
     const conversation = { id: "deleted", title: "测试", updatedAt: 1, revision: 2, status: "running", turns: [] };
     const replay = { version: 1, runs: [{ runId: "recorded" }] };
+    const target = { conversationId: conversation.id, branchId: "original", cardId: "card" };
+    const consultation = { branchId: "original", archives: [], turns: [], lastTurnId: 0,
+      drafts: { versions: ["写给作者的草稿"], current: 0 }, chat: "未发送的追问" };
     await localHistory.saveManifest("account", { version: 1, conversations: [conversation] });
     await localHistory.saveLocalConversation("account", conversation);
     await localHistory.saveLocalReplay("account", conversation.id, conversation.revision, replay);
+    await localHistory.saveLocalConsultation("account", target, consultation);
+    assert.deepEqual(await localHistory.localConsultation("account", target), consultation);
+    assert.equal(await localHistory.localConsultation("account", { ...target, branchId: "fork" }), undefined);
+    assert.equal(await localHistory.localConsultation("different-account", target), undefined);
+    await localHistory.saveLocalConsultation("different-account", target, consultation);
     assert.deepEqual(await localHistory.localReplay("account", conversation.id), replay);
     assert.equal(await localHistory.localReplay("different-account", conversation.id), undefined);
     await localHistory.deleteLocalConversation("account", conversation.id);
@@ -265,13 +283,16 @@ test("offline deletion survives stale history, late details and confirmation", a
     assert.deepEqual(stale.conversations, []);
     await localHistory.saveLocalConversation("account", { ...conversation, revision: 3 });
     await localHistory.saveLocalReplay("account", conversation.id, 3, replay);
+    await localHistory.saveLocalConsultation("account", target, consultation);
+    assert.equal(await localHistory.localConsultation("account", target), undefined);
+    assert.deepEqual(await localHistory.localConsultation("different-account", target), consultation);
     assert.equal(await localHistory.localConversation("account", conversation.id), undefined);
     assert.equal(await localHistory.localReplay("account", conversation.id), undefined);
     await localHistory.confirmConversationDeletion("account", conversation.id);
     assert.deepEqual((await localHistory.localManifest("account")).pendingDeletes, []);
     await localHistory.saveLocalConversation("different-account", conversation);
     assert.ok(await localHistory.localConversation("different-account", conversation.id));
-  } finally { globalThis.indexedDB = previous; }
+  } finally { globalThis.indexedDB = previous; globalThis.IDBKeyRange = previousRange; }
 });
 
 test("a reverted detail replaces the canvas and invalidates earlier replay writes", async () => {

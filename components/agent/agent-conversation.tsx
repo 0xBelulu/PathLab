@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { AgentTurnView, type AgentToolRenderer } from "@/components/agent/agent-turn";
+import { SubmittedAgentAnswers } from "@/components/agent/submitted-answers";
 import { TurnMessage, type TurnMessageControls } from "@/components/agent/turn-user";
 import { AgentStatus, type AgentStatusContext } from "@/components/agent/trace-inspector";
+import type { AgentQuestion } from "@/lib/agent-questions";
 import type { AgentTurn } from "@/lib/client/agent-turn";
 import type { ModelCall } from "@/lib/client/call-utils";
 import type { UsageSummary } from "@/lib/client/usage-stats";
@@ -17,6 +19,7 @@ export type AgentConversationProps<T extends AgentTurn = AgentTurn> = {
   notice?: ReactNode;
   composer?: ReactNode;
   renderReply?: (turn: T) => ReactNode;
+  questionsFor?: (index: number) => readonly AgentQuestion[] | undefined;
   controlsFor?: (turn: T, index: number) => TurnMessageControls | undefined;
   renderTool?: AgentToolRenderer;
   conversationId?: string;
@@ -37,7 +40,7 @@ export type AgentConversationProps<T extends AgentTurn = AgentTurn> = {
   children?: ReactNode;
 };
 
-export function AgentConversation<T extends AgentTurn>({ turns, view = "conversation", opening, notice, composer, renderReply, renderTool, controlsFor,
+export function AgentConversation<T extends AgentTurn>({ turns, view = "conversation", opening, notice, composer, renderReply, renderTool, questionsFor, controlsFor,
   conversationId, conversationLabelId, statusId, statusLabelId, label = "对话", className = "conversation", scrollClassName = "conversation-scroll",
   contentClassName = "conversation-content", follow, active = true, context, modelUsage, sampledUsage, statusKey, paneData, children,
 }: AgentConversationProps<T>) {
@@ -72,8 +75,10 @@ export function AgentConversation<T extends AgentTurn>({ turns, view = "conversa
               return <AgentTurnView key={turn.id} turn={turn} number={index + 1}
                 live={turn === latest && turn.status === "running"} activeModel={turn === latest ? activeModel : undefined}
                 renderReply={renderReply && (() => renderReply(turn))} renderTool={renderTool}
-                user={controls && <TurnMessage message={turn.message} controls={controls} actionsOpen={touchActions === turn.id}
-                  onToggleActions={() => setTouchActions((current) => current === turn.id ? undefined : turn.id)} />} />;
+                user={<TurnMessage message={turn.message} controls={controls} actionsOpen={touchActions === turn.id}
+                  onToggleActions={() => setTouchActions((current) => current === turn.id ? undefined : turn.id)}>
+                  {turn.response?.answers?.length ? <SubmittedAgentAnswers response={turn.response} questions={questionsFor?.(index)} /> : undefined}
+                </TurnMessage>} />;
             })}
           </div>
           {notice}
