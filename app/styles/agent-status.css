@@ -111,6 +111,8 @@
   font-variant-numeric: tabular-nums;
 }
 .snapshot-model { color: var(--ink); font-family: var(--font-mono); font-weight: 600; }
+.agent-turn-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.tool-diagnostics-copy { margin-inline-start: auto; }
 .turn-stepper { display: flex; align-items: center; gap: 0; }
 .turn-step {
   display: grid;

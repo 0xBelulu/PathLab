@@ -5,7 +5,7 @@ import { canvasItemTitle, continuationResponseText, type CanvasSubmission } from
 import type { ProbeError } from "@/lib/probe-events";
 import { flashContextWindow, isDeepSeekFlash } from "@/lib/model-usage";
 import { buildSnapshot, formatContextBytes, initialSnapshot, turnSnapshot, type ContextSegment, type ContextSnapshot } from "@/lib/client/context-assembly";
-import { record, type AssistantText, type Call } from "@/lib/client/call-utils";
+import { formatToolDiagnostics, record, type AssistantText, type Call } from "@/lib/client/call-utils";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Icon } from "@/components/ui/icons";
 import { completedModelCalls, contextTokens, formatCost, formatHitRate, formatK, formatTokens, summarizeModelUsage, type UsageSummary } from "@/lib/client/usage-stats";
@@ -207,6 +207,19 @@ function TurnStepper({ turns, index, onSelect }: {
   );
 }
 
+function ToolDiagnosticsCopy({ calls, turnNumber, ended }: { calls: Call[]; turnNumber: number; ended: boolean }) {
+  const { state, copy } = useCopyFeedback();
+  const feedback = state === "ok" ? "已复制" : state === "fail" ? "无法复制" : "";
+  return <>
+    <button type="button" className="paper-action is-quiet tool-diagnostics-copy" data-copied={state === "ok" || undefined}
+      title="复制本轮工具调用的参数、回执和提示" onClick={() => void copy(formatToolDiagnostics(calls, turnNumber, ended))}>
+      <Icon name={state === "ok" ? "check" : "copy"} size={15} />
+      <span>{feedback || "复制工具诊断"}</span>
+    </button>
+    <span className="visually-hidden" role="status">{feedback}</span>
+  </>;
+}
+
 export function AgentStatus({ turns, modelUsage, sampledUsage }: { turns: TraceTurn[]; modelUsage: UsageSummary; sampledUsage?: boolean }) {
   const [selected, setSelected] = useState<"initial" | number | null>(null);
   const latest = Math.max(0, turns.length - 1);
@@ -282,7 +295,11 @@ export function AgentStatus({ turns, modelUsage, sampledUsage }: { turns: TraceT
           </div>
         </Disclosure>
       </section>}
-      {turns.length > 0 && <TurnStepper turns={turns} index={index} onSelect={selectTurn} />}
+      {turns.length > 0 && <div className="agent-turn-heading">
+        <TurnStepper turns={turns} index={index} onSelect={selectTurn} />
+        {turn && calls.some((call) => call.kind === "tool") &&
+          <ToolDiagnosticsCopy key={turn.id} calls={calls} turnNumber={index + 1} ended={turn.status !== "running"} />}
+      </div>}
       {snapshot && <SnapshotState snapshot={snapshot} calls={calls} initial={index < 0} />}
       {snapshot && <ContextAssembly snapshot={snapshot} index={index} />}
       {!calls.length && index >= 0 && <p className="agent-status-empty">

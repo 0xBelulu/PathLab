@@ -157,6 +157,29 @@ test("inspector labels cumulative usage and lists every user message", () => {
   assert.match(markup, /0\.0002/);
 });
 
+test("one tool diagnostics copy action includes call parameters, receipts and errors for the selected turn", () => {
+  const { formatToolDiagnostics } = require("../lib/client/call-utils.ts");
+  const model = { kind: "model", id: "m1", name: "deepseek-flash", input: { messages: [{ role: "system", content: "规则" }] } };
+  const edit = { kind: "tool", id: "t1", modelId: model.id, callId: "c1", name: "edit_canvas", durationMs: 12,
+    input: { notes: [{ title: "复习表" }] }, output: { warnings: ["缺少正文"],
+      changes: [{ kind: "note", operation: "add", status: "skipped", message: "缺少正文" }] } };
+  const failed = { ...edit, id: "t2", callId: "c2", input: '{"notes":[', output: undefined,
+    error: { code: "invalid_tool_json", message: "工具参数的 JSON 无法解析" } };
+  const calls = [model, edit, failed];
+  const diagnostics = JSON.parse(formatToolDiagnostics(calls, 2, true));
+  assert.deepEqual(diagnostics, { turn: 2, tools: [
+    { name: edit.name, callId: edit.callId, model: model.name, status: "完成 · 有提示", durationMs: 12, input: edit.input, output: edit.output },
+    { name: failed.name, callId: failed.callId, model: model.name, status: "失败", durationMs: 12, input: failed.input, error: failed.error },
+  ] });
+
+  const first = { id: 1, message: "只有模型调用", status: "done", entries: [model] };
+  const render = (turns) => renderToStaticMarkup(React.createElement(AgentStatus, { turns, modelUsage: summarizeModelUsage([]) }));
+  assert.doesNotMatch(render([first]), /复制工具诊断/);
+  const markup = render([first, { id: 2, message: "整理", status: "done", entries: calls }]);
+  assert.equal(markup.match(/复制工具诊断/g)?.length, 1);
+  assert.match(markup, /class="agent-turn-heading".*第 2 轮.*复制工具诊断.*上下文装配/);
+});
+
 
 test("inspector assembles each finished turn and marks what the next turn added", () => {
   const system = { role: "system", content: "规则" };
