@@ -90,7 +90,7 @@ export function AtlasInterviewDialog({ conversation, destinations, actions, chil
     data-size="wide" ref={dialog} aria-labelledby={title} onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}
     onCancel={(event) => { event.preventDefault(); onClose(); }}>
     <header className="share-dialog-heading panel-heading">
-      <h2 id={title}>让小山认识你</h2>
+      <h2 id={title}>找到下一站</h2>
       <div className="atlas-interview-actions">
         {actions}
         <button ref={close} className="toolbar-button" type="button" aria-label="关闭采访"
@@ -125,7 +125,7 @@ function ResetInterviewDialog({ working, error, onCancel, onConfirm }: {
   }, []);
   return <dialog className="share-dialog revert-dialog paper-surface" ref={dialog} aria-labelledby={heading} aria-describedby={description}
     aria-busy={working} onCancel={(event) => { event.preventDefault(); event.stopPropagation(); if (!working) onCancel(); }}>
-    <header className="share-dialog-heading panel-heading"><h2 id={heading}>重新认识</h2></header>
+    <header className="share-dialog-heading panel-heading"><h2 id={heading}>重新寻找</h2></header>
     <div className="revert-dialog-copy">
       <p id={description}>会清空这段采访的全部对话和「下一站」推荐。确认后可以重新和小山聊。</p>
       {error && <p className="error" role="alert">{error}</p>}
@@ -247,7 +247,7 @@ function InterviewDialog({ accountId, interview, exploredQuestions, connected, m
           aria-controls={statusId} aria-expanded={agentStatusOpen}
           onClick={() => setAgentStatusOpen((open) => !open)}>{agentStatusOpen ? "返回对话" : "Agent 状态"}</button>}
         {turns.length > 0 && <button className="toolbar-button" type="button" aria-haspopup="dialog" disabled={!canRespond}
-          onClick={() => { clearError(); setResetRevision(snapshot?.revision); }}>重新认识</button>}
+          onClick={() => { clearError(); setResetRevision(snapshot?.revision); }}>重新寻找</button>}
     </>} conversation={<AtlasInterviewConversation turns={visibleTurns} completedTurns={turns} pendingQuestionId={pending?.id}
           view={agentStatusOpen ? "agent" : "conversation"} follow={follow}
           conversationId={conversationId} statusId={statusId} statusKey={snapshot?.branchId}

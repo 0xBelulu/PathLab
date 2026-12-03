@@ -83,7 +83,7 @@ export const interviewOpeningDirections = [
 ];
 
 export const interviewOpening: InterviewReply = {
-  text: "你想让小山先认识你的哪一面？",
+  text: "想先聊你的哪一面，好让小山帮你找到下一站？",
   options: interviewOpeningDirections.map(({ label }) => label),
 };
 
