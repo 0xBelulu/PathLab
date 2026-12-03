@@ -34,6 +34,7 @@ export type AgentComposerProps = {
   inputRequired?: boolean;
   selectionLocked?: boolean;
   sendDisabled?: boolean;
+  hasAttachments?: boolean;
   preferencesReady?: boolean;
   placeholder?: string;
   label?: string;
@@ -46,20 +47,21 @@ export type AgentComposerProps = {
   disabledReason?: string;
   sendDescription?: string;
   action?: ReactNode;
+  leading?: ReactNode;
   letter?: Pick<ComponentProps<typeof ComposerLetter>, "inResearch" | "entering" | "onSettled" | "greeting" | "staged">;
 };
 
 export function AgentComposer({ draft, onDraftChange, onSubmitText, onSubmitAnswers, questions, onSubmit, models, selection, onChangeSelection,
   disabled = false, busy = false, inputDisabled = disabled || busy, inputRequired = true, selectionLocked = disabled || busy,
-  sendDisabled: submitDisabled, preferencesReady, placeholder = "发送消息…", label, maxLength, inputRef,
+  sendDisabled: submitDisabled, hasAttachments, preferencesReady, placeholder = "发送消息…", label, maxLength, inputRef,
   quickReplies, quickRepliesLabel = "快捷回答", quickRepliesClassName, hideInput, disabledReason, sendDescription,
-  action, letter = { inResearch: true },
+  action, leading, letter = { inResearch: true },
 }: AgentComposerProps) {
   const answers = questions?.answers.flatMap(({ question, answer }) => {
     const normalized = normalizeQuestionAnswer(answer);
     return normalized === undefined ? [] : [{ question, answer: normalized }];
   }) ?? [];
-  const sendDisabled = submitDisabled ?? (disabled || busy || (!draft.trim() && !answers.length));
+  const sendDisabled = submitDisabled ?? (disabled || busy || (!draft.trim() && !answers.length && !hasAttachments));
   const sendLabel = questions ? (answers.length ? `发送 ${answers.length} 项回答` : "发送") : undefined;
   const choices = quickReplies?.length ? <div
     className={quickRepliesClassName ? `agent-quick-replies ${quickRepliesClassName}` : "agent-quick-replies"}
@@ -76,14 +78,17 @@ export function AgentComposer({ draft, onDraftChange, onSubmitText, onSubmitAnsw
         event.preventDefault();
         const text = draft.trim();
         if (sendDisabled) return;
-        if (onSubmitAnswers && (text || answers.length)) onSubmitAnswers(text, answers);
+        if (onSubmitAnswers && (text || answers.length || hasAttachments)) onSubmitAnswers(text, answers);
         else if (text) onSubmitText?.(text);
       })}
-      input={<ComposerTextarea value={draft} inputRef={inputRef} label={label} maxLength={maxLength} rows={questions ? 1 : undefined} required={inputRequired && !answers.length}
-        disabled={inputDisabled} onChange={onDraftChange} placeholder={placeholder} />}
+      input={<>
+        {leading}
+        <ComposerTextarea value={draft} inputRef={inputRef} label={label} maxLength={maxLength} rows={questions ? 1 : undefined} required={inputRequired && !answers.length && !hasAttachments}
+          disabled={inputDisabled} onChange={onDraftChange} placeholder={placeholder} />
+      </>}
       options={(open, setOpen) => <ComposerModelOptions models={models} selection={selection} ready={preferencesReady}
         disabled={selectionLocked} open={open} onOpenChange={setOpen} onChange={onChangeSelection} />}
       action={action ?? <ComposerSendButton disabled={sendDisabled} description={sendDescription} label={sendLabel}
-        title={disabledReason || (busy ? "正在处理" : sendLabel ?? (draft.trim() ? "发送消息" : "请输入消息"))} />} />}
+        title={disabledReason || (busy ? "正在处理" : sendLabel ?? (draft.trim() || hasAttachments ? "发送消息" : "请输入消息"))} />} />}
   </>;
 }

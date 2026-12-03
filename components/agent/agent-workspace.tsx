@@ -8,16 +8,20 @@ import { TurnBranchMenu } from "@/components/agent/turn-user";
 import type { AgentTurn } from "@/lib/client/agent-turn";
 import type { TurnBranch } from "@/lib/turn-branches";
 
-export function AgentWorkspace<T extends AgentTurn>({ heading, composerProps, branches, controlsDisabled, onSwitchBranch, ...conversation }: Pick<AgentConversationProps<T>,
-  "turns" | "opening" | "notice" | "renderTool" | "questionsFor" | "controlsFor" | "follow" | "statusKey"> & {
+export function AgentWorkspace<T extends AgentTurn>({ heading, composerProps, branches, controlsDisabled, onSwitchBranch,
+  view: controlledView, onViewChange, ...conversation }: Pick<AgentConversationProps<T>,
+  "turns" | "opening" | "notice" | "renderTool" | "questionsFor" | "controlsFor" | "renderUserContext" | "follow" | "statusKey"> & {
   heading?: ReactNode;
   composerProps: AgentComposerProps;
   branches?: TurnBranch[];
   controlsDisabled?: boolean;
   onSwitchBranch?: (id: string) => void;
+  view?: AgentView;
+  onViewChange?: (view: AgentView) => void;
 }) {
   const id = useId();
-  const [view, setView] = useState<AgentView>("conversation");
+  const [localView, setLocalView] = useState<AgentView>("conversation");
+  const view = controlledView ?? localView;
   const conversationId = `${id}-conversation`;
   const conversationTabId = `${id}-conversation-tab`;
   const statusId = `${id}-status`;
@@ -26,7 +30,7 @@ export function AgentWorkspace<T extends AgentTurn>({ heading, composerProps, br
     <header className="panel-heading agent-workspace-heading">
       {heading}
       {view === "conversation" && onSwitchBranch && <TurnBranchMenu branches={branches} disabled={controlsDisabled} onSelect={onSwitchBranch} />}
-      <AgentViewTabs view={view} onSelect={setView} conversationId={conversationId} conversationTabId={conversationTabId}
+      <AgentViewTabs view={view} onSelect={onViewChange ?? setLocalView} conversationId={conversationId} conversationTabId={conversationTabId}
         statusId={statusId} statusTabId={statusTabId} />
     </header>
     <AgentConversation {...conversation} view={view} conversationId={conversationId} conversationLabelId={conversationTabId}

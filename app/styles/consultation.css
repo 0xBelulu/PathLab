@@ -23,9 +23,11 @@
 .consultation-paper-actions a { display: inline-flex; align-items: center; gap: 6px; color: var(--paper-pencil); }
 .consultation-versions { font: 500 .78rem/1 var(--font-mono); color: var(--ink-faint); }
 .consultation-versions .icon-button:first-child svg { rotate: 180deg; }
-.consultation-paper textarea {
+.consultation-draft-editor { position: relative; display: flex; flex: 1; min-height: 9rem; }
+.consultation-draft-editor > textarea {
   flex: 1;
-  min-height: 9rem;
+  min-height: 0;
+  min-width: 0;
   width: 100%;
   padding: 14px 15px;
   resize: none;
@@ -35,7 +37,30 @@
   color: var(--ink);
   font: 400 1rem/1.75 var(--font-sans);
 }
-.consultation-paper textarea::placeholder { color: var(--ink-faint); }
+.consultation-draft-editor > textarea::placeholder { color: var(--ink-faint); }
+.consultation-draft-marks { position: absolute; inset: 0; pointer-events: none; }
+.consultation-draft-underline { position: absolute; height: 2px; background: var(--sage-line); }
+.consultation-draft-marks button {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.consultation-draft-marks .consultation-quote-number { width: 20px; height: 20px; }
+.consultation-draft-marks button:is(:hover, :focus-visible, [aria-expanded="true"]) .consultation-quote-number {
+  background: var(--ink-forest);
+  box-shadow: 0 0 0 2px var(--paper-raised), 0 0 0 3px var(--sage-line);
+}
+.consultation-draft-marks > div:has(button:is(:hover, :focus-visible, [aria-expanded="true"])) .consultation-draft-underline {
+  background-color: var(--paper-pencil);
+}
 .consultation-copy { background: var(--sage-paper); border-color: var(--sage-line); color: var(--ink-forest); }
 .consultation-copy-status { min-height: 1.4em; margin-top: 5px; color: var(--ink-faint); font-size: .8rem; }
 .consultation-layout .agent-workspace-heading { flex: none; justify-content: flex-end; border-bottom: 1px solid var(--line); }
@@ -57,12 +82,191 @@
 .consultation-context dt { font-weight: 600; }
 .consultation-context dd { margin: 0; }
 
+.consultation-comments {
+  position: relative;
+  grid-column: 1 / -1;
+  margin-bottom: 5px;
+  pointer-events: none;
+}
+.consultation-comment-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  pointer-events: auto;
+}
+.consultation-comment-chip > details > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 3px 9px;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  font-size: .8rem;
+  font-weight: 600;
+}
+.consultation-comment-chip summary svg { flex: none; color: var(--ink-faint); }
+.consultation-comment-chip:hover { border-color: var(--line-strong); }
+.consultation-comment-chip .consultation-comments-clear {
+  display: none;
+  width: 22px;
+  height: 22px;
+  margin-inline-end: 5px;
+  border-radius: var(--radius-pill);
+  background: var(--ink);
+  color: var(--paper-raised);
+}
+.consultation-comments:is(:hover, :focus-within, :has(details[open])) .consultation-comments-clear { display: inline-flex; }
+.consultation-comment-chip .consultation-comments-clear:hover { background: var(--ink-soft); color: var(--paper-raised); }
+.consultation-comment-preview {
+  position: absolute;
+  z-index: 3;
+  inset-inline-start: 0;
+  bottom: calc(100% + 4px);
+  width: min(100%, 350px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--paper-raised);
+  box-shadow: var(--shadow-md);
+  pointer-events: auto;
+  font-size: .8rem;
+}
+.consultation-comment-preview::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 6px;
+}
+.consultation-comment-preview ol {
+  max-height: min(15rem, 36dvh);
+  overflow: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+}
+.consultation-comment-preview li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  padding: 5px 7px;
+  border-radius: var(--radius-xs);
+}
+.consultation-comment-preview li + li { margin-top: 2px; }
+.consultation-comment-preview li:is(:hover, :focus-within) { background-color: var(--paper); }
+.consultation-comment-number, .consultation-comment-label, .consultation-comment-note { color: var(--ink-faint); }
+.consultation-comment-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.consultation-comment-note { margin-top: 4px; }
+.consultation-comment-preview .consultation-comment-remove { min-width: 28px; min-height: 28px; }
+@media (prefers-reduced-motion: no-preference) {
+  .consultation-draft-marks .consultation-quote-number {
+    transition: scale var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
+  }
+  .consultation-draft-marks button:is(:hover, :focus-visible) .consultation-quote-number { scale: 1.16; }
+  .consultation-draft-underline { transition: background-color var(--dur-1) var(--ease-out); }
+  .consultation-comments details[open] .consultation-comment-preview { animation: fade-up var(--dur-2) var(--ease-out) both; }
+  .consultation-comment-preview li { transition: background-color var(--dur-1) var(--ease-out); }
+  .consultation-comment-body { transition: translate var(--dur-1) var(--ease-out); }
+  .consultation-comment-preview li:is(:hover, :focus-within) .consultation-comment-body { translate: 2px 0; }
+}
+
+.consultation-quotes {
+  min-width: 0;
+  margin: 0 0 6px;
+  font-size: .86rem;
+}
+.consultation-quotes ol {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.consultation-quotes li {
+  min-width: 0;
+  padding: 7px 10px 9px;
+  border-inline-start: 2px solid var(--sage-line);
+  border-radius: var(--radius-sm);
+  background: var(--paper-raised);
+}
+.consultation-quote-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  color: var(--paper-pencil);
+  font-size: .75rem;
+  font-weight: 600;
+}
+.consultation-quote-number {
+  display: inline-grid;
+  place-content: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-pill);
+  background: var(--paper-pencil);
+  color: var(--paper-raised);
+  font: 600 .68rem/1 var(--font-mono);
+}
+.consultation-quote-excerpt summary {
+  display: flex;
+  gap: 5px;
+  align-items: start;
+  justify-content: space-between;
+  padding-block: 3px;
+}
+.consultation-quote-excerpt summary::after {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: .5em 3px 0 1px;
+  border-inline-end: 1px solid var(--ink-faint);
+  border-block-end: 1px solid var(--ink-faint);
+  rotate: 45deg;
+}
+.consultation-quote-excerpt[open] summary::after { rotate: 225deg; }
+.consultation-quote-excerpt summary > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.consultation-quote-excerpt[open] summary > span { display: block; }
+.consultation-quote-comment {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink-soft);
+}
+.consultation-quote-comment > span { flex: none; font-size: .75rem; color: var(--ink-faint); }
+.consultation-targets { display: grid; gap: 6px; overflow: auto; min-height: 0; margin: 0; padding: 14px; list-style: none; }
+.consultation-targets button {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.consultation-targets button span { color: var(--ink-soft); font-size: .85rem; }
+
 @media (max-width: 650px) {
   .consultation-dialog[data-size="wide"] { height: calc(100dvh - 24px); }
   .consultation-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: max-content minmax(28rem, 1fr); overflow-y: auto; }
   .consultation-paper { border-inline-end: 0; border-bottom: 1px solid var(--line); }
-  .consultation-paper textarea { min-height: 8rem; }
-  .consultation-paper-actions > :is(button, a), .consultation-versions > button { min-height: 44px; }
+  .consultation-draft-editor { min-height: 8rem; }
+  .consultation-paper-actions > :is(button, a), .consultation-versions > button, .consultation-draft-quote > button,
+  .consultation-comment-chip summary, .consultation-comment-preview .consultation-comment-remove { min-height: 44px; }
+  .consultation-comment-chip .consultation-comments-clear { width: 32px; height: 32px; }
   .consultation-layout .composer textarea { font-size: 16px; }
   .consultation-layout .composer-options { flex-wrap: nowrap; }
   .consultation-layout :is(.model-picker-wrap, .reasoning-picker) { position: static; }

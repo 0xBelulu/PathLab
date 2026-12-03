@@ -37,6 +37,8 @@ test("interrupted consultation restores the input and keeps the completed drafts
   const restored = restoreConsultationSession(saved);
   assert.deepEqual(restored, { ...saved, chat: response.text, turns: [{ ...turn, status: "stopped", elapsedMs: undefined }] });
   assert.strictEqual(restoreConsultationSession(restored), restored);
+  const quotes = [{ source: "draft", text: "旧草稿", start: 0, comment: "修改这里" }];
+  assert.deepEqual(restoreConsultationSession({ ...saved, turns: [{ ...turn, quotes }] }).quotes, quotes);
 });
 
 test("consultation restores the opening only when there is no conversation or unsent text", () => {
@@ -48,6 +50,8 @@ test("consultation restores the opening only when there is no conversation or un
 
   const withDraftInput = { ...saved, chat: "想问问当时怎么做决定。" };
   assert.strictEqual(restoreConsultationSession(withDraftInput), withDraftInput);
+  const withQuote = { ...saved, quotes: [{ source: "reply:demo", text: "想引用的回复" }] };
+  assert.strictEqual(restoreConsultationSession(withQuote), withQuote);
   const response = { text: "先写一版" };
   const turn = { id: 1, status: "done", message: response.text, entries: [], draftsBefore: drafts, response };
   const withHistory = { ...saved, turns: [turn], lastTurnId: turn.id };

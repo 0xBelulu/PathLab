@@ -19,6 +19,7 @@ export type AgentConversationProps<T extends AgentTurn = AgentTurn> = {
   notice?: ReactNode;
   composer?: ReactNode;
   renderReply?: (turn: T) => ReactNode;
+  renderUserContext?: (turn: T) => ReactNode;
   questionsFor?: (index: number) => readonly AgentQuestion[] | undefined;
   controlsFor?: (turn: T, index: number) => TurnMessageControls | undefined;
   renderTool?: AgentToolRenderer;
@@ -40,7 +41,7 @@ export type AgentConversationProps<T extends AgentTurn = AgentTurn> = {
   children?: ReactNode;
 };
 
-export function AgentConversation<T extends AgentTurn>({ turns, view = "conversation", opening, notice, composer, renderReply, renderTool, questionsFor, controlsFor,
+export function AgentConversation<T extends AgentTurn>({ turns, view = "conversation", opening, notice, composer, renderReply, renderUserContext, renderTool, questionsFor, controlsFor,
   conversationId, conversationLabelId, statusId, statusLabelId, label = "对话", className = "conversation", scrollClassName = "conversation-scroll",
   contentClassName = "conversation-content", follow, active = true, context, modelUsage, sampledUsage, statusKey, paneData, children,
 }: AgentConversationProps<T>) {
@@ -75,7 +76,7 @@ export function AgentConversation<T extends AgentTurn>({ turns, view = "conversa
               return <AgentTurnView key={turn.id} turn={turn} number={index + 1}
                 live={turn === latest && turn.status === "running"} activeModel={turn === latest ? activeModel : undefined}
                 renderReply={renderReply && (() => renderReply(turn))} renderTool={renderTool}
-                user={<TurnMessage message={turn.message} controls={controls} actionsOpen={touchActions === turn.id}
+                user={<TurnMessage message={turn.message} context={renderUserContext?.(turn)} controls={controls} actionsOpen={touchActions === turn.id}
                   onToggleActions={() => setTouchActions((current) => current === turn.id ? undefined : turn.id)}>
                   {turn.response?.answers?.length ? <SubmittedAgentAnswers response={turn.response} questions={questionsFor?.(index)} /> : undefined}
                 </TurnMessage>} />;

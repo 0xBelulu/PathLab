@@ -11,6 +11,9 @@ const selected = [{ question: question.question, answer: question.options[1] }, 
   answer: { choices: [detail.options[1]], custom: "临时改计划时怎么沟通" } }];
 const customOnly = [{ question: question.question, answer: { choices: [], custom: "想问每个月的见面频率是怎么定的" } }];
 const openingMessage = "想向这篇原文的作者请教";
+const quoteOnly = { source: "reply:example", text: "当时先试了一段时间。" };
+const originalDraft = "  这段重复。\n\n这段重复。\n";
+const draftQuote = { source: "draft", start: originalDraft.lastIndexOf("这段重复。"), text: "这段重复。", comment: "第二段换个问法" };
 
 export function consultationResponse(input, index) {
   if (!input.messages[0].content.startsWith("你是 PathLab 的请教助手")) return;
@@ -21,10 +24,18 @@ export function consultationResponse(input, index) {
   assert.ok(seed.dialogue.recent.some(({ turn }) => turn >= 1));
   assert.doesNotMatch(JSON.stringify(seed.dialogue), /reasoning_content|tool_calls|【画布状态】/);
   const last = lastMessage(input.messages);
-  const { action, message, answers } = seed.consultation;
+  const { action, message, answers, quotes } = seed.consultation;
   let call;
   let reply = null;
-  if (action === "open" || message === openingMessage) {
+  if (quotes?.[0]?.comment === draftQuote.comment) {
+    assert.deepEqual(quotes, [draftQuote]);
+    assert.equal(seed.consultation.draft, originalDraft);
+    assert.deepEqual(seed.consultation.history, [{ message: "", quotes: [quoteOnly] }]);
+    call = toolCall("edit-selected", "edit_draft", { quote: 1, replacement: "后来你是怎么调整的？" });
+  } else if (message === "" && quotes) {
+    assert.deepEqual(quotes, [quoteOnly]);
+    reply = "你想问作者怎么判断这次尝试值不值得继续吗？";
+  } else if (action === "open" || message === openingMessage) {
     assert.ok(input.tools.some(({ function: fn }) => fn.name === "ask_user_question"));
     assert.ok(!input.tools.some(({ function: fn }) => fn.name === "write_draft"));
     call = toolCall("question", "ask_user_question", questions);
@@ -114,6 +125,12 @@ export async function verifyConsultation({ origin, cookie, otherCookie, target, 
   const chat = await run({ action: "chat", message: "先聊聊哪种问法更好。" });
   assert.ok(chat.some(({ type }) => type === "assistant.delta"));
   assert.ok(!chat.some(({ type }) => type === "consultation.draft"));
+  const quoted = await run({ action: "chat", quotes: [quoteOnly] });
+  assert.match(quoted.filter(({ type }) => type === "assistant.delta").map(({ text }) => text).join(""), /想问作者/);
+  const edited = await run({ action: "chat", quotes: [draftQuote], draft: originalDraft, history: [{ message: "", quotes: [quoteOnly] }] });
+  assert.deepEqual(edited.filter(({ type }) => type === "consultation.draft").map(({ body }) => body),
+    ["  这段重复。\n\n后来你是怎么调整的？\n"]);
+  assert.ok(edited.some(({ type, name }) => type === "tool.start" && name === "edit_draft"));
   const rewrites = await run({ action: "chat", message: "写两版短一点的草稿", draft: "这是用户自行编辑的正文。",
     ...(multi && { modelId: "backup", reasoningLevel: "high" }) });
   assert.deepEqual(rewrites.filter(({ type }) => type === "consultation.draft").map(({ body }) => body), drafts);

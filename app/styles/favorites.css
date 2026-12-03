@@ -504,8 +504,47 @@
   color: var(--paper-pencil);
   font-size: .82rem;
 }
-.favorite-selection { min-height: 36px; padding: 7px 13px; translate: -50% -100%; white-space: nowrap; }
-.favorite-selection[data-below="true"] { translate: -50% 0; }
+.favorite-selection { gap: 0; padding: 2px; white-space: nowrap; }
+.favorite-selection:has(.quote-comment-form) { padding: 0; border-radius: var(--radius-md); }
+.favorite-selection > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding-inline: 11px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.favorite-selection > button:hover:not(:disabled) { background: var(--sage-paper); }
+.favorite-selection > button:disabled { color: var(--ink-faint); }
+.quote-comment-form {
+  display: grid;
+  gap: 8px;
+  width: min(300px, calc(100vw - 44px));
+  min-width: 0;
+  padding: 10px 12px;
+}
+.quote-comment-form textarea {
+  width: 100%;
+  padding: 4px 4px 6px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.5;
+  resize: none;
+}
+.quote-comment-form textarea:focus-visible { border-bottom-color: var(--paper-pencil); }
+.quote-comment-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.quote-comment-actions button { min-height: 34px; }
+@media (pointer: coarse) {
+  .favorite-selection > button, .quote-comment-actions button { min-height: 44px; }
+  .quote-comment-form textarea { font-size: 16px; }
+}
 .favorite-notice {
   inset: auto auto max(16px, env(safe-area-inset-bottom)) 50%;
   width: max-content;
@@ -515,7 +554,7 @@
   translate: -50% 0;
 }
 .favorite-notice button { flex: none; }
-.people-workspace [data-favorite-quote] { user-select: text; }
+.people-workspace [data-favorite-quote], .revisit-people [data-favorite-quote] { user-select: text; }
 
 @media (max-width: 480px) {
   .favorites-heading .paper-switch button { padding-inline: clamp(4px, 2vw, 10px); }
@@ -523,6 +562,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .favorite-selection:has(.quote-comment-form) { animation: fade-up var(--dur-2) var(--ease-out) both; }
   .favorites-page { --page-enter-y: 8px; }
   .favorites-heading h1::before { transform-origin: left; animation: paper-rule-in var(--dur-page) var(--ease-page) 40ms backwards; }
   .favorites-desk[data-revisit-reveal="pending"] :is(.favorite-categories, .favorites-body) { opacity: 0; }

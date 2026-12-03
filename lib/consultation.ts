@@ -1,25 +1,33 @@
 import type { ProbeEvent } from "./probe-events";
 import { askUserQuestionName, type AgentQuestionAnswer } from "./agent-questions";
+import type { FavoriteTarget } from "./favorites";
 
 export const consultationPath = "/api/consultation";
 export const consultationTimeoutMs = 75_000;
 export const consultationMessageLimit = 800;
 export const consultationDraftLimit = 1_200;
 export const consultationHistoryLimit = 8;
+export const consultationQuoteCount = 3;
+export const consultationQuoteLimit = 1_200;
+export const consultationCommentLimit = 300;
 export const consultationOpeningMessage = "想向这篇原文的作者请教";
 export const consultationTools = {
   read: "read_context",
   ask: askUserQuestionName,
   write: "write_draft",
+  edit: "edit_draft",
 } as const;
 
 export type ConsultationTarget = { conversationId: string; branchId: string; cardId: string };
 export type ConsultationAction = "open" | "chat" | "draft";
-export type ConsultationExchange = { message: string; reply?: string; question?: string; questions?: string[] };
+export type ConsultationQuote = { text: string; comment?: string } &
+  ({ source: "draft"; start: number } | { source: FavoriteTarget });
+export type ConsultationExchange = { message: string; quotes?: ConsultationQuote[]; reply?: string; question?: string; questions?: string[] };
 export type ConsultationRequest = ConsultationTarget & {
   action: ConsultationAction;
   message?: string;
   answers?: AgentQuestionAnswer[];
+  quotes?: ConsultationQuote[];
   history: ConsultationExchange[];
   draft: string;
   modelId?: string;

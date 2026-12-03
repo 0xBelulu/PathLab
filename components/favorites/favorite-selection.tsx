@@ -1,11 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { favoriteTargetPattern, type FavoriteTarget } from "@/lib/favorites";
+import { consultationQuoteLimit } from "@/lib/consultation";
+import { selectionPopupPosition } from "@/lib/client/selection-popup";
+import { QuoteCommentForm } from "@/components/favorites/quote-comment-form";
 import { Icon } from "@/components/ui/icons";
 
-type Excerpt = { target: FavoriteTarget; text: string; x: number; y: number; below: boolean };
+type Excerpt = { target: FavoriteTarget; text: string; first: DOMRect; last: DOMRect;
+  bounds: { top: number; right: number; bottom: number; left: number } };
 
 function selectedExcerpt(): Excerpt | undefined {
   const selection = window.getSelection();
@@ -17,53 +21,113 @@ function selectedExcerpt(): Excerpt | undefined {
   const target = source.dataset.favoriteQuote;
   const text = selection.toString().trim();
   if (!target || !favoriteTargetPattern.test(target) || !text) return;
-  const visible = selection.getRangeAt(0).getBoundingClientRect();
   const viewport = window.visualViewport;
   const top = viewport?.offsetTop ?? 0;
   const bottom = top + (viewport?.height ?? window.innerHeight);
   const left = viewport?.offsetLeft ?? 0;
   const right = left + (viewport?.width ?? window.innerWidth);
-  if (visible.bottom < top || visible.top > bottom || visible.right < left || visible.left > right || !visible.width) return;
-  const below = visible.top < top + 58;
-  return { target: target as FavoriteTarget, text, below,
-    x: Math.max(left + 76, Math.min(right - 76, visible.left + visible.width / 2)),
-    y: below ? Math.min(bottom - 48, visible.bottom + 9) : visible.top - 9 };
+  const lines = Array.from(selection.getRangeAt(0).getClientRects()).filter((line) =>
+    line.width && line.bottom > top && line.top < bottom && line.right > left && line.left < right);
+  const first = lines[0];
+  const last = lines.at(-1);
+  if (first && last) return { target: target as FavoriteTarget, text, first, last, bounds: { top, right, bottom, left } };
 }
 
-export function FavoriteSelection({ onSave }: { onSave: (target: FavoriteTarget, text: string) => void }) {
+export function FavoriteSelection({ onSave, canQuote, onQuote }: {
+  onSave?: (target: FavoriteTarget, text: string) => void;
+  canQuote?: (target: FavoriteTarget) => boolean;
+  onQuote?: (target: FavoriteTarget, text: string, comment?: string) => void;
+}) {
   const [excerpt, setExcerpt] = useState<Excerpt>();
-  function save(item: Excerpt) {
-    onSave(item.target, item.text);
-    window.getSelection()?.removeAllRanges();
+  const [commenting, setCommenting] = useState(false);
+  const [position, setPosition] = useState<{ left: number; top: number }>();
+  const panel = useRef<HTMLDivElement>(null);
+  const previousFocus = useRef<HTMLElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (excerpt && panel.current) setPosition(selectionPopupPosition(excerpt.first, excerpt.last, excerpt.bounds, panel.current));
+  }, [excerpt, commenting]);
+
+  function dismiss() {
+    setCommenting(false);
     setExcerpt(undefined);
+  }
+
+  function cancel() {
+    previousFocus.current?.focus({ preventScroll: true });
+    window.getSelection()?.removeAllRanges();
+    dismiss();
+  }
+
+  function finish(action: () => void) {
+    window.getSelection()?.removeAllRanges();
+    dismiss();
+    action();
   }
 
   useEffect(() => {
     let timer: number;
     const update = () => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => setExcerpt(selectedExcerpt()), 95);
+      if (commenting || panel.current?.contains(document.activeElement)) return;
+      timer = window.setTimeout(() => {
+        if (!panel.current?.contains(document.activeElement)) setExcerpt(selectedExcerpt());
+      }, 95);
     };
-    const dismiss = () => { window.clearTimeout(timer); setExcerpt(undefined); };
+    const outside = (event: PointerEvent) => {
+      if (commenting && event.target instanceof Node && !panel.current?.contains(event.target)) dismiss();
+    };
     const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && selectedExcerpt()) dismiss();
+      if (!panel.current || event.isComposing) return;
+      const focused = panel.current.contains(document.activeElement);
+      if (event.key === "Escape" && !commenting && (focused || selectedExcerpt())) {
+        event.preventDefault();
+        event.stopPropagation();
+        cancel();
+      } else if (event.key === "Tab" && !event.shiftKey && !focused && selectedExcerpt()) {
+        const button = panel.current.querySelector<HTMLButtonElement>("button:not(:disabled)");
+        if (!button) return;
+        event.preventDefault();
+        previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        button.focus({ preventScroll: true });
+      }
     };
     document.addEventListener("selectionchange", update);
     document.addEventListener("pointerup", update);
-    document.addEventListener("keydown", key);
-    window.addEventListener("scroll", dismiss, true);
-    window.addEventListener("resize", dismiss);
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", key, true);
+    window.addEventListener("scroll", update, true);
+    window.addEventListener("resize", update);
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener("selectionchange", update);
       document.removeEventListener("pointerup", update);
-      document.removeEventListener("keydown", key);
-      window.removeEventListener("scroll", dismiss, true);
-      window.removeEventListener("resize", dismiss);
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", key, true);
+      window.removeEventListener("scroll", update, true);
+      window.removeEventListener("resize", update);
     };
-  }, []);
+  }, [commenting]);
 
-  return excerpt ? createPortal(<button type="button" className="favorite-selection" data-below={excerpt.below}
-    style={{ left: excerpt.x, top: excerpt.y }} onPointerDown={(event) => event.preventDefault()}
-    onClick={() => save(excerpt)}><Icon name="bookmark" size={14} />收藏摘录</button>, document.body) : null;
+  const quotable = excerpt && onQuote && canQuote?.(excerpt.target);
+  if (!excerpt || (!onSave && !quotable)) return null;
+  const overLimit = excerpt.text.length > consultationQuoteLimit;
+  return createPortal(<div ref={panel} className="favorite-selection" role="group" aria-label="选中文字"
+    style={{ ...position, visibility: position ? undefined : "hidden" }}
+    onBlur={(event) => {
+      if (!commenting && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) dismiss();
+    }}>
+    {commenting && onQuote ? <QuoteCommentForm onCancel={cancel}
+      onAdd={(comment) => finish(() => onQuote(excerpt.target, excerpt.text, comment))} /> : <>
+      {onSave && <button type="button" onPointerDown={(event) => event.preventDefault()}
+        onClick={() => finish(() => onSave(excerpt.target, excerpt.text))}><Icon name="bookmark" size={14} />收藏摘录</button>}
+      {quotable && <button type="button" onPointerDown={(event) => event.preventDefault()}
+        disabled={overLimit} title={overLimit ? `一次最多引用 ${consultationQuoteLimit} 字` : undefined} onClick={() => {
+          if (!panel.current?.contains(document.activeElement)) {
+            previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          }
+          setCommenting(true);
+        }}><Icon name="quote" size={14} />引用到对话</button>}
+    </>}
+  </div>, document.body);
 }

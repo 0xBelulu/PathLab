@@ -38,14 +38,15 @@ export type TurnMessageControls = {
   versions?: { value: TurnVersions; enabled: boolean; onSelect: (id: string) => void };
 };
 
-export function TurnMessage({ message, children, controls, actionsOpen, onToggleActions }: {
-  message: string; children?: ReactNode; controls?: TurnMessageControls;
+export function TurnMessage({ message, children, context, controls, actionsOpen, onToggleActions }: {
+  message: string; children?: ReactNode; context?: ReactNode; controls?: TurnMessageControls;
   actionsOpen?: boolean; onToggleActions?: () => void;
 }) {
   const { editing, edit, revert, versions } = controls ?? {};
   const canSubmit = Boolean(editing?.canSubmit && !editing.busy && editing.draft.trim() && editing.draft.trim() !== message.trim());
 
   return <TurnUser actionsOpen={actionsOpen} onToggleActions={controls && onToggleActions}>
+    {context}
     {editing ? <form className="turn-edit" onSubmit={(event) => { event.preventDefault(); if (canSubmit) editing.onSubmit(); }}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
@@ -70,7 +71,7 @@ export function TurnMessage({ message, children, controls, actionsOpen, onToggle
       </div>
       {editing.error && <p className="call-error" role="alert">{editing.error}</p>}
     </form> : <>
-      {children ?? <p className="user-message">{message}</p>}
+      {children ?? (message && <p className="user-message">{message}</p>)}
       {(edit || revert || versions) && <div className="turn-actions" role="group" aria-label="消息操作">
         {versions && <div className="turn-versions" role="group" aria-label={`消息版本 ${versions.value.index + 1}/${versions.value.ids.length}`}>
           {([-1, 1] as const).map((step) => {

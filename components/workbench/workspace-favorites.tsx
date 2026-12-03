@@ -3,10 +3,13 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { FavoritesPanel, type RevisitSection } from "@/components/favorites/favorites-panel";
 import { FavoriteSelection } from "@/components/favorites/favorite-selection";
+import { ConsultationDialog } from "@/components/favorites/consultation-dialog";
 import { ViewedPeoplePanel, type RevisitLayout } from "@/components/favorites/viewed-people-panel";
+import { ShareDialog } from "@/components/shares/canvas-preview-dialog";
 import { useFavorites } from "@/hooks/use-favorites";
 import { useViewedPeople } from "@/hooks/use-viewed-people";
 import type { CanvasSharePreview } from "@/lib/canvas-shares";
+import { consultationSourceUrl, type ConsultationQuote, type ConsultationTarget } from "@/lib/consultation";
 import { experienceAvatar, experiencePersonKey, newExplorationTitle, type Experience, type ExperienceCollection } from "@/lib/experiences";
 import { favoriteBodyLimit, favoriteQuoteLimit, type FavoriteCapture, type FavoriteTarget } from "@/lib/favorites";
 import type { ModelCatalog, ModelSelection } from "@/lib/model-options";
@@ -27,6 +30,10 @@ export function useWorkspaceFavorites({
   const [section, setSection] = useState<RevisitSection>("favorites");
   const [layout, setLayout] = useState<RevisitLayout>("cards");
   const [notice, setNotice] = useState<{ text: string; added?: string }>();
+  const [letter, setLetter] = useState<{ key: string; target: ConsultationTarget; sourceUrl: string;
+    open: boolean; incomingQuote?: ConsultationQuote }>();
+  const [quoteChoice, setQuoteChoice] = useState<{ conversationId: string; branchId: string; quote: ConsultationQuote;
+    authors: { item: Experience; url: string }[] }>();
   const tabRef = useRef<HTMLButtonElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const favorites = useFavorites(accountId, connected, open, { ephemeral, suspended });
@@ -35,6 +42,11 @@ export function useWorkspaceFavorites({
     .map(({ target, id }) => [target, id])), [conversationId, favorites.entries]);
   const canSave = enabled && !favorites.loading && Boolean(conversationId);
   const explorationTarget = conversationId ? `exploration:${conversationId}` as const : undefined;
+  const canConsult = consultation && !ephemeral;
+  const authors = canConsult ? experiences?.items.flatMap((item) => {
+    const url = consultationSourceUrl(item.source.url);
+    return item.source.author?.trim() && url ? [{ item, url }] : [];
+  }) ?? [] : [];
 
   useEffect(() => {
     if (!notice) return;
@@ -101,6 +113,20 @@ export function useWorkspaceFavorites({
     onOpenExploration(id, () => setOpen(false), onError);
   }
 
+  function openLetter(target: ConsultationTarget, sourceUrl: string, incomingQuote?: ConsultationQuote) {
+    if (deleted?.current.has(target.conversationId) || suspended?.current) return;
+    const key = JSON.stringify([accountId, target.conversationId, target.branchId, target.cardId]);
+    setLetter((previous) => ({ key, target: previous?.key === key ? previous.target : target, sourceUrl, open: true, incomingQuote }));
+  }
+
+  function quoteInLetter(source: FavoriteTarget, text: string, comment?: string) {
+    if (!conversationId || !authors.length) return;
+    const quote = { source, text, comment };
+    const author = authors.find(({ item }) => source === `person:${item.id}`) ?? (authors.length === 1 ? authors[0] : undefined);
+    if (author) openLetter({ conversationId, branchId, cardId: author.item.id }, author.url, quote);
+    else setQuoteChoice({ conversationId, branchId, quote, authors });
+  }
+
   return {
     open, tabRef, close,
     readPerson, forgetDemoVisit: viewed.forgetDemo,
@@ -125,7 +151,7 @@ export function useWorkspaceFavorites({
       section={section} onSection={setSection} onOpenExploration={openOriginal} peopleView={`${layout}:${viewed.people.length > 0}`}
       people={section === "people" && <ViewedPeoplePanel people={viewed.people} loading={viewed.loading} error={viewed.error}
         layout={layout} onLayout={setLayout} onOpenExploration={openOriginal}
-        consultation={consultation && !ephemeral ? { accountId, connected, ...consultation } : undefined}
+        consultationOpen={letter?.open} onConsult={canConsult ? openLetter : undefined}
         onRead={(person, cardId) => {
           if (person.visit.cardId !== cardId) viewed.record(person, cardId, person.visit.viewedAt);
         }}
@@ -137,7 +163,25 @@ export function useWorkspaceFavorites({
         }} />}
       onSync={connected && !ephemeral ? () => { void favorites.refresh(); } : undefined} onRemove={favorites.remove} />,
     feedback: <>
-      {canSave && !open && <FavoriteSelection key={conversationId} onSave={(target, text) => { void capture(target, text); }} />}
+      {canSave && !open && !letter?.open && !quoteChoice && <FavoriteSelection key={JSON.stringify([conversationId, branchId])}
+        onSave={(target, text) => { void capture(target, text); }} canQuote={() => authors.length > 0} onQuote={quoteInLetter} />}
+      {quoteChoice && <ShareDialog title="引用到哪封信？" closeLabel="取消引用" onClose={() => setQuoteChoice(undefined)}>
+        <ul className="consultation-targets">
+          {quoteChoice.authors.map(({ item, url }) => <li key={item.id}>
+            <button className="paper-index-item" type="button" onClick={() => {
+              const { conversationId, branchId, quote } = quoteChoice;
+              setQuoteChoice(undefined);
+              openLetter({ conversationId, branchId, cardId: item.id }, url, quote);
+            }}>
+              <strong>{item.source.author}</strong>
+              <span>{item.title}</span>
+            </button>
+          </li>)}
+        </ul>
+      </ShareDialog>}
+      {letter && consultation && canConsult && <ConsultationDialog key={letter.key} target={letter.target}
+        open={letter.open} sourceUrl={letter.sourceUrl} incomingQuote={letter.incomingQuote} {...consultation} accountId={accountId}
+        connected={connected} onClose={() => setLetter((previous) => previous && { ...previous, open: false, incomingQuote: undefined })} />}
       {notice && <div className="favorite-notice" key={notice.text}>
         <span role="status">{notice.text}</span>
         {notice.added && <button type="button" className="text-button" onClick={() => {
