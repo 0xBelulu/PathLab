@@ -23,14 +23,14 @@ export type RevisitSection = typeof revisitSections[number]["value"];
 const collectedDate = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", timeZone: "Asia/Shanghai" });
 
 export function FavoritesPanel({ entries, accountId, connected, demoPreview, loading, pending, error, onSync, onRemove, onOpenExploration,
-  headingRef, section, onSection, people, peopleView }: {
+  headingRef, section, onSection, people, peopleView, highlightPeople }: {
   entries: FavoriteEntry[]; accountId: string; connected: boolean;
   demoPreview?: (id: string) => CanvasSharePreview | undefined;
   loading: boolean; pending: number; error: string; onSync?: () => void;
   onRemove: (id: string) => Promise<void>;
   onOpenExploration: (id: string, onError: (message: string) => void) => void;
   headingRef: RefObject<HTMLHeadingElement | null>;
-  section: RevisitSection; onSection: (value: RevisitSection) => void; people?: ReactNode; peopleView: string;
+  section: RevisitSection; onSection: (value: RevisitSection) => void; people?: ReactNode; peopleView: string; highlightPeople?: boolean;
 }) {
   const [category, setCategory] = useState<FavoriteKind>("exploration");
   const [opened, setOpened] = useState<FavoriteEntry>();
@@ -98,7 +98,8 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
     <div className="favorites-desk" ref={desk} hidden={Boolean(opened)}>
       <header className="favorites-heading">
         <h1 id="favorites-title" ref={headingRef} tabIndex={-1}>回看</h1>
-        <PaperSwitch label="回看栏目" value={section} options={revisitSections} onChange={onSection} />
+        <PaperSwitch label="回看栏目" value={section} options={revisitSections} onChange={onSection}
+          highlight={highlightPeople ? "people" : undefined} />
       </header>
       {section === "people" ? people : <>
         <div className="favorite-categories">

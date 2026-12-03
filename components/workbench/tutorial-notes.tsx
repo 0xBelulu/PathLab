@@ -385,7 +385,7 @@ function tutorialAtlasCopy({ progress, place, companion, practice, failed, publi
         "文件夹里还留着两条探索。",
       ]];
     case "complete":
-      return ["三节教程已完成", [publicEntry ? "点击「退出教程」回到入口页。想换个案例，可以再点「免登录看流程」。" : "点击「退出教程」，回到正式工作台的「开始」页。"]];
+      return ["入门篇已完成", [publicEntry ? "点击「退出教程」回到入口页。想换个案例，可以再点「免登录看流程」。" : "点击「退出教程」，回到正式工作台的「开始」页。"]];
   }
 }
 

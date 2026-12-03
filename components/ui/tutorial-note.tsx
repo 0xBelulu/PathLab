@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type AnimationEvent, type
 import { Icon } from "@/components/ui/icons";
 import { arrowDelta, avoidFloatingTargets, clampAxis, snapAxis, type Point } from "@/lib/client/floating-placement";
 import { useDragGesture, useDragTransform } from "@/hooks/use-drag-gesture";
+import { useTutorialHighlight } from "@/hooks/use-tutorial-highlight";
 
 type CardPlacement = Point & { anchorX: "left" | "right"; anchorY: "top" | "bottom"; topOffset: number };
 
@@ -97,6 +98,7 @@ export function TutorialNote({
   scrollTarget?: boolean;
 }) {
   const { ref: cardRef, preview, commit: commitTransform, clear: clearTransform } = useDragTransform<HTMLElement>();
+  useTutorialHighlight(cardRef);
   const scrollRef = useRef<HTMLDivElement>(null);
   const moving = useRef(false);
   const slideFrom = useRef<Point>(undefined);

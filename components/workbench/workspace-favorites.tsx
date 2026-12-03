@@ -13,23 +13,26 @@ import type { MessageQuote } from "@/lib/message-quotes";
 import { experienceAvatar, experiencePersonKey, newExplorationTitle, type Experience, type ExperienceCollection } from "@/lib/experiences";
 import { favoriteBodyLimit, favoriteQuoteLimit, type FavoriteCapture, type FavoriteTarget } from "@/lib/favorites";
 import type { ModelCatalog, ModelSelection } from "@/lib/model-options";
-import { viewedPerson } from "@/lib/revisit";
+import { viewedPerson, type ViewedPerson } from "@/lib/revisit";
+import { tutorialModel, tutorialReasoningTarget } from "@/lib/client/tutorial-lesson";
 
 export function useWorkspaceFavorites({
   accountId, connected, enabled, conversationId, branchId = "original", experiences, title, question, ephemeral, suspended, deleted,
-  demoPreview, onOpenExploration, consultation, onQuoteToExploration,
+  demoPreview, demoConsultation, onOpenExploration, consultation, onQuoteToExploration,
 }: {
   accountId: string; connected: boolean; enabled: boolean; conversationId?: string;
   experiences?: ExperienceCollection; title: string; question?: string;
   branchId?: string; ephemeral?: boolean; suspended?: RefObject<boolean>; deleted?: RefObject<ReadonlySet<string>>;
   demoPreview?: (id: string) => CanvasSharePreview | undefined;
+  demoConsultation?: { person?: ViewedPerson; onComplete: () => void };
   consultation?: { modelCatalog: ModelCatalog; defaultSelection?: ModelSelection; onModelUse: () => void };
   onQuoteToExploration?: (quote: MessageQuote) => void;
   onOpenExploration: (id: string, onOpened: () => void, onError: (message: string) => void) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [section, setSection] = useState<RevisitSection>("favorites");
-  const [layout, setLayout] = useState<RevisitLayout>("cards");
+  const [layout, setLayout] = useState<RevisitLayout>(demoConsultation ? "split" : "cards");
+  const [readingDemoPerson, setReadingDemoPerson] = useState(false);
   const [notice, setNotice] = useState<{ text: string; added?: string }>();
   const [letter, setLetter] = useState<{ key: string; target: ConsultationTarget; sourceUrl: string;
     open: boolean; incomingQuote?: ConsultationQuote }>();
@@ -41,7 +44,14 @@ export function useWorkspaceFavorites({
     .map(({ target, id }) => [target, id])), [conversationId, favorites.entries]);
   const canSave = enabled && !favorites.loading && Boolean(conversationId);
   const explorationTarget = conversationId ? `exploration:${conversationId}` as const : undefined;
-  const canConsult = consultation && !ephemeral;
+  const letterConsultation = ephemeral ? demoConsultation?.person && {
+    modelCatalog: { models: [tutorialModel] }, defaultSelection: { modelId: tutorialModel.id, reasoningLevel: tutorialReasoningTarget },
+    tutorial: demoConsultation.onComplete,
+  } : consultation;
+  const people = demoConsultation ? demoConsultation.person ? [demoConsultation.person] : [] : viewed.people;
+  const demoGuide = demoConsultation?.person ? layout === "split" || readingDemoPerson ? "author" : "person" : undefined;
+  const revisitStep: "revisit" | "people" | "loading" | "person" | "author" = !open ? "revisit"
+    : section !== "people" ? "people" : demoGuide ?? "loading";
 
   useEffect(() => {
     if (!notice) return;
@@ -51,6 +61,7 @@ export function useWorkspaceFavorites({
 
   function close() {
     setOpen(false);
+    setReadingDemoPerson(false);
     window.requestAnimationFrame(() => tabRef.current?.focus());
   }
 
@@ -105,7 +116,7 @@ export function useWorkspaceFavorites({
   }
 
   function openOriginal(id: string, onError: (message: string) => void) {
-    onOpenExploration(id, () => setOpen(false), onError);
+    onOpenExploration(id, () => { setOpen(false); setReadingDemoPerson(false); }, onError);
   }
 
   function openLetter(target: ConsultationTarget, sourceUrl: string, incomingQuote?: ConsultationQuote) {
@@ -115,9 +126,9 @@ export function useWorkspaceFavorites({
   }
 
   return {
-    open, tabRef, close,
+    open, tabRef, close, revisitStep, consultationOpen: Boolean(letter?.open),
     readPerson, forgetDemoVisit: viewed.forgetDemo,
-    hide: () => setOpen(false),
+    hide: () => { setOpen(false); setReadingDemoPerson(false); },
     toggle: () => {
       if (open) close();
       else {
@@ -135,10 +146,18 @@ export function useWorkspaceFavorites({
     turnProps: { favoritesEnabled: canSave },
     panel: open && <FavoritesPanel accountId={accountId} connected={connected} demoPreview={demoPreview}
       entries={favorites.entries} loading={favorites.loading} pending={favorites.pendingCount} error={favorites.error} headingRef={headingRef}
-      section={section} onSection={setSection} onOpenExploration={openOriginal} peopleView={`${layout}:${viewed.people.length > 0}`}
-      people={section === "people" && <ViewedPeoplePanel people={viewed.people} loading={viewed.loading} error={viewed.error}
+      section={section} onSection={(next) => {
+        if (next === section) return;
+        setSection(next);
+        setReadingDemoPerson(false);
+      }}
+      onOpenExploration={openOriginal} peopleView={`${layout}:${people.length > 0}`}
+      highlightPeople={Boolean(demoConsultation && section === "favorites")}
+      people={section === "people" && <ViewedPeoplePanel people={people} loading={demoConsultation ? !demoConsultation.person : viewed.loading} error={viewed.error}
         layout={layout} onLayout={setLayout} onOpenExploration={openOriginal}
-        consultationOpen={letter?.open} onConsult={canConsult ? openLetter : undefined}
+        tutorialGuide={demoGuide}
+        onReaderChange={demoConsultation ? setReadingDemoPerson : undefined}
+        consultationOpen={letter?.open} onConsult={letterConsultation ? openLetter : undefined}
         onRead={(person, cardId) => {
           if (person.visit.cardId !== cardId) viewed.record(person, cardId, person.visit.viewedAt);
         }}
@@ -154,8 +173,8 @@ export function useWorkspaceFavorites({
         onSave={canSave ? (target, text) => { void capture(target, text); } : undefined}
         canQuote={(target) => !target.startsWith("exploration:")}
         onQuote={onQuoteToExploration && ((source, text, comment) => onQuoteToExploration({ source, text, comment }))} />}
-      {letter && consultation && canConsult && <ConsultationDialog key={letter.key} target={letter.target}
-        open={letter.open} sourceUrl={letter.sourceUrl} incomingQuote={letter.incomingQuote} {...consultation} accountId={accountId}
+      {letter && letterConsultation && <ConsultationDialog key={letter.key} target={letter.target}
+        open={letter.open} sourceUrl={letter.sourceUrl} incomingQuote={letter.incomingQuote} {...letterConsultation} accountId={accountId}
         connected={connected} onClose={() => setLetter((previous) => previous && { ...previous, open: false, incomingQuote: undefined })} />}
       {notice && <div className="favorite-notice" key={notice.text}>
         <span role="status">{notice.text}</span>

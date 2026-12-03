@@ -2,8 +2,9 @@
 
 import { messageCommentLimit } from "@/lib/message-quotes";
 
-export function QuoteCommentForm({ initialComment, autoFocus = true, onAdd, onCancel }: {
+export function QuoteCommentForm({ initialComment, autoFocus = true, onAdd, onCancel, highlight }: {
   initialComment?: string; autoFocus?: boolean; onAdd: (comment?: string) => void; onCancel: () => void;
+  highlight?: boolean;
 }) {
   return <form className="quote-comment-form" onSubmit={(event) => {
     event.preventDefault();
@@ -25,7 +26,7 @@ export function QuoteCommentForm({ initialComment, autoFocus = true, onAdd, onCa
       placeholder="添加评论（可选）" aria-label="添加评论（可选）" />
     <div className="quote-comment-actions">
       <button className="paper-action is-quiet" type="button" onClick={onCancel}>取消</button>
-      <button className="paper-action is-primary" type="submit">保存</button>
+      <button className="paper-action is-primary" type="submit" data-tutorial-highlight={highlight ? "target" : undefined}>保存</button>
     </div>
   </form>;
 }

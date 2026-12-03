@@ -16,7 +16,7 @@ const { runAgentTurn } = require("../lib/server/agent/agent-runtime.ts");
 const { draftBodyPreview } = require("../lib/server/agent/consultation.ts");
 const { formatQuestionResponse, hasQuestionAnswer, nextUnansweredQuestion, normalizeQuestionAnswer } = require("../lib/agent-questions.ts");
 const { readQuestionResponse } = require("../lib/server/agent/ask-user-question.ts");
-const { consultationReplayWindow, restoreConsultationSession } = require("../lib/client/consultation-session.ts");
+const { consultationReplayWindow, restoreRecordedConsultation } = require("../lib/client/consultation-session.ts");
 const { consultationDraftDiff, consultationParagraphChanges } = require("../lib/consultation-diff.ts");
 const { readInterviewInput, restoreInterviewTurn, writeInterviewInput } = require("../lib/client/interview-turn.ts");
 
@@ -30,35 +30,41 @@ test("question navigation retains answered items and advances to the next unansw
   assert.equal(formatQuestionResponse({ text: "我想先试试。", answers }), "方向\n写作\n\n时间\n两小时\n\n我想先试试。");
 });
 
-test("interrupted consultation restores the input and keeps the completed drafts", () => {
-  const response = { text: "补充一个细节", answers: [{ question: "方向", answer: "写作" }] };
-  const draftsBefore = { versions: ["旧草稿"], current: 0 };
-  const turn = { id: 4, message: formatQuestionResponse(response), entries: [], status: "running", draftsBefore, response };
-  const saved = { branchId: "edited", archives: [{ id: "original", turns: [], drafts: draftsBefore }], lastTurnId: 4,
-    turns: [turn], chat: "", questionDraft: { group: "followup", answers: response.answers },
-    drafts: { versions: ["旧草稿", "新草稿"], current: 1 } };
-  const restored = restoreConsultationSession(saved);
-  assert.deepEqual(restored, { ...saved, chat: response.text, turns: [{ ...turn, status: "stopped", elapsedMs: undefined }] });
-  assert.strictEqual(restoreConsultationSession(restored), restored);
-  const quotes = [{ source: "draft", text: "旧草稿", start: 0, comment: "修改这里" }];
-  assert.deepEqual(restoreConsultationSession({ ...saved, turns: [{ ...turn, quotes }] }).quotes, quotes);
-});
-
-test("consultation restores the opening only when there is no conversation or unsent text", () => {
-  const drafts = { versions: ["手写草稿"], current: 0 };
-  const saved = { branchId: "original", archives: [], turns: [], drafts, chat: "", lastTurnId: 0 };
-  assert.deepEqual(restoreConsultationSession(saved), { ...saved, chat: "想向这篇原文的作者请教" });
-  const whitespace = { ...saved, chat: " \n" };
-  assert.deepEqual(restoreConsultationSession(whitespace), { ...saved, chat: "想向这篇原文的作者请教" });
-
-  const withDraftInput = { ...saved, chat: "想问问当时怎么做决定。" };
-  assert.strictEqual(restoreConsultationSession(withDraftInput), withDraftInput);
-  const withQuote = { ...saved, quotes: [{ source: "reply:demo", text: "想引用的回复" }] };
-  assert.strictEqual(restoreConsultationSession(withQuote), withQuote);
-  const response = { text: "先写一版" };
-  const turn = { id: 1, status: "done", message: response.text, entries: [], draftsBefore: drafts, response };
-  const withHistory = { ...saved, turns: [turn], lastTurnId: turn.id };
-  assert.strictEqual(restoreConsultationSession(withHistory), withHistory);
+test("a new browser restores recorded consultation branches, quotes and draft versions", () => {
+  const original = "谢谢你分享这段经历。\n\n想问你后来怎么安排的？";
+  const previousVersion = "谢谢你分享这段经历。\n\n你后来安排了多久？";
+  const working = "谢谢你写下这段经历。\n\n想问你后来怎么安排的？";
+  const revised = "谢谢你写下这段经历。\n\n你是怎么定下时间的？";
+  const quotes = [{ source: "draft", start: working.indexOf("想问"), text: "想问你后来怎么安排的？", comment: "问具体一点" }];
+  const recorded = (id, sessionBranchId, previousId, draft, body, extra = {}) => ({
+    id, sessionBranchId, previousId, submittedAt: Date.now(), response: { text: `请教 ${id}` }, draft,
+    frames: [{ atMs: 100, event: { type: "consultation.draft", body } },
+      { atMs: 120, event: { type: "assistant.delta", id, text: "改好了一版。" } },
+      { atMs: 140, event: { type: "run.end", elapsedMs: 140 } }],
+    ...extra,
+  });
+  const records = [
+    recorded("opening", "original", null, "", original),
+    recorded("old-revision", "original", "opening", original, previousVersion),
+    recorded("new-revision", "fork", "opening", working, revised, { quotes, draftBase: original }),
+  ];
+  const originalHead = { id: "original", headId: "old-revision" };
+  const forkHead = { id: "fork", headId: "new-revision" };
+  const restored = restoreRecordedConsultation(records, [forkHead, originalHead]);
+  assert.equal(restored.branchId, "fork");
+  assert.deepEqual(restored.turns.map(({ message }) => message), ["请教 opening", "请教 new-revision"]);
+  assert.equal(restored.turns[1].status, "done");
+  assert.equal(restored.turns[1].elapsedMs, 140);
+  assert.deepEqual(restored.turns[1].quotes, quotes);
+  const { current, versions } = restored.turns[1].draftsBefore;
+  assert.equal(versions[current], working);
+  assert.equal(restored.drafts.versions[restored.drafts.current], revised);
+  assert.equal(restored.archives[0]?.id, "original");
+  assert.equal(restored.archives[0].drafts.versions[restored.archives[0].drafts.current], previousVersion);
+  const reverted = restoreRecordedConsultation(records, [{ id: "fork", headId: null }, originalHead]);
+  assert.deepEqual(reverted.turns, []);
+  assert.equal(reverted.chat, "想向这篇原文的作者请教");
+  assert.equal(reverted.archives[0].turns.at(-1).recordingId, "old-revision");
 });
 
 test("consultation diffs represent grapheme edits and send only changed paragraphs", () => {

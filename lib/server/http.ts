@@ -17,7 +17,7 @@ export function json(data: unknown, status = 200, headers?: HeadersInit) {
   return Response.json(data, { status, headers: responseHeaders });
 }
 
-export function ndjson(body: ReadableStream<Uint8Array>) {
+export function ndjson(body: ReadableStream<Uint8Array> | string) {
   return new Response(body, { headers: {
     "Content-Type": "application/x-ndjson; charset=utf-8",
     "Cache-Control": "no-store, no-transform",

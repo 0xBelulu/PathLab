@@ -34,12 +34,14 @@ function placement(input: HTMLTextAreaElement, selection: Selection, panel: HTML
   return selectionPopupPosition(first, last, bounds, panel);
 }
 
-export function DraftQuoteSelection({ input, selection, editing, onDismiss, onAdd }: {
+export function DraftQuoteSelection({ input, selection, editing, onDismiss, onAdd, tutorialComment, onCommentOpen }: {
   input: RefObject<HTMLTextAreaElement | null>;
   selection: Selection;
   editing?: { marker: HTMLButtonElement; comment?: string };
   onDismiss: () => void;
   onAdd: (comment?: string) => void;
+  tutorialComment?: string;
+  onCommentOpen?: () => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const [addingComment, setAddingComment] = useState(false);
@@ -114,11 +116,13 @@ export function DraftQuoteSelection({ input, selection, editing, onDismiss, onAd
         cancel();
       }
     }}>
-    {commenting ? <QuoteCommentForm initialComment={editing?.comment} autoFocus={!editing} onCancel={cancel} onAdd={(comment) => {
+    {commenting ? <QuoteCommentForm initialComment={editing?.comment ?? tutorialComment} autoFocus={!editing} onCancel={cancel}
+      highlight={tutorialComment !== undefined} onAdd={(comment) => {
       onAdd(comment);
       marker?.focus({ preventScroll: true });
     }} /> :
-      <button type="button" onPointerDown={(event) => event.preventDefault()} onClick={() => setAddingComment(true)}>
+      <button type="button" data-tutorial-highlight={tutorialComment !== undefined ? "target" : undefined}
+        onPointerDown={(event) => event.preventDefault()} onClick={() => { setAddingComment(true); onCommentOpen?.(); }}>
         <Icon name="quote" size={14} />引用到对话
       </button>}
   </div>;

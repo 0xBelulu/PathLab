@@ -1,5 +1,5 @@
 import type { ProbeEvent } from "./probe-events";
-import { askUserQuestionName, type AgentQuestionAnswer } from "./agent-questions";
+import { askUserQuestionName, type AgentQuestionAnswer, type AgentQuestionResponse } from "./agent-questions";
 import type { ModelMessage } from "./model-messages";
 import type { MessageQuote } from "./message-quotes";
 
@@ -40,6 +40,20 @@ export type ConsultationEvent = Extract<ProbeEvent, {
 }> | { type: "consultation.draft.preview"; body: string }
   | { type: "consultation.draft"; body: string }
   | { type: "consultation.replay"; turn: ConsultationReplayTurn };
+export type ConsultationFrame = { atMs: number; event: ConsultationEvent };
+export type ConsultationRecording = {
+  id: string;
+  sessionBranchId: string;
+  previousId: string | null;
+  submittedAt: number;
+  response: AgentQuestionResponse;
+  quotes?: ConsultationQuote[];
+  draft: string;
+  draftBase?: string;
+  frames: ConsultationFrame[];
+};
+export type ConsultationBranchHead = { id: string; headId: string | null };
+export type ConsultationArchive = { turns: ConsultationRecording[]; branches?: ConsultationBranchHead[]; nextBefore?: number };
 
 export function consultationMessage(action: ConsultationAction, message?: string) {
   return action === "open" ? consultationOpeningMessage : action === "draft" ? "先写一版" : message ?? "";

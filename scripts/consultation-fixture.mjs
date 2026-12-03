@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { lastMessage, toolCall } from "./helpers/fixture-llm.mjs";
 
 const drafts = ["你好，读到你的这段经历很有共鸣。\n\n想请教你当时具体怎么安排两地见面的？\n\n谢谢你写下这段经历。", "你好，你当时每个月安排见面的频率是怎么定下来的？"];
@@ -91,16 +92,25 @@ export function consultationResponse(input, index) {
 
 export async function verifyConsultation({ origin, cookie, otherCookie, target, post, request, multi, consultationUsage }) {
   const path = "/api/consultation";
+  const recordingPath = `${path}?${new URLSearchParams(target)}`;
   const input = { ...target, action: "open", history: [], draft: "" };
   const originalPath = "/api/conversations?id=" + target.conversationId;
   const original = await (await request(origin, originalPath, cookie)).json();
   assert.equal((await post(origin, path, input)).status, 401);
   assert.equal((await post(origin, path, input, otherCookie)).status, 404);
   assert.equal((await post(origin, path, { ...input, branchId: "unrelated" }, cookie)).status, 409);
+  assert.equal((await request(origin, recordingPath)).status, 401);
+  assert.equal((await request(origin, recordingPath, otherCookie)).status, 404);
+  const sessionBranchId = randomUUID();
+  const openingId = randomUUID();
+  const writeId = randomUUID();
+  const answeredId = randomUUID();
+  const editId = randomUUID();
   async function run(fields) {
     const response = await post(origin, path, { ...input, ...fields }, cookie);
-    assert.equal(response.status, 200, await response.clone().text());
-    const events = (await response.text()).split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    const body = await response.text();
+    assert.equal(response.status, 200, body);
+    const events = body.split("\n").filter(Boolean).map((line) => JSON.parse(line));
     assert.equal(events.at(-1).type, "run.end", JSON.stringify(events.at(-1)));
     for (const { id, model } of events.filter(({ type }) => type === "model.start")) {
       const charge = model === "deepseek-flash" ? 6_830 : null;
@@ -110,7 +120,8 @@ export async function verifyConsultation({ origin, cookie, otherCookie, target, 
     return events;
   }
   const modern = multi ? { modelId: "deepseek", reasoningLevel: "high" } : {};
-  const opening = await run({ action: "chat", message: openingMessage, replay: [], ...modern });
+  const opening = await run({ action: "chat", message: openingMessage, replay: [],
+    operationId: openingId, sessionBranchId, currentBranch: { id: "original", headId: null }, ...modern });
   assert.deepEqual(opening.find(({ type, output }) => type === "tool.finish" && output?.items)?.output, questions);
   assert.equal(opening.filter(({ type, name }) => type === "tool.start" && name === "ask_user_question").length, 1);
   assert.equal(opening.find(({ type }) => type === "assistant.delta")?.text, questions.intro);
@@ -120,7 +131,9 @@ export async function verifyConsultation({ origin, cookie, otherCookie, target, 
     assert.ok(thought >= 0 && thought < opening.findIndex(({ type }) => type === "tool.start"));
   }
   const askReplay = opening.find(({ type }) => type === "consultation.replay").turn;
-  const direct = await run({ action: "chat", message: "先写一版", replay: [askReplay], ...modern });
+  const writeRequest = { action: "chat", message: "先写一版", replay: [askReplay],
+    operationId: writeId, sessionBranchId, previousId: openingId, currentBranch: { id: sessionBranchId, headId: openingId }, ...modern };
+  const direct = await run(writeRequest);
   assert.deepEqual(direct.filter(({ type }) => type === "consultation.draft").map(({ body }) => body), [drafts[0]]);
   const preview = direct.find(({ type }) => type === "consultation.draft.preview");
   assert.ok(preview.body.length > 0 && preview.body.length < drafts[0].length && drafts[0].startsWith(preview.body));
@@ -148,7 +161,8 @@ export async function verifyConsultation({ origin, cookie, otherCookie, target, 
   ] }] }, cookie);
   assert.equal(invalidReplay.status, 400);
   const history = [{ message: openingMessage, questions: questions.items.map(({ question }) => question) }];
-  const answered = await run({ action: "chat", message: "想问得口语一点。", answers: selected, history });
+  const answered = await run({ action: "chat", message: "想问得口语一点。", answers: selected, history,
+    operationId: answeredId, sessionBranchId: randomUUID(), previousId: openingId });
   const modelInput = JSON.parse(answered.find(({ type }) => type === "model.start").input.messages[1].content).consultation;
   assert.deepEqual(modelInput.answers, selected);
   assert.deepEqual(modelInput.history, history);
@@ -165,10 +179,50 @@ export async function verifyConsultation({ origin, cookie, otherCookie, target, 
   assert.ok(!chat.some(({ type }) => type === "consultation.draft"));
   const quoted = await run({ action: "chat", quotes: [quoteOnly] });
   assert.match(quoted.filter(({ type }) => type === "assistant.delta").map(({ text }) => text).join(""), /想问作者/);
-  const edited = await run({ action: "chat", quotes: [draftQuote], draft: originalDraft, history: [{ message: "", quotes: [quoteOnly] }] });
+  const edited = await run({ action: "chat", quotes: [draftQuote], draft: originalDraft, history: [{ message: "", quotes: [quoteOnly] }],
+    operationId: editId, sessionBranchId, previousId: writeId });
   assert.deepEqual(edited.filter(({ type }) => type === "consultation.draft").map(({ body }) => body),
     ["  这段重复。\n\n后来你是怎么调整的？\n"]);
   assert.ok(edited.some(({ type, name }) => type === "tool.start" && name === "edit_draft"));
+  const replayedWrite = await run(writeRequest);
+  assert.equal(replayedWrite.find(({ type }) => type === "model.start").id, direct.find(({ type }) => type === "model.start").id);
+  assert.deepEqual(replayedWrite.filter(({ type }) => type === "consultation.draft").map(({ body }) => body), [drafts[0]]);
+  assert.equal((await post(origin, path, { ...input, ...writeRequest, message: "换个问题" }, cookie)).status, 409);
+  const turns = [];
+  let before;
+  do {
+    const recording = await request(origin, before ? `${recordingPath}&before=${before}` : recordingPath, cookie);
+    assert.equal(recording.status, 200, await recording.clone().text());
+    const page = await recording.json();
+    assert.ok(page.nextBefore === undefined || before === undefined || page.nextBefore < before);
+    turns.unshift(...page.turns);
+    before = page.nextBefore;
+  } while (before);
+  const scripted = turns.filter(({ id }) => [openingId, writeId, editId].includes(id));
+  assert.equal(scripted.length, 3);
+  const openingTurn = scripted.find(({ id }) => id === openingId);
+  const writeTurn = scripted.find(({ id }) => id === writeId);
+  const editTurn = scripted.find(({ id }) => id === editId);
+  const answeredTurn = turns.find(({ id }) => id === answeredId);
+  assert.ok(scripted.every((turn) => turn.sessionBranchId === sessionBranchId && turn.submittedAt > 0));
+  assert.equal(openingTurn.response.text, openingMessage);
+  assert.equal(writeTurn.previousId, openingId);
+  assert.equal(editTurn.previousId, writeId);
+  assert.equal(answeredTurn.previousId, openingId);
+  assert.deepEqual(answeredTurn.response, { text: "想问得口语一点。", answers: selected });
+  assert.equal(editTurn.draft, originalDraft);
+  assert.deepEqual(editTurn.quotes, [draftQuote]);
+  assert.ok(openingTurn.frames.some(({ event }) => event.type === "tool.finish" && event.output?.items?.length === 2));
+  if (multi) assert.ok(openingTurn.frames.some(({ event }) => (event.type === "model.stream" && event.update.kind === "reasoning") ||
+    (event.type === "model.finish" && event.output?.choices?.[0]?.message?.reasoning_content)));
+  assert.ok(writeTurn.frames.some(({ event }) => event.type === "consultation.draft.preview"));
+  assert.deepEqual(editTurn.frames.filter(({ event }) => event.type === "consultation.draft").map(({ event }) => event.body),
+    ["  这段重复。\n\n后来你是怎么调整的？\n"]);
+  for (const { frames } of scripted) {
+    assert.equal(frames.at(-1).event.type, "run.end");
+    assert.ok(frames.every(({ atMs }, index) => atMs >= (frames[index - 1]?.atMs ?? 0)));
+    assert.ok(frames.every(({ event }) => event.type !== "model.start" || event.input === undefined));
+  }
   const rewrites = await run({ action: "chat", message: "写两版短一点的草稿", draft: "这是用户自行编辑的正文。",
     ...(multi && { modelId: "backup", reasoningLevel: "high" }) });
   assert.deepEqual(rewrites.filter(({ type }) => type === "consultation.draft").map(({ body }) => body), drafts);
@@ -188,7 +242,21 @@ export async function verifyConsultation({ origin, cookie, otherCookie, target, 
     const terminal = (await invalid.text()).trim().split("\n").map((line) => JSON.parse(line)).at(-1);
     assert.equal(terminal.error.code, "invalid_reasoning");
   }
+  const readBranches = async () => (await (await request(origin, recordingPath, cookie)).json()).branches;
+  const [currentBranch] = await readBranches();
+  const switchBranch = { ...target, currentBranch, action: "switch_branch", targetBranchId: sessionBranchId };
+  assert.equal((await post(origin, path, switchBranch, otherCookie)).status, 404);
+  assert.equal((await post(origin, path, switchBranch, cookie)).status, 200);
+  const switched = { id: sessionBranchId, headId: editId };
+  assert.deepEqual((await readBranches())[0], switched);
+  const revert = { ...target, currentBranch: switched, action: "revert", targetTurnId: editId };
+  assert.equal((await post(origin, path, revert, cookie)).status, 200);
+  const reverted = { id: sessionBranchId, headId: writeId };
+  assert.deepEqual((await readBranches())[0], reverted);
+  assert.equal((await post(origin, path, revert, cookie)).status, 409);
+  assert.equal((await post(origin, path, { ...revert, currentBranch: reverted, targetTurnId: openingId }, cookie)).status, 200);
+  assert.deepEqual((await readBranches())[0], { id: sessionBranchId, headId: null });
   assert.deepEqual(await (await request(origin, originalPath, cookie)).json(), original);
   assert.equal((await post(origin, "/api/revisit", { ...target, viewedAt: Date.now() }, cookie)).status, 200);
-  console.log("PASS  请教 Agent 分组提问、流式草稿、工具回执跨轮重放、手改段落和按需读稿");
+  console.log("PASS  请教 Agent 分组提问、引用改稿、流式草稿、跨轮重放与 D1 归档");
 }

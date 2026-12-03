@@ -38,7 +38,6 @@ import { useWorkspaceFavorites } from "@/components/workbench/workspace-favorite
 import { FavoriteButton } from "@/components/favorites/favorite-button";
 import { rememberTutorialOptOut, shouldInviteToTutorial } from "@/lib/client/tutorial-preferences";
 import { TutorialCatalog } from "@/components/workbench/tutorial-catalog";
-import { InterviewTutorial } from "@/components/workbench/tutorial-interview";
 import { TutorialWorkbench } from "@/components/workbench/tutorial-workbench";
 import { AboutPage, type ChangelogEntry } from "@/components/about/about-page";
 
@@ -48,7 +47,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   cacheError: string; onLogout: () => void; onTutorialChange?: (active: boolean) => void;
   changelog: readonly ChangelogEntry[];
 }) {
-  const [tutorialEntry, setTutorialEntry] = useState<"automatic" | "manual" | "interview">();
+  const [tutorialEntry, setTutorialEntry] = useState<"automatic" | "manual" | "interview" | "message">();
   const [tutorialCatalogOpen, setTutorialCatalogOpen] = useState(false);
   const moreTriggerRef = useRef<HTMLButtonElement>(null);
   const tutorialShownOnStart = useRef(false);
@@ -639,13 +638,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     rememberModel(next, inResearch && !debugConversation ? chat.conversationId : undefined);
   }
 
-  function beginTutorial(entry: "automatic" | "manual" | "interview") {
+  function beginTutorial(entry: "automatic" | "manual" | "interview" | "message") {
     setTutorialCatalogOpen(false);
     suspended.current = true;
-    if (entry !== "interview") {
-      setAboutOpen(false);
-      playback.exit(false);
-    }
+    setAboutOpen(false);
+    playback.exit(false);
     setTutorialEntry(entry);
   }
 
@@ -653,10 +650,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     tutorialShownOnStart.current = true;
     suspended.current = false;
     setTutorialEntry(undefined);
-    if (tutorialEntry === "interview") {
-      window.requestAnimationFrame(() => moreTriggerRef.current?.focus({ preventScroll: true }));
-      return;
-    }
     const resetToStart = tutorialEntry === "manual" && outcome === "completed";
     const returnId = resetToStart ? undefined : viewId.current;
     if ((new URLSearchParams(window.location.search).get("conversation") ?? undefined) !== returnId) replaceActiveConversation(returnId);
@@ -666,7 +659,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       showStart();
     }
     window.requestAnimationFrame(() => {
-      if (resetToStart || section === "start") inputRef.current?.focus({ preventScroll: true });
+      if (tutorialEntry === "interview" || tutorialEntry === "message") moreTriggerRef.current?.focus({ preventScroll: true });
+      else if (resetToStart || section === "start") inputRef.current?.focus({ preventScroll: true });
       else if (section === "map") atlasHeading.current?.focus({ preventScroll: true });
       else workspaceMain.current?.focus({ preventScroll: true });
     });
@@ -698,8 +692,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     error={playback.error} onOpen={() => { void playback.open(); }} onExit={() => playback.exit()} />;
   const shareableCanvasId = section === "canvas" && !readOnly && !debugConversation && liveChat.turns.length > 0
     ? liveChat.conversationId : undefined;
-  if (tutorialEntry === "interview") return <InterviewTutorial onExit={() => finishTutorial("exited")} />;
-  if (tutorialEntry) return <TutorialWorkbench accountId={accountId} skipWelcome={tutorialEntry === "manual"}
+  if (tutorialEntry) return <TutorialWorkbench chapter={tutorialEntry === "automatic" || tutorialEntry === "manual" ? "intro" : tutorialEntry}
+    skipWelcome={tutorialEntry === "manual"}
     onExit={finishTutorial} onOptOut={optOutOfTutorial} />;
 
   return (
@@ -858,7 +852,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
         connected={connected} onClose={() => setSharePanel(undefined)} />}
       {helpOpen && <QaDialog onClose={() => setHelpOpen(false)} />}
       {tutorialCatalogOpen && <TutorialCatalog onStart={() => beginTutorial("manual")}
-        onInterview={() => beginTutorial("interview")} onClose={() => setTutorialCatalogOpen(false)} />}
+        onInterview={() => beginTutorial("interview")} onMessage={() => beginTutorial("message")} onClose={() => setTutorialCatalogOpen(false)} />}
       {debugMode && !atlasOpen && !aboutOpen && <DebugPanel slow={motionSlow} onSlow={() => setMotionSlow((slow) => !slow)} onRestart={restartDebug} />}
     </div>
   );

@@ -24,7 +24,7 @@ export function PublicTutorial() {
   }, [started]);
 
   if (started) return <>
-    <TutorialWorkbench accountId="public-tutorial" publicEntry onExit={returnToSignIn} />
+    <TutorialWorkbench publicEntry onExit={returnToSignIn} />
     <ViewportNotice />
   </>;
 

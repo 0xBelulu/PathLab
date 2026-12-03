@@ -1,7 +1,5 @@
 import type { SessionView } from "@/lib/account";
 import type { AtlasChange, AtlasSnapshot } from "@/lib/atlas";
-import type { ConsultationSession } from "@/lib/client/consultation-session";
-import type { ConsultationTarget } from "@/lib/consultation";
 import type { ConversationDetail, ConversationSummary } from "@/lib/probe-events";
 import type { ProbeReplay } from "@/lib/probe-replay";
 import type { FavoriteChange, FavoritesSnapshot } from "@/lib/favorites";
@@ -104,28 +102,9 @@ export function localConversation(account: string, id: string) {
   return read<ConversationDetail>("details", [account, id]);
 }
 
-function consultationKey(account: string, { conversationId, branchId, cardId }: ConsultationTarget) {
-  return [account, conversationId, "consultation", branchId, cardId];
-}
-
 function removeLocalConversation(store: IDBObjectStore, account: string, id: string) {
   store.delete([account, id]);
   store.delete([account, id, "replay"]);
-  store.delete(IDBKeyRange.bound([account, id, "consultation"], [account, id, "consultation", []]));
-}
-
-export function localConsultation(account: string, target: ConsultationTarget) {
-  return read<ConsultationSession>("details", consultationKey(account, target));
-}
-
-export async function saveLocalConsultation(account: string, target: ConsultationTarget, session: ConsultationSession) {
-  const transaction = (await database()).transaction(["history", "details"], "readwrite");
-  const done = completion(transaction);
-  const history = await value(transaction.objectStore("history").get(account)) as CachedManifest | undefined;
-  if (!history?.removed?.includes(target.conversationId)) {
-    transaction.objectStore("details").put(session, consultationKey(account, target));
-  }
-  await done;
 }
 
 export function favoriteEntries({ entries, pending }: LocalFavorites) {

@@ -5,6 +5,8 @@ import { reduceChat, type Chat } from "@/lib/client/chat-state";
 import type { DebugFrame } from "@/lib/client/debug-probe";
 
 export const tutorialRiemannId = "tutorial-riemann";
+export const tutorialAccountId = "pathlab-tutorial";
+export type TutorialChapter = "intro" | "interview" | "message";
 export const tutorialTracks = [
   {
     id: tutorialRiemannId,
@@ -89,6 +91,7 @@ export const emptyTutorial: TutorialState = { explorations: {} };
 
 type TutorialAction =
   | { type: "prepare" | "start"; script: TutorialTrackScript }
+  | { type: "seed-exploration"; script: TutorialTrackScript; at: number }
   | { type: "seed-atlas"; companion?: TutorialTrackScript; at: number }
   | { type: "play"; id: TutorialTrackId; turn: number }
   | { type: "frame"; id: TutorialTrackId; turn: number; event: ProbeEvent }
@@ -151,6 +154,11 @@ function timeExploration(at: number): TutorialExploration {
 }
 
 export function reduceTutorial(state: TutorialState, action: TutorialAction): TutorialState {
+  if (action.type === "seed-exploration") {
+    const { script, at } = action;
+    if (state.explorations[script.id]) return state;
+    return { ...state, explorations: { ...state.explorations, [script.id]: recordedExploration(script, at) } };
+  }
   if (action.type === "seed-atlas") {
     const { companion, at } = action;
     const explorations = { ...state.explorations };

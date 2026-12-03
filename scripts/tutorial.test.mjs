@@ -656,10 +656,10 @@ test("each tutorial waits on its completed map until the user exits to the real 
   const selectChapter = (id) => propsWhere(renderCatalog(), ({ props }) => props["data-chapter"] === id, id)
     .onClick({ currentTarget: null });
   selectChapter("message");
-  const emptyChapter = propsOf(renderCatalog(), "ShareDialog");
-  assert.equal(emptyChapter.title, "写消息给作者");
-  assert.doesNotMatch(renderToStaticMarkup(renderCatalog()), /tutorial-catalog-start/);
-  emptyChapter.headerStart.props.onClick();
+  const letterChapter = propsOf(renderCatalog(), "ShareDialog");
+  assert.equal(letterChapter.title, "写消息给作者");
+  assert.match(renderToStaticMarkup(renderCatalog()), /tutorial-catalog-start/);
+  letterChapter.headerStart.props.onClick();
   assert.equal(propsOf(renderCatalog(), "ShareDialog").title, "新手教程");
 
   selectChapter("interview");
@@ -669,14 +669,19 @@ test("each tutorial waits on its completed map until the user exits to the real 
   startChapter();
   catalog.unmount();
   let interviewPlayback;
-  const interview = hookHarness("../components/workbench/tutorial-interview.tsx", {
+  const interviewHooks = [...sharedHooks, "../hooks/use-tutorial-playback.ts", "../components/workbench/tutorial-interview.tsx"];
+  const interview = hookHarness("../components/workbench/tutorial-workbench.tsx", {
+    hooks: interviewHooks,
     mocks: { "@/lib/client/debug-probe": { playDebugProbe: (frames, signal, onEvent, options) => new Promise((resolve) => {
       assert.equal(options.keepFrameSpacing, true);
       interviewPlayback = { frames, onEvent, finish() { interviewPlayback = undefined; resolve("finished"); } };
       signal.addEventListener("abort", () => resolve("aborted"), { once: true });
     }) } },
   });
-  const renderInterview = () => interview.render(() => interview.exports.InterviewTutorial(propsOf(renderLive(), "InterviewTutorial")));
+  const interviewEntry = renderLive();
+  assert.equal(interviewEntry.type.name, "TutorialWorkbench");
+  assert.equal(interviewEntry.props.chapter, "interview");
+  const renderInterview = () => interview.render(() => interview.exports.TutorialWorkbench(interviewEntry.props));
   const interviewView = () => propsOf(renderInterview(), "AtlasInterviewDialog");
   const composerForInterview = () => propsOf(interviewView().conversation.props.composer, "AgentComposer");
   assert.equal(propsOf(renderInterview(), "TutorialNote").title, "先去地图");
@@ -761,13 +766,69 @@ test("each tutorial waits on its completed map until the user exits to the real 
   assert.equal(propsOf(renderInterview(), "TutorialNote").title, "确认这个出发点");
   guidedAtlas().onTopic(lastStop.question);
   assert.equal(propsOf(renderInterview(), "ExperienceGallery").collection.query, lastStop.question);
-  assert.equal(propsOf(renderInterview(), "AgentConversation").turns[0].message, lastStop.question);
+  assert.equal(propsOf(renderInterview(), "ConversationWorkspace").turnProps.turns[0].message, lastStop.question);
   const departureNote = propsOf(renderInterview(), "TutorialNote");
   assert.equal(departureNote.title, "已经从地图出发");
   assert.equal(requests.length, requestCount);
   assert.equal(storageCalls.length, storageCount);
   buttonWithText(departureNote.actions, "完成教程").onClick();
   interview.unmount();
+  assert.equal(propsOf(renderLive(), "WorkspaceTabs").active, "map");
+  await settle();
+  requestCount = requests.length;
+  storageCount = storageCalls.length;
+
+  propsOf(renderLive(), "WorkspaceTabs").onTutorial();
+  selectChapter("message");
+  startChapter();
+  catalog.unmount();
+  const letterEntry = renderLive();
+  assert.equal(letterEntry.type.name, "TutorialWorkbench");
+  assert.equal(letterEntry.props.chapter, "message");
+  const letter = hookHarness("../components/workbench/tutorial-workbench.tsx", {
+    hooks: [...interviewHooks, "../lib/client/tutorial-consultation.ts"],
+    mocks: { ...mocks, "@/lib/client/tutorial": { ...tutorialModule, loadTutorialTrack: async (id) => scripts[id] } },
+  });
+  const renderLetter = () => letter.render(() => letter.exports.TutorialWorkbench(letterEntry.props));
+  assert.equal(propsOf(renderLetter(), "WorkspaceTabs").highlightFavorites, true);
+  assert.equal(propsOf(renderLetter(), "TutorialNote").title, "去回看");
+  await settle();
+  propsOf(renderLetter(), "WorkspaceTabs").onFavorites();
+  const revisit = propsOf(renderLetter(), "FavoritesPanel");
+  assert.equal(revisit.accountId, tutorialModule.tutorialAccountId);
+  assert.equal(revisit.section, "favorites");
+  assert.equal(revisit.highlightPeople, true);
+  revisit.onSection("people");
+  const peoplePanel = propsOf(propsOf(renderLetter(), "FavoritesPanel").people, "ViewedPeoplePanel");
+  assert.equal(peoplePanel.people.length, 1);
+  assert.equal(peoplePanel.layout, "split");
+  assert.equal(peoplePanel.tutorialGuide, "author");
+  assert.equal(propsOf(renderLetter(), "TutorialNote").title, "从经历开始写信");
+  peoplePanel.onLayout("cards");
+  const postcardPanel = propsOf(propsOf(renderLetter(), "FavoritesPanel").people, "ViewedPeoplePanel");
+  assert.equal(postcardPanel.layout, "cards");
+  assert.equal(postcardPanel.tutorialGuide, "person");
+  postcardPanel.onReaderChange(true);
+  assert.equal(propsOf(renderLetter(), "TutorialNote").title, "从经历开始写信");
+  postcardPanel.onReaderChange(false);
+  peoplePanel.onLayout("split");
+  const [author] = peoplePanel.people;
+  assert.equal(author.cards[0].item.source.author, "钟无艳");
+  peoplePanel.onFavorite(author, author.cards[0].item);
+  await settle();
+  assert.equal(propsOf(propsOf(renderLetter(), "FavoritesPanel").people, "ViewedPeoplePanel").isSaved(author, author.cards[0].item), true);
+  assert.equal(propsOf(renderLetter(), "TutorialNote").title, "从经历开始写信");
+  peoplePanel.onConsult({ conversationId: author.visit.conversationId, branchId: author.branchId, cardId: author.visit.cardId }, author.cards[0].item.source.url);
+  const consultation = propsOf(renderLetter(), "ConsultationDialog");
+  assert.equal(consultation.accountId, tutorialModule.tutorialAccountId);
+  assert.equal(typeof consultation.tutorial, "function");
+  consultation.onClose();
+  peoplePanel.onOpenExploration(author.visit.conversationId, (message) => assert.fail(message));
+  assert.equal(propsOf(renderLetter(), "ExperienceGallery").title, author.title);
+  assert.equal(requests.length, requestCount);
+  assert.equal(storageCalls.length, storageCount);
+  letterEntry.props.onExit("exited");
+  letter.unmount();
   assert.equal(propsOf(renderLive(), "WorkspaceTabs").active, "map");
   await settle();
   requestCount = requests.length;
@@ -785,7 +846,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
   let playbacks = 0;
   let failNextLoad = false;
   const tutorial = hookHarness("../components/workbench/tutorial-workbench.tsx", {
-    hooks: [...sharedHooks, "../hooks/use-tutorial-playback.ts"],
+    hooks: interviewHooks,
     mocks: { ...mocks,
       "@/lib/client/tutorial": { ...tutorialModule, loadTutorialTrack: async (id) => {
         if (failNextLoad) {

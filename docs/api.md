@@ -42,7 +42,13 @@ Cloudflare Pages Functions 为工作台提供同源 `/api/*` 接口。请求体�
 
 ## 原文作者请教
 
-`POST /api/consultation` 要求登录。传 `{conversationId,branchId,cardId,action,message?,answers?,quotes?,history,draft,draftBase?,replay?,modelId?,reasoningLevel?}`。服务端从本人探索的当前分支读取人物卡及知乎出处。分支变化返回 `409 consultation_context_changed`。打开信纸时前端不请求 API。提交时传 `action:"chat"`，可组合发送 `answers`、最多 800 字的补充 `message` 和 `quotes`。旧客户端的 `action:"open"` 沿用默认开场，`action:"draft"` 仍可直接起草。旧的请教历史以最多八条 `{message,reply?,questions?,quotes?}` 传入，兼容旧的 `question`。仅含引用的历史轮次传 `message:""`。当前编辑稿和可选的手改基准稿各最多 1,200 字。
+`POST /api/consultation` 要求登录。传 `{conversationId,branchId,cardId,action,message?,answers?,quotes?,history,draft,draftBase?,replay?,modelId?,reasoningLevel?,operationId?,sessionBranchId?,previousId?,currentBranch?}`。服务端从本人探索的当前分支读取人物卡及知乎出处。分支变化返回 `409 consultation_context_changed`。提交时传 `action:"chat"`，可组合发送 `answers`、最多 800 字的补充 `message` 和 `quotes`。旧客户端的 `action:"open"` 沿用默认开场，`action:"draft"` 仍可直接起草。旧的请教历史以最多八条 `{message,reply?,questions?,quotes?}` 传入，兼容旧的 `question`。仅含引用的历史轮次传 `message:""`。当前编辑稿和可选的手改基准稿各最多 1,200 字。
+
+服务端在 `run.end` 前保存已完成轮次。相同操作编号和输入的重试直接读回该轮事件。相同编号还在处理时返回 `409 consultation_running`，已用于其他输入时返回 `409 consultation_operation_changed`。省略操作编号时由服务端生成。写信分支通过 `sessionBranchId` 标识，`previousId` 指向同一人物卡下已提交的上一轮。`currentBranch` 传 `{id,headId}` 校验当前写信分支与最后一轮，空分支的 `headId` 为 `null`。
+
+`GET /api/consultation?conversationId=…&branchId=…&cardId=…` 要求登录，并校验探索归属、当前分支和可请教的经历卡。返回 `{turns,branches?,nextBefore?}`，每页轮次按记录顺序排列，有更多时将 `nextBefore` 作为下页的 `before`。首页的 `branches` 包含 `{id,headId}`，第一项是当前写信分支。每轮记录含提交时间、答题与文字、引用、提交时的工作稿、草稿改动和回放帧 `{atMs,event}`。归档省略原始模型请求，在保留轮次和工具结果的同时节流短时间内的回答片段及草稿预览。
+
+切换或撤回通过 `POST /api/consultation` 提交同一目标和 `currentBranch`。切换传 `action:"switch_branch"` 及 `targetBranchId`，撤回传 `action:"revert"` 及 `targetTurnId`。返回当前分支的 `{id,headId}`，状态已变化时返回 `409 consultation_context_changed`。
 
 带 `replay` 的请求按顺序续接此前 `consultation.replay` 返回的完整轮次，首次传空数组。历史最多 384 KiB，达到上限后按完整轮次收起早期内容。同模型保留工具调用和回执。切换模型时沿用用户消息和可见回复。`draft` 是本轮的完整工作稿，服务端用它校验并执行局部编辑，模型自动收到版本与存在标记。传入 `draftBase` 时再追加本轮手改的变化段落及其基准版本。`read_draft({})` 返回本轮最新的 `{revision,body}`。旧客户端沿用完整草稿注入。
 

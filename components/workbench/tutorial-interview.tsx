@@ -2,20 +2,15 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AgentComposer, ComposerSendButton } from "@/components/agent/agent-composer";
-import { AgentConversation } from "@/components/agent/agent-conversation";
 import { AssistantMessage } from "@/components/agent/conversation-body";
 import { AtlasInterviewConversation, AtlasInterviewDialog, interviewQuestions } from "@/components/atlas/atlas-interview";
-import { AtlasRecommendationList } from "@/components/atlas/atlas-topics";
-import { ExplorationAtlas } from "@/components/atlas/exploration-atlas";
-import { ExperienceGallery } from "@/components/experiences/experience-gallery";
+import { AtlasRecommendationList, type AtlasInterviewGuide } from "@/components/atlas/atlas-topics";
 import { TutorialNote } from "@/components/ui/tutorial-note";
-import { WorkspaceTabs } from "@/components/workbench/workspace-tabs";
 import { answerForQuestion, type AgentQuestionAnswer } from "@/lib/agent-questions";
 import { interviewOpeningText } from "@/lib/atlas-interview";
 import { reduceAgentTurn, type AgentTurn } from "@/lib/client/agent-turn";
 import { playDebugProbe } from "@/lib/client/debug-probe";
 import { restoreInterviewTurn } from "@/lib/client/interview-turn";
-import { emptyAtlasLayout } from "@/lib/client/local-history";
 import { interviewTutorialFrames, interviewTutorialTurns } from "@/lib/client/tutorial-scripts/interview";
 
 const history = interviewTutorialTurns.map((turn, index) => restoreInterviewTurn(turn, index + 1));
@@ -27,17 +22,15 @@ const mapDepartureCopy = {
 } as const;
 type Progress = { completed: number; activeTurn?: AgentTurn; answers: AgentQuestionAnswer[] };
 
-export function InterviewTutorial({ onExit }: { onExit: () => void }) {
-  const [section, setSection] = useState<"start" | "map" | "canvas">("start");
+export function useInterviewTutorial({ section, returnFocus, onDepart, onComplete }: {
+  section: "start" | "map" | "canvas"; returnFocus: () => void;
+  onDepart: () => void; onComplete: () => void;
+}) {
   const [interviewOpen, setInterviewOpen] = useState(false);
   const [previewTopic, setPreviewTopic] = useState<string>();
   const [progress, setProgress] = useState<Progress>({ completed: 0, answers: [] });
-  const startNav = useRef<HTMLButtonElement>(null);
-  const atlasHeading = useRef<HTMLHeadingElement>(null);
   const launch = useRef<HTMLButtonElement>(null);
-  const exploration = useRef<HTMLElement>(null);
   const follow = useRef(true);
-  const memoryLayout = useRef(emptyAtlasLayout);
   const { completed, activeTurn, answers } = progress;
   const replying = Boolean(activeTurn);
   const current = interviewTutorialTurns[completed];
@@ -70,21 +63,16 @@ export function InterviewTutorial({ onExit }: { onExit: () => void }) {
     return visible;
   }, [completed, activeTurn]);
 
-  function selectSection(next: "start" | "map") {
-    setPreviewTopic(undefined);
-    setSection(next);
-    window.requestAnimationFrame(() => (next === "map" ? atlasHeading : startNav).current?.focus({ preventScroll: true }));
-  }
-
   function closeInterview() {
     setInterviewOpen(false);
-    window.requestAnimationFrame(() => (finished ? atlasHeading : launch).current?.focus({ preventScroll: true }));
+    window.requestAnimationFrame(() => {
+      if (finished) returnFocus();
+      else launch.current?.focus({ preventScroll: true });
+    });
   }
 
   function startExploration(question: string) {
-    if (!finished || question !== previewTopic || !nextStops.some((stop) => stop.question === question)) return;
-    setSection("canvas");
-    window.requestAnimationFrame(() => exploration.current?.focus({ preventScroll: true }));
+    if (finished && question === previewTopic && nextStops.some((stop) => stop.question === question)) onDepart();
   }
 
   function submitAnswer() {
@@ -95,59 +83,19 @@ export function InterviewTutorial({ onExit }: { onExit: () => void }) {
     } : previous);
   }
 
-  const workspace = <div className="workbench paper-desk tutorial-workbench tutorial-interview-workbench"
-    data-tutorial-scope="" data-tutorial-atlas={section === "map" || undefined}>
-    <header className="workbench-header">
-      <div className="workspace-nav">
-        <a className="wordmark" href="/" aria-label="PathLab 首页">PathLab<span>.</span></a>
-        <span className="wordmark-cn">路径实验室</span>
-        <span className="header-divider" aria-hidden="true" />
-        <WorkspaceTabs active={section === "canvas" ? undefined : section} startRef={startNav} onSelect={selectSection}
-          highlightMap={section === "start"} />
-      </div>
-      <div className="tutorial-header-actions">
-        <button type="button" className="toolbar-button" onClick={onExit}>退出演示</button>
-      </div>
-    </header>
-    <div className="workbench-layout">
-      {section === "map" ? <ExplorationAtlas items={[]} accountId="tutorial-interview" memoryLayout={memoryLayout}
-        headingRef={atlasHeading} managing={false} loading={false} opening={false} error="" offline={false}
-        onLoadDetail={async () => ({ revision: 0, turnCount: 0 })} onOpen={() => {}} onRename={async () => {}} onDelete={async () => {}}
-        onTopic={finished ? startExploration : undefined} interviewGuide={{ launchRef: launch, onOpen: () => setInterviewOpen(true),
-          resuming: hasStarted, recommendations: finished ? nextStops : [], previewTopic, onPreviewChange: setPreviewTopic }} />
-        : departureTopic ? <main id="workbench-main" className="workbench-main tutorial-interview-departure" ref={exploration}
-          tabIndex={-1} aria-label="演示探索">
-          <div className="experience-pane">
-            <ExperienceGallery title={departureTopic} collection={{ query: departureTopic, revision: 0, groups: [], items: [], order: [] }}
-              finished={false} failed={false} submitting={false} interactionError="" showEmptyHint={false} />
-          </div>
-          <section className="workspace-sidebar" aria-labelledby="tutorial-departure-conversation">
-            <header className="panel-heading workspace-sidebar-heading"><h2 id="tutorial-departure-conversation">探索对话</h2></header>
-            <AgentConversation turns={[{ id: 1, message: departureTopic, status: "done", entries: [] }]}
-              label="探索对话" className="conversation canvas-conversation" />
-          </section>
-        </main> : <main id="workbench-main" className="workbench-main tutorial-interview-start">
-          <div className="empty-intro">
-            <span className="tutorial-interview-start-mascot" aria-hidden="true"><span className="tutorial-chapter-mascot" /></span>
-            <h1>让小山认识你</h1>
-          </div>
-        </main>}
-      {!interviewOpen && (section !== "start" && finished ? <TutorialNote pageKey={mapStep} chapter="下一站"
+  const atlasGuide: AtlasInterviewGuide = { launchRef: launch, onOpen: () => setInterviewOpen(true), resuming: hasStarted,
+    recommendations: finished ? nextStops : [], previewTopic, onPreviewChange: setPreviewTopic };
+  const note = !interviewOpen && (section !== "start" && finished ? <TutorialNote pageKey={mapStep} chapter="下一站"
         title={mapDepartureCopy[mapStep][0]} targetSelector="[data-tutorial-highlight]:not(:disabled)"
-        actions={departureTopic && <button className="tutorial-action" type="button" onClick={onExit}>完成教程</button>}>
+        actions={departureTopic && <button className="tutorial-action" type="button" onClick={onComplete}>完成教程</button>}>
         <p>{mapDepartureCopy[mapStep][1]}</p>
       </TutorialNote> : <TutorialNote pageKey={section} chapter="让小山认识你"
         title={section === "map" ? "从地图打开采访" : "先去地图"}
         targetSelector="[data-tutorial-highlight]:not(:disabled)">
         {section === "map" ? <p>{hasStarted ? "点高亮的「继续和小山聊」。" : "点高亮的「让小山认识你」。"}</p>
           : <p>点顶栏高亮的「地图」。</p>}
-      </TutorialNote>)}
-    </div>
-  </div>;
-
-  return <>
-    {workspace}
-    {interviewOpen && <AtlasInterviewDialog tutorial onClose={closeInterview} guideToDestinations={finished}
+      </TutorialNote>);
+  const dialog = interviewOpen && <AtlasInterviewDialog tutorial onClose={closeInterview} guideToDestinations={finished}
       conversation={<AtlasInterviewConversation turns={turns} completedTurns={interviewTutorialTurns} pendingQuestionId={questions?.id} follow={follow}
         opening={turns.length > 0 && <AssistantMessage text={interviewOpeningText()} />}
         composer={!finished && <div className="atlas-interview-compose">
@@ -174,6 +122,8 @@ export function InterviewTutorial({ onExit }: { onExit: () => void }) {
           : readyToSend ? <p>点输入框旁高亮的「发送回答」。</p>
             : <p>{completed === 0 && "跟着录制示例，"}点高亮的「{current.answer}」。</p>}
       </TutorialNote>
-    </AtlasInterviewDialog>}
-  </>;
+    </AtlasInterviewDialog>;
+
+  return { atlasGuide, note, dialog, open: interviewOpen, departureTopic, startExploration,
+    clearPreview: () => setPreviewTopic(undefined) };
 }

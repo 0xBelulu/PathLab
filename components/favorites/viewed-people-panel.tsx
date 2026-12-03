@@ -21,7 +21,7 @@ const phaseLabels = {
 };
 
 export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, onRead, onSync, onOpenExploration, onFavorite, isSaved,
-  consultationOpen, onConsult }: {
+  consultationOpen, onConsult, tutorialGuide, onReaderChange }: {
   people: ViewedPerson[]; loading: boolean; error: string; layout: RevisitLayout;
   onLayout: (layout: RevisitLayout) => void;
   onRead: (person: ViewedPerson, cardId: string) => void;
@@ -31,6 +31,8 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
   isSaved: (person: ViewedPerson, item: Experience) => boolean;
   consultationOpen?: boolean;
   onConsult?: (target: ConsultationTarget, sourceUrl: string, quote?: ConsultationQuote) => void;
+  tutorialGuide?: "person" | "author";
+  onReaderChange?: (open: boolean) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -69,6 +71,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
   function switchLayout(next: RevisitLayout) {
     if (next === layout) return;
     setSelection((current) => current?.postcardOpen ? { ...current, postcardOpen: false } : current);
+    if (next === "cards") onReaderChange?.(false);
     onLayout(next);
   }
 
@@ -76,6 +79,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
     if (focus && !split) postcardScroll.current = content.current?.scrollTop ?? 0;
     setSelection({ key: personVisitKey(target.visit), cardId, postcardOpen: !split });
     setOpenError("");
+    onReaderChange?.(true);
     onRead(target, cardId);
     if (focus && !split) requestAnimationFrame(() => {
       if (content.current) content.current.scrollTop = 0;
@@ -87,6 +91,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
     const key = selection?.key;
     setSelection(undefined);
     setOpenError("");
+    onReaderChange?.(false);
     requestAnimationFrame(() => {
       if (content.current) content.current.scrollTop = postcardScroll.current;
       const row = [...(root.current?.querySelectorAll<HTMLElement>("[data-revisit-person]") ?? [])]
@@ -137,12 +142,13 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
             const count = target.cards.length > 1 ? `${target.cards.length} 段经历` : "";
             const active = key === activeKey;
             return <li key={key} className="paper-tone" data-paper={tones.get(target.visit.personKey)} data-revisit-person={key}
+              data-tutorial-note={!split && tutorialGuide === "person" ? "revisit-person" : undefined}
               style={split ? undefined : { "--revisit-index": Math.min(index, 3) } as CSSProperties}>
               {layout === "cards" ? <PersonCard item={item} idPrefix={listId} onOpen={() => read(target)}
                 footer={{ label: [target.title, date, count].filter(Boolean).join("，"), content: <>
                   <span>{target.title}{count && <small>{count}</small>}</span><time dateTime={time.toISOString()}>{date}</time>
                 </> }} /> : <button type="button" className="revisit-row paper-index-item" aria-pressed={active}
-                  aria-controls={readerId} onClick={() => read(target)}>
+                aria-controls={readerId} onClick={() => read(target)}>
                 <Portrait item={item} className="revisit-avatar" />
                 <span className="revisit-row-caption"><strong>{experienceName(item)}</strong><small>{target.title}</small>
                   <small><time dateTime={time.toISOString()}>{date}</time>{count && ` · ${count}`}</small></span>
@@ -172,7 +178,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
           </div>
           <ExperienceAuthorFooter item={card.item} opening={opening} openError={openError}
             onConsult={consult ? () => consult() : undefined}
-            onOpenExploration={() => openExploration(person)} />
+            highlightConsult={tutorialGuide === "author"} onOpenExploration={() => openExploration(person)} />
         </section>}
       </div>}
     </div>

@@ -10,6 +10,8 @@ import { HistoryPanel } from "@/components/workbench/history-panel";
 import { RevertDialog } from "@/components/agent/turn-revert-dialog";
 import { TutorialComposer } from "@/components/workbench/tutorial-composer";
 import { TutorialInstruction, TutorialSplitPane } from "@/components/workbench/tutorial-notes";
+import { useInterviewTutorial } from "@/components/workbench/tutorial-interview";
+import { TutorialNote } from "@/components/ui/tutorial-note";
 import { useWorkspaceFavorites } from "@/components/workbench/workspace-favorites";
 import { WorkspaceTabs } from "@/components/workbench/workspace-tabs";
 import { useCanvasStaging } from "@/hooks/use-canvas-staging";
@@ -20,24 +22,33 @@ import type { CanvasAction } from "@/lib/canvas-interactions";
 import type { Chat } from "@/lib/client/chat-state";
 import { experiencePage, type ExperienceView } from "@/lib/client/experience-view";
 import { emptyAtlasLayout } from "@/lib/client/local-history";
-import { tutorialTimeId, type TutorialExplorationId, type TutorialTrackId } from "@/lib/client/tutorial";
+import { tutorialAccountId, tutorialTimeId, type TutorialChapter, type TutorialExplorationId, type TutorialTrackId } from "@/lib/client/tutorial";
+import { loadConsultationTutorialScene } from "@/lib/client/tutorial-consultation";
 import { applyTutorialAtlasChange, tutorialAtlasTargets } from "@/lib/client/tutorial-atlas";
 import {
   emptyTutorialLesson, matchesTutorialSubmission, reduceTutorialLesson, resolveTutorialGuide, tutorialAcknowledgement, tutorialLessonTargets,
 } from "@/lib/client/tutorial-lesson";
 import type { ConversationPreview } from "@/lib/probe-events";
 import { shareCanvasSnapshot } from "@/lib/share-snapshot";
+import type { ViewedPerson } from "@/lib/revisit";
 
 const emptyChat: Chat = { turns: [] };
 const overview: ExperienceView = {};
 const noop = () => {};
+const letterSteps = {
+  revisit: ["去回看", "点顶栏高亮的「回看」。"],
+  people: ["找回读过的人", "点「我看过的人」。"],
+  loading: ["正在打开经历", "钟无艳的经历加载后，可以从底栏写信。"],
+  person: ["打开钟无艳的经历", "点人物列表里的「钟无艳」。"],
+  author: ["从经历开始写信", "点底栏的「写消息给作者」。"],
+} as const;
 
-export function TutorialWorkbench({ accountId, publicEntry = false, skipWelcome = false, onExit, onOptOut }: {
-  accountId: string; publicEntry?: boolean; skipWelcome?: boolean;
+export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntry = false, skipWelcome = false, onExit, onOptOut }: {
+  chapter?: TutorialChapter; publicEntry?: boolean; skipWelcome?: boolean;
   onExit: (outcome: "completed" | "exited") => void; onOptOut?: () => void;
 }) {
   const replay = useTutorialPlayback();
-  const { activeId, explorations, sample } = replay;
+  const { activeId, dispatch, explorations, sample } = replay;
   const [lesson, advance] = useReducer(reduceTutorialLesson,
     publicEntry ? { step: "examples" } : skipWelcome ? { step: "tutorial-entry" } : emptyTutorialLesson);
   const [section, setSection] = useState<"start" | "map" | "canvas">("start");
@@ -50,6 +61,9 @@ export function TutorialWorkbench({ accountId, publicEntry = false, skipWelcome 
   const [historyClosing, setHistoryClosing] = useState(false);
   const [reverting, setReverting] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [letterPerson, setLetterPerson] = useState<ViewedPerson>();
+  const [letterLoadFailed, setLetterLoadFailed] = useState(false);
+  const [letterLoadAttempt, setLetterLoadAttempt] = useState(0);
   const follow = useRef(true);
   const memoryLayout = useRef(emptyAtlasLayout);
   const startNav = useRef<HTMLButtonElement>(null);
@@ -59,18 +73,45 @@ export function TutorialWorkbench({ accountId, publicEntry = false, skipWelcome 
   const guideHeading = useRef<HTMLHeadingElement>(null);
   const conversationToggle = useRef<HTMLButtonElement>(null);
   const conversationCollapse = useRef<HTMLButtonElement>(null);
+  const accountId = tutorialAccountId;
+  const introChapter = activeChapter === "intro";
+  const interviewChapter = activeChapter === "interview";
+  const letterChapter = activeChapter === "message";
+  const interview = useInterviewTutorial({ section, returnFocus: () => atlasHeading.current?.focus({ preventScroll: true }),
+    onDepart: () => {
+      setSection("canvas");
+      setSidebarOpen(true);
+      setSidebarView("conversation");
+      window.requestAnimationFrame(() => workspaceMain.current?.focus({ preventScroll: true }));
+    }, onComplete: () => exit("completed") });
+  const departure = interviewChapter ? interview.departureTopic : undefined;
+
+  useEffect(() => {
+    if (!letterChapter) return;
+    let active = true;
+    setLetterLoadFailed(false);
+    void loadConsultationTutorialScene().then(({ person, script }) => {
+      if (!active) return;
+      dispatch({ type: "seed-exploration", script, at: person.visit.viewedAt });
+      setLetterPerson(person);
+    }, () => {
+      if (active) setLetterLoadFailed(true);
+    });
+    return () => { active = false; };
+  }, [dispatch, letterChapter, letterLoadAttempt]);
 
   useEffect(() => {
     if (publicEntry || skipWelcome) guideHeading.current?.focus({ preventScroll: true });
   }, [publicEntry, skipWelcome]);
 
   const exploration = activeId ? explorations[activeId] : undefined;
-  const { phase, script, chat = emptyChat, summary } = exploration ?? {};
+  const { phase, script, chat: recordedChat = emptyChat, summary } = exploration ?? {};
+  const chat: Chat = departure ? { turns: [{ id: 1, message: departure, status: "done", entries: [] }] } : recordedChat;
   const turn = chat.turns.length;
   const historyItems = Object.values(explorations).flatMap(({ summary: item }) => item ? [item] : [])
     .sort((a, b) => b.updatedAt - a.updatedAt);
-  const title = summary?.title ?? script?.title ?? "";
-  const inResearch = section === "canvas" && Boolean(exploration);
+  const title = departure ?? summary?.title ?? script?.title ?? "";
+  const inResearch = section === "canvas" && Boolean(exploration || departure);
   const atlasOpen = section === "map";
   const playing = phase === "playing";
   const busy = sample?.status === "loading" || replay.sending.current;
@@ -91,6 +132,7 @@ export function TutorialWorkbench({ accountId, publicEntry = false, skipWelcome 
   const favorites = useWorkspaceFavorites({
     accountId, connected: true, ephemeral: true, enabled: inResearch && Boolean(chat.conversationId),
     conversationId: chat.conversationId, experiences, title, question: script?.starterPrompt,
+    demoConsultation: letterChapter ? { person: letterPerson, onComplete: () => exit("completed") } : undefined,
     demoPreview: (id) => {
       const target = explorations[id as TutorialExplorationId];
       if (!target?.summary) return;
@@ -109,11 +151,12 @@ export function TutorialWorkbench({ accountId, publicEntry = false, skipWelcome 
   const atlasPreparing = atlasStep?.kind === "setup";
   const atlasError = atlasPreparing ? replay.error : "";
   const homeSample = "id" in lesson && lesson.step !== "explore" && lesson.step !== "atlas" && sample?.id === lesson.id ? sample : undefined;
-  const { cue, chapter, canChoose, canAdjust, target, choices, cardStep, submissionStep, mirrorView, readingMirror, highlightedPage, allowedPage } =
+  const { cue: introCue, chapter, canChoose, canAdjust, target, choices, cardStep, submissionStep, mirrorView, readingMirror, highlightedPage, allowedPage } =
     resolveTutorialGuide({ lesson, activeId, explorations, section, obscured: favorites.open || historyOpen, publicEntry,
       view: galleryView, canStage, targets, stagedActions: staging.unavailableItems.size ? [] : staging.stagedItems.map(({ action }) => action),
       questionDraft: staging.questionDraftFor, busy, sampleStatus: homeSample?.status, reasoningOpen, narrow, sidebarOpen, sidebarView,
       atlasFailed: Boolean(atlasError) });
+  const cue = introChapter ? introCue : undefined;
   const canRevert = phase === "complete" && !busy && lesson.step === "examples" && Boolean(script && turn > 1);
   const atlasGuide = lesson.step === "atlas" && !atlasFinished ? {
     ...tutorialAtlasTargets(lesson.progress, lesson.id), allowChange: practiceAtlasChange,
@@ -284,6 +327,7 @@ export function TutorialWorkbench({ accountId, publicEntry = false, skipWelcome 
 
   function selectSection(next: "start" | "map") {
     favorites.hide();
+    if (interviewChapter) interview.clearPreview();
     setHistoryOpen(false);
     setReasoningOpen(false);
     setSection(next);
@@ -312,19 +356,20 @@ export function TutorialWorkbench({ accountId, publicEntry = false, skipWelcome 
     window.requestAnimationFrame(() => conversationToggle.current?.focus());
   }
 
-  function exit() {
+  function exit(outcome: "completed" | "exited" = atlasFinished ? "completed" : "exited") {
     replay.cancel();
-    onExit(atlasFinished ? "completed" : "exited");
+    onExit(outcome);
   }
 
   const staged = guidedCanvas ? staging.stagedItems : [];
   const sidebarCue = cue?.kind === "expand-sidebar" || cue?.kind === "collapse-sidebar" || cue?.kind === "conversation" ? cue.kind : undefined;
   const orienting = cue?.kind === "workspace-split" && phase === "orient";
   return <div
-    className={inResearch ? "workbench canvas-workbench experience-workbench tutorial-workbench" : "workbench tutorial-workbench"}
+    className={`workbench paper-desk tutorial-workbench${inResearch ? " canvas-workbench experience-workbench" : ""}`}
     data-tutorial-scope=""
+    data-tutorial-chapter={activeChapter}
     data-tutorial-card-step={cue?.kind === "card" || undefined}
-    data-tutorial-atlas={tutorialAtlasOpen || undefined}
+    data-tutorial-atlas={(tutorialAtlasOpen || (interviewChapter && atlasOpen)) || undefined}
     onKeyDown={(event) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       if (historyOpen) setHistoryClosing(true);
@@ -339,13 +384,15 @@ export function TutorialWorkbench({ accountId, publicEntry = false, skipWelcome 
         <span className="header-divider" aria-hidden="true" />
         <WorkspaceTabs active={favorites.open || inResearch ? undefined : atlasOpen ? "map" : "start"} startRef={startNav}
           favorites={favorites.open} favoritesRef={favorites.tabRef} onFavorites={favorites.toggle} onSelect={selectSection}
-          onTutorial={openTutorial} highlightTutorialEntry={cue?.kind === "tutorial-entry"} highlightMap={cue?.kind === "map-entry"}
+          onTutorial={introChapter ? openTutorial : undefined} highlightTutorialEntry={cue?.kind === "tutorial-entry"}
+          highlightMap={cue?.kind === "map-entry" || (interviewChapter && section === "start" && !favorites.open)}
+          highlightFavorites={letterChapter && !favorites.open}
           onOpenHelp={() => setHelpOpen(true)} />
       </div>
       <div className="tutorial-header-actions">
         {cue?.kind === "return" && <button type="button" className="toolbar-button" onClick={resume}
           data-tutorial-highlight="target">继续引导</button>}
-        {!atlasFinished && <button type="button" className="toolbar-button" onClick={exit}>退出演示</button>}
+        {!atlasFinished && <button type="button" className="toolbar-button" onClick={() => exit()}>退出演示</button>}
       </div>
     </header>
     <div className="workbench-layout">
@@ -355,16 +402,17 @@ export function TutorialWorkbench({ accountId, publicEntry = false, skipWelcome 
       {atlasOpen && !favorites.open && <ExplorationAtlas items={atlasPreparing ? [] : historyItems} memoryLayout={memoryLayout} accountId={accountId}
         headingRef={atlasHeading} manageRef={historyNav} managing={historyOpen} loading={atlasPreparing && !atlasError}
         opening={false} error={atlasError} offline={false}
-        guide={atlasGuide}
+        guide={atlasGuide} interviewGuide={interviewChapter ? interview.atlasGuide : undefined}
+        onTopic={interviewChapter ? interview.startExploration : undefined}
         onManage={() => { setHistoryClosing(false); setHistoryOpen(true); }}
         onLoadDetail={loadPreview} onOpen={openExploration} onRename={rename} onDelete={remove} />}
-      <main className="workbench-main" ref={workspaceMain} id="workbench-main" tabIndex={-1}
+      <main className={`workbench-main${departure ? " tutorial-interview-departure" : ""}`} ref={workspaceMain} id="workbench-main" tabIndex={-1}
         hidden={atlasOpen || favorites.open} aria-busy={busy}>
         {inResearch && <div className="experience-pane" data-tutorial-scroll-center="">
           <ExperienceGallery key={`${activeId}-${chat.revertedAtRevision ?? 0}`}
-            collection={experiences ?? { query: script?.starterPrompt ?? "", revision: 0, groups: [], items: [], order: [] }}
+            collection={experiences ?? { query: departure ?? script?.starterPrompt ?? "", revision: 0, groups: [], items: [], order: [] }}
             title={title} activity={canvasActivity} draftPaths={draftPaths} draftFallbacks={chat.canvasDrafts?.kinds}
-            draftedTitles={chat.draftedTitles} finished={!playing && progress.latest?.status === "done"}
+            draftedTitles={chat.draftedTitles} finished={!playing && progress.latest?.status === "done"} showEmptyHint={!departure}
             failed={false} interactionError="" submitting={false} canStage={canStage && !cardStep}
             navigation={{ view: galleryView, allowed: allowedPage, highlighted: highlightedPage, onChange: changeView }}
             thoughtGuide={target?.kind === "thought" ? {
@@ -404,9 +452,10 @@ export function TutorialWorkbench({ accountId, publicEntry = false, skipWelcome 
             turns: chat.turns, experiences, canStage: false, busy, stageCanvasAction: stage,
             canRevert, onRevert: (index) => { if (canRevert && index === turn - 1) setReverting(true); },
           }}>
-          <TutorialComposer inResearch={inResearch} cue={cue?.kind} canSend={cue?.kind === "first-send" || cue?.kind === "send"}
+          {!departure && <TutorialComposer inResearch={inResearch} cue={cue?.kind} canSend={cue?.kind === "first-send" || cue?.kind === "send"}
             onSubmit={submit} busy={busy} staged={staged} unavailableItems={staging.unavailableItems} onRemove={staging.removeStagedItem}
-            home={lesson.step === "explore" || lesson.step === "atlas" ? undefined : {
+            guidedEntry={!introChapter}
+            home={!introChapter || lesson.step === "explore" || lesson.step === "atlas" ? undefined : {
               id: "id" in lesson ? lesson.id : undefined,
               level: "level" in lesson ? lesson.level : "off",
               canChoose, reasoningOpen, reasoningEnabled: canAdjust,
@@ -414,12 +463,19 @@ export function TutorialWorkbench({ accountId, publicEntry = false, skipWelcome 
               onAcknowledgeModel: lesson.step === "model" ? acknowledge : undefined,
               onReasoningOpen: (open) => { if (!open || canAdjust) setReasoningOpen(open); },
               onLevel: (level) => { if (canAdjust && reasoningOpen) advance({ type: "reasoning", level }); },
-            }} />
+            }} />}
         </ConversationWorkspace>
       </main>
       {!historyOpen && cue && <TutorialInstruction chapter={chapter}
         cue={cue} track={guidedId} headingRef={guideHeading} docked={tutorialAtlasOpen && cue.kind === "atlas"} onAcknowledge={acknowledge}
         onOptOut={onOptOut} error={homeSample?.status === "failed" ? replay.error : undefined} />}
+      {!historyOpen && interviewChapter && interview.note}
+      {!historyOpen && letterChapter && !favorites.consultationOpen && <TutorialNote pageKey={favorites.revisitStep} chapter="写消息给作者"
+        title={letterSteps[favorites.revisitStep][0]}
+        targetSelector="[data-tutorial-highlight]:not(:disabled), [data-tutorial-note='revisit-person']"
+        actions={letterLoadFailed && <button type="button" className="tutorial-action" onClick={() => setLetterLoadAttempt((value) => value + 1)}>重试</button>}>
+        <p>{letterLoadFailed ? "暂时无法打开演示经历。" : letterSteps[favorites.revisitStep][1]}</p>
+      </TutorialNote>}
       {historyOpen && <HistoryPanel items={historyItems} activeId={activeId} loading={false} error="" disabled={false} readOnly={false}
         notice="本次演示的临时探索"
         closing={historyClosing} onClose={() => setHistoryClosing(true)} onClosed={() => {
@@ -429,6 +485,7 @@ export function TutorialWorkbench({ accountId, publicEntry = false, skipWelcome 
         }} onOpen={openExploration} onRename={rename} onDelete={remove} />}
     </div>
     {favorites.feedback}
+    {interviewChapter && interview.dialog}
     {helpOpen && <QaDialog onClose={() => setHelpOpen(false)} />}
     {reverting && <RevertDialog turnIndex={turn - 1} laterTurns={0} submitting={false} error=""
       onClose={() => setReverting(false)} onConfirm={confirmRevert} />}

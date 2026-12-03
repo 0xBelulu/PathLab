@@ -11,9 +11,10 @@ import { tutorialModel, tutorialReasoningTarget, type TutorialCue } from "@/lib/
 import { tutorialTracks, type TutorialTrackId } from "@/lib/client/tutorial";
 
 export function TutorialComposer({
-  inResearch, cue, canSend, onSubmit, home, staged, unavailableItems, busy, onRemove,
+  inResearch, cue, canSend, onSubmit, home, guidedEntry, staged, unavailableItems, busy, onRemove,
 }: {
   inResearch: boolean; cue?: TutorialCue["kind"]; canSend: boolean; onSubmit: FormEventHandler<HTMLFormElement>;
+  guidedEntry?: boolean;
   home?: {
     id?: TutorialTrackId;
     level: string;
@@ -34,7 +35,7 @@ export function TutorialComposer({
   return <>
     {!inResearch && <div className="empty-intro">
       <h1>从你最近在想的事说起</h1>
-      <p className="empty-sub">{home ? "挑一个示例，在本地沙盒里选方向、读经历、整理线索，不消耗正式额度。" : "从顶栏「继续引导」回到刚才的教程步骤。"}</p>
+      <p className="empty-sub">{guidedEntry ? "这次演示使用临时记录。" : home ? "挑一个示例，在本地沙盒里选方向、读经历、整理线索，不消耗正式额度。" : "从顶栏「继续引导」回到刚才的教程步骤。"}</p>
     </div>}
     <section className="compose-area" aria-label="发送消息">
       <ComposerLetter
@@ -49,7 +50,7 @@ export function TutorialComposer({
         input={<ComposerTextarea readOnly value={inResearch ? "" : prompt}
           placeholder={staged.length ? "内容已暂存（正式探索时还能在这里补充说明）"
             : cue === "workspace-split" ? "认清左右分工后，点教程便签上的「开始探索」"
-            : inResearch ? "先在画布选一个方向…" : homePlaceholder} />}
+            : inResearch ? "先在画布选一个方向…" : guidedEntry ? "按教程便签继续" : homePlaceholder} />}
         options={homeForm ? (open, setOpen) => (
           <div className="composer-options">
             {cue === "model"
