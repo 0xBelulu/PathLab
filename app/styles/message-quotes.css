@@ -158,37 +158,12 @@
   color: var(--paper-raised);
   font: 600 .68rem/1 var(--font-mono);
 }
-.message-quote-excerpt summary {
-  display: flex;
-  gap: 5px;
-  align-items: start;
-  justify-content: space-between;
-  padding-block: 3px;
-}
-.message-quote-excerpt summary::after {
-  content: "";
-  flex: none;
-  width: 6px;
-  height: 6px;
-  margin: .5em 3px 0 1px;
-  border-inline-end: 1px solid var(--ink-faint);
-  border-block-end: 1px solid var(--ink-faint);
-  rotate: 45deg;
-}
-.message-quote-excerpt[open] summary::after { rotate: 225deg; }
-.message-quote-excerpt summary > span,
 .message-quote-text {
+  margin: 0;
+  padding-block: 3px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.message-quote-text { margin: 0; padding-block: 3px; }
-.message-quote-excerpt summary > span {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
-}
-.message-quote-excerpt[open] summary > span { display: block; }
 .message-quote-comment {
   display: flex;
   align-items: baseline;

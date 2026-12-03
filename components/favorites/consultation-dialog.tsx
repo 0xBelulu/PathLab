@@ -8,7 +8,7 @@ import type { AgentView } from "@/components/agent/agent-conversation";
 import { RevertDialog } from "@/components/agent/turn-revert-dialog";
 import { MessageComments } from "@/components/agent/message-comments";
 import { ConsultationDraftChange } from "@/components/favorites/consultation-draft-change";
-import { MessageQuotes } from "@/components/agent/message-quotes";
+import { MessageQuoteDisclosure } from "@/components/agent/message-quotes";
 import { messageQuoteCount, messageQuoteLimit } from "@/lib/message-quotes";
 import { DraftQuoteMarks } from "@/components/favorites/draft-quote-marks";
 import { DraftQuoteSelection } from "@/components/favorites/draft-quote-selection";
@@ -489,7 +489,7 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
       </section>
       <AgentWorkspace turns={turns} follow={follow} statusKey={branchId} view={view} onViewChange={setView}
         renderUserContext={(turn) => (turn.status === "done" || turn.status === "running") && turn.quotes?.length
-          ? <MessageQuotes quotes={turn.quotes} /> : null}
+          ? <MessageQuoteDisclosure quotes={turn.quotes} /> : null}
         opening={restored && !turns.length && !quotes.length && <div className="consultation-context">
           <h3>以下内容会被直接参考</h3>
           <dl>

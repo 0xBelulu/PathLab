@@ -9,7 +9,7 @@ const { require, restore } = transpiledRequire(import.meta.url);
 const { AgentWorkspace } = require("../components/agent/agent-workspace.tsx");
 const { AgentComposer } = require("../components/agent/agent-composer.tsx");
 const { MessageComments } = require("../components/agent/message-comments.tsx");
-const { MessageQuoteDisclosure, MessageQuotes } = require("../components/agent/message-quotes.tsx");
+const { MessageQuoteDisclosure } = require("../components/agent/message-quotes.tsx");
 const { reduceAgentTurn } = require("../lib/client/agent-turn.ts");
 const { readAgentTurnResult } = require("../lib/client/client-api.ts");
 const { runAgentTurn } = require("../lib/server/agent/agent-runtime.ts");
@@ -93,7 +93,6 @@ test("the composer preview keeps both ends of a long quote and the message keeps
   assert.ok(!preview.includes(middle));
   assert.ok(preview.includes("请看这里"));
   assert.ok(preview.includes("短引用原样显示。"));
-  assert.ok(renderToStaticMarkup(createElement(MessageQuotes, { quotes })).includes(text));
   const sent = renderToStaticMarkup(createElement(MessageQuoteDisclosure, { quotes }));
   assert.match(sent, /^<details class="message-quote-disclosure"><summary>.*2 条评论<\/summary>/);
   assert.ok(sent.includes(`<blockquote class="message-quote-text">${text}</blockquote>`));

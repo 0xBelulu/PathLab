@@ -11,23 +11,17 @@ export function MessageQuoteDisclosure({ quotes }: { quotes: ConsultationQuote[]
 
   return <details className="message-quote-disclosure">
     <summary><Icon name="comment" size={14} />{quotes.length} 条评论</summary>
-    <MessageQuotes quotes={quotes} fullText />
+    <section className="message-quotes" aria-label="消息引用和评论" tabIndex={0}>
+      <ol>
+        {quotes.map((quote, index) => <li key={index}>
+          <div className="message-quote-heading">
+            <span className="message-quote-number"><span className="visually-hidden">引用 </span>{index + 1}</span>
+            <span>{quoteSourceLabel(quote.source)}</span>
+          </div>
+          <blockquote className="message-quote-text">{quote.text}</blockquote>
+          {quote.comment && <p className="message-quote-comment"><span>评论</span>{quote.comment}</p>}
+        </li>)}
+      </ol>
+    </section>
   </details>;
-}
-
-export function MessageQuotes({ quotes, fullText = false }: { quotes: ConsultationQuote[]; fullText?: boolean }) {
-  return <section className="message-quotes" aria-label="消息引用和评论" tabIndex={fullText ? 0 : undefined}>
-    <ol>
-      {quotes.map((quote, index) => <li key={index}>
-        <div className="message-quote-heading">
-          <span className="message-quote-number"><span className="visually-hidden">引用 </span>{index + 1}</span>
-          <span>{quoteSourceLabel(quote.source)}</span>
-        </div>
-        {fullText ? <blockquote className="message-quote-text">{quote.text}</blockquote> : <details className="message-quote-excerpt">
-          <summary><span>{quote.text}</span></summary>
-        </details>}
-        {quote.comment && <p className="message-quote-comment"><span>评论</span>{quote.comment}</p>}
-      </li>)}
-    </ol>
-  </section>;
 }
