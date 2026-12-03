@@ -1,18 +1,21 @@
 import type { ProbeEvent } from "./probe-events";
 import { askUserQuestionName, type AgentQuestionAnswer } from "./agent-questions";
 import type { FavoriteTarget } from "./favorites";
+import type { ModelMessage } from "./model-messages";
 
 export const consultationPath = "/api/consultation";
 export const consultationTimeoutMs = 75_000;
 export const consultationMessageLimit = 800;
 export const consultationDraftLimit = 1_200;
 export const consultationHistoryLimit = 8;
+export const consultationReplayBytes = 384 * 1024;
 export const consultationQuoteCount = 3;
 export const consultationQuoteLimit = 1_200;
 export const consultationCommentLimit = 300;
 export const consultationOpeningMessage = "想向这篇原文的作者请教";
 export const consultationTools = {
   read: "read_context",
+  readDraft: "read_draft",
   ask: askUserQuestionName,
   write: "write_draft",
   edit: "edit_draft",
@@ -23,6 +26,7 @@ export type ConsultationAction = "open" | "chat" | "draft";
 export type ConsultationQuote = { text: string; comment?: string } &
   ({ source: "draft"; start: number } | { source: FavoriteTarget });
 export type ConsultationExchange = { message: string; quotes?: ConsultationQuote[]; reply?: string; question?: string; questions?: string[] };
+export type ConsultationReplayTurn = { modelId: string; sourceKey?: string; messages: ModelMessage[] };
 export type ConsultationRequest = ConsultationTarget & {
   action: ConsultationAction;
   message?: string;
@@ -30,13 +34,16 @@ export type ConsultationRequest = ConsultationTarget & {
   quotes?: ConsultationQuote[];
   history: ConsultationExchange[];
   draft: string;
+  draftBase?: string;
+  replay?: ConsultationReplayTurn[];
   modelId?: string;
   reasoningLevel?: string;
 };
 export type ConsultationEvent = Extract<ProbeEvent, {
   type: "assistant.delta" | "model.start" | "model.stream" | "model.finish" | "tool.start" | "tool.finish" | "run.end" | "run.error";
 }> | { type: "consultation.draft.preview"; body: string }
-  | { type: "consultation.draft"; body: string };
+  | { type: "consultation.draft"; body: string }
+  | { type: "consultation.replay"; turn: ConsultationReplayTurn };
 
 export function consultationMessage(action: ConsultationAction, message?: string) {
   return action === "open" ? consultationOpeningMessage : action === "draft" ? "先写一版" : message ?? "";

@@ -2,20 +2,12 @@ import type { ModelSelection, ReasoningOption } from "@/lib/model-options";
 import type { ConversationDetail, ConversationSummary, TurnInput } from "@/lib/probe-events";
 import { newExplorationTitle, type ExperienceCollection } from "@/lib/experiences";
 import type { ResearchSource } from "@/lib/search-types";
+import type { ModelMessage } from "@/lib/model-messages";
 import { ApiError } from "../http";
 import { newExperiences } from "./experiences";
 import { withHistoricalModelCost } from "./model-cost";
 
-export type ToolCall = {
-  id: string;
-  type: "function";
-  function: { name: string; arguments: string };
-};
-
-export type ModelMessage =
-  | { role: "system" | "user"; content: string }
-  | { role: "assistant"; content: string | null; tool_calls?: ToolCall[]; reasoning_content?: string }
-  | { role: "tool"; tool_call_id: string; content: string };
+export type { ModelMessage, ToolCall } from "@/lib/model-messages";
 
 export type Turn = { modelId: string; messages: ModelMessage[]; historyIndex?: number; canvasRevision?: number; canvasTitle?: string };
 export type ToolResult = Extract<ModelMessage, { role: "tool" }>;

@@ -302,7 +302,7 @@ function retryTransientModelError(error: ApiError) {
 }
 
 export async function runAgentTurn({ role, settings, messages, owner, reasoning, signal, emit, publishStream,
-  stream = Boolean(publishStream), timeoutMs, requestOptions, maxModelCalls = 3, retryModel, onDelta, streamReply = true }: {
+  stream = Boolean(publishStream), timeoutMs, requestOptions, maxModelCalls = 3, retryModel, onDelta, onTurnMessages, streamReply = true }: {
   role: AgentRole;
   settings: Settings;
   messages: readonly ModelMessage[];
@@ -317,6 +317,7 @@ export async function runAgentTurn({ role, settings, messages, owner, reasoning,
   maxModelCalls?: number;
   retryModel?: (error: ApiError, failedAttempt: number) => string | boolean | undefined;
   onDelta?: (id: string, delta: ChatStreamDelta) => void;
+  onTurnMessages?: (messages: readonly ModelMessage[]) => void;
   streamReply?: boolean;
 }): Promise<AgentTurnResult> {
   const tools = registerAgentTools(role.tools ?? []);
@@ -374,5 +375,6 @@ export async function runAgentTurn({ role, settings, messages, owner, reasoning,
       return terminal;
     },
   });
+  onTurnMessages?.(state.messages);
   return "outcome" in result ? result.outcome : { kind: "reply", message: result.message };
 }

@@ -10,10 +10,11 @@ type DialogProps = {
   subtitle?: string;
   size?: "wide" | "compact";
   closeLabel?: string;
+  closeOnBackdrop?: boolean;
   onClose: () => void;
 };
 
-export function ShareDialog({ title, subtitle, size, closeLabel = "关闭分享面板", onClose, children, className }: DialogProps & {
+export function ShareDialog({ title, subtitle, size, closeLabel = "关闭分享面板", closeOnBackdrop = true, onClose, children, className }: DialogProps & {
   children: ReactNode; className?: string;
 }) {
   const heading = useId();
@@ -30,7 +31,7 @@ export function ShareDialog({ title, subtitle, size, closeLabel = "关闭分享�
   }
 
   return <dialog className={`share-dialog paper-surface${className ? " " + className : ""}`} data-size={size} ref={dialogRef}
-    aria-labelledby={heading} onClick={(event) => { if (event.target === event.currentTarget) close(); }}
+    aria-labelledby={heading} onClick={(event) => { if (closeOnBackdrop && event.target === event.currentTarget) close(); }}
     onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}
     onCancel={(event) => { event.preventDefault(); close(); }}>
     <header className="share-dialog-heading panel-heading">

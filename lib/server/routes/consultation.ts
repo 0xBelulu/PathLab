@@ -1,6 +1,7 @@
 import { consultationCommentLimit, consultationDraftLimit, consultationHistoryLimit, consultationMessageLimit,
-  consultationQuoteCount, consultationQuoteLimit, consultationTimeoutMs,
-  type ConsultationEvent, type ConsultationQuote, type ConsultationRequest } from "@/lib/consultation";
+  consultationQuoteCount, consultationQuoteLimit, consultationReplayBytes, consultationTimeoutMs,
+  type ConsultationEvent, type ConsultationQuote, type ConsultationReplayTurn, type ConsultationRequest } from "@/lib/consultation";
+import type { ModelMessage, ToolCall } from "@/lib/model-messages";
 import { favoriteTargetPattern, type FavoriteTarget } from "@/lib/favorites";
 import { agentQuestionCount, agentQuestionReplyExtra, agentQuestionTextLimit } from "@/lib/agent-questions";
 import { readQuestionResponse } from "../agent/ask-user-question";
@@ -36,6 +37,50 @@ function readQuotes(input: unknown): ConsultationQuote[] | undefined {
   }) : undefined;
 }
 
+const invalidReplay = () => new ApiError(400, "invalid_input", "请教调用记录无效。");
+
+function readToolCalls(value: unknown): ToolCall[] {
+  if (!Array.isArray(value) || !value.length || value.length > 3) throw invalidReplay();
+  const calls = value.map((item): ToolCall => {
+    const call = asRecord(item);
+    const fn = asRecord(call?.function);
+    if (call?.type !== "function" || typeof call.id !== "string" || !call.id ||
+        typeof fn?.name !== "string" || !fn.name || typeof fn.arguments !== "string") throw invalidReplay();
+    return { id: call.id, type: "function", function: { name: fn.name, arguments: fn.arguments } };
+  });
+  if (new Set(calls.map(({ id }) => id)).size !== calls.length) throw invalidReplay();
+  return calls;
+}
+
+function readReplay(value: unknown): ConsultationReplayTurn[] | undefined {
+  if (value === undefined) return;
+  if (!Array.isArray(value) || Buffer.byteLength(JSON.stringify(value)) > consultationReplayBytes) throw invalidReplay();
+  return value.map((item) => {
+    const turn = asRecord(item);
+    if (typeof turn?.modelId !== "string" || !turn.modelId || turn.modelId.length > 64 ||
+        !Array.isArray(turn.messages) || asRecord(turn.messages[0])?.role !== "user" ||
+        (turn.sourceKey !== undefined && (typeof turn.sourceKey !== "string" || !/^[a-f0-9]{24}$/.test(turn.sourceKey)))) throw invalidReplay();
+    const awaiting: string[] = [];
+    const messages = turn.messages.map((item): ModelMessage => {
+      const message = asRecord(item);
+      if (awaiting.length) {
+        if (message?.role !== "tool" || message.tool_call_id !== awaiting.shift() || typeof message.content !== "string") throw invalidReplay();
+        return { role: "tool", tool_call_id: message.tool_call_id as string, content: message.content };
+      }
+      if (message?.role === "user" && typeof message.content === "string") return { role: "user", content: message.content };
+      if (message?.role !== "assistant" || (message.content !== null && typeof message.content !== "string") ||
+          (message.reasoning_content !== undefined && typeof message.reasoning_content !== "string")) throw invalidReplay();
+      const toolCalls = message.tool_calls === undefined ? undefined : readToolCalls(message.tool_calls);
+      if (!toolCalls && !message.content) throw invalidReplay();
+      if (toolCalls) awaiting.push(...toolCalls.map(({ id }) => id));
+      return { role: "assistant", content: message.content,
+        ...(message.reasoning_content !== undefined && { reasoning_content: message.reasoning_content }), ...(toolCalls && { tool_calls: toolCalls }) };
+    });
+    if (awaiting.length || messages.length < 2 || messages.at(-1)?.role === "user") throw invalidReplay();
+    return { modelId: turn.modelId, ...(turn.sourceKey && { sourceKey: turn.sourceKey }), messages };
+  });
+}
+
 function readRequest(input: Record<string, unknown>): ConsultationRequest {
   const { action, history } = input;
   if (action !== "open" && action !== "chat" && action !== "draft") throw new ApiError(400, "invalid_input", "请选择请教操作。");
@@ -46,7 +91,9 @@ function readRequest(input: Record<string, unknown>): ConsultationRequest {
     ? { text: optionalText(typeof input.message === "string" ? input.message.trim() : input.message, maxMessage, "消息") ?? "" }
     : readQuestionResponse(input.message, input.answers, maxMessage, "消息");
   const draft = input.draft === undefined ? "" : input.draft;
-  if (typeof draft !== "string" || draft.length > consultationDraftLimit) {
+  const draftBase = input.draftBase;
+  if (typeof draft !== "string" || draft.length > consultationDraftLimit ||
+      (draftBase !== undefined && (typeof draftBase !== "string" || draftBase.length > consultationDraftLimit))) {
     throw new ApiError(400, "invalid_input", `草稿最多 ${consultationDraftLimit} 字。`);
   }
   return {
@@ -54,7 +101,7 @@ function readRequest(input: Record<string, unknown>): ConsultationRequest {
     branchId: requiredText(input.branchId, 64, "消息版本"),
     cardId: requiredText(input.cardId, 100, "人物卡编号"),
     action, message: response?.text, answers: response?.answers, quotes,
-    draft,
+    draft, draftBase, replay: readReplay(input.replay),
     modelId: optionalText(input.modelId, 64, "模型"),
     reasoningLevel: optionalText(input.reasoningLevel, 32, "思考强度"),
     history: history.map((value) => {

@@ -8,13 +8,16 @@ import { transpiledRequire } from "./helpers/transpile.mjs";
 const { require, restore } = transpiledRequire(import.meta.url);
 const { AgentWorkspace } = require("../components/agent/agent-workspace.tsx");
 const { AgentComposer } = require("../components/agent/agent-composer.tsx");
+const { ConsultationComments } = require("../components/favorites/consultation-comments.tsx");
+const { ConsultationQuotes } = require("../components/favorites/consultation-quotes.tsx");
 const { reduceAgentTurn } = require("../lib/client/agent-turn.ts");
 const { readAgentTurnResult } = require("../lib/client/client-api.ts");
 const { runAgentTurn } = require("../lib/server/agent/agent-runtime.ts");
 const { draftBodyPreview } = require("../lib/server/agent/consultation.ts");
 const { formatQuestionResponse, hasQuestionAnswer, nextUnansweredQuestion, normalizeQuestionAnswer } = require("../lib/agent-questions.ts");
 const { readQuestionResponse } = require("../lib/server/agent/ask-user-question.ts");
-const { restoreConsultationSession } = require("../lib/client/consultation-session.ts");
+const { consultationReplayWindow, restoreConsultationSession } = require("../lib/client/consultation-session.ts");
+const { consultationDraftDiff, consultationParagraphChanges } = require("../lib/consultation-diff.ts");
 const { readInterviewInput, restoreInterviewTurn, writeInterviewInput } = require("../lib/client/interview-turn.ts");
 
 test("question navigation retains answered items and advances to the next unanswered item", () => {
@@ -56,6 +59,54 @@ test("consultation restores the opening only when there is no conversation or un
   const turn = { id: 1, status: "done", message: response.text, entries: [], draftsBefore: drafts, response };
   const withHistory = { ...saved, turns: [turn], lastTurnId: turn.id };
   assert.strictEqual(restoreConsultationSession(withHistory), withHistory);
+});
+
+test("consultation diffs represent grapheme edits and send only changed paragraphs", () => {
+  const base = "你好 👋🏻\n\n旧的问法\n\n谢谢";
+  const draft = "你好 👋🏽\n\n新的问法\n\n谢谢";
+  const { parts, removed, added } = consultationDraftDiff(base, draft);
+  assert.equal(removed, 2);
+  assert.equal(added, 2);
+  assert.equal(parts.filter(({ kind }) => kind !== "added").map(({ text }) => text).join(""), base);
+  assert.equal(parts.filter(({ kind }) => kind !== "removed").map(({ text }) => text).join(""), draft);
+  assert.deepEqual(consultationParagraphChanges(base, draft).map(({ fromParagraph, before, after }) => ({ fromParagraph, before, after })), [
+    { fromParagraph: 1, before: "你好 👋🏻", after: "你好 👋🏽" },
+    { fromParagraph: 2, before: "旧的问法", after: "新的问法" },
+  ]);
+  assert.deepEqual(consultationParagraphChanges("你好", "你好\n\n补一句"), [
+    { fromParagraph: 2, toParagraph: 2, before: "", after: "\n\n补一句" },
+  ]);
+  assert.deepEqual(consultationParagraphChanges("你好\r\n\r\n谢谢", "你好\n\n谢谢"), [
+    { fromParagraph: 2, toParagraph: 2, before: "\r\n\r\n", after: "\n\n" },
+  ]);
+});
+
+test("the consultation preview keeps both ends of a long quote and the message keeps its full text", () => {
+  const start = "开".repeat(45) + "👩🏽‍💻";
+  const end = "👋🏽" + "尾".repeat(23);
+  const middle = "这里是原文中间一段";
+  const text = `${start}\n\n${middle}\n\n${end}`;
+  const quotes = [{ source: "reply:test", text, comment: "请看这里" }, { source: "reply:test", text: "短引用原样显示。" }];
+  const preview = renderToStaticMarkup(createElement(ConsultationComments, { quotes, panelGroup: "quote-preview", onRemove() {} }));
+  assert.ok(preview.includes(`${start}<span class="consultation-comment-ellipsis" aria-hidden="true">……</span>`));
+  assert.ok(preview.includes(`<span class="visually-hidden">中间省略</span>${end}`));
+  assert.ok(!preview.includes(middle));
+  assert.ok(preview.includes("请看这里"));
+  assert.ok(preview.includes("短引用原样显示。"));
+  assert.ok(renderToStaticMarkup(createElement(ConsultationQuotes, { quotes })).includes(text));
+});
+
+test("consultation replay keeps complete turns and remembers the trimmed prefix", () => {
+  const turn = (id, size, replayFrom = 0) => ({ id, replayFrom, status: "done", replay: { modelId: "deepseek",
+    messages: [{ role: "user", content: String(id) }, { role: "assistant", content: "x".repeat(size) }] } });
+  const turns = [turn(1, 140_000), turn(2, 140_000), turn(3, 140_000)];
+  const first = consultationReplayWindow(turns, 4);
+  assert.equal(first.replayFrom, 2);
+  assert.deepEqual(first.replay, turns.slice(1).map(({ replay }) => replay));
+  const stopped = { ...turn(5, 2), status: "stopped" };
+  const next = consultationReplayWindow([...turns, turn(4, 10, first.replayFrom), stopped], 6);
+  assert.equal(next.replayFrom, 2);
+  assert.deepEqual(next.replay.map(({ messages }) => messages[0].content), ["2", "3", "4"]);
 });
 
 test("unsent interview answers and notes are saved per account and can be cleared after submission", () => {

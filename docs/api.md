@@ -42,11 +42,13 @@ Cloudflare Pages Functions 为工作台提供同源 `/api/*` 接口。请求体�
 
 ## 原文作者请教
 
-`POST /api/consultation` 要求登录。传 `{conversationId,branchId,cardId,action,message?,answers?,quotes?,history,draft,modelId?,reasoningLevel?}`。服务端从本人探索的当前分支读取人物卡及知乎出处。分支变化返回 `409 consultation_context_changed`。打开信纸时前端不请求 API。提交时传 `action:"chat"`，可组合发送 `answers`、最多 800 字的补充 `message` 和 `quotes`。旧客户端的 `action:"open"` 沿用默认开场，`action:"draft"` 仍可直接起草。此前请教聊天以最多八条 `{message,reply?,questions?,quotes?}` 传入，兼容旧的 `question`。仅含引用的历史轮次传 `message:""`。当前编辑稿最多 1,200 字。
+`POST /api/consultation` 要求登录。传 `{conversationId,branchId,cardId,action,message?,answers?,quotes?,history,draft,draftBase?,replay?,modelId?,reasoningLevel?}`。服务端从本人探索的当前分支读取人物卡及知乎出处。分支变化返回 `409 consultation_context_changed`。打开信纸时前端不请求 API。提交时传 `action:"chat"`，可组合发送 `answers`、最多 800 字的补充 `message` 和 `quotes`。旧客户端的 `action:"open"` 沿用默认开场，`action:"draft"` 仍可直接起草。旧的请教历史以最多八条 `{message,reply?,questions?,quotes?}` 传入，兼容旧的 `question`。仅含引用的历史轮次传 `message:""`。当前编辑稿和可选的手改基准稿各最多 1,200 字。
+
+带 `replay` 的请求按顺序续接此前 `consultation.replay` 返回的完整轮次，首次传空数组。历史最多 384 KiB，达到上限后按完整轮次收起早期内容。同模型保留工具调用和回执。切换模型时沿用用户消息和可见回复。`draft` 是本轮的完整工作稿，服务端用它校验并执行局部编辑，模型自动收到版本与存在标记。传入 `draftBase` 时再追加本轮手改的变化段落及其基准版本。`read_draft({})` 返回本轮最新的 `{revision,body}`。旧客户端沿用完整草稿注入。
 
 每轮最多三条引用 `{source,text,comment?,start?}`，其中 `text` 最长 1,200 字，`comment` 最长 300 字。来源为 `person:<id>`、`note:<id>`、`reply:<id>` 或 `draft`。草稿引用必须带从零开始的 UTF-16 偏移 `start`。
 
-响应使用 NDJSON，复用共享的模型、思考、正文与工具回执。普通回复通过 `assistant.delta` 发出。写稿参数还在生成时，`consultation.draft.preview {body}` 推送当前可显示的正文前缀。工具通过校验后，`consultation.draft {body}` 提交一版完整草稿，同轮可以出现多次。写稿结束当前轮时，成功回执之后用 `assistant.delta` 发送确认。以 `run.end` 或 `run.error` 结束，空行保活。模型调用登记在当前账号的用量中，DeepSeek Flash 调用还会计入每日额度。
+响应使用 NDJSON，复用共享的模型、思考、正文与工具回执。普通回复通过 `assistant.delta` 发出。写稿参数还在生成时，`consultation.draft.preview {body}` 推送当前可显示的正文前缀。工具通过校验后，`consultation.draft {body}` 提交一版完整草稿，同轮可以出现多次。写稿结束当前轮时，成功回执之后用 `assistant.delta` 发送确认。启用 `replay` 时，`consultation.replay {turn}` 在 `run.end` 前返回本轮追加的模型消息和来源标识。以 `run.end` 或 `run.error` 结束，空行保活。模型调用登记在当前账号的用量中，DeepSeek Flash 调用还会计入每日额度。
 
 地图采访和作者请教使用相同的 `ask_user_question` 工具。一次成功回执带 `{intro?,items}`，包含一到三道 `{label,question,type,options?}`。题型支持 `single_choice`、`multiple_choice` 和 `text`。客户端的 `answers` 是已回答的 `{question,answer}` 数组。`answer` 支持字符串、选中项数组以及带自填文字的 `{choices,custom}`。自填文字最多 240 字，单选自填或多选只自填时传 `choices:[]`。未答的题省略。编辑合并后的已发送消息时可提交整条文字。
 

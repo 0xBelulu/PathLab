@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { lastMessage, toolCall } from "./helpers/fixture-llm.mjs";
 
-const drafts = ["你好，想请教你当时具体怎么安排两地见面的？", "你好，你当时每个月安排见面的频率是怎么定下来的？"];
+const drafts = ["你好，读到你的这段经历很有共鸣。\n\n想请教你当时具体怎么安排两地见面的？\n\n谢谢你写下这段经历。", "你好，你当时每个月安排见面的频率是怎么定下来的？"];
+const manualBefore = "想请教你当时具体怎么安排两地见面的？";
+const manualAfter = "你们当时会提前多久约好见面？";
+const manualDraft = drafts[0].replace(manualBefore, manualAfter);
 const question = { label: "请教方向", type: "single_choice", question: "你更想问当初怎么做决定，还是后来怎么安排见面？",
   options: ["怎么做决定", "怎么安排见面"] };
 const detail = { label: "想听的细节", type: "multiple_choice", question: "你更想知道哪类细节？",
@@ -24,10 +27,26 @@ export function consultationResponse(input, index) {
   assert.ok(seed.dialogue.recent.some(({ turn }) => turn >= 1));
   assert.doesNotMatch(JSON.stringify(seed.dialogue), /reasoning_content|tool_calls|【画布状态】/);
   const last = lastMessage(input.messages);
-  const { action, message, answers, quotes } = seed.consultation;
+  const current = JSON.parse(input.messages.findLast(({ role }) => role === "user").content).consultation;
+  const { action, message, answers, quotes } = current;
   let call;
   let reply = null;
-  if (quotes?.[0]?.comment === draftQuote.comment) {
+  if (message === "核对手动修改的问法" || message === "长对话后通读当前稿") {
+    assert.ok(current.draft.hasBody);
+    if (last.role === "user") {
+      if (message === "核对手动修改的问法") {
+        assert.deepEqual(current.draft.manualEdit.paragraphs,
+          [{ fromParagraph: 2, toParagraph: 2, before: manualBefore, after: manualAfter }]);
+        assert.ok(!last.content.includes("谢谢你写下这段经历。"));
+        assert.ok(input.messages.some(({ role, content }) => role === "tool" && JSON.parse(content).items?.length === 2));
+      } else assert.equal(current.draft.manualEdit, undefined);
+      call = toolCall("read-working-draft", "read_draft", {});
+    } else {
+      assert.equal(last.tool_call_id, "read-working-draft");
+      assert.deepEqual(JSON.parse(last.content), { revision: current.draft.revision, body: manualDraft });
+      reply = "我看到了当前稿，会保留你改过的问法。";
+    }
+  } else if (quotes?.[0]?.comment === draftQuote.comment) {
     assert.deepEqual(quotes, [draftQuote]);
     assert.equal(seed.consultation.draft, originalDraft);
     assert.deepEqual(seed.consultation.history, [{ message: "", quotes: [quoteOnly] }]);
@@ -37,7 +56,7 @@ export function consultationResponse(input, index) {
     reply = "你想问作者怎么判断这次尝试值不值得继续吗？";
   } else if (action === "open" || message === openingMessage) {
     assert.ok(input.tools.some(({ function: fn }) => fn.name === "ask_user_question"));
-    assert.ok(!input.tools.some(({ function: fn }) => fn.name === "write_draft"));
+    if (typeof current.draft === "string") assert.ok(!input.tools.some(({ function: fn }) => fn.name === "write_draft"));
     call = toolCall("question", "ask_user_question", questions);
   } else if (action === "draft" || message === "先写一版") {
     if (action === "draft") assert.ok(!input.tools.some(({ function: fn }) => fn.name === "ask_user_question"));
@@ -90,7 +109,8 @@ export async function verifyConsultation({ origin, cookie, otherCookie, target, 
     }
     return events;
   }
-  const opening = await run({ action: "chat", message: openingMessage, ...(multi && { modelId: "deepseek", reasoningLevel: "high" }) });
+  const modern = multi ? { modelId: "deepseek", reasoningLevel: "high" } : {};
+  const opening = await run({ action: "chat", message: openingMessage, replay: [], ...modern });
   assert.deepEqual(opening.find(({ type, output }) => type === "tool.finish" && output?.items)?.output, questions);
   assert.equal(opening.filter(({ type, name }) => type === "tool.start" && name === "ask_user_question").length, 1);
   assert.equal(opening.find(({ type }) => type === "assistant.delta")?.text, questions.intro);
@@ -99,7 +119,8 @@ export async function verifyConsultation({ origin, cookie, otherCookie, target, 
     const thought = opening.findIndex(({ type, update }) => type === "model.stream" && update.kind === "reasoning");
     assert.ok(thought >= 0 && thought < opening.findIndex(({ type }) => type === "tool.start"));
   }
-  const direct = await run({ action: "chat", message: "先写一版", history: [{ message: openingMessage, question: question.question }] });
+  const askReplay = opening.find(({ type }) => type === "consultation.replay").turn;
+  const direct = await run({ action: "chat", message: "先写一版", replay: [askReplay], ...modern });
   assert.deepEqual(direct.filter(({ type }) => type === "consultation.draft").map(({ body }) => body), [drafts[0]]);
   const preview = direct.find(({ type }) => type === "consultation.draft.preview");
   assert.ok(preview.body.length > 0 && preview.body.length < drafts[0].length && drafts[0].startsWith(preview.body));
@@ -109,6 +130,23 @@ export async function verifyConsultation({ origin, cookie, otherCookie, target, 
   assert.ok(receipt > write && receipt < direct.findIndex(({ type }) => type === "assistant.delta"));
   assert.match(direct.filter(({ type }) => type === "assistant.delta").map(({ text }) => text).join(""), /我帮你.*草稿/);
   assert.equal(direct.filter(({ type }) => type === "model.start").length, 1, "a successful draft receipt adds no model call");
+  const originalRequest = opening.find(({ type }) => type === "model.start").input;
+  const directRequest = direct.find(({ type }) => type === "model.start").input;
+  assert.deepEqual(directRequest.messages.slice(0, -1), [originalRequest.messages[0], ...askReplay.messages]);
+  assert.deepEqual(directRequest.tools, originalRequest.tools);
+  const writeReplay = direct.find(({ type }) => type === "consultation.replay").turn;
+  const review = await run({ action: "chat", message: "核对手动修改的问法", replay: [askReplay, writeReplay],
+    draft: manualDraft, draftBase: drafts[0], ...modern });
+  const reviewRequest = review.find(({ type }) => type === "model.start").input;
+  assert.deepEqual(reviewRequest.messages.slice(0, -1), [originalRequest.messages[0], ...askReplay.messages, ...writeReplay.messages]);
+  const patch = JSON.parse(reviewRequest.messages.at(-1).content).consultation.draft;
+  assert.equal(patch.manualEdit.fromRevision, direct.find(({ type, output }) => type === "tool.finish" && output?.revision).output.revision);
+  const compacted = await run({ action: "chat", message: "长对话后通读当前稿", replay: [], draft: manualDraft, ...modern });
+  assert.ok(compacted.some(({ type, name }) => type === "tool.start" && name === "read_draft"));
+  const invalidReplay = await post(origin, path, { ...input, replay: [{ modelId: "deepseek", messages: [
+    { role: "user", content: "继续" }, { role: "tool", tool_call_id: "missing", content: "没有对应调用" },
+  ] }] }, cookie);
+  assert.equal(invalidReplay.status, 400);
   const history = [{ message: openingMessage, questions: questions.items.map(({ question }) => question) }];
   const answered = await run({ action: "chat", message: "想问得口语一点。", answers: selected, history });
   const modelInput = JSON.parse(answered.find(({ type }) => type === "model.start").input.messages[1].content).consultation;
@@ -152,5 +190,5 @@ export async function verifyConsultation({ origin, cookie, otherCookie, target, 
   }
   assert.deepEqual(await (await request(origin, originalPath, cookie)).json(), original);
   assert.equal((await post(origin, "/api/revisit", { ...target, viewedAt: Date.now() }, cookie)).status, 200);
-  console.log("PASS  请教 Agent 分组提问、自填和部分回答、实时思考、流式草稿及同轮多版");
+  console.log("PASS  请教 Agent 分组提问、流式草稿、工具回执跨轮重放、手改段落和按需读稿");
 }
