@@ -655,6 +655,14 @@ test("each tutorial waits on its completed map until the user exits to the real 
   const renderCatalog = () => catalog.render(() => catalog.exports.TutorialCatalog(propsOf(renderLive(), "TutorialCatalog")));
   const selectChapter = (id) => propsWhere(renderCatalog(), ({ props }) => props["data-chapter"] === id, id)
     .onClick({ currentTarget: null });
+  const index = renderToStaticMarkup(renderCatalog());
+  assert.deepEqual([...index.matchAll(/<strong>([^<]+)<\/strong>/g)].map(([, title]) => title),
+    ["让小山认识你", "核心篇", "写消息给作者"]);
+  selectChapter("intro");
+  const coreChapter = propsOf(renderCatalog(), "ShareDialog");
+  assert.equal(coreChapter.title, "核心篇");
+  coreChapter.headerStart.props.onClick();
+
   selectChapter("message");
   const letterChapter = propsOf(renderCatalog(), "ShareDialog");
   assert.equal(letterChapter.title, "写消息给作者");

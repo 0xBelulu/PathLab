@@ -162,7 +162,7 @@ test("tutorial instructions only provide reading acknowledgements", () => {
   assert.match(extract, /第三节 · 整理地图/);
   assert.doesNotMatch(extract, /<button/);
   const complete = renderGuide({ kind: "atlas", progress: { kind: "complete" } }, 3);
-  assert.match(complete, /入门篇已完成/);
+  assert.match(complete, /核心篇已完成/);
   assert.match(complete, /点击「退出教程」，回到正式工作台的「开始」页/);
   assert.deepEqual([...complete.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((entry) => entry[1]), ["退出教程"]);
   const send = renderToStaticMarkup(React.createElement(ComposerSendButton, { disabled: false, highlightSend: true, title: "发送消息" }));

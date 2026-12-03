@@ -171,7 +171,7 @@ function tutorialCopy(cue: TutorialCue, riemann: boolean): NoteCopy {
     case "tutorial-entry":
       return [
         "随时可以再打开教程",
-        ["退出演示后，点顶栏的「更多」，再选「新手教程」里的「入门篇」，就能重新打开。"],
+        ["退出演示后，点顶栏的「更多」，再选「新手教程」里的「核心篇」，就能重新打开。"],
       ];
     case "examples":
       return [
@@ -385,7 +385,7 @@ function tutorialAtlasCopy({ progress, place, companion, practice, failed, publi
         "文件夹里还留着两条探索。",
       ]];
     case "complete":
-      return ["入门篇已完成", [publicEntry ? "点击「退出教程」回到入口页。想换个案例，可以再点「免登录看流程」。" : "点击「退出教程」，回到正式工作台的「开始」页。"]];
+      return ["核心篇已完成", [publicEntry ? "点击「退出教程」回到入口页。想换个案例，可以再点「免登录看流程」。" : "点击「退出教程」，回到正式工作台的「开始」页。"]];
   }
 }
 

@@ -7,11 +7,9 @@ import type { TutorialChapter } from "@/lib/client/tutorial";
 
 type Chapter = { id: TutorialChapter; title: string; summary: string; icon: IconName };
 
-const intro: Chapter = {
-  id: "intro", title: "入门篇", summary: "从一个问题开始，走一遍探索流程", icon: "document",
-};
-const topics: readonly Chapter[] = [
+const chapters: readonly Chapter[] = [
   { id: "interview", title: "让小山认识你", summary: "聊聊近况，看看小山推荐的下一站", icon: "comment" },
+  { id: "intro", title: "核心篇", summary: "从一个问题开始，走一遍探索流程", icon: "document" },
   { id: "message", title: "写消息给作者", summary: "从一篇经历出发，起草一条请教消息", icon: "edit" },
 ];
 
@@ -34,18 +32,6 @@ export function TutorialCatalog({ onStart, onInterview, onMessage, onClose }: {
     }
   }, [chapter]);
 
-  function chapterButton(item: Chapter) {
-    return <button key={item.id} type="button" className="tutorial-chapter-row" data-chapter={item.id}
-      onClick={(event) => { from.current = event.currentTarget; setChapter(item); }}>
-      <span className="tutorial-chapter-icon"><Icon name={item.icon} /></span>
-      <span className="tutorial-chapter-label">
-        <strong>{item.title}</strong>
-        <span>{item.summary}</span>
-      </span>
-      <Icon name="chevron" size={14} />
-    </button>;
-  }
-
   return <ShareDialog className="tutorial-catalog paper-inset" title={chapter?.title ?? "新手教程"}
     closeLabel="关闭新手教程" onClose={onClose} headerStart={chapter &&
       <button className="paper-action is-quiet tutorial-catalog-back" type="button" onClick={() => setChapter(undefined)}>
@@ -54,14 +40,20 @@ export function TutorialCatalog({ onStart, onInterview, onMessage, onClose }: {
     <div className="tutorial-catalog-body" ref={body}>
       {/* 保留目录的高度，窄屏换页时纸张和关闭按钮不移动。 */}
       <div className="tutorial-catalog-index" aria-hidden={chapter ? true : undefined} inert={Boolean(chapter)}>
-        {chapterButton(intro)}
-        <h3>专题</h3>
-        {topics.map(chapterButton)}
+        {chapters.map((item) => <button key={item.id} type="button" className="tutorial-chapter-row" data-chapter={item.id}
+          onClick={(event) => { from.current = event.currentTarget; setChapter(item); }}>
+          <span className="tutorial-chapter-icon"><Icon name={item.icon} /></span>
+          <span className="tutorial-chapter-label">
+            <strong>{item.title}</strong>
+            <span>{item.summary}</span>
+          </span>
+          <Icon name="chevron" size={14} />
+        </button>)}
       </div>
       {chapter && <div className="tutorial-chapter-page" key={chapter.id}>
         <div className="tutorial-chapter-cover">
           <div>
-            <p className="tutorial-chapter-kicker">{isIntro ? "新手教程" : "专题"}</p>
+            <p className="tutorial-chapter-kicker">新手教程</p>
             <h2 ref={heading} tabIndex={-1}>{chapter.title}</h2>
             <p className="tutorial-chapter-summary">{isIntro ? "带着一个问题出发，跟小山读经历、找线索。"
               : isInterview ? "看看小山怎么把一段闲聊变成两个可以探索的问题。" : "从回看找回一段经历，写一条想请教作者的消息。"}</p>
