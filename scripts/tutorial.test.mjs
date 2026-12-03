@@ -719,14 +719,37 @@ test("each tutorial waits on its completed map until the user exits to the real 
     const { frames, onEvent, finish } = interviewPlayback;
     const firstReply = frames.findIndex(({ event }) => event.type === "assistant.delta");
     assert(firstReply > 2);
+    const receipts = frames.filter(({ event }) => event.type === "model.finish").map(({ event }) => event);
+    assert.equal(receipts.length, round === 1 ? 2 : 1);
+    const toolName = [undefined, "search_web", undefined, "recommend_next_stops"][round];
+    const tool = frames.find(({ event }) => event.type === "tool.start")?.event;
+    assert.equal(tool?.name, toolName);
+    if (tool) {
+      const outcome = frames.findIndex(({ event }) => event.type === "tool.finish" && event.id === tool.id);
+      assert(frames.findIndex(({ event }) => event === tool) < outcome && outcome < firstReply);
+      assert.equal(receipts[0].output.choices[0].message.tool_calls[0].id, tool.callId);
+      if (round === 1) {
+        assert(outcome < frames.findIndex(({ event }) => event.type === "model.start" && event.id === receipts[1].id));
+        assert.equal(tool.input.query, "认识不同圈子的人 线下活动 入门 方法");
+        assert.equal(frames[outcome].event.output.items.length, 6);
+      } else assert.equal(frames[outcome].event.output.recommendations.length, 2);
+    }
+    for (const receipt of receipts) {
+      const chunks = frames.slice(0, firstReply).filter(({ event }) =>
+        event.type === "model.stream" && event.id === receipt.id && event.update.kind === "reasoning");
+      assert(chunks.length > 1);
+      assert.equal(chunks.map(({ event }) => event.update.text).join(""), receipt.output.choices[0].message.reasoning_content);
+    }
     onEvent(frames[0].event);
     onEvent(frames[1].event);
     const streamedThought = interviewView().conversation.props.turns.at(-1).entries[0].streamedThought;
     assert(streamedThought.length > 0);
     for (const { event } of frames.slice(2, firstReply)) onEvent(event);
     const thoughtOnly = interviewView().conversation.props.turns.at(-1);
-    assert(thoughtOnly.entries[0].streamedThought.length > streamedThought.length);
-    assert.equal(thoughtOnly.entries.length, 1);
+    assert.deepEqual(thoughtOnly.entries.filter(({ kind }) => kind === "model")
+      .map(({ output, streamedThought }) => output?.choices[0].message.reasoning_content ?? streamedThought),
+    receipts.map(({ output }) => output.choices[0].message.reasoning_content));
+    assert.deepEqual(thoughtOnly.entries.filter(({ kind }) => kind === "tool").map(({ name }) => name), toolName ? [toolName] : []);
     onEvent(frames[firstReply].event);
     const streaming = interviewView().conversation.props.turns.at(-1);
     assert.equal(streaming.status, "running");
@@ -738,7 +761,8 @@ test("each tutorial waits on its completed map until the user exits to the real 
     const completed = interviewView().conversation.props.turns;
     assert.equal(completed.length, round + 1, "replay only adds the assistant reply for the submitted round");
     assert.equal(completed.at(-1).status, "done");
-    assert(completed.at(-1).entries[0].output.choices[0].message.reasoning_content.startsWith(streamedThought));
+    assert.deepEqual(completed.at(-1).entries.filter(({ kind }) => kind === "model")
+      .map(({ output }) => output.choices[0].message.reasoning_content), receipts.map(({ output }) => output.choices[0].message.reasoning_content));
     if (round === 0) {
       interviewView().onClose();
       assert.equal(propsOf(renderInterview(), "TutorialNote").title, "从地图打开采访");
