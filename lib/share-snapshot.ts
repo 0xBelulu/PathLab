@@ -105,7 +105,8 @@ function shareTurns(turns: readonly Turn[], stopped: boolean): SharedTurn[] {
         publicSubmission?.type === "batch" ? publicSubmission.message : undefined].filter(Boolean).join("\n\n")
       : turn.message;
     return {
-      message: publicMessage, canvasSubmission: publicSubmission, entries, elapsedMs: turn.elapsedMs, error: turn.error,
+      message: publicMessage, canvasSubmission: publicSubmission, ...(turn.quotes && { quotes: turn.quotes }),
+      entries, elapsedMs: turn.elapsedMs, error: turn.error,
       status: turn.status === "running" && stopped && index === turns.length - 1 ? "stopped" : turn.status,
       questions: turnCanvasQuestions(visible).map(({ question }) => question),
     };

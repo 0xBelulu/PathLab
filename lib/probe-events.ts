@@ -1,6 +1,7 @@
 import type { CanvasActionRequest, CanvasSubmission } from "./canvas-interactions";
 import type { ModelSelection, ReasoningOption } from "./model-options";
 import type { ExperienceCollection, ExperienceDraftPath } from "./experiences";
+import type { MessageQuote } from "./message-quotes";
 import type { ModelCost, PromptCache } from "./model-usage";
 
 export type ProbeError = { code: string; message: string };
@@ -49,7 +50,8 @@ export type ModelStreamEvent = {
 };
 
 export type ProbeEvent =
-  | { type: "run.start"; conversationId: string; runId?: string; message?: string; canvasSubmission?: CanvasSubmission; operationId?: string;
+  | { type: "run.start"; conversationId: string; runId?: string; message?: string; canvasSubmission?: CanvasSubmission;
+      quotes?: MessageQuote[]; operationId?: string;
       turnRevision?: number; fork?: { branchId: string; turnIndex: number };
       resume?: { runId: string; discardedModelId?: string; handoff?: true } }
   | { type: "model.start"; id: string; model: string; input: unknown; reasoning?: ReasoningOption; role?: "main"; contextBytes?: ContextBytes; historyLength?: number }
@@ -89,7 +91,7 @@ export type ConversationDetail = ConversationSummary & {
 
 export type TurnVersions = { index: number; ids: string[] };
 
-export type TurnInput = { message: string; canvasAction?: never } | { message?: never; canvasAction: CanvasActionRequest };
+export type TurnInput = ({ message: string; canvasAction?: never } | { message?: never; canvasAction: CanvasActionRequest }) & { quotes?: MessageQuote[] };
 export type ConversationRevert = { conversation: ConversationDetail; input: TurnInput };
 
 export type ConversationPreview = {

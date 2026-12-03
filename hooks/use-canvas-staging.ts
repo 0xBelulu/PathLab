@@ -7,14 +7,16 @@ import {
 } from "@/lib/canvas-interactions";
 import { previewCanvasAction, restoreTurnInput, type StagedCanvasItem } from "@/lib/client/canvas-submissions";
 import type { ExperienceCollection } from "@/lib/experiences";
+import { messageQuoteCount, type MessageQuote } from "@/lib/message-quotes";
 import type { TurnInput } from "@/lib/probe-events";
 import type { SidebarView } from "@/hooks/use-replay";
 
-export type PendingCanvasSend = {
+export type PendingComposerSend = {
   conversationId: string;
   operationId: string;
   draft: string;
   items: StagedCanvasItem[];
+  quotes: MessageQuote[];
 };
 
 /**
@@ -22,7 +24,7 @@ export type PendingCanvasSend = {
  * 以及提交后等待服务端回执的确认状态。
  */
 export function useCanvasStaging({
-  liveExperiences, readOnly, canStage, busy, sending, hasReplaySession,
+  liveExperiences, readOnly, canStage, busy, sending, hasReplaySession, quoteScope = "",
   setAnswerError, setSidebarView, setSidebarOpen, setCanvasDraft,
 }: {
   liveExperiences?: ExperienceCollection;
@@ -31,6 +33,7 @@ export function useCanvasStaging({
   busy: boolean;
   sending: MutableRefObject<boolean>;
   hasReplaySession: () => boolean;
+  quoteScope?: string;
   setAnswerError: (message: string) => void;
   setSidebarView: (view: SidebarView) => void;
   setSidebarOpen: (open: boolean) => void;
@@ -38,7 +41,9 @@ export function useCanvasStaging({
 }) {
   const [questionDrafts, setQuestionDrafts] = useState<Record<string, QuestionDraft>>({});
   const [stagedItems, setStagedItems] = useState<StagedCanvasItem[]>([]);
-  const pendingCanvasSend = useRef<PendingCanvasSend | undefined>(undefined);
+  const [quoteDraft, setQuoteDraft] = useState<{ scope: string; items: MessageQuote[] }>();
+  const quotes = quoteDraft?.scope === quoteScope ? quoteDraft.items : [];
+  const pendingComposerSend = useRef<PendingComposerSend | undefined>(undefined);
   const unavailableItems = useMemo(() => new Set(stagedItems.flatMap(({ action }) =>
     previewCanvasAction(liveExperiences, action) ? [] : [action.id])), [liveExperiences, stagedItems]);
 
@@ -83,17 +88,38 @@ export function useCanvasStaging({
     setAnswerError("");
   }
 
-  function confirmCanvasSend(operationId?: string) {
-    const sent = pendingCanvasSend.current;
+  function stageQuote(quote: MessageQuote) {
+    if (!canStage || sending.current || hasReplaySession()) return;
+    setSidebarView("conversation");
+    setSidebarOpen(true);
+    if (quotes.length >= messageQuoteCount) {
+      setAnswerError(`每轮最多添加 ${messageQuoteCount} 段引用。`);
+      return;
+    }
+    setQuoteDraft({ scope: quoteScope, items: [...quotes, quote] });
+    setAnswerError("");
+  }
+
+  function removeQuote(index?: number) {
+    if (busy || sending.current || hasReplaySession()) return;
+    setQuoteDraft(index === undefined ? undefined : { scope: quoteScope, items: quotes.filter((_, i) => i !== index) });
+    setAnswerError("");
+  }
+
+  function confirmComposerSend(operationId?: string) {
+    const sent = pendingComposerSend.current;
     if (!sent || sent.operationId !== operationId) return;
-    pendingCanvasSend.current = undefined;
+    pendingComposerSend.current = undefined;
     setStagedItems((previous) => previous.filter((item) => !sent.items.includes(item)));
+    if (sent.quotes.length) setQuoteDraft((previous) => previous && {
+      ...previous, items: previous.items.filter((quote) => !sent.quotes.includes(quote)),
+    });
     setCanvasDraft((current) => current === sent.draft ? "" : current);
     setAnswerError("");
   }
 
   function cancelPendingSend(operationId: string) {
-    if (pendingCanvasSend.current?.operationId === operationId) pendingCanvasSend.current = undefined;
+    if (pendingComposerSend.current?.operationId === operationId) pendingComposerSend.current = undefined;
   }
 
   function updateQuestionDraft(question: Pick<CanvasQuestion, "id" | "version">, next: QuestionDraft, itemId?: string) {
@@ -109,22 +135,24 @@ export function useCanvasStaging({
   function clearStaging() {
     setQuestionDrafts({});
     setStagedItems([]);
-    pendingCanvasSend.current = undefined;
+    setQuoteDraft(undefined);
+    pendingComposerSend.current = undefined;
   }
 
   function restoreStaging(collection: ExperienceCollection | undefined, input: TurnInput) {
     const { message, items, questionDrafts } = restoreTurnInput(collection, input);
-    pendingCanvasSend.current = undefined;
+    pendingComposerSend.current = undefined;
     setQuestionDrafts(questionDrafts);
     setStagedItems(items);
+    setQuoteDraft(input.quotes?.length ? { scope: quoteScope, items: input.quotes } : undefined);
     setCanvasDraft(message);
     setAnswerError("");
   }
 
   return {
-    stagedItems, unavailableItems, pendingCanvasSend,
+    stagedItems, unavailableItems, quotes, stageQuote, removeQuote, pendingComposerSend,
     questionDraftFor, stagedActionFor, stagedQuestionAnswerFor, stagedQuestionAnswersFor,
-    stageCanvasAction, removeStagedItem, confirmCanvasSend, cancelPendingSend,
+    stageCanvasAction, removeStagedItem, confirmComposerSend, cancelPendingSend,
     updateQuestionDraft, clearStaging, restoreStaging,
   };
 }

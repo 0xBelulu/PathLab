@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type Dispatch, type MutableRefObject, type
 import type { ConversationDetail, ConversationPreview, ConversationStatus } from "@/lib/probe-events";
 import type { Action } from "@/lib/client/chat-state";
 import type { LocalRun, RetryProbeSubmission } from "@/hooks/use-probe-runner";
-import type { PendingCanvasSend } from "@/hooks/use-canvas-staging";
+import type { PendingComposerSend } from "@/hooks/use-canvas-staging";
 import { api, ApiRequestError, conversationPath, recoveryRunId } from "@/lib/client/client-api";
 import { localConversation, saveLocalConversation } from "@/lib/client/local-history";
 import { isDebugConversation } from "@/lib/client/debug-probe";
@@ -27,12 +27,12 @@ const runningPollDelaysMs = [1_500, 2_500, 4_000];
 export function useConversationSync({
   accountId, connected, quotaNotice, suspended,
   localRun, sending, viewId, viewRevision, detailRequest, nextTurn, pendingAtlasDetail,
-  recoveryPlan, deletedConversations, pendingCanvasSend,
+  recoveryPlan, deletedConversations, pendingComposerSend,
   liveConversationId, remoteRunning,
   dispatch, setLocalError, setLoadError, setRemoteRunning, setRecovering, setRetrySubmission, setStopping, setOpening, setAtlasError, setSection,
   refreshHistory, clearHistoryError, invalidateHistory, recheckConnection,
   restore, startOver, showCurrentCanvas, showAtlas, closeAtlas, exitReplay, focusMain,
-  confirmCanvasSend, resumeStream, cancelCurrentRequests,
+  confirmComposerSend, resumeStream, cancelCurrentRequests,
 }: {
   accountId: string;
   connected: boolean;
@@ -47,7 +47,7 @@ export function useConversationSync({
   pendingAtlasDetail: MutableRefObject<number | undefined>;
   recoveryPlan: MutableRefObject<LocalRun["recovery"] | undefined>;
   deletedConversations: MutableRefObject<Set<string>>;
-  pendingCanvasSend: MutableRefObject<PendingCanvasSend | undefined>;
+  pendingComposerSend: MutableRefObject<PendingComposerSend | undefined>;
   liveConversationId?: string;
   remoteRunning: boolean;
   dispatch: Dispatch<Action>;
@@ -71,7 +71,7 @@ export function useConversationSync({
   closeAtlas: (focus?: boolean) => void;
   exitReplay: () => void;
   focusMain: () => void;
-  confirmCanvasSend: (operationId?: string) => void;
+  confirmComposerSend: (operationId?: string) => void;
   resumeStream: (turnCount: number, conversationId: string, runId: string, remainingAttempts: number) => void;
   cancelCurrentRequests: () => void;
 }) {
@@ -121,10 +121,10 @@ export function useConversationSync({
     if (isDebugConversation(conversation.id) || deletedConversations.current.has(conversation.id) ||
         viewId.current !== conversation.id || conversation.revision < viewRevision.current) return;
     viewRevision.current = conversation.revision;
-    const canvasSend = pendingCanvasSend.current;
-    if (canvasSend?.conversationId === conversation.id && conversation.turns.some(({ events }) =>
-      events.some((event) => event.type === "run.start" && event.operationId === canvasSend.operationId))) {
-      confirmCanvasSend(canvasSend.operationId);
+    const composerSend = pendingComposerSend.current;
+    if (composerSend?.conversationId === conversation.id && conversation.turns.some(({ events }) =>
+      events.some((event) => event.type === "run.start" && event.operationId === composerSend.operationId))) {
+      confirmComposerSend(composerSend.operationId);
     }
     dispatch({ type: "restore", detail: conversation });
     nextTurn.current = conversation.turns.length;

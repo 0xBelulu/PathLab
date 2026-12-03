@@ -4,6 +4,7 @@ import "@/app/styles/workbench.css";
 import "@/app/styles/canvas.css";
 import "@/app/styles/experiences.css";
 import "@/app/styles/shares.css";
+import "@/app/styles/message-quotes.css";
 import "@/app/styles/kanshan.css";
 import { PublicCanvas } from "@/components/shares/public-canvas";
 

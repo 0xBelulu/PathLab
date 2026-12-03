@@ -16,6 +16,8 @@ import { selectedReasoning } from "@/lib/server/llm-profiles";
 import type { ProbeEvent } from "@/lib/probe-events";
 import type { CanvasActionRequest } from "@/lib/canvas-interactions";
 import { isDeepSeekFlash } from "@/lib/model-usage";
+import { quotedMessage } from "@/lib/message-quotes";
+import { readMessageQuotes } from "../message-quotes";
 
 const live = new Map<string, AbortController>();
 
@@ -44,17 +46,21 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
   }
   if (existing && canvasAction !== undefined) assertIdle(existing);
   const submission = canvasAction === undefined ? undefined : resolveCanvasAction(existing?.experiences, canvasAction);
+  const submittedQuotes = readMessageQuotes(payload.quotes);
+  if (submittedQuotes && (!existing || edit)) throw new ApiError(400, "invalid_input", "请在当前探索中提交新的引用。");
 
-  const input = submission?.message ?? requiredText(message, 2_000, "想法或追问");
+  const input = submission?.message ?? (submittedQuotes && (message === undefined || typeof message === "string" && !message.trim())
+    ? "" : requiredText(message, 2_000, "想法或追问"));
   const settings = llmSettings(modelId);
   const reasoning = selectedReasoning(settings.profile, reasoningLevel);
   if (existing) assertIdle(existing);
   const conversation = existing ?? createConversation(session, operationId, "");
   const fork = edit && { branchId: randomUUID(), turnIndex: edit.turnIndex };
-  if (edit && fork) store.forkAt(conversation, edit.turnIndex, edit.revision, fork.branchId, input);
+  const quotes = edit && fork ? store.forkAt(conversation, edit.turnIndex, edit.revision, fork.branchId, input) : submittedQuotes;
   const { title, experiences, revision } = conversation;
   const snapshot: TurnSnapshot = { title, experiences, revision,
-    input: submission ? { canvasAction: canvasAction as CanvasActionRequest } : { message: message as string } };
+    input: { ...(submission ? { canvasAction: canvasAction as CanvasActionRequest } : { message: typeof message === "string" ? message : input }),
+      ...(quotes && { quotes }) } };
   const snapshotBody = JSON.stringify(snapshot);
   if (conversation.history.length === 0) experiences.query = input;
   const archive = { message: input, events: [] as ProbeEvent[] };
@@ -69,14 +75,16 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
   // 画布索引只在版本前进时并入本轮用户消息；之后整轮不再改写，保证前缀稳定。
   const checkpoint = conversation.experiences.revision !== covered.revision || conversation.title !== covered.title
     ? "\n\n" + canvasCheckpoint(conversation.experiences, conversation.title) : "";
+  const userContent = quotedMessage(input, quotes);
   const run: ActiveRun = {
-    modelId: settings.id, reasoning, messages: [{ role: "user", content: input + (submission?.origin ?? "") + checkpoint }], modelCalls: 0,
-    userTextLength: input.length, canvasRevision: conversation.experiences.revision, canvasTitle: conversation.title,
+    modelId: settings.id, reasoning, messages: [{ role: "user", content: userContent + (submission?.origin ?? "") + checkpoint }], modelCalls: 0,
+    userTextLength: userContent.length, canvasRevision: conversation.experiences.revision, canvasTitle: conversation.title,
     resumeModel: { model: settings.model, endpoint: settings.endpoint.href, profileId: settings.profileId },
   };
   conversation.modelSelection = { modelId: settings.id, reasoningLevel: reasoning?.id ?? null };
   const startDetails = { operationId, turnRevision: revision + 1, ...(fork && { fork }),
-    ...(submission && { message: submission.message, canvasSubmission: submission.canvasSubmission }) };
+    ...((submission || quotes) && { message: input }), ...(submission && { canvasSubmission: submission.canvasSubmission }),
+    ...(quotes && { quotes }) };
   return { conversation, run, settings, archive, startDetails, snapshotBody, newTurn: true };
 }
 

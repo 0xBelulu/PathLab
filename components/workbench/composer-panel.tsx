@@ -6,10 +6,12 @@ import { formatCost, formatK, type UsageSummary } from "@/lib/client/usage-stats
 import { Icon } from "@/components/ui/icons";
 import { KanshanGreeting } from "@/components/ui/kanshan";
 import { AgentComposer } from "@/components/agent/agent-composer";
+import { MessageComments } from "@/components/agent/message-comments";
 import { examples } from "@/lib/client/examples";
 import { canvasItemTitle, isQuestionGroupSubmission, type CanvasItemSubmission } from "@/lib/canvas-interactions";
 import type { StagedCanvasItem } from "@/lib/client/canvas-submissions";
 import { CanvasItemDetails } from "@/components/canvas/canvas-submission";
+import type { MessageQuote } from "@/lib/message-quotes";
 
 const stagedKindLabels: Record<CanvasItemSubmission["type"], string> = {
   thought: "念头",
@@ -63,7 +65,7 @@ export function ComposerPanel({
   sendBlockedReason, composerNotice, preferencesReady, zhihuReady, letterEntering, modelCatalog, model,
   invalidReasoning, selection, selectionLocked, draft, stagedItems, unavailableItems, canvasSendError, modelUsage,
   lastContext, inputRef, onDraftChange, onSubmit, onStop, onLetterSettled, onReconcile, onResume, onResend, onChangeSelection,
-  onOpenAgentStatus, onShowCurrentCanvas, onLogout, onReconnect, onRemoveItem,
+  onOpenAgentStatus, onShowCurrentCanvas, onLogout, onReconnect, onRemoveItem, quotes, onRemoveQuote,
 }: {
   inResearch: boolean;
   atlasOpen: boolean;
@@ -112,10 +114,14 @@ export function ComposerPanel({
   onLogout: () => void;
   onReconnect: () => void;
   onRemoveItem: (id: string) => void;
+  quotes: MessageQuote[];
+  onRemoveQuote: (index?: number) => void;
 }) {
   const [exampleIndex, setExampleIndex] = useState(0);
   const hasStaged = !readOnly && inResearch && stagedItems.length > 0;
-  const hasContent = hasStaged || Boolean(draft.trim());
+  const hasQuotes = !readOnly && inResearch && quotes.length > 0;
+  const hasAttachments = hasStaged || hasQuotes;
+  const hasContent = hasAttachments || Boolean(draft.trim());
   const unavailable = hasStaged && unavailableItems.size > 0;
   const showProgressAction = inResearch && !readOnly && Boolean(loadError) && (hasConversation || onResend) && (recovering || !busy);
   const progressAction = !connected
@@ -132,6 +138,7 @@ export function ComposerPanel({
     <section className="compose-area" aria-label="发送消息">
       {opening && !inResearch && <p className="load-notice muted" role="status"><span className="ink-loader" aria-hidden="true" />正在打开探索记录…</p>}
       {!readOnly && loadError && (inResearch || !hasCanvas) && <p className="load-notice call-error" role={recovering ? "status" : "alert"}>{loadError}</p>}
+      {hasQuotes && !hasStaged && canvasSendError && <p className="load-notice call-error" role="alert">{canvasSendError}</p>}
       {showProgressAction &&
         <button className="secondary" type="button" disabled={progressAction.disabled} onClick={progressAction.click}>
           {progressAction.label}
@@ -145,9 +152,12 @@ export function ComposerPanel({
               inputRef.current?.focus({ preventScroll: true });
             }} /> : undefined }}
         onSubmit={onSubmit}
+        leading={hasQuotes && <div className="composer-message-attachments">
+          <MessageComments quotes={quotes} disabled={busy} onRemove={onRemoveQuote} />
+        </div>}
         draft={readOnly ? "" : draft} inputRef={inputRef} inputDisabled={opening || readOnly}
-        inputRequired={!hasStaged} onDraftChange={onDraftChange}
-        placeholder={hasStaged ? "补充一句（选填）" : inResearch ? "接着说，或换个话题…" : "可以从发生了什么写起…"}
+        inputRequired={!hasAttachments} onDraftChange={onDraftChange}
+        placeholder={hasAttachments ? "补充一句（选填）" : inResearch ? "接着说，或换个话题…" : "可以从发生了什么写起…"}
         models={modelCatalog.models} selection={selection} preferencesReady={preferencesReady}
         selectionLocked={selectionLocked} onChangeSelection={onChangeSelection}
         action={inResearch && canStop ? <button className="send-button stop-button" type="button" onClick={onStop}

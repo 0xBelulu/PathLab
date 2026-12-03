@@ -1,7 +1,7 @@
 import type { ProbeEvent } from "./probe-events";
 import { askUserQuestionName, type AgentQuestionAnswer } from "./agent-questions";
-import type { FavoriteTarget } from "./favorites";
 import type { ModelMessage } from "./model-messages";
+import type { MessageQuote } from "./message-quotes";
 
 export const consultationPath = "/api/consultation";
 export const consultationTimeoutMs = 75_000;
@@ -9,9 +9,6 @@ export const consultationMessageLimit = 800;
 export const consultationDraftLimit = 1_200;
 export const consultationHistoryLimit = 8;
 export const consultationReplayBytes = 384 * 1024;
-export const consultationQuoteCount = 3;
-export const consultationQuoteLimit = 1_200;
-export const consultationCommentLimit = 300;
 export const consultationOpeningMessage = "想向这篇原文的作者请教";
 export const consultationTools = {
   read: "read_context",
@@ -23,8 +20,7 @@ export const consultationTools = {
 
 export type ConsultationTarget = { conversationId: string; branchId: string; cardId: string };
 export type ConsultationAction = "open" | "chat" | "draft";
-export type ConsultationQuote = { text: string; comment?: string } &
-  ({ source: "draft"; start: number } | { source: FavoriteTarget });
+export type ConsultationQuote = MessageQuote | (Omit<MessageQuote, "source"> & { source: "draft"; start: number });
 export type ConsultationExchange = { message: string; quotes?: ConsultationQuote[]; reply?: string; question?: string; questions?: string[] };
 export type ConsultationReplayTurn = { modelId: string; sourceKey?: string; messages: ModelMessage[] };
 export type ConsultationRequest = ConsultationTarget & {

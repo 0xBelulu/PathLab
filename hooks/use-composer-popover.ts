@@ -10,7 +10,7 @@ function closePopover(details: HTMLDetailsElement, restoreFocus: boolean) {
   details.open = false;
 }
 
-export function useConsultationPopover(container?: RefObject<HTMLElement | null>) {
+export function useComposerPopover(container?: RefObject<HTMLElement | null>) {
   const panel = useRef<HTMLDetailsElement>(null);
   const preview = useRef<HTMLDivElement>(null);
 
@@ -18,21 +18,21 @@ export function useConsultationPopover(container?: RefObject<HTMLElement | null>
     const details = panel.current;
     if (!details) return;
     const boundary = container?.current ?? details;
-    const dialog = details.closest("dialog");
-    function dismiss(event: KeyboardEvent) {
-      if (event.key !== "Escape" || event.isComposing || !details?.open) return;
+    const surface = details.closest("dialog") ?? document;
+    function dismiss(event: Event) {
+      if (!(event instanceof KeyboardEvent) || event.key !== "Escape" || event.isComposing || !details?.open) return;
       event.preventDefault();
       event.stopPropagation();
       closePopover(details, true);
     }
-    function outside(event: PointerEvent) {
+    function outside(event: Event) {
       if (details && event.target instanceof Node && !boundary.contains(event.target)) closePopover(details, false);
     }
-    dialog?.addEventListener("keydown", dismiss, true);
-    dialog?.addEventListener("pointerdown", outside);
+    surface.addEventListener("keydown", dismiss, true);
+    surface.addEventListener("pointerdown", outside);
     return () => {
-      dialog?.removeEventListener("keydown", dismiss, true);
-      dialog?.removeEventListener("pointerdown", outside);
+      surface.removeEventListener("keydown", dismiss, true);
+      surface.removeEventListener("pointerdown", outside);
     };
   }, [container]);
 

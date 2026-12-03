@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { verifyConsultation } from "./consultation-fixture.mjs";
 import { randomUUID } from "node:crypto";
-import { canvasMark, isCanvas, lastMessage } from "./helpers/fixture-llm.mjs";
+import { canvasMark, isCanvas, lastMessage, lastUser, quoteMark } from "./helpers/fixture-llm.mjs";
 
 const usageTime = Date.parse("2026-11-20T10:00:00+08:00");
 const canvasIndex = (content) => typeof content === "string" && content.includes(canvasMark)
@@ -1037,7 +1037,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.deepEqual((await getPublicShare(continuationShare)).snapshot.experiences.continuations,
     [{ id: offer.id, version: offer.version, invitation: offer.invitation,
       directions: offer.directions.map(({ request, ...direction }) => direction) }]);
-  const proceed = (canvasAction) => post(origin, "/api/probe", { conversationId: continuationId, canvasAction,
+  const proceed = (canvasAction, quotes) => post(origin, "/api/probe", { conversationId: continuationId, canvasAction, quotes,
     ...(multi && { modelId: "backup" }) }, continuationCookie);
   const actionFor = ({ id, version }) => ({ type: "continue_exploration", id, version });
   const [picked] = offer.directions;
@@ -1108,8 +1108,11 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.equal((await proceed({ ...mixed, actions: [thoughtAction, answerAction, { ...experimentAction, values: {} }] })).status, 400);
   const afterReject = (await (await request(origin, "/api/conversations?id=" + continuationId, continuationCookie)).json()).conversation;
   assert.deepEqual(afterReject.experiences, afterMove);
-  const mixedTurn = await readContinuation(await proceed(mixed));
+  const mixedQuote = [{ source: `person:${afterMove.items[0].id}`, text: afterMove.items[0].summary, comment: "结合这段一起看。" }];
+  const mixedTurn = await readContinuation(await proceed(mixed, mixedQuote));
   assert.equal(mixedTurn.at(-1).type, "run.end");
+  assert.deepEqual(mixedTurn[0].quotes, mixedQuote);
+  assert.ok(lastUser(calls.at(-1).input.messages).content.includes(quoteMark + "\n" + JSON.stringify(mixedQuote)));
   const mixedSubmission = mixedTurn[0].canvasSubmission;
   assert.equal(mixedSubmission.type, "batch");
   assert.equal(mixedSubmission.message, mixedFollowUp);
@@ -1133,6 +1136,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.equal(submittedShare.turns[1].message, picked.label + "\n补充：" + accept.text);
   assert.deepEqual(submittedShare.turns[1].canvasSubmission.response, selectedResponse);
   assert.deepEqual(submittedShare.turns[4].canvasSubmission.items[3].response, hobbyResponse);
+  assert.deepEqual(submittedShare.turns[4].quotes, mixedQuote);
   for (const { request } of [...continuationOffer.directions, ...nextOffer.directions, ...hobbyOffer.directions]) {
     assert.ok(!JSON.stringify(submittedShare).includes(request));
   }
@@ -1141,6 +1145,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   assert.deepEqual(acceptedReplay.frames[0].body.canvasAction, accept);
   assert.deepEqual(customReplay.frames[0].body.canvasAction, custom);
   assert.deepEqual(mixedReplay.frames[0].body.canvasAction, mixed);
+  assert.deepEqual(mixedReplay.frames[0].body.quotes, mixedQuote);
   assert.equal(mixedReplay.frames[0].body.operationId, mixedTurn[0].operationId);
   console.log("PASS  问答、Thought、实验和继续邀请在同一轮发送，失效批次保留原画布，批次可恢复和回放");
   const atlasPath = "/api/atlas";
@@ -1247,7 +1252,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
     assert.deepEqual(competing.map(({ status }) => status).sort(), [200, 409]);
     const { conversation: restored, input } = await competing.find(({ ok }) => ok).json();
     assert.equal((await competing.find(({ ok }) => !ok).json()).error.code, "conversation_changed");
-    assert.deepEqual(input, { canvasAction: mixed });
+    assert.deepEqual(input, { canvasAction: mixed, quotes: mixedQuote });
     assert.equal(restored.revision, beforeRevert.revision + 1);
     assert.equal(restored.revertedAtRevision, restored.revision);
     assert.equal(restored.title, afterReject.title);
@@ -1270,7 +1275,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
     assert.notEqual(restoredShare.token, beforeShare.token);
     assert.equal((await getPublicShare(restoredShare)).snapshot.turns.length, 4);
 
-    const retried = await readContinuation(await proceed(input.canvasAction));
+    const retried = await readContinuation(await proceed(input.canvasAction, input.quotes));
     assert.equal(retried.at(-1).type, "run.end");
     assert.deepEqual(retried.find(({ type }) => type === "model.start").input, mixedTurn.find(({ type }) => type === "model.start").input,
       "the re-sent turn sees exactly the original prefix");

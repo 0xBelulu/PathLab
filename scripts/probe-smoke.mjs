@@ -9,7 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { verifyDeletion } from "./deletion-fixture.mjs";
 import { verifyRecovery, verifyResume } from "./recovery-fixture.mjs";
-import { isCanvas, lastUser, seamText } from "./helpers/fixture-llm.mjs";
+import { isCanvas, lastUser, quoteMark, seamText } from "./helpers/fixture-llm.mjs";
 import { verifyExperiences } from "./experiences-fixture.mjs";
 import { verifyInterview } from "./interview-fixture.mjs";
 import { answers, createModelMock, noteDrafts, prompts, publicFactQuery } from "./helpers/smoke-mock-services.mjs";
@@ -456,7 +456,11 @@ async function checkAtlasGrowth(origin, cookie) {
 }
 
 async function checkMessageBranches(origin, cookie, calls) {
-  const [{ conversationId: id }] = await readProbe(origin, cookie, { message: prompts.followUp });
+  const opening = await readProbe(origin, cookie, { message: prompts.followUp });
+  const id = opening[0].conversationId;
+  const excerpt = opening.find((event) => event.type === "assistant.delta");
+  const quotes = [{ source: `reply:${excerpt.id}`, text: answers[prompts.followUp], comment: "请展开这段。" }];
+  const modelQuotes = ({ content }) => JSON.parse(content.split(quoteMark + "\n")[1].split("\n")[0]);
   const detailPath = `/api/conversations?id=${id}`;
   const detail = async () => (await (await request(origin, detailPath, cookie)).json()).conversation;
   const tape = async (branchId) => {
@@ -469,8 +473,12 @@ async function checkMessageBranches(origin, cookie, calls) {
     assert.equal(response.status, 200, await response.clone().text());
     return (await response.json()).conversation;
   };
-  await readProbe(origin, cookie, { conversationId: id, message: prompts.atlasCards });
+  const quoted = await readProbe(origin, cookie, { conversationId: id, message: prompts.atlasCards, quotes });
+  assert.deepEqual(quoted[0].quotes, quotes);
+  const quotedInput = lastUser(calls.at(-1).input.messages);
+  assert.deepEqual(modelQuotes(quotedInput), quotes);
   await readProbe(origin, cookie, { conversationId: id, message: prompts.followUp });
+  assert.deepEqual(calls.at(-1).input.messages.find(({ content }) => content === quotedInput.content), quotedInput);
   const original = await detail();
   const originalTape = await tape(original.branchId);
   assert.ok(original.experiences.notes.length > 0);
@@ -484,11 +492,13 @@ async function checkMessageBranches(origin, cookie, calls) {
   const [started] = await readProbe(origin, cookie, { ...edit, message: prompts.followUp });
   const edited = await detail();
   assert.equal(started.fork.branchId, edited.branchId);
+  assert.deepEqual(started.quotes, quotes);
   assert.deepEqual(edited.turns.map(({ message }) => message), [prompts.followUp, prompts.followUp]);
   assert.deepEqual(edited.turnVersions[1], { index: 1, ids: [original.branchId, edited.branchId] });
   assert.equal(edited.experiences.notes?.length ?? 0, 0);
   assert.deepEqual(calls[0].input.messages.filter(({ role }) => role === "user").map(({ content }) => seamText(content)),
     [prompts.followUp, prompts.followUp]);
+  assert.deepEqual(modelQuotes(lastUser(calls[0].input.messages)), quotes);
   assert.deepEqual(await tape(edited.branchId), [originalTape[0], [started.runId, 1]]);
   assert.equal((await request(origin, detailPath + "&replay=1&branchId=" + original.branchId, cookie)).status, 409);
   assert.equal((await post(origin, "/api/probe", { conversationId: id, branchId: original.branchId, message: prompts.followUp }, cookie)).status, 409);
@@ -504,16 +514,35 @@ async function checkMessageBranches(origin, cookie, calls) {
   const reverted = await post(origin, "/api/conversations", { id, revision: third.revision, targetTurnIndex: 1 }, cookie);
   assert.equal(reverted.status, 200, await reverted.clone().text());
   const { conversation, input } = await reverted.json();
-  assert.deepEqual(input, { message: prompts.publicFact });
+  assert.deepEqual(input, { message: prompts.publicFact, quotes });
   assert.deepEqual(conversation.turns.map(({ message }) => message), [prompts.followUp]);
   assert.deepEqual(new Set(conversation.otherBranches.map(({ id }) => id)), new Set([original.branchId, edited.branchId]));
   const reopened = await choose(edited.branchId, conversation.revision);
   assert.equal((await detail()).branchId, reopened.branchId);
   assert.deepEqual(reopened.turns, edited.turns);
   assert.deepEqual(await tape(edited.branchId), [originalTape[0], [started.runId, 1]]);
+  const invalidQuote = await post(origin, "/api/probe", { conversationId: id, quotes: [{ source: "draft", start: 0, text: "草稿" }] }, cookie);
+  assert.equal(invalidQuote.status, 400);
+  const onlyQuote = [{ source: quotes[0].source, text: quotes[0].text }];
+  const only = await readProbeStream(origin, cookie, { conversationId: id, quotes: onlyQuote });
+  assert.equal(only.at(-1).type, "run.end");
+  assert.equal(only[0].message, "");
+  assert.deepEqual(only[0].quotes, onlyQuote);
+  assert.deepEqual(modelQuotes(lastUser(calls.at(-1).input.messages)), onlyQuote);
+  const persisted = await detail();
+  assert.equal(persisted.turns.at(-1).message, "");
+  assert.deepEqual(persisted.turns.at(-1).events[0].quotes, onlyQuote);
+  const replay = await request(origin, detailPath + "&replay=1&branchId=" + reopened.branchId, cookie);
+  assert.equal(replay.status, 200, await replay.clone().text());
+  const { runs } = await replay.json();
+  const frames = runs.find(({ runId }) => runId === only[0].runId)?.frames;
+  assert.ok(frames, "the quote-only submission has a recording for its starting slice");
+  assert.deepEqual(frames[0].body.quotes, onlyQuote);
+  assert.deepEqual(frames.find(({ event }) => event?.type === "run.start").event.quotes, onlyQuote);
   assert.equal((await request(origin, "/api/conversations", cookie, "DELETE", { id })).status, 200);
   calls.length = 0;
   console.log("PASS  编辑保留多个版本、对话和画布同步切换、分支回放、撤回后保留其他分支");
+  console.log("PASS  探索引用可独立发送并进入模型上下文，后续轮次保留原消息，编辑、撤回和回放保留引用");
 }
 
 async function checkStreaming(origin, cookie, calls) {

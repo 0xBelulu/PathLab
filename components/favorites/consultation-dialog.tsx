@@ -6,9 +6,10 @@ import { AgentToolCall } from "@/components/agent/tool-call";
 import { AgentWorkspace } from "@/components/agent/agent-workspace";
 import type { AgentView } from "@/components/agent/agent-conversation";
 import { RevertDialog } from "@/components/agent/turn-revert-dialog";
-import { ConsultationComments } from "@/components/favorites/consultation-comments";
+import { MessageComments } from "@/components/agent/message-comments";
 import { ConsultationDraftChange } from "@/components/favorites/consultation-draft-change";
-import { ConsultationQuotes } from "@/components/favorites/consultation-quotes";
+import { MessageQuotes } from "@/components/agent/message-quotes";
+import { messageQuoteCount, messageQuoteLimit } from "@/lib/message-quotes";
 import { DraftQuoteMarks } from "@/components/favorites/draft-quote-marks";
 import { DraftQuoteSelection } from "@/components/favorites/draft-quote-selection";
 import { ShareDialog } from "@/components/shares/canvas-preview-dialog";
@@ -22,7 +23,7 @@ import { localConsultation, saveLocalConsultation } from "@/lib/client/local-his
 import { agentQuestionReplyExtra, agentQuestionTextLimit, formatQuestionResponse,
   type AgentQuestion, type AgentQuestionResponse } from "@/lib/agent-questions";
 import { consultationDraftLimit, consultationHistoryLimit, consultationMessageLimit, consultationOpeningMessage, consultationPath,
-  consultationQuoteCount, consultationQuoteLimit, consultationTimeoutMs, consultationTools, type ConsultationEvent, type ConsultationQuote,
+  consultationTimeoutMs, consultationTools, type ConsultationEvent, type ConsultationQuote,
   type ConsultationReplayTurn, type ConsultationTarget } from "@/lib/consultation";
 import { consultationDraftDiff } from "@/lib/consultation-diff";
 import { resolveModelSelection, type ModelCatalog, type ModelSelection } from "@/lib/model-options";
@@ -169,8 +170,8 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
 
   function addQuote(quote: ConsultationQuote) {
     setView("conversation");
-    if (quotes.length >= consultationQuoteCount) {
-      setQuoteNotice(`每轮最多添加 ${consultationQuoteCount} 段引用。`);
+    if (quotes.length >= messageQuoteCount) {
+      setQuoteNotice(`每轮最多添加 ${messageQuoteCount} 段引用。`);
       return;
     }
     follow.current = true;
@@ -440,7 +441,7 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
               const start = savedDraftOffset(draft, from);
               const end = savedDraftOffset(draft, to);
               const text = draft.slice(start, end);
-              setDraftSelection(text && text.length <= consultationQuoteLimit ? { from, to, start, text } : undefined);
+              setDraftSelection(text && text.length <= messageQuoteLimit ? { from, to, start, text } : undefined);
             }}
             onKeyDown={(event) => {
               if (draftSelection && event.key === "Escape" && !event.nativeEvent.isComposing) {
@@ -488,7 +489,7 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
       </section>
       <AgentWorkspace turns={turns} follow={follow} statusKey={branchId} view={view} onViewChange={setView}
         renderUserContext={(turn) => (turn.status === "done" || turn.status === "running") && turn.quotes?.length
-          ? <ConsultationQuotes quotes={turn.quotes} /> : null}
+          ? <MessageQuotes quotes={turn.quotes} /> : null}
         opening={restored && !turns.length && !quotes.length && <div className="consultation-context">
           <h3>以下内容会被直接参考</h3>
           <dl>
@@ -534,10 +535,10 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
           },
           models: modelCatalog.models, selection, onChangeSelection: setModelChoice, busy, disabled: !canSend,
           hasAttachments: Boolean(quotes.length),
-          leading: (diff || quotes.length > 0) && <div className="consultation-attachments">
+          leading: (diff || quotes.length > 0) && <div className="composer-message-attachments">
             {diff && <ConsultationDraftChange removed={diff.removed} added={diff.added} diffId={diffId} expanded={viewingDiff}
               onToggle={toggleDiff} panelGroup={panelGroup} />}
-            {quotes.length > 0 && <ConsultationComments quotes={quotes} disabled={busy || Boolean(editTarget)} onRemove={removeQuote} panelGroup={panelGroup} />}
+            {quotes.length > 0 && <MessageComments quotes={quotes} disabled={busy || Boolean(editTarget)} onRemove={removeQuote} panelGroup={panelGroup} />}
           </div>,
           inputRef: chatInput, inputDisabled: !canSend || busy || Boolean(editTarget),
           sendDisabled: editTarget ? true : undefined,

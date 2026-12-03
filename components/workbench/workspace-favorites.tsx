@@ -5,11 +5,11 @@ import { FavoritesPanel, type RevisitSection } from "@/components/favorites/favo
 import { FavoriteSelection } from "@/components/favorites/favorite-selection";
 import { ConsultationDialog } from "@/components/favorites/consultation-dialog";
 import { ViewedPeoplePanel, type RevisitLayout } from "@/components/favorites/viewed-people-panel";
-import { ShareDialog } from "@/components/shares/canvas-preview-dialog";
 import { useFavorites } from "@/hooks/use-favorites";
 import { useViewedPeople } from "@/hooks/use-viewed-people";
 import type { CanvasSharePreview } from "@/lib/canvas-shares";
-import { consultationSourceUrl, type ConsultationQuote, type ConsultationTarget } from "@/lib/consultation";
+import type { ConsultationQuote, ConsultationTarget } from "@/lib/consultation";
+import type { MessageQuote } from "@/lib/message-quotes";
 import { experienceAvatar, experiencePersonKey, newExplorationTitle, type Experience, type ExperienceCollection } from "@/lib/experiences";
 import { favoriteBodyLimit, favoriteQuoteLimit, type FavoriteCapture, type FavoriteTarget } from "@/lib/favorites";
 import type { ModelCatalog, ModelSelection } from "@/lib/model-options";
@@ -17,13 +17,14 @@ import { viewedPerson } from "@/lib/revisit";
 
 export function useWorkspaceFavorites({
   accountId, connected, enabled, conversationId, branchId = "original", experiences, title, question, ephemeral, suspended, deleted,
-  demoPreview, onOpenExploration, consultation,
+  demoPreview, onOpenExploration, consultation, onQuoteToExploration,
 }: {
   accountId: string; connected: boolean; enabled: boolean; conversationId?: string;
   experiences?: ExperienceCollection; title: string; question?: string;
   branchId?: string; ephemeral?: boolean; suspended?: RefObject<boolean>; deleted?: RefObject<ReadonlySet<string>>;
   demoPreview?: (id: string) => CanvasSharePreview | undefined;
   consultation?: { modelCatalog: ModelCatalog; defaultSelection?: ModelSelection; onModelUse: () => void };
+  onQuoteToExploration?: (quote: MessageQuote) => void;
   onOpenExploration: (id: string, onOpened: () => void, onError: (message: string) => void) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -32,8 +33,6 @@ export function useWorkspaceFavorites({
   const [notice, setNotice] = useState<{ text: string; added?: string }>();
   const [letter, setLetter] = useState<{ key: string; target: ConsultationTarget; sourceUrl: string;
     open: boolean; incomingQuote?: ConsultationQuote }>();
-  const [quoteChoice, setQuoteChoice] = useState<{ conversationId: string; branchId: string; quote: ConsultationQuote;
-    authors: { item: Experience; url: string }[] }>();
   const tabRef = useRef<HTMLButtonElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const favorites = useFavorites(accountId, connected, open, { ephemeral, suspended });
@@ -43,10 +42,6 @@ export function useWorkspaceFavorites({
   const canSave = enabled && !favorites.loading && Boolean(conversationId);
   const explorationTarget = conversationId ? `exploration:${conversationId}` as const : undefined;
   const canConsult = consultation && !ephemeral;
-  const authors = canConsult ? experiences?.items.flatMap((item) => {
-    const url = consultationSourceUrl(item.source.url);
-    return item.source.author?.trim() && url ? [{ item, url }] : [];
-  }) ?? [] : [];
 
   useEffect(() => {
     if (!notice) return;
@@ -119,14 +114,6 @@ export function useWorkspaceFavorites({
     setLetter((previous) => ({ key, target: previous?.key === key ? previous.target : target, sourceUrl, open: true, incomingQuote }));
   }
 
-  function quoteInLetter(source: FavoriteTarget, text: string, comment?: string) {
-    if (!conversationId || !authors.length) return;
-    const quote = { source, text, comment };
-    const author = authors.find(({ item }) => source === `person:${item.id}`) ?? (authors.length === 1 ? authors[0] : undefined);
-    if (author) openLetter({ conversationId, branchId, cardId: author.item.id }, author.url, quote);
-    else setQuoteChoice({ conversationId, branchId, quote, authors });
-  }
-
   return {
     open, tabRef, close,
     readPerson, forgetDemoVisit: viewed.forgetDemo,
@@ -163,22 +150,10 @@ export function useWorkspaceFavorites({
         }} />}
       onSync={connected && !ephemeral ? () => { void favorites.refresh(); } : undefined} onRemove={favorites.remove} />,
     feedback: <>
-      {canSave && !open && !letter?.open && !quoteChoice && <FavoriteSelection key={JSON.stringify([conversationId, branchId])}
-        onSave={(target, text) => { void capture(target, text); }} canQuote={() => authors.length > 0} onQuote={quoteInLetter} />}
-      {quoteChoice && <ShareDialog title="引用到哪封信？" closeLabel="取消引用" onClose={() => setQuoteChoice(undefined)}>
-        <ul className="consultation-targets">
-          {quoteChoice.authors.map(({ item, url }) => <li key={item.id}>
-            <button className="paper-index-item" type="button" onClick={() => {
-              const { conversationId, branchId, quote } = quoteChoice;
-              setQuoteChoice(undefined);
-              openLetter({ conversationId, branchId, cardId: item.id }, url, quote);
-            }}>
-              <strong>{item.source.author}</strong>
-              <span>{item.title}</span>
-            </button>
-          </li>)}
-        </ul>
-      </ShareDialog>}
+      {enabled && !open && !letter?.open && (canSave || onQuoteToExploration) && <FavoriteSelection key={JSON.stringify([conversationId, branchId])}
+        onSave={canSave ? (target, text) => { void capture(target, text); } : undefined}
+        canQuote={(target) => !target.startsWith("exploration:")}
+        onQuote={onQuoteToExploration && ((source, text, comment) => onQuoteToExploration({ source, text, comment }))} />}
       {letter && consultation && canConsult && <ConsultationDialog key={letter.key} target={letter.target}
         open={letter.open} sourceUrl={letter.sourceUrl} incomingQuote={letter.incomingQuote} {...consultation} accountId={accountId}
         connected={connected} onClose={() => setLetter((previous) => previous && { ...previous, open: false, incomingQuote: undefined })} />}

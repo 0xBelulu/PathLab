@@ -4,6 +4,8 @@ import { useState } from "react";
 import type { CanvasSnapshot, SharedTurn } from "@/lib/canvas-shares";
 import { recordedToolName } from "@/lib/tool-names";
 import { CanvasSubmissionCard } from "@/components/canvas/canvas-submission";
+import { MessageQuoteDisclosure } from "@/components/agent/message-quotes";
+import { TurnMessage } from "@/components/agent/turn-user";
 import { ExperienceGallery } from "@/components/experiences/experience-gallery";
 import { AssistantMessage, ConversationProcess } from "@/components/workbench/conversation-body";
 import { InlineCall } from "@/components/workbench/inline-call";
@@ -19,8 +21,9 @@ function SharedConversationTurn({ turn, number }: { turn: SharedTurn; number: nu
 
   return <section className="turn" aria-label={`第 ${number} 轮对话`}>
     <span className="turn-index" aria-hidden="true">{String(number).padStart(2, "0")}</span>
-    {turn.canvasSubmission ? <CanvasSubmissionCard submission={turn.canvasSubmission} />
-      : <p className="user-message">{turn.message}</p>}
+    <TurnMessage message={turn.message} context={turn.quotes && <MessageQuoteDisclosure quotes={turn.quotes} />}>
+      {turn.canvasSubmission && <CanvasSubmissionCard submission={turn.canvasSubmission} />}
+    </TurnMessage>
     <div className="response-flow">
       {process.length > 0 && <ConversationProcess showSummary hasReply={Boolean(reply)} elapsedMs={turn.elapsedMs}>
         {process.map((entry) => entry.kind === "assistant" ? <AssistantMessage key={entry.id} text={entry.text} />

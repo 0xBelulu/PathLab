@@ -275,6 +275,7 @@ export class ConversationStore {
     conversation.history.length = target;
     conversation.turns.length = keepTurns;
     conversation.run = undefined;
+    return snapshot.input.quotes;
   }
 
   async claim(conversation: Conversation, operationId: string, submitted = false) {

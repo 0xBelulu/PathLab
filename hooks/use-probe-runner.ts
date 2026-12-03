@@ -7,7 +7,8 @@ import type { StagedCanvasItem } from "@/lib/client/canvas-submissions";
 import type { Action, Chat } from "@/lib/client/chat-state";
 import type { DebugSession } from "@/lib/client/debug-probe";
 import type { ModelSelection } from "@/lib/model-options";
-import type { PendingCanvasSend } from "@/hooks/use-canvas-staging";
+import type { MessageQuote } from "@/lib/message-quotes";
+import type { PendingComposerSend } from "@/hooks/use-canvas-staging";
 import { clearPendingModel } from "@/lib/client/model-preferences";
 import { replaceActiveConversation } from "@/lib/client/conversation-url";
 import { api, ProbeRequestError, probeRecovery, readProbeTurn, shouldRecoverProbeError, type ProbeRecoveryPlan } from "@/lib/client/client-api";
@@ -29,6 +30,7 @@ export type StreamTurnPayload = {
   resume?: { runId: string };
   message?: string;
   canvasAction?: CanvasAction | CanvasActionBatch;
+  quotes?: MessageQuote[];
 } & Record<string, unknown>;
 
 export type RetryProbeSubmission = {
@@ -36,7 +38,7 @@ export type RetryProbeSubmission = {
   priorTurnCount: number;
   payload: StreamTurnPayload;
   operationId: string;
-  canvasSend?: PendingCanvasSend;
+  composerSend?: PendingComposerSend;
 };
 
 type RunRecovery = ProbeRecoveryPlan & { submission?: RetryProbeSubmission; duplicate?: boolean };
@@ -52,7 +54,7 @@ export function useProbeRunner({
   dispatch, setStreaming, setAnswerSubmitting, setStopping, setRemoteRunning, setRecovering, setRetrySubmission,
   setLoadError, setAnswerError, setSidebarOpen, setCanvasDraft,
   refreshHistory, refreshQuota,
-  pendingCanvasSend, confirmCanvasSend, cancelPendingSend,
+  pendingComposerSend, confirmComposerSend, cancelPendingSend,
   draft, stagedItems,
   downloadConversation, reconcile, restore,
   chat, stopState, hasReplaySession, onForkAccepted,
@@ -82,8 +84,8 @@ export function useProbeRunner({
   setCanvasDraft: Dispatch<SetStateAction<string>>;
   refreshHistory: () => Promise<void>;
   refreshQuota: () => void;
-  pendingCanvasSend: MutableRefObject<PendingCanvasSend | undefined>;
-  confirmCanvasSend: (operationId?: string) => void;
+  pendingComposerSend: MutableRefObject<PendingComposerSend | undefined>;
+  confirmComposerSend: (operationId?: string) => void;
   cancelPendingSend: (operationId: string) => void;
   draft: string;
   stagedItems: StagedCanvasItem[];
@@ -106,11 +108,13 @@ export function useProbeRunner({
     const priorTurnCount = retry?.priorTurnCount ?? (payload.conversationId
       ? chat.turns.length - Number(!answering && chat.turns.some((turn) => turn.id === id && turn.status === "running")) : 0);
     const sendingCanvas = payload.canvasAction?.type === "submit_canvas";
-    const canvasSend = sendingCanvas ? { draft, items: stagedItems, ...retry?.canvasSend, conversationId: target, operationId } : undefined;
-    if (canvasSend) pendingCanvasSend.current = canvasSend;
+    const composerSend = sendingCanvas || payload.quotes?.length ? {
+      draft, items: sendingCanvas ? stagedItems : [], quotes: payload.quotes ?? [], ...retry?.composerSend, conversationId: target, operationId,
+    } : undefined;
+    if (composerSend) pendingComposerSend.current = composerSend;
     const request: LocalRun = { controller: new AbortController(), conversationId: target,
       recovery: { conversationId: target, operationId, runId: payload.resume?.runId, remainingAttempts,
-        ...(!payload.resume && { submission: { turnId: id, priorTurnCount, payload, operationId, canvasSend } }) } };
+        ...(!payload.resume && { submission: { turnId: id, priorTurnCount, payload, operationId, composerSend } }) } };
     localRun.current = request;
     sending.current = true;
     recoveryPlan.current = undefined;
@@ -118,7 +122,7 @@ export function useProbeRunner({
     setRetrySubmission(undefined);
     setLoadError("");
     setStreaming(true);
-    setAnswerSubmitting(answering);
+    setAnswerSubmitting(Boolean(payload.canvasAction));
     let started = false;
     let turnId = id;
     let recovering = false;
@@ -134,18 +138,18 @@ export function useProbeRunner({
           if (request.stopRequested && update.runId) stopLocalSlice(request, update.runId);
           if (!started) {
             started = true;
-            if (sendingCanvas) confirmCanvasSend(update.operationId);
+            if (composerSend) confirmComposerSend(update.operationId);
             if (update.fork && payload.message) {
               turnId = nextTurn.current = update.fork.turnIndex + 1;
               onForkAccepted();
               dispatch({ type: "submit-fork", id: turnId, message: payload.message, branchId: update.fork.branchId });
-            } else if (update.message) {
+            } else if (update.message !== undefined) {
               turnId = ++nextTurn.current;
               dispatch({ type: "submit", id: turnId, message: update.message });
             }
             setAnswerSubmitting(false);
             viewId.current = update.conversationId;
-            if (!payload.resume && (!answering || update.message) && selection) clearPendingModel(update.conversationId, selection);
+            if (!payload.resume && (!answering || update.message !== undefined) && selection) clearPendingModel(update.conversationId, selection);
             if (!suspended?.current) replaceActiveConversation(update.conversationId);
             void refreshHistory();
           }
@@ -192,7 +196,7 @@ export function useProbeRunner({
       const recovery = probeRecovery(error, started, Boolean(payload.resume) || started || Boolean(retry));
       recovering = !request.stopRequested && Boolean(recovery);
       if (error instanceof ProbeRequestError && error.code === "conversation_changed") syncCanvasChanges = true;
-      if (sendingCanvas && !recovering && error instanceof ProbeRequestError) {
+      if (composerSend && !recovering && error instanceof ProbeRequestError) {
         cancelPendingSend(operationId);
         syncCanvasChanges ||= error.code.endsWith("_stale") || error.code === "conversation_busy";
       }
@@ -238,12 +242,13 @@ export function useProbeRunner({
 
   function resendSubmission(submission: RetryProbeSubmission) {
     const { payload, turnId } = submission;
+    const waitsForStart = Boolean(payload.canvasAction || payload.quotes?.length);
     let id = turnId;
-    if (!payload.edit && payload.message && !chat.turns.some((turn) => turn.id === turnId && turn.status === "running" && turn.message === payload.message)) {
+    if (!waitsForStart && !payload.edit && payload.message && !chat.turns.some((turn) => turn.id === turnId && turn.status === "running" && turn.message === payload.message)) {
       id = ++nextTurn.current;
       dispatch({ type: "submit", id, message: payload.message });
     }
-    void streamTurn(id, payload, Boolean(payload.canvasAction), undefined, submission);
+    void streamTurn(id, payload, waitsForStart, undefined, submission);
   }
 
   async function streamDebugTurn(session: DebugSession) {

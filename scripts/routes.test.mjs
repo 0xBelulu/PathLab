@@ -12,6 +12,8 @@ const http = require("../lib/server/http.ts");
 const { ApiError } = http;
 const { searchLimits } = require("../lib/search-types.ts");
 const conversations = require("../lib/server/agent/conversations.ts");
+const messageQuotes = require("../lib/message-quotes.ts");
+const readMessageQuotes = require("../lib/server/message-quotes.ts");
 restore();
 
 // Load a route module with its direct imports replaced by test doubles. The
@@ -85,6 +87,8 @@ test("probe validates resumes before charging their separate rate bucket and cla
     "@/lib/server/llm": { llmSettings: () => ({ id: "fixture", ...saved.run.resumeModel, endpoint: new URL(saved.run.resumeModel.endpoint) }) },
     "@/lib/server/llm-profiles": { selectedReasoning: () => undefined },
     "@/lib/model-usage": require("../lib/model-usage.ts"),
+    "@/lib/message-quotes": messageQuotes,
+    "../message-quotes": readMessageQuotes,
   });
   const payload = { conversationId: saved.id, resume: { runId: handoff.runId }, operationId: "op-2" };
   assert.equal((await probe.POST(jsonRequest({ ...payload, conversationId: "other" }))).status, 404);
@@ -136,6 +140,8 @@ test("probe releases the claimed lease via interrupt when its initial save fails
     "@/lib/server/llm": { llmSettings: () => ({ id: "fixture", ...saved.run.resumeModel, endpoint: new URL(saved.run.resumeModel.endpoint) }) },
     "@/lib/server/llm-profiles": { selectedReasoning: () => undefined },
     "@/lib/model-usage": { isDeepSeekFlash: () => false },
+    "@/lib/message-quotes": messageQuotes,
+    "../message-quotes": readMessageQuotes,
   });
   const response = await probe.POST(jsonRequest({ conversationId: saved.id, resume: { runId: "previous" }, operationId: "op-fail" }));
   assert.equal(response.status, 500);

@@ -6,6 +6,7 @@ import { turnCanvasQuestions, type Turn } from "@/lib/client/chat-state";
 import type { CanvasAction, CanvasQuestion, QuestionAnswer, QuestionDraft } from "@/lib/canvas-interactions";
 import type { ExperienceCollection } from "@/lib/experiences";
 import { AgentTurnView } from "@/components/agent/agent-turn";
+import { MessageQuoteDisclosure } from "@/components/agent/message-quotes";
 import { TurnMessage, type TurnEdit } from "@/components/agent/turn-user";
 import { InlineCall } from "@/components/workbench/inline-call";
 import { ModelDraftRows } from "@/components/workbench/canvas-model-drafts";
@@ -63,7 +64,7 @@ export function ConversationTurns({
         : !canRevert ? "探索空闲后可撤回"
         : !turn.revertible ? "同步该轮后可撤回" : "撤回至此";
       const versions = turn.versions;
-      const editable = !turn.canvasSubmission ? onEdit : undefined;
+      const editable = !turn.canvasSubmission && turn.message ? onEdit : undefined;
       const editing = edit?.turnIndex === turnIndex ? edit : undefined;
       const controls = !readOnly && !playbackView && !debugMode ? {
         versions: versions && onSwitchBranch ? { value: versions, enabled: canRevert, onSelect: onSwitchBranch } : undefined,
@@ -79,6 +80,7 @@ export function ConversationTurns({
           live={visibleStreaming && turn === latest && !ended} pendingLabel={false}
           renderTool={(call, state) => <InlineCall call={call} {...state} />}
           user={<TurnMessage message={turn.message} controls={controls} actionsOpen={touchActions === turnIndex}
+            context={turn.quotes && <MessageQuoteDisclosure quotes={turn.quotes} />}
             onToggleActions={() => setTouchActions(touchActions === turnIndex ? undefined : turnIndex)}>
             {turn.canvasSubmission ? <CanvasSubmissionCard submission={turn.canvasSubmission} /> : undefined}
           </TurnMessage>}

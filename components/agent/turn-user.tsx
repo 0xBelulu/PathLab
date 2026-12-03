@@ -10,7 +10,8 @@ function TurnUser({ actionsOpen, onToggleActions, children }: {
 }) {
   return <div className="turn-user" data-actions-open={actionsOpen ? "true" : undefined}
     onPointerUp={onToggleActions && ((event) => {
-      if (event.pointerType === "touch" && event.target instanceof Element && !event.target.closest(".turn-actions, .turn-edit")) {
+      if (event.pointerType === "touch" && event.target instanceof Element &&
+          !event.target.closest(".turn-actions, .turn-edit, .message-quote-disclosure")) {
         onToggleActions();
       }
     })}>

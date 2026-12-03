@@ -181,34 +181,38 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const titleInfo = liveChat.titleInfo;
   const explorationTitle = titleInfo && (!historyItem || titleInfo.revision >= historyItem.revision)
     ? titleInfo.title : historyItem?.title ?? newExplorationTitle;
+  const staging = useCanvasStaging({
+    liveExperiences, readOnly, canStage, busy, sending, quoteScope: JSON.stringify([liveChat.conversationId, liveChat.branchId ?? "original"]),
+    hasReplaySession: () => Boolean(playback.session.current),
+    setAnswerError, setSidebarView, setSidebarOpen, setCanvasDraft,
+  });
   const favorites = useWorkspaceFavorites({
     accountId, connected, suspended, enabled: favoritesEnabled && !opening, deleted: deletedConversations,
     consultation: debugMode ? undefined : { modelCatalog, defaultSelection: browserSelection.current, onModelUse: refreshQuota },
     conversationId: liveChat.conversationId, branchId: liveChat.branchId, experiences: liveExperiences, title: explorationTitle,
     question: historyItem?.atlas?.question || liveExperiences?.query || liveChat.turns[0]?.message,
+    onQuoteToExploration: canStage && !editing ? (quote) => {
+      staging.stageQuote(quote);
+      window.requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
+    } : undefined,
     onOpenExploration: (id, onOpened, onError) => { void sync.openConversation(id, "atlas", { onOpened, onError }); },
   });
   const historyView = historyItem && historyItem.title !== explorationTitle
     ? historyItems.map((item) => item === historyItem ? { ...item, title: explorationTitle } : item)
     : historyItems;
 
-  const staging = useCanvasStaging({
-    liveExperiences, readOnly, canStage, busy, sending,
-    hasReplaySession: () => Boolean(playback.session.current),
-    setAnswerError, setSidebarView, setSidebarOpen, setCanvasDraft,
-  });
   const sync = useConversationSync({
     accountId, connected, quotaNotice, suspended,
     localRun, sending, viewId, viewRevision, detailRequest, nextTurn, pendingAtlasDetail,
     recoveryPlan, deletedConversations,
-    pendingCanvasSend: staging.pendingCanvasSend,
+    pendingComposerSend: staging.pendingComposerSend,
     liveConversationId: liveChat.conversationId, remoteRunning,
     dispatch, setLocalError, setLoadError, setRemoteRunning, setRecovering, setRetrySubmission, setStopping, setOpening, setAtlasError, setSection,
     refreshHistory, clearHistoryError, invalidateHistory, recheckConnection: onReconnect,
     restore, startOver, showCurrentCanvas, showAtlas, closeAtlas,
     exitReplay: () => playback.exit(false),
     focusMain: () => window.requestAnimationFrame(() => workspaceMain.current?.focus()),
-    confirmCanvasSend: staging.confirmCanvasSend,
+    confirmComposerSend: staging.confirmComposerSend,
     resumeStream: (...args) => resumeStreamRef.current(...args),
     cancelCurrentRequests: () => cancelRequestsRef.current(),
   });
@@ -219,8 +223,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     dispatch, setStreaming, setAnswerSubmitting, setStopping, setRemoteRunning, setRecovering, setRetrySubmission,
     setLoadError, setAnswerError, setSidebarOpen, setCanvasDraft,
     refreshHistory, refreshQuota,
-    pendingCanvasSend: staging.pendingCanvasSend,
-    confirmCanvasSend: staging.confirmCanvasSend,
+    pendingComposerSend: staging.pendingComposerSend,
+    confirmComposerSend: staging.confirmComposerSend,
     cancelPendingSend: staging.cancelPendingSend,
     draft: canvasDraft, stagedItems: staging.stagedItems,
     downloadConversation: sync.downloadConversation,
@@ -428,7 +432,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     event.preventDefault();
     const message = draft.trim();
     if (!canSend || editing || busy || sending.current || revertInFlight.current || playback.session.current) return;
-    if (inResearch && staging.stagedItems.length) {
+    if (inResearch && (staging.stagedItems.length || staging.quotes.length)) {
       if (!latest || !chat.conversationId || staging.unavailableItems.size) return;
       setAnswerError("");
       setLoadError("");
@@ -436,7 +440,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       const actions = staging.stagedItems.map(({ action }) => action);
       void runner.streamTurn(latest.id, { conversationId: chat.conversationId,
         branchId: liveChat.branchId ?? "original",
-        canvasAction: { type: "submit_canvas", actions, ...(message && { message }) },
+        ...(actions.length ? { canvasAction: { type: "submit_canvas", actions, ...(message && { message }) } } : { message }),
+        ...(staging.quotes.length && { quotes: staging.quotes }),
         modelId: model?.id, reasoningLevel: reasoningLevel ?? undefined }, true);
       return;
     }
@@ -492,7 +497,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     const id = liveChat.conversationId;
     const turn = liveChat.turns[turnIndex];
     if (!id || viewId.current !== id || !canRevert || sending.current || revertInFlight.current ||
-        playback.session.current || !turn?.revertible || turn.canvasSubmission) return;
+        playback.session.current || !turn?.revertible || turn.canvasSubmission || !turn.message) return;
     setLoadError("");
     follow.current = false;
     setEditTarget({ id, branchId: liveChat.branchId, revision: Math.max(viewRevision.current, titleInfo?.revision ?? -1), turnIndex, draft: turn.message });
@@ -779,7 +784,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
           </div>}
           <ConversationWorkspace inResearch={inResearch} sidebarOpen={sidebarOpen} sidebarView={sidebarView}
             follow={follow} conversationToggle={conversationToggle} conversationCollapse={conversationCollapse}
-            stagedCount={readOnly ? 0 : staging.stagedItems.length} onCollapse={collapseSidebar} onExpand={() => {
+            stagedCount={readOnly ? 0 : staging.stagedItems.length + staging.quotes.length} onCollapse={collapseSidebar} onExpand={() => {
               setSidebarOpen(true);
               window.requestAnimationFrame(() => conversationCollapse.current?.focus());
             }} onSelect={(next) => next === "conversation" ? setSidebarView("conversation") : openAgentStatus()}
@@ -804,6 +809,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               letterEntering={letterEntering} modelCatalog={modelCatalog} model={model} invalidReasoning={invalidReasoning} selection={selection}
               selectionLocked={selectionLocked} draft={draft} modelUsage={modelUsage} lastContext={lastContext}
               stagedItems={staging.stagedItems} unavailableItems={staging.unavailableItems}
+              quotes={staging.quotes} onRemoveQuote={staging.removeQuote}
               canvasSendError={answerError}
               onRemoveItem={staging.removeStagedItem}
               inputRef={inputRef}

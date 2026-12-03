@@ -1,9 +1,11 @@
 import type { ConversationDetail, ProbeEvent } from "@/lib/probe-events";
 import { recordedToolName } from "@/lib/tool-names";
+import { quotedMessage } from "@/lib/message-quotes";
 import type { Conversation, ModelMessage, Turn } from "./conversations";
 
 function interruptedMessages({ message, events }: ConversationDetail["turns"][number]): ModelMessage[] {
-  const messages: ModelMessage[] = [{ role: "user", content: message }];
+  const start = events.find((event) => event.type === "run.start" && !event.resume);
+  const messages: ModelMessage[] = [{ role: "user", content: quotedMessage(message, start?.type === "run.start" ? start.quotes : undefined) }];
   const tools = new Map<string, Extract<ProbeEvent, { type: "tool.start" }>>();
   for (const event of events) {
     if (event.type === "assistant.delta") {

@@ -6,6 +6,8 @@ Next.js App Router 导出静态站点到 `out/`。Cloudflare Pages Functions 将
 
 工作台统一走 `experiences` 流程。首次 `/api/probe` 发送 `mode: "experiences"`，后续轮次使用存档中的类型。旧模拟和旧画布会话由 `conversation-store.ts` 从列表滤除（`state` 段必须包含 `"experiences"`），直接读取会返回 404 `conversation_legacy`。
 
+探索引用作为结构化字段并入该轮用户消息的模型上下文，保存后的用户消息随模型历史复用。引用同时保存在 `run.start` 与轮前输入快照，供普通对话、录制回放、分享预览和撤回恢复读取。发送确认按 `operationId` 清理已接受的暂存引用。
+
 ## 代码入口
 
 | 目录或文件 | 职责 |

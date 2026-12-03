@@ -1,8 +1,6 @@
-import { consultationCommentLimit, consultationDraftLimit, consultationHistoryLimit, consultationMessageLimit,
-  consultationQuoteCount, consultationQuoteLimit, consultationReplayBytes, consultationTimeoutMs,
-  type ConsultationEvent, type ConsultationQuote, type ConsultationReplayTurn, type ConsultationRequest } from "@/lib/consultation";
+import { consultationDraftLimit, consultationHistoryLimit, consultationMessageLimit, consultationReplayBytes, consultationTimeoutMs,
+  type ConsultationEvent, type ConsultationReplayTurn, type ConsultationRequest } from "@/lib/consultation";
 import type { ModelMessage, ToolCall } from "@/lib/model-messages";
-import { favoriteTargetPattern, type FavoriteTarget } from "@/lib/favorites";
 import { agentQuestionCount, agentQuestionReplyExtra, agentQuestionTextLimit } from "@/lib/agent-questions";
 import { readQuestionResponse } from "../agent/ask-user-question";
 import { loadConsultationContext } from "../agent/consultation-context";
@@ -10,31 +8,11 @@ import { runConsultation } from "../agent/consultation";
 import { serverEnvironment } from "../environment";
 import { ApiError, asRecord, errorResponse, guard, ndjson, readJson, requiredText } from "../http";
 import { limit } from "../rate-limit";
+import { readMessageQuotes } from "../message-quotes";
 import { requireSession } from "../session";
 
 function optionalText(value: unknown, max: number, label: string) {
   return value === undefined || value === "" ? undefined : requiredText(value, max, label);
-}
-
-function readQuotes(input: unknown): ConsultationQuote[] | undefined {
-  if (input === undefined) return;
-  if (!Array.isArray(input) || input.length > consultationQuoteCount) {
-    throw new ApiError(400, "invalid_input", `每轮最多添加 ${consultationQuoteCount} 段引用。`);
-  }
-  return input.length ? input.map((value) => {
-    const quote = asRecord(value);
-    const source = quote?.source;
-    const text = requiredText(quote?.text, consultationQuoteLimit, "引用");
-    const comment = optionalText(quote?.comment, consultationCommentLimit, "评论");
-    if (source === "draft" && typeof quote?.start === "number" && Number.isInteger(quote.start) &&
-        quote.start >= 0 && quote.start + text.length <= consultationDraftLimit) {
-      return { source, start: quote.start, text, comment };
-    }
-    if (typeof source === "string" && favoriteTargetPattern.test(source) && !source.startsWith("exploration:")) {
-      return { source: source as FavoriteTarget, text, comment };
-    }
-    throw new ApiError(400, "invalid_input", "引用位置无效。");
-  }) : undefined;
 }
 
 const invalidReplay = () => new ApiError(400, "invalid_input", "请教调用记录无效。");
@@ -85,7 +63,7 @@ function readRequest(input: Record<string, unknown>): ConsultationRequest {
   const { action, history } = input;
   if (action !== "open" && action !== "chat" && action !== "draft") throw new ApiError(400, "invalid_input", "请选择请教操作。");
   if (!Array.isArray(history) || history.length > consultationHistoryLimit) throw new ApiError(400, "invalid_input", "请教对话记录无效。");
-  const quotes = readQuotes(input.quotes);
+  const quotes = readMessageQuotes(input.quotes, true);
   const maxMessage = consultationMessageLimit + (input.answers === undefined ? agentQuestionReplyExtra : 0);
   const response = action !== "chat" ? undefined : quotes && input.answers === undefined
     ? { text: optionalText(typeof input.message === "string" ? input.message.trim() : input.message, maxMessage, "消息") ?? "" }
@@ -110,7 +88,7 @@ function readRequest(input: Record<string, unknown>): ConsultationRequest {
       if (turn.questions !== undefined && (!Array.isArray(turn.questions) || turn.questions.length > agentQuestionCount)) {
         throw new ApiError(400, "invalid_input", "请教问题记录无效。");
       }
-      const quotes = readQuotes(turn.quotes);
+      const quotes = readMessageQuotes(turn.quotes, true);
       const max = consultationMessageLimit + agentQuestionReplyExtra;
       return { message: quotes && turn.message === "" ? "" : requiredText(turn.message, max, "消息"), quotes,
         reply: optionalText(turn.reply, 900, "回复"), question: optionalText(turn.question, 350, "问题"),

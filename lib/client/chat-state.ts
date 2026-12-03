@@ -2,6 +2,7 @@ import { recordedToolName, toolNames } from "@/lib/tool-names";
 import type { ConversationDetail, ConversationSummary, ProbeEvent, TurnVersions } from "@/lib/probe-events";
 import type { CanvasSubmission } from "@/lib/canvas-interactions";
 import type { ExperienceCollection, ExperienceDraftPath } from "@/lib/experiences";
+import type { MessageQuote } from "@/lib/message-quotes";
 import { reduceAgentTurn, retainStreamedThought, type AgentTurn } from "@/lib/client/agent-turn";
 import { isRunTerminal } from "@/lib/client/client-api";
 import { writtenCanvasQuestions } from "@/lib/client/canvas-questions";
@@ -12,6 +13,7 @@ import {
 
 export type Turn = AgentTurn & {
   canvasSubmission?: CanvasSubmission;
+  quotes?: MessageQuote[];
   revertible?: boolean;
   versions?: TurnVersions;
 };
@@ -35,8 +37,8 @@ export type Action =
 
 export function reduceTurn(turn: Turn, event: ProbeEvent): Turn {
   if (event.type === "run.handoff" || event.type === "experiences.update") return turn;
-  if (event.type === "run.start" && !event.resume && event.canvasSubmission) {
-    turn = { ...turn, canvasSubmission: event.canvasSubmission };
+  if (event.type === "run.start" && !event.resume && (event.canvasSubmission || event.quotes)) {
+    turn = { ...turn, canvasSubmission: event.canvasSubmission, quotes: event.quotes };
   }
   if (event.type === "tool.start") {
     const name = recordedToolName(event.name);

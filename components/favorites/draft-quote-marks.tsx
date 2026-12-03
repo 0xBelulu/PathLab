@@ -70,7 +70,7 @@ export function DraftQuoteMarks({ input, draft, quotes, editingIndex, onOpen }: 
       {lines.map((line, index) => <span className="consultation-draft-underline" key={index} style={line} />)}
       <button type="button" aria-label={`编辑第 ${number} 条评论`} aria-expanded={editingIndex === number - 1}
         style={{ left, top }} onClick={(event) => onOpen(number - 1, { from, to }, event.currentTarget)}>
-        <span className="consultation-quote-number">{number}</span>
+        <span className="message-quote-number">{number}</span>
       </button>
     </div>)}
   </div>;

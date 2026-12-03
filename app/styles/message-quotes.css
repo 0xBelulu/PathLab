@@ -1,0 +1,205 @@
+.composer-message-attachments {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  grid-column: 1 / -1;
+  margin-bottom: 5px;
+}
+.message-comments {
+  pointer-events: none;
+}
+.message-comment-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  pointer-events: auto;
+}
+.message-comment-chip > details > summary,
+.message-quote-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 3px 9px;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  font-size: .8rem;
+  font-weight: 600;
+}
+.message-comment-chip summary svg,
+.message-quote-disclosure > summary svg { flex: none; color: var(--ink-faint); }
+.message-comment-chip:hover { border-color: var(--line-strong); }
+.message-comment-chip .message-comments-clear {
+  display: none;
+  width: 22px;
+  height: 22px;
+  margin-inline-end: 5px;
+  border-radius: var(--radius-pill);
+  background: var(--ink);
+  color: var(--paper-raised);
+}
+.message-comments:is(:hover, :focus-within, :has(details[open])) .message-comments-clear { display: inline-flex; }
+.message-comment-chip .message-comments-clear:hover { background: var(--ink-soft); color: var(--paper-raised); }
+.message-comment-preview {
+  position: absolute;
+  z-index: 3;
+  inset-inline-start: 0;
+  bottom: calc(100% + 4px);
+  width: min(100%, 350px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--paper-raised);
+  box-shadow: var(--shadow-md);
+  pointer-events: auto;
+  font-size: .8rem;
+}
+.message-comment-preview::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 6px;
+}
+.message-comment-preview ol {
+  max-height: min(15rem, 36dvh);
+  overflow: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+}
+.message-comment-preview li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  padding: 5px 7px;
+  border-radius: var(--radius-xs);
+}
+.message-comment-preview li + li { margin-top: 2px; }
+.message-comment-preview li:is(:hover, :focus-within) { background-color: var(--paper); }
+.message-comment-number, .message-comment-label, .message-comment-note { color: var(--ink-faint); }
+.message-comment-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.message-comment-ellipsis {
+  margin-inline: .15em;
+  padding-inline: .24em;
+  border-radius: var(--radius-xs);
+  background: var(--paper-sunken);
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+.message-comment-note { margin-top: 4px; }
+.message-comment-preview .message-comment-remove { min-width: 28px; min-height: 28px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .message-comments details[open] .message-comment-preview { animation: fade-up var(--dur-2) var(--ease-out) both; }
+  .message-comment-preview li { transition: background-color var(--dur-1) var(--ease-out); }
+  .message-comment-body { transition: translate var(--dur-1) var(--ease-out); }
+  .message-comment-preview li:is(:hover, :focus-within) .message-comment-body { translate: 2px 0; }
+}
+
+.message-quote-disclosure { min-width: 0; margin-bottom: 8px; }
+.message-quote-disclosure > summary {
+  position: relative;
+  width: max-content;
+  margin-inline-start: auto;
+  padding-inline: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--paper-raised);
+}
+.message-quote-disclosure > summary:hover,
+.message-quote-disclosure[open] > summary { border-color: var(--line-strong); background: var(--paper-sunken); }
+.message-quote-disclosure .message-quotes {
+  max-height: min(16rem, 40dvh);
+  overflow-y: auto;
+  margin: 6px 0 0;
+}
+@media (pointer: coarse) {
+  .message-quote-disclosure > summary::before { content: ""; position: absolute; inset: -7px 0; }
+}
+.message-quotes {
+  min-width: 0;
+  margin: 0 0 6px;
+  font-size: .86rem;
+}
+.message-quotes ol {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.message-quotes li {
+  min-width: 0;
+  padding: 7px 10px 9px;
+  border-inline-start: 2px solid var(--sage-line);
+  border-radius: var(--radius-sm);
+  background: var(--paper-raised);
+}
+.message-quote-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  color: var(--paper-pencil);
+  font-size: .75rem;
+  font-weight: 600;
+}
+.message-quote-number {
+  display: inline-grid;
+  place-content: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-pill);
+  background: var(--paper-pencil);
+  color: var(--paper-raised);
+  font: 600 .68rem/1 var(--font-mono);
+}
+.message-quote-excerpt summary {
+  display: flex;
+  gap: 5px;
+  align-items: start;
+  justify-content: space-between;
+  padding-block: 3px;
+}
+.message-quote-excerpt summary::after {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: .5em 3px 0 1px;
+  border-inline-end: 1px solid var(--ink-faint);
+  border-block-end: 1px solid var(--ink-faint);
+  rotate: 45deg;
+}
+.message-quote-excerpt[open] summary::after { rotate: 225deg; }
+.message-quote-excerpt summary > span,
+.message-quote-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.message-quote-text { margin: 0; padding-block: 3px; }
+.message-quote-excerpt summary > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.message-quote-excerpt[open] summary > span { display: block; }
+.message-quote-comment {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink-soft);
+}
+.message-quote-comment > span { flex: none; font-size: .75rem; color: var(--ink-faint); }
+@media (max-width: 650px) {
+  .message-comment-chip summary, .message-comment-preview .message-comment-remove { min-height: 44px; }
+  .message-comment-chip .message-comments-clear { width: 32px; height: 32px; }
+}

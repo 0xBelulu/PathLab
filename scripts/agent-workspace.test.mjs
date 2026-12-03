@@ -8,8 +8,8 @@ import { transpiledRequire } from "./helpers/transpile.mjs";
 const { require, restore } = transpiledRequire(import.meta.url);
 const { AgentWorkspace } = require("../components/agent/agent-workspace.tsx");
 const { AgentComposer } = require("../components/agent/agent-composer.tsx");
-const { ConsultationComments } = require("../components/favorites/consultation-comments.tsx");
-const { ConsultationQuotes } = require("../components/favorites/consultation-quotes.tsx");
+const { MessageComments } = require("../components/agent/message-comments.tsx");
+const { MessageQuoteDisclosure, MessageQuotes } = require("../components/agent/message-quotes.tsx");
 const { reduceAgentTurn } = require("../lib/client/agent-turn.ts");
 const { readAgentTurnResult } = require("../lib/client/client-api.ts");
 const { runAgentTurn } = require("../lib/server/agent/agent-runtime.ts");
@@ -81,19 +81,24 @@ test("consultation diffs represent grapheme edits and send only changed paragrap
   ]);
 });
 
-test("the consultation preview keeps both ends of a long quote and the message keeps its full text", () => {
+test("the composer preview keeps both ends of a long quote and the message keeps its full text", () => {
   const start = "开".repeat(45) + "👩🏽‍💻";
   const end = "👋🏽" + "尾".repeat(23);
   const middle = "这里是原文中间一段";
   const text = `${start}\n\n${middle}\n\n${end}`;
   const quotes = [{ source: "reply:test", text, comment: "请看这里" }, { source: "reply:test", text: "短引用原样显示。" }];
-  const preview = renderToStaticMarkup(createElement(ConsultationComments, { quotes, panelGroup: "quote-preview", onRemove() {} }));
-  assert.ok(preview.includes(`${start}<span class="consultation-comment-ellipsis" aria-hidden="true">……</span>`));
+  const preview = renderToStaticMarkup(createElement(MessageComments, { quotes, panelGroup: "quote-preview", onRemove() {} }));
+  assert.ok(preview.includes(`${start}<span class="message-comment-ellipsis" aria-hidden="true">……</span>`));
   assert.ok(preview.includes(`<span class="visually-hidden">中间省略</span>${end}`));
   assert.ok(!preview.includes(middle));
   assert.ok(preview.includes("请看这里"));
   assert.ok(preview.includes("短引用原样显示。"));
-  assert.ok(renderToStaticMarkup(createElement(ConsultationQuotes, { quotes })).includes(text));
+  assert.ok(renderToStaticMarkup(createElement(MessageQuotes, { quotes })).includes(text));
+  const sent = renderToStaticMarkup(createElement(MessageQuoteDisclosure, { quotes }));
+  assert.match(sent, /^<details class="message-quote-disclosure"><summary>.*2 条评论<\/summary>/);
+  assert.ok(sent.includes(`<blockquote class="message-quote-text">${text}</blockquote>`));
+  assert.ok(sent.includes("请看这里"));
+  assert.equal(renderToStaticMarkup(createElement(MessageQuoteDisclosure, { quotes: [] })), "");
 });
 
 test("consultation replay keeps complete turns and remembers the trimmed prefix", () => {

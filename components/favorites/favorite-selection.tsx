@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { favoriteTargetPattern, type FavoriteTarget } from "@/lib/favorites";
-import { consultationQuoteLimit } from "@/lib/consultation";
+import { messageQuoteLimit } from "@/lib/message-quotes";
 import { selectionPopupPosition } from "@/lib/client/selection-popup";
 import { QuoteCommentForm } from "@/components/favorites/quote-comment-form";
 import { Icon } from "@/components/ui/icons";
@@ -111,7 +111,7 @@ export function FavoriteSelection({ onSave, canQuote, onQuote }: {
 
   const quotable = excerpt && onQuote && canQuote?.(excerpt.target);
   if (!excerpt || (!onSave && !quotable)) return null;
-  const overLimit = excerpt.text.length > consultationQuoteLimit;
+  const overLimit = excerpt.text.length > messageQuoteLimit;
   return createPortal(<div ref={panel} className="favorite-selection" role="group" aria-label="选中文字"
     style={{ ...position, visibility: position ? undefined : "hidden" }}
     onBlur={(event) => {
@@ -122,7 +122,7 @@ export function FavoriteSelection({ onSave, canQuote, onQuote }: {
       {onSave && <button type="button" onPointerDown={(event) => event.preventDefault()}
         onClick={() => finish(() => onSave(excerpt.target, excerpt.text))}><Icon name="bookmark" size={14} />收藏摘录</button>}
       {quotable && <button type="button" onPointerDown={(event) => event.preventDefault()}
-        disabled={overLimit} title={overLimit ? `一次最多引用 ${consultationQuoteLimit} 字` : undefined} onClick={() => {
+        disabled={overLimit} title={overLimit ? `一次最多引用 ${messageQuoteLimit} 字` : undefined} onClick={() => {
           if (!panel.current?.contains(document.activeElement)) {
             previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
           }

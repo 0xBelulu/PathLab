@@ -7,7 +7,7 @@ export type SharedCanvasContent = Omit<ExperienceCollection, "continuations"> & 
   continuations?: CanvasContinuationDisplay[];
 };
 
-export type SharedTurn = Pick<Turn, "message" | "canvasSubmission" | "status" | "elapsedMs" | "error"> & {
+export type SharedTurn = Pick<Turn, "message" | "canvasSubmission" | "quotes" | "status" | "elapsedMs" | "error"> & {
   entries: (AssistantText | Pick<ModelCall, "kind" | "id" | "durationMs" | "error" | "streamedThought"> | ToolCallView)[];
   questions: string[];
 };

@@ -1,6 +1,6 @@
 "use client";
 
-import { consultationCommentLimit } from "@/lib/consultation";
+import { messageCommentLimit } from "@/lib/message-quotes";
 
 export function QuoteCommentForm({ initialComment, autoFocus = true, onAdd, onCancel }: {
   initialComment?: string; autoFocus?: boolean; onAdd: (comment?: string) => void; onCancel: () => void;
@@ -21,7 +21,7 @@ export function QuoteCommentForm({ initialComment, autoFocus = true, onAdd, onCa
       event.currentTarget.requestSubmit();
     }
   }}>
-    <textarea autoFocus={autoFocus} name="comment" rows={2} defaultValue={initialComment} maxLength={consultationCommentLimit}
+    <textarea autoFocus={autoFocus} name="comment" rows={2} defaultValue={initialComment} maxLength={messageCommentLimit}
       placeholder="添加评论（可选）" aria-label="添加评论（可选）" />
     <div className="quote-comment-actions">
       <button className="paper-action is-quiet" type="button" onClick={onCancel}>取消</button>

@@ -1,12 +1,12 @@
 "use client";
 
 import { Icon } from "@/components/ui/icons";
-import { useConsultationPopover } from "@/hooks/use-consultation-popover";
+import { useComposerPopover } from "@/hooks/use-composer-popover";
 
 export function ConsultationDraftChange({ removed, added, diffId, expanded, onToggle, panelGroup }: {
   removed: number; added: number; diffId: string; expanded: boolean; onToggle: () => void; panelGroup: string;
 }) {
-  const { panel, preview, hoverProps } = useConsultationPopover();
+  const { panel, preview, hoverProps } = useComposerPopover();
 
   return <details className="consultation-draft-change" ref={panel} name={panelGroup} {...hoverProps}>
     <summary aria-label={`草稿改动，删除 ${removed} 字，新增 ${added} 字`}>
