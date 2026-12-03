@@ -216,6 +216,7 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
       }
       onModelUse?.();
     }
+    if (!turns.length && !chat.trim()) setChat(consultationOpeningMessage);
     onClose();
   }
 

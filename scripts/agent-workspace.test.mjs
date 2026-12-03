@@ -39,6 +39,21 @@ test("interrupted consultation restores the input and keeps the completed drafts
   assert.strictEqual(restoreConsultationSession(restored), restored);
 });
 
+test("consultation restores the opening only when there is no conversation or unsent text", () => {
+  const drafts = { versions: ["手写草稿"], current: 0 };
+  const saved = { branchId: "original", archives: [], turns: [], drafts, chat: "", lastTurnId: 0 };
+  assert.deepEqual(restoreConsultationSession(saved), { ...saved, chat: "想向这篇原文的作者请教" });
+  const whitespace = { ...saved, chat: " \n" };
+  assert.deepEqual(restoreConsultationSession(whitespace), { ...saved, chat: "想向这篇原文的作者请教" });
+
+  const withDraftInput = { ...saved, chat: "想问问当时怎么做决定。" };
+  assert.strictEqual(restoreConsultationSession(withDraftInput), withDraftInput);
+  const response = { text: "先写一版" };
+  const turn = { id: 1, status: "done", message: response.text, entries: [], draftsBefore: drafts, response };
+  const withHistory = { ...saved, turns: [turn], lastTurnId: turn.id };
+  assert.strictEqual(restoreConsultationSession(withHistory), withHistory);
+});
+
 test("unsent interview answers and notes are saved per account and can be cleared after submission", () => {
   const values = new Map();
   const storage = { getItem: values.get.bind(values), setItem: values.set.bind(values), removeItem: values.delete.bind(values) };
