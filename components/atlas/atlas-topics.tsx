@@ -1,4 +1,4 @@
-import { useState, type RefObject } from "react";
+import { useState, type Ref, type RefObject } from "react";
 import { atlasPreviewConfirmId } from "@/components/atlas/atlas-preview";
 import { Icon } from "@/components/ui/icons";
 import { KanshanGreeting } from "@/components/ui/kanshan";
@@ -23,16 +23,27 @@ const tutorialRecommendations = [
   },
 ];
 
-export function AtlasRecommendationList({ recommendations, pendingTopic, activePreviewKey, disabled, onSelect }: {
+export type AtlasInterviewGuide = {
+  onOpen: () => void;
+  launchRef: Ref<HTMLButtonElement>;
+  resuming: boolean;
+  recommendations: readonly InterviewRecommendation[];
+  previewTopic?: string;
+  onPreviewChange: (question: string | undefined) => void;
+};
+
+export function AtlasRecommendationList({ recommendations, pendingTopic, activePreviewKey, disabled, onSelect, highlightChoices }: {
   recommendations: readonly Pick<InterviewRecommendation, "question" | "reason">[];
   pendingTopic?: string;
   activePreviewKey?: number;
   disabled?: boolean;
   onSelect?: (question: string, trigger: HTMLButtonElement) => void;
+  highlightChoices?: boolean;
 }) {
   return <ul className="atlas-topic-list">
     {recommendations.map(({ question, reason }) => <li key={question}>
       <button type="button" disabled={disabled || !onSelect} aria-expanded={pendingTopic === undefined ? undefined : question === pendingTopic}
+        data-tutorial-highlight={highlightChoices ? "target" : undefined}
         aria-controls={question === pendingTopic && activePreviewKey !== undefined ? atlasPreviewConfirmId(activePreviewKey) : undefined}
         onClick={(event) => onSelect?.(question, event.currentTarget)}>
         <span className="atlas-recommendation-copy"><span>{question}</span><small>{reason}</small></span>
@@ -42,15 +53,33 @@ export function AtlasRecommendationList({ recommendations, pendingTopic, activeP
   </ul>;
 }
 
-export function AtlasTutorialTopics({ revealing }: { revealing: boolean }) {
-  return <section className="atlas-topics atlas-interview-topics" aria-labelledby="atlas-topics-title" data-read-only>
-    <button className="paper-action atlas-interview-launch" type="button" disabled>
-      <Icon name="question" />继续和小山聊
-    </button>
+export function AtlasInterviewLaunch({ buttonRef, label, onOpen, disabled, highlighted }: {
+  buttonRef?: Ref<HTMLButtonElement>; label: string; onOpen?: () => void; disabled?: boolean; highlighted?: boolean;
+}) {
+  return <button ref={buttonRef} className="paper-action atlas-interview-launch" type="button"
+    aria-haspopup={onOpen ? "dialog" : undefined} disabled={disabled || !onOpen}
+    data-tutorial-highlight={highlighted ? "target" : undefined} onClick={onOpen}>
+    <Icon name="question" />{label}
+  </button>;
+}
+
+export function AtlasTutorialTopics({ revealing, interviewGuide, pendingTopic, activePreviewKey, onSelect }: {
+  revealing: boolean;
+  interviewGuide?: AtlasInterviewGuide;
+  pendingTopic?: string;
+  activePreviewKey?: number;
+  onSelect?: (question: string, trigger: HTMLButtonElement) => void;
+}) {
+  const recommendations = interviewGuide?.recommendations ?? tutorialRecommendations;
+  return <section className="atlas-topics atlas-interview-topics" aria-labelledby="atlas-topics-title" data-read-only={!interviewGuide || undefined}>
+    <AtlasInterviewLaunch label={interviewGuide && !interviewGuide.resuming ? "让小山认识你" : "继续和小山聊"}
+      buttonRef={interviewGuide?.launchRef} onOpen={interviewGuide?.onOpen} highlighted={Boolean(interviewGuide && !recommendations.length)} />
     <h2 id="atlas-topics-title">下一站</h2>
     <div>
-      <AtlasRecommendationList recommendations={tutorialRecommendations} />
-      <p>教程示例。正式地图会根据你和小山聊的内容推荐题目。</p>
+      {recommendations.length ? <AtlasRecommendationList recommendations={recommendations} pendingTopic={pendingTopic}
+        activePreviewKey={activePreviewKey} onSelect={onSelect} highlightChoices={Boolean(onSelect && !pendingTopic)} />
+        : <p>聊清想探索的方向后，小山会把推荐放在这里。</p>}
+      {!interviewGuide && <p>教程示例。正式地图会根据你和小山聊的内容推荐题目。</p>}
     </div>
     <KanshanGreeting pose="atlas" active={revealing} />
   </section>;

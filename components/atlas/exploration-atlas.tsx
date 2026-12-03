@@ -9,7 +9,7 @@ import { CanvasZoom } from "@/components/ui/canvas-zoom";
 import { AtlasPreview, useAtlasPreview } from "@/components/atlas/atlas-preview";
 import { AtlasDragGhost, AtlasFolderCard, AtlasPlaceCard, type AtlasPlace } from "@/components/atlas/atlas-canvas-cards";
 import { AtlasSurveying } from "@/components/atlas/atlas-surveying";
-import { AtlasTopics, AtlasTutorialTopics } from "@/components/atlas/atlas-topics";
+import { AtlasTopics, AtlasTutorialTopics, type AtlasInterviewGuide } from "@/components/atlas/atlas-topics";
 import { AtlasInterviewTopics } from "@/components/atlas/atlas-interview";
 import { Icon } from "@/components/ui/icons";
 
@@ -30,20 +30,20 @@ type Renaming =
   | { kind: "folderChild"; folderId: string; id: string; draft: string };
 
 export function ExplorationAtlas({
-  items, accountId, headingRef, manageRef, managing, loading, opening, error, offline, historyReady, memoryLayout, suspended, guide, interview,
+  items, accountId, headingRef, manageRef, managing, loading, opening, error, offline, historyReady, memoryLayout, suspended, guide, interview, interviewGuide,
   onManage, onLoadDetail, onOpen, onShare, onRename, onDelete, onTopic,
 }: {
   items: ConversationSummary[];
   accountId: string;
   headingRef: Ref<HTMLHeadingElement>;
-  manageRef: Ref<HTMLButtonElement>;
+  manageRef?: Ref<HTMLButtonElement>;
   managing: boolean;
   loading: boolean;
   opening: boolean;
   error: string;
   offline: boolean;
   historyReady?: boolean;
-  onManage: () => void;
+  onManage?: () => void;
   onLoadDetail: (id: string) => Promise<ConversationPreview>;
   onOpen: (id: string) => void;
   onShare?: (id: string) => void;
@@ -54,9 +54,12 @@ export function ExplorationAtlas({
   suspended?: RefObject<boolean>;
   guide?: AtlasGuide;
   interview?: { modelCatalog: ModelCatalog; defaultSelection?: ModelSelection; onModelUse: () => void };
+  interviewGuide?: AtlasInterviewGuide;
 }) {
   const [selected, setSelected] = useState<Selection>();
-  const [selectedTopic, setSelectedTopic] = useState<string>();
+  const [localTopic, setLocalTopic] = useState<string>();
+  const selectedTopic = interviewGuide ? interviewGuide.previewTopic : localTopic;
+  const setSelectedTopic = interviewGuide?.onPreviewChange ?? setLocalTopic;
   const [renaming, setRenaming] = useState<Renaming>();
   const [renameWorking, setRenameWorking] = useState(false);
   const [renameError, setRenameError] = useState("");
@@ -367,17 +370,21 @@ export function ExplorationAtlas({
     <div className="atlas-content">
       <header className="atlas-heading">
         <h1 id="atlas-title" ref={headingRef} tabIndex={-1}>我的探索地图</h1>
-        <button className="toolbar-button atlas-manage" type="button" ref={manageRef}
+        {onManage && <button className="toolbar-button atlas-manage" type="button" ref={manageRef}
           aria-haspopup="dialog" aria-expanded={managing} aria-controls={managing ? "research-history" : undefined}
           disabled={opening || Boolean(guide)} onClick={() => { setSelectedTopic(undefined); onManage(); }}>
           <Icon name="history" />管理记录
-        </button>
+        </button>}
       </header>
       {error && <p className="atlas-notice error" role="alert">{error}</p>}
       {opening && <p className="atlas-notice" role="status"><span className="ink-loader" aria-hidden="true" />正在打开画布…</p>}
       <div className="atlas-layout">
         {interview ? <AtlasInterviewTopics key={accountId} accountId={accountId} connected={!offline} {...interview} {...topicProps} />
-          : onTopic ? <AtlasTopics {...topicProps} /> : <AtlasTutorialTopics revealing={topicProps.revealing} />}
+          : interviewGuide || !onTopic ? <AtlasTutorialTopics revealing={topicProps.revealing} interviewGuide={interviewGuide}
+            pendingTopic={pendingTopic} activePreviewKey={activeKey} onSelect={onTopic && ((question, button) => {
+              topicTrigger.current = button;
+              topicProps.onSelect(question === pendingTopic ? undefined : question);
+            })} /> : <AtlasTopics {...topicProps} />}
         <section className="atlas-map" aria-label="已走过的地方" aria-busy={opening || loading}>
           <div className="atlas-canvas-tools">
             <p id="atlas-canvas-help">拖动空白处平移，滚轮或双指捏合缩放，把便签拖到一起可叠成文件夹。<span className="visually-hidden">
@@ -405,7 +412,7 @@ export function ExplorationAtlas({
                   style={{ "--atlas-narrow-height": `${narrowHeight}px` } as CSSProperties}>
                   {index === 0 && !surveying && <span className="atlas-compass" aria-hidden="true"><Icon name="compass" size={46} /></span>}
                   {index === 0 && surveying && <AtlasSurveying />}
-                  {!hasPlaces && previews.length === 0 && !loading && !error && <p className="atlas-empty">
+                  {!hasPlaces && previews.length === 0 && !loading && !error && !interviewGuide && <p className="atlas-empty">
                     {ephemeral ? "完成一轮演示后，这里会出现一张临时便签。" : "选一个问题，留下你的第一个地点。"}
                   </p>}
                   {region.standalone.map(({ item, anchorSlot, offset }) => {
@@ -530,6 +537,7 @@ export function ExplorationAtlas({
                   })}
                   {onTopic && region.previews.map((item) => <AtlasPreview key={item.key} item={item} offline={offline} opening={opening}
                     canvasId={`preview:${item.topic}`} offsetStyle={offsetStyle(undefined, `preview:${item.topic}`)}
+                    highlightStart={Boolean(interviewGuide && item.phase === "enter" && pendingTopic === item.topic)}
                     onStart={() => onTopic(item.topic)} onCancel={cancelTopic}
                     labelRef={(node) => {
                       if (node) previewLabels.current.set(item.key, node);

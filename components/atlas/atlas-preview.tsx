@@ -73,7 +73,7 @@ export function useAtlasPreview(topic: string | undefined, slot: number): AtlasP
 }
 
 /** 地图上的临时地点：坐标点、问题纸签和展开的确认卡。 */
-export function AtlasPreview({ item, canvasId, offsetStyle, offline, opening, onStart, onCancel, labelRef }: {
+export function AtlasPreview({ item, canvasId, offsetStyle, offline, opening, onStart, onCancel, labelRef, highlightStart }: {
   item: AtlasPreview;
   canvasId: string;
   offsetStyle?: CSSProperties;
@@ -82,6 +82,7 @@ export function AtlasPreview({ item, canvasId, offsetStyle, offline, opening, on
   onStart: () => void;
   onCancel: () => void;
   labelRef: (node: HTMLButtonElement | null) => void;
+  highlightStart?: boolean;
 }) {
   const confirmId = atlasPreviewConfirmId(item.key);
   const { style, ...position } = atlasPlacePosition(item.slot);
@@ -96,7 +97,8 @@ export function AtlasPreview({ item, canvasId, offsetStyle, offline, opening, on
       <h2 id={`${confirmId}-title`}>从这里出发？</h2>
       {offline && <p>当前离线，问题会留在信纸里。</p>}
       <div className="atlas-confirm-actions">
-        <button className="paper-action atlas-detail-open" type="button" disabled={opening} onClick={onStart}>
+        <button className="paper-action atlas-detail-open" type="button" disabled={opening} onClick={onStart}
+          data-tutorial-highlight={highlightStart ? "target" : undefined}>
           开始探索<Icon name="arrow" />
         </button>
         <button className="paper-action" type="button" onClick={onCancel}>取消</button>

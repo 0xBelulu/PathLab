@@ -68,10 +68,10 @@ function canvasDrafts(collection: SharedCanvasContent, paths: ExperienceDraftPat
 export function ExperienceGallery({
   title, collection, draftPaths, draftFallbacks, draftedTitles, snapshot, paused, activity, finished, failed, canStage, activeInteraction, interactionError, submitting,
   questionDraft, onQuestionDraft, stagedActionFor, onStage, onUnstage, navigation, shared, overviewAction, favorites, onReadPerson,
-  thoughtGuide, questionGuide, continuationGuide, tutorialNoteId, tutorialExperimentId, orientSlot,
+  thoughtGuide, questionGuide, continuationGuide, tutorialNoteId, tutorialExperimentId, orientSlot, showEmptyHint = true,
 }: {
   title: string; collection: SharedCanvasContent; activity?: string; finished: boolean; failed: boolean; canStage?: boolean;
-  shared?: boolean; overviewAction?: ReactNode; orientSlot?: ReactNode;
+  shared?: boolean; overviewAction?: ReactNode; orientSlot?: ReactNode; showEmptyHint?: boolean;
   draftPaths?: ExperienceDraftPath[]; draftedTitles?: Record<string, string>; snapshot?: boolean; paused?: boolean;
   draftFallbacks?: CanvasDraft[];
   activeInteraction?: string; interactionError: string; submitting: boolean;
@@ -391,7 +391,7 @@ export function ExperienceGallery({
         </div>}
       </div> : <div className="people-empty"><Icon name="search" size={30} />
         <h2>{shared ? "这份画布还没有卡片" : failed ? "这轮探索还没完成" : "画布暂时为空"}</h2>
-        {!shared && <p>{failed ? "可以打开「探索对话」查看进度，或发条消息继续。"
+        {!shared && showEmptyHint && <p>{failed ? "可以打开「探索对话」查看进度，或发条消息继续。"
           : collection.query ? "可以打开「探索对话」，从你在意的地方接着聊。" : "在「探索对话」中发送消息，开始探索。"}</p>}
       </div>}
     </div>}

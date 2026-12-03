@@ -14,12 +14,14 @@ const topics: readonly Chapter[] = [
   { id: "message", title: "写消息给作者", summary: "从一篇经历出发，起草一条请教消息", icon: "edit" },
 ];
 
-export function TutorialCatalog({ onStart, onClose }: { onStart: () => void; onClose: () => void }) {
+export function TutorialCatalog({ onStart, onInterview, onClose }: { onStart: () => void; onInterview: () => void; onClose: () => void }) {
   const [chapter, setChapter] = useState<Chapter>();
   const from = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const hasLesson = chapter?.id === "intro";
+  const isIntro = chapter?.id === "intro";
+  const isInterview = chapter?.id === "interview";
+  const hasLesson = isIntro || isInterview;
 
   useLayoutEffect(() => {
     if (chapter) {
@@ -57,9 +59,10 @@ export function TutorialCatalog({ onStart, onClose }: { onStart: () => void; onC
       {chapter && <div className="tutorial-chapter-page" key={chapter.id}>
         <div className="tutorial-chapter-cover">
           <div>
-            <p className="tutorial-chapter-kicker">{hasLesson ? "新手教程" : "专题"}</p>
+            <p className="tutorial-chapter-kicker">{isIntro ? "新手教程" : "专题"}</p>
             <h2 ref={heading} tabIndex={-1}>{chapter.title}</h2>
-            {hasLesson && <p className="tutorial-chapter-summary">带着一个问题出发，跟小山读经历、找线索。</p>}
+            {hasLesson && <p className="tutorial-chapter-summary">{isIntro ? "带着一个问题出发，跟小山读经历、找线索。"
+              : "看看小山怎么把一段闲聊变成两个可以探索的问题。"}</p>}
           </div>
           {hasLesson && <div className="tutorial-chapter-photo paper-card paper-tone paper-inset" data-paper="sage" aria-hidden="true">
             <span className="about-tape is-hero" />
@@ -68,10 +71,11 @@ export function TutorialCatalog({ onStart, onClose }: { onStart: () => void; onC
         </div>
         {hasLesson && <>
           <ul className="tutorial-chapter-route" aria-label="本节内容">
-            <li>发出问题</li><li>阅读经历</li><li>回看探索</li>
+            {isIntro ? <><li>发出问题</li><li>阅读经历</li><li>回看探索</li></>
+              : <><li>聊聊想试的事</li><li>看看下一站</li></>}
           </ul>
           <div className="tutorial-chapter-actions">
-            <button className="paper-action tutorial-catalog-start" type="button" onClick={onStart}>
+            <button className="paper-action tutorial-catalog-start" type="button" onClick={isIntro ? onStart : onInterview}>
               开始教程<Icon name="arrow" />
             </button>
           </div>

@@ -2,7 +2,7 @@ import { toolNames } from "@/lib/tool-names";
 import type { Experience, ExperienceCanvasEntry, ExperienceCollection, ExperienceDraftPath } from "@/lib/experiences";
 import type { ProbeEvent } from "@/lib/probe-events";
 
-export type DebugFrame = { at: number; event: ProbeEvent };
+export type DebugFrame<Event extends ProbeEvent = ProbeEvent> = { at: number; event: Event };
 
 export type DebugSession = {
   controller: AbortController;
@@ -179,8 +179,8 @@ export function createDebugSession(message: string, modelName: string, turnId: n
   return { controller: new AbortController(), turnId, conversationId, runId, start, initial, frames };
 }
 
-export function playDebugProbe(
-  frames: readonly DebugFrame[], signal: AbortSignal, onEvent: (event: ProbeEvent) => void,
+export function playDebugProbe<Event extends ProbeEvent>(
+  frames: readonly DebugFrame<Event>[], signal: AbortSignal, onEvent: (event: Event) => void,
   { keepFrameSpacing = false } = {},
 ): Promise<"finished" | "aborted"> {
   const now = () => typeof performance === "undefined" ? Date.now() : performance.now();

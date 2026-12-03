@@ -6,14 +6,15 @@ import { agentQuestionAnswerLimit, answerForQuestion, hasQuestionAnswer, nextUna
   type AgentQuestion, type AgentQuestionAnswer } from "@/lib/agent-questions";
 import { draftFromQuestionAnswer, emptyQuestionDraft } from "@/lib/canvas-interactions";
 
-export type ComposerQuestionGroup = { id: string; items: AgentQuestion[] };
+export type ComposerQuestionGroup = { id: string; items: AgentQuestion[]; guidedOption?: string };
 export type ComposerQuestionDraft = { group: string; answers: AgentQuestionAnswer[] };
 
-export function ComposerQuestions({ items, answers, onChange, disabled }: {
+export function ComposerQuestions({ items, answers, onChange, disabled, guidedOption }: {
   items: AgentQuestion[];
   answers: AgentQuestionAnswer[];
   onChange: (answers: AgentQuestionAnswer[]) => void;
   disabled: boolean;
+  guidedOption?: string;
 }) {
   const id = useId();
   const [page, setPage] = useState(() => ({ index: Math.max(0, nextUnansweredQuestion(items, -1, answers)), backward: false }));
@@ -97,8 +98,10 @@ export function ComposerQuestions({ items, answers, onChange, disabled }: {
             maxLength={agentQuestionAnswerLimit} placeholder="写下你的回答…" value={typeof value === "string" ? value : ""}
             onChange={(event) => update(item, event.currentTarget.value || undefined)} />
             : <div className="agent-composer-question-options">
-              {item.options.map((option) => <label key={option} className="agent-composer-question-option">
+              {item.options.map((option) => <label key={option} className="agent-composer-question-option"
+                data-tutorial-highlight={option === guidedOption && value !== option ? "target" : undefined}>
                 <input name={`${id}-${index}`} type={item.type === "multiple_choice" ? "checkbox" : "radio"}
+                  disabled={guidedOption !== undefined && option !== guidedOption}
                   checked={draft.choices.includes(option)} onChange={(event) => {
                     if (item.type === "single_choice") {
                       showCustom(item.question, false);
@@ -114,7 +117,7 @@ export function ComposerQuestions({ items, answers, onChange, disabled }: {
         </fieldset>;
       })}
     </div>
-    {current.type !== "text" && <div className="agent-composer-question-custom">
+    {current.type !== "text" && guidedOption === undefined && <div className="agent-composer-question-custom">
       <button type="button" className="text-button" aria-expanded={customOpen} aria-controls={`${customId}-panel`}
         disabled={disabled} onClick={toggleCustom}><Icon name="edit" size={14} />自己填写</button>
       <div id={`${customId}-panel`} hidden={!customOpen}>

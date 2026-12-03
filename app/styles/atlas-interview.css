@@ -36,6 +36,38 @@
 .atlas-interview-load { display: grid; justify-items: start; gap: 8px; }
 .atlas-interview-retry { margin-top: 12px; }
 
+.atlas-interview-dialog[data-tutorial-scope] > .tutorial-card {
+  inset-inline: auto clamp(16px, 2.6vw, 28px);
+  width: min(340px, calc(37% - 36px));
+}
+.atlas-interview-dialog[data-tutorial-scope] .atlas-interview-destinations { padding-block-end: 220px; }
+.atlas-interview-dialog[data-tutorial-scope] .agent-composer-question-panes { max-block-size: none; overflow: visible; }
+.atlas-interview-dialog [data-tutorial-note="next-stops"] { scroll-margin-block: 12px; }
+.atlas-interview-dialog [data-tutorial-note="next-stops"] .atlas-topic-list button:disabled { opacity: 1; cursor: default; }
+
+@media (max-width: 850px), (max-height: 580px) {
+  .atlas-interview-dialog[data-tutorial-scope] .atlas-interview-layout { display: block; overflow: auto; }
+  .atlas-interview-dialog[data-tutorial-scope] .atlas-interview-scroll { max-height: min(54dvh, 360px); }
+  .atlas-interview-dialog[data-tutorial-scope] .agent-conversation-pane:has(.atlas-interview-compose) .atlas-interview-scroll { padding-block: 0; }
+  .atlas-interview-dialog[data-tutorial-scope] .atlas-interview-destinations {
+    max-height: none;
+    padding-block-end: 16px;
+    border-inline-start: 0;
+    border-top: 1px solid var(--line);
+  }
+  .atlas-interview-dialog[data-tutorial-scope] > .tutorial-card {
+    position: relative;
+    inset: auto;
+    flex: none;
+    width: auto;
+    max-height: min(42dvh, 210px);
+    margin: 8px 12px 12px;
+    padding: 12px 14px;
+    rotate: none;
+  }
+  .atlas-interview-dialog[data-tutorial-scope] .tutorial-actions { margin-block-start: 8px; }
+}
+
 @media (max-width: 620px) {
   .atlas-interview-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
   .atlas-interview-destinations { max-height: min(36dvh, 250px); border-inline-start: 0; border-top: 1px solid var(--line); }

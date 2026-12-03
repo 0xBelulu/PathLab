@@ -19,6 +19,11 @@ type NoteDrag = {
   moved: boolean;
 };
 
+function isFloating(card: HTMLElement) {
+  const { position } = getComputedStyle(card);
+  return position === "absolute" || position === "fixed";
+}
+
 function cardBounds(card: HTMLElement) {
   const fixed = getComputedStyle(card).position === "fixed";
   if (fixed) {
@@ -99,9 +104,8 @@ export function TutorialNote({
   const [settled, setSettled] = useState(false);
   const [offset, setOffset] = useState<CardPlacement>();
   const [scrollable, setScrollable] = useState(false);
-  const [narrow, setNarrow] = useState(false);
+  const [draggable, setDraggable] = useState(true);
   const [dockHeight, setDockHeight] = useState<number>();
-  const draggable = !narrow;
 
   const { dragProps, dragging, cancelDrag } = useDragGesture<NoteDrag>({
     onStart: () => {
@@ -143,14 +147,6 @@ export function TutorialNote({
   });
 
   useEffect(() => {
-    const query = window.matchMedia("(max-width: 850px)");
-    const sync = () => setNarrow(query.matches);
-    sync();
-    query.addEventListener("change", sync);
-    return () => query.removeEventListener("change", sync);
-  }, []);
-
-  useEffect(() => {
     if (draggable) return;
     moving.current = false;
     setOffset(undefined);
@@ -165,10 +161,12 @@ export function TutorialNote({
     if (!card || !scroll || !(copy instanceof HTMLElement)) return;
     scroll.scrollTop = 0;
     const sync = () => {
+      const floating = isFloating(card);
+      setDraggable(floating);
       if (docked) setDockHeight(card.offsetHeight);
       setScrollable(copy.offsetHeight > scroll.clientHeight);
       setOffset((previous) => {
-        if (!previous) return previous;
+        if (!floating || !previous) return undefined;
         const next = clampPlacement(card, previous);
         return next.x === previous.x && next.y === previous.y && next.topOffset === previous.topOffset ? previous : next;
       });
@@ -188,7 +186,7 @@ export function TutorialNote({
 
   useLayoutEffect(() => {
     const card = cardRef.current;
-    const scope = card?.closest(".tutorial-workbench");
+    const scope = card?.closest("[data-tutorial-scope]");
     if (!card || !scope || !targetSelector) return;
     // 只为当前步骤新出现的目标让位。之后用户可以把便签拖回去。
     const introduced = new WeakSet<HTMLElement>();
@@ -203,9 +201,9 @@ export function TutorialNote({
       if (moving.current) return;
 
       if (scrollTarget) {
-        next.scrollIntoView({ block: next.closest(".experience-pane") ? "center" : "nearest", inline: "nearest", behavior: "instant" });
+        next.scrollIntoView({ block: next.closest("[data-tutorial-scroll-center]") ? "center" : "nearest", inline: "nearest", behavior: "instant" });
       }
-      if (getComputedStyle(card).position === "relative") return;
+      if (!isFloating(card)) return;
       const bounds = cardBounds(card);
       const { localLeft, localTop, viewportLeft, viewportTop } = bounds;
       const width = card.offsetWidth;
@@ -222,12 +220,14 @@ export function TutorialNote({
     };
     const schedule = () => { if (!frame) frame = window.requestAnimationFrame(reveal); };
     const observer = new MutationObserver((records) => {
-      if (records.some((record) => record.type === "attributes"
-        ? (record.target as Element).matches(targetSelector)
-        : Array.from(record.addedNodes).some((node) => node instanceof Element &&
-          (node.matches(targetSelector) || node.querySelector(targetSelector))))) schedule();
+      if (records.some((record) => {
+        const nodes = record.type === "attributes" ? [record.target] : Array.from(record.addedNodes);
+        return nodes.some((node) => node instanceof Element &&
+          (node.matches(targetSelector) || node.querySelector(targetSelector)));
+      })) schedule();
     });
-    observer.observe(scope, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-tutorial-highlight", "data-tutorial-note"] });
+    observer.observe(scope, { subtree: true, childList: true, attributes: true,
+      attributeFilter: ["data-tutorial-highlight", "data-tutorial-note", "open", "hidden", "inert", "disabled"] });
     schedule();
     return () => {
       observer.disconnect();
@@ -293,6 +293,7 @@ export function TutorialNote({
       ref={cardRef}
       className="tutorial-card"
       data-docked={docked || undefined}
+      data-draggable={draggable || undefined}
       data-dragging={dragging || undefined}
       data-settled={settled || undefined}
       style={offsetStyle}

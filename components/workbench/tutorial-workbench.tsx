@@ -322,6 +322,7 @@ export function TutorialWorkbench({ accountId, publicEntry = false, skipWelcome 
   const orienting = cue?.kind === "workspace-split" && phase === "orient";
   return <div
     className={inResearch ? "workbench canvas-workbench experience-workbench tutorial-workbench" : "workbench tutorial-workbench"}
+    data-tutorial-scope=""
     data-tutorial-card-step={cue?.kind === "card" || undefined}
     data-tutorial-atlas={tutorialAtlasOpen || undefined}
     onKeyDown={(event) => {
@@ -359,7 +360,7 @@ export function TutorialWorkbench({ accountId, publicEntry = false, skipWelcome 
         onLoadDetail={loadPreview} onOpen={openExploration} onRename={rename} onDelete={remove} />}
       <main className="workbench-main" ref={workspaceMain} id="workbench-main" tabIndex={-1}
         hidden={atlasOpen || favorites.open} aria-busy={busy}>
-        {inResearch && <div className="experience-pane">
+        {inResearch && <div className="experience-pane" data-tutorial-scroll-center="">
           <ExperienceGallery key={`${activeId}-${chat.revertedAtRevision ?? 0}`}
             collection={experiences ?? { query: script?.starterPrompt ?? "", revision: 0, groups: [], items: [], order: [] }}
             title={title} activity={canvasActivity} draftPaths={draftPaths} draftFallbacks={chat.canvasDrafts?.kinds}

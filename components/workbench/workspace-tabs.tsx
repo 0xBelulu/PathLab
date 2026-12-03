@@ -1,16 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState, type Ref } from "react";
+import { useEffect, useRef, useState, type Ref, type RefObject } from "react";
 import { Icon } from "@/components/ui/icons";
 import { useSlidingIndicator } from "@/hooks/use-sliding-indicator";
 
 export function WorkspaceTabs({
   active, startRef, favorites, favoritesRef, onFavorites, onSelect, aboutRef, onAbout,
-  onTutorial, tutorialDialog, highlightTutorialEntry, highlightMap, onManageShares, onOpenHelp,
+  onTutorial, tutorialDialog, highlightTutorialEntry, highlightMap, onManageShares, onOpenHelp, moreTriggerRef,
 }: {
   active?: "start" | "map" | "about";
   startRef: Ref<HTMLButtonElement>;
-  favorites?: boolean; favoritesRef: Ref<HTMLButtonElement>; onFavorites: () => void;
+  favorites?: boolean; favoritesRef?: Ref<HTMLButtonElement>; onFavorites?: () => void;
   onSelect: (section: "start" | "map") => void;
   aboutRef?: Ref<HTMLButtonElement>;
   onAbout?: () => void;
@@ -20,11 +20,13 @@ export function WorkspaceTabs({
   highlightMap?: boolean;
   onManageShares?: () => void;
   onOpenHelp?: () => void;
+  moreTriggerRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const navRef = useRef<HTMLElement>(null);
   const indicatorRef = useRef<HTMLSpanElement>(null);
   const moreRef = useRef<HTMLDivElement>(null);
-  const moreButton = useRef<HTMLButtonElement>(null);
+  const localMoreButton = useRef<HTMLButtonElement>(null);
+  const moreButton = moreTriggerRef ?? localMoreButton;
   const [moreOpen, setMoreOpen] = useState(false);
 
   useSlidingIndicator(navRef, indicatorRef, '[aria-current="page"]', `${active}:${favorites}`);
@@ -52,11 +54,11 @@ export function WorkspaceTabs({
         onClick={() => { if (active !== "map") onSelect("map"); }}>
         <Icon name="map" />地图
       </button>
-      <button className="toolbar-button" type="button" ref={favoritesRef}
+      {onFavorites && <button className="toolbar-button" type="button" ref={favoritesRef}
         aria-current={favorites ? "page" : undefined} aria-controls={favorites ? "favorites-page" : undefined}
         onClick={onFavorites}>
         <Icon name="bookmark" />回看
-      </button>
+      </button>}
       {onAbout && <button className="toolbar-button" type="button" ref={aboutRef}
         aria-current={active === "about" ? "page" : undefined}
         aria-controls={active === "about" ? "workbench-about" : undefined} onClick={onAbout}>

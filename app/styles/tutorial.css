@@ -148,7 +148,7 @@
   .tutorial-chapter-page { animation: paper-rise var(--dur-paper-reveal) var(--ease-paper-rise) both; }
 }
 
-.tutorial-workbench {
+[data-tutorial-scope] {
   --tutorial-wash: #eaefe2;
   --tutorial-target-ring: #3d634d;
 }
@@ -289,6 +289,11 @@
 .tutorial-workbench .conversation.is-empty .compose-area {
   padding-block-end: max(clamp(34px, 6dvh, 76px), env(safe-area-inset-bottom));
 }
+.tutorial-interview-start { align-items: center; overflow: auto; }
+.tutorial-interview-start .empty-intro { margin-block: 0; padding-block: 16px; }
+.tutorial-interview-start-mascot { position: relative; display: block; width: clamp(80px, 13vw, 120px); aspect-ratio: 1; margin: 0 auto 12px; }
+.tutorial-interview-workbench ~ .viewport-notice { display: none; }
+.tutorial-interview-departure .workspace-sidebar-heading h2 { font: 600 .95rem/1.4 var(--font-sans); }
 .tutorial-tracks {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -390,7 +395,7 @@ button.tutorial-model:hover:not(:disabled) {
   white-space: nowrap;
 }
 
-.tutorial-workbench [data-tutorial-highlight]:not(:disabled, .tutorial-tracks, [data-tutorial-highlight="tick"]) {
+[data-tutorial-scope] [data-tutorial-highlight]:not(:disabled, .tutorial-tracks, [data-tutorial-highlight="tick"]) {
   box-shadow: 0 0 0 2px var(--paper-raised), 0 0 0 5px var(--tutorial-target-ring);
   scroll-margin: 12px;
 }
@@ -463,10 +468,10 @@ button.tutorial-model:hover:not(:disabled) {
 }
 @media (prefers-reduced-motion: no-preference) {
   /* 脉冲放到伪元素上，只动 transform/opacity，避免无限动画逐帧绘制 box-shadow。 */
-  .tutorial-workbench [data-tutorial-highlight]:not(:disabled, :focus-visible, .conversation-rail button, .postcard, .letter-pair, .tutorial-tracks, [data-tutorial-highlight="tick"]) {
+  [data-tutorial-scope] [data-tutorial-highlight]:not(:disabled, :focus-visible, .conversation-rail button, .postcard, .letter-pair, .tutorial-tracks, [data-tutorial-highlight="tick"]) {
     position: relative;
   }
-  .tutorial-workbench [data-tutorial-highlight]:not(:disabled, :focus-visible, .conversation-rail button, .postcard, .letter-pair, .tutorial-tracks, [data-tutorial-highlight="tick"])::after {
+  [data-tutorial-scope] [data-tutorial-highlight]:not(:disabled, :focus-visible, .conversation-rail button, .postcard, .letter-pair, .tutorial-tracks, [data-tutorial-highlight="tick"])::after {
     content: "";
     position: absolute;
     inset: var(--tutorial-ring-inset, -5px);
@@ -481,9 +486,9 @@ button.tutorial-model:hover:not(:disabled) {
   70%, 100% { opacity: 0; transform: scale(1.12); }
 }
 @media (min-width: 851px) {
-  .tutorial-card { cursor: grab; touch-action: pinch-zoom; }
+  .tutorial-card:where([data-draggable]) { cursor: grab; touch-action: pinch-zoom; }
   .tutorial-card-space { flex: none; margin-block-end: clamp(14px, 2.2vh, 22px); }
-  .tutorial-scroll:not([data-scrollable]) { touch-action: pinch-zoom; }
+  .tutorial-card[data-draggable] .tutorial-scroll:not([data-scrollable]) { touch-action: pinch-zoom; }
   .tutorial-workbench .workbench-layout:has(.tutorial-card) .people-workspace {
     scroll-padding-block-end: min(210px, 38%);
   }
@@ -506,6 +511,10 @@ button.tutorial-model:hover:not(:disabled) {
 @media (max-width: 850px) {
   .tutorial-workbench .workbench-layout { flex-direction: column; }
   .tutorial-card-space { display: none; }
+  .tutorial-interview-workbench .workbench-layout > .tutorial-card { padding: 12px 14px; }
+  .tutorial-interview-departure { flex-direction: column; overflow: auto; }
+  .tutorial-interview-departure > :is(.experience-pane, .workspace-sidebar) { flex: none; min-width: 0; max-width: none; }
+  .tutorial-interview-departure > .workspace-sidebar { order: -1; border-inline-start: 0; border-block-end: 1px solid var(--line); }
   .tutorial-card, .tutorial-card[data-docked] {
     position: relative;
     inset: auto;

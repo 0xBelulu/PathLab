@@ -1,14 +1,14 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { AgentComposer } from "@/components/agent/agent-composer";
-import { AgentConversation } from "@/components/agent/agent-conversation";
+import { AgentConversation, type AgentConversationProps } from "@/components/agent/agent-conversation";
 import { AssistantMessage } from "@/components/agent/conversation-body";
 import { SearchToolCall } from "@/components/agent/search-tool-call";
 import { AgentToolCall } from "@/components/agent/tool-call";
 import type { AgentToolRenderer } from "@/components/agent/agent-turn";
 import { TurnBranchMenu } from "@/components/agent/turn-user";
-import { AtlasRecommendationList } from "@/components/atlas/atlas-topics";
+import { AtlasInterviewLaunch, AtlasRecommendationList } from "@/components/atlas/atlas-topics";
 import { Icon } from "@/components/ui/icons";
 import { KanshanGreeting } from "@/components/ui/kanshan";
 import { RevertDialog } from "@/components/agent/turn-revert-dialog";
@@ -19,7 +19,6 @@ import {
 } from "@/lib/atlas-interview";
 import { agentQuestionReplyExtra, askUserQuestionName, type AgentQuestion, type AgentQuestionAnswer,
   type AgentQuestionResponse } from "@/lib/agent-questions";
-import type { AgentTurn } from "@/lib/client/agent-turn";
 import { record } from "@/lib/client/call-utils";
 import { readInterviewInput, restoreInterviewTurn, writeInterviewInput, type InterviewInputDraft } from "@/lib/client/interview-turn";
 import { resolveModelSelection, type ModelCatalog, type ModelSelection } from "@/lib/model-options";
@@ -27,7 +26,7 @@ import { toolNames } from "@/lib/tool-names";
 
 type Interview = ReturnType<typeof useAtlasInterview>;
 
-function interviewQuestions(turn?: InterviewTurn) {
+export function interviewQuestions(turn?: InterviewTurn) {
   const { items } = interviewQuestionGroup(turn?.reply ?? interviewOpening);
   return items.length ? { id: turn?.id ?? "opening", items } : undefined;
 }
@@ -49,6 +48,67 @@ const interviewTool: AgentToolRenderer = (call, { ended }) => {
       </li>)}
     </ul> : result?.unchanged ? <p className="tool-result-note">沿用当前题卡。</p> : undefined} />;
 };
+
+export function AtlasInterviewConversation({ completedTurns, pendingQuestionId, ...props }: Omit<AgentConversationProps, "renderTool" | "questionsFor" | "renderReply"> & {
+  completedTurns: readonly InterviewTurn[];
+  pendingQuestionId?: string;
+}) {
+  return <AgentConversation label="采访对话" scrollClassName="atlas-interview-scroll" contentClassName="atlas-interview-log"
+    {...props} renderTool={interviewTool} questionsFor={(index) => interviewQuestions(completedTurns[index - 1])?.items}
+    renderReply={({ id }) => {
+      const turn = completedTurns[id - 1];
+      if (turn?.action !== "answer" || turn.work?.recommendations?.length || turn.work?.recommendationUnchanged) return;
+      const { text, items } = interviewQuestionGroup(turn.reply);
+      if (!items.length) return;
+      const content = [text, ...(pendingQuestionId === turn.id ? [] : items.map(({ question }) => question))].filter(Boolean).join("\n\n");
+      return <>{content && <AssistantMessage text={content} />}</>;
+    }} />;
+}
+
+export function AtlasInterviewDialog({ conversation, destinations, actions, children, closeButton, onClose, tutorial, guideToDestinations }: {
+  conversation: ReactNode;
+  destinations: ReactNode;
+  actions?: ReactNode;
+  children?: ReactNode;
+  closeButton?: RefObject<HTMLButtonElement | null>;
+  onClose: () => void;
+  tutorial?: boolean;
+  guideToDestinations?: boolean;
+}) {
+  const title = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const defaultClose = useRef<HTMLButtonElement>(null);
+  const close = closeButton ?? defaultClose;
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    close.current?.focus();
+    return () => element?.close();
+  }, [close]);
+
+  return <dialog className="share-dialog atlas-interview-dialog paper-surface" data-tutorial-scope={tutorial || undefined}
+    data-size="wide" ref={dialog} aria-labelledby={title} onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}
+    onCancel={(event) => { event.preventDefault(); onClose(); }}>
+    <header className="share-dialog-heading panel-heading">
+      <h2 id={title}>让小山认识你</h2>
+      <div className="atlas-interview-actions">
+        {actions}
+        <button ref={close} className="toolbar-button" type="button" aria-label="关闭采访"
+          onClick={onClose}><Icon name="close" /></button>
+      </div>
+    </header>
+    <div className="atlas-interview-layout">
+      <section className="atlas-interview-conversation" aria-label="采访对话">{conversation}</section>
+      <section className="atlas-interview-destinations" aria-label="下一站">
+        <div data-tutorial-note={guideToDestinations ? "next-stops" : undefined}>
+          <h3>下一站</h3>
+          <div aria-live="polite">{destinations}</div>
+        </div>
+      </section>
+    </div>
+    {children}
+  </dialog>;
+}
 
 function ResetInterviewDialog({ working, error, onCancel, onConfirm }: {
   working: boolean; error: string; onCancel: () => void; onConfirm: () => void;
@@ -87,10 +147,8 @@ function InterviewDialog({ accountId, interview, exploredQuestions, connected, m
   onClose: () => void;
   onSelect: (question: string) => void;
 }) {
-  const title = useId();
   const conversationId = useId();
   const statusId = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
   const follow = useRef(true);
   const closeButton = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -118,13 +176,6 @@ function InterviewDialog({ accountId, interview, exploredQuestions, connected, m
   const canAnswer = canRespond && Boolean(selection);
   const disabledReason = !connected ? "联网后可以继续采访。" : !selection
     ? modelCatalog.error ?? "模型尚未配置。" : "";
-  useEffect(() => {
-    const element = dialog.current;
-    element?.showModal();
-    closeButton.current?.focus();
-    return () => element?.close();
-  }, []);
-
   function saveInput(next?: InterviewInputDraft) {
     writeInterviewInput(accountId, next);
     setStoredDraft(next);
@@ -187,24 +238,9 @@ function InterviewDialog({ accountId, interview, exploredQuestions, connected, m
     requestAnimationFrame(() => inputRef.current?.focus());
   }
 
-  function renderReply(view: AgentTurn) {
-    const index = view.id - 1;
-    const turn = turns[index];
-    if (turn?.action !== "answer" || turn.work?.recommendations?.length || turn.work?.recommendationUnchanged) return;
-    const { text, items } = interviewQuestionGroup(turn.reply);
-    if (!items.length) return;
-    const content = [text, ...(pending?.id === turn.id ? [] : items.map(({ question }) => question))].filter(Boolean).join("\n\n");
-    return <>{content && <AssistantMessage text={content} />}</>;
-  }
-
   const resetExpired = resetRevision !== undefined && snapshot?.revision !== resetRevision;
   const revertExpired = revertTarget !== undefined && snapshot?.revision !== revertTarget.revision;
-  return <dialog className="share-dialog atlas-interview-dialog paper-surface" data-size="wide" ref={dialog}
-    aria-labelledby={title} onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}
-    onCancel={(event) => { event.preventDefault(); onClose(); }}>
-    <header className="share-dialog-heading panel-heading">
-      <h2 id={title}>让小山认识你</h2>
-      <div className="atlas-interview-actions">
+  return <AtlasInterviewDialog closeButton={closeButton} onClose={onClose} actions={<>
         {!agentStatusOpen && <TurnBranchMenu branches={snapshot?.otherBranches} disabled={!canRespond}
           onSelect={(id) => { void switchBranch(id); }} />}
         {snapshot && <button type="button" className="toolbar-button"
@@ -212,15 +248,9 @@ function InterviewDialog({ accountId, interview, exploredQuestions, connected, m
           onClick={() => setAgentStatusOpen((open) => !open)}>{agentStatusOpen ? "返回对话" : "Agent 状态"}</button>}
         {turns.length > 0 && <button className="toolbar-button" type="button" aria-haspopup="dialog" disabled={!canRespond}
           onClick={() => { clearError(); setResetRevision(snapshot?.revision); }}>重新认识</button>}
-        <button ref={closeButton} className="toolbar-button" type="button" aria-label="关闭采访" onClick={onClose}><Icon name="close" /></button>
-      </div>
-    </header>
-    <div className="atlas-interview-layout">
-      <section className="atlas-interview-conversation" aria-label="采访对话">
-        <AgentConversation turns={visibleTurns} view={agentStatusOpen ? "agent" : "conversation"} follow={follow}
-          conversationId={conversationId} statusId={statusId} statusKey={snapshot?.branchId} label="采访对话"
-          scrollClassName="atlas-interview-scroll" contentClassName="atlas-interview-log" renderReply={renderReply} renderTool={interviewTool}
-          questionsFor={(index) => interviewQuestions(turns[index - 1])?.items}
+    </>} conversation={<AtlasInterviewConversation turns={visibleTurns} completedTurns={turns} pendingQuestionId={pending?.id}
+          view={agentStatusOpen ? "agent" : "conversation"} follow={follow}
+          conversationId={conversationId} statusId={statusId} statusKey={snapshot?.branchId}
           controlsFor={(view, turnIndex) => {
             const turn = turns[turnIndex];
             if (!turn || !snapshot || view === activeTurn) return;
@@ -275,17 +305,11 @@ function InterviewDialog({ accountId, interview, exploredQuestions, connected, m
               placeholder={phase === "recommended" ? "想继续聊的话就写在这里…"
                 : latest ? "也可以自己说一句…" : "也可以直接说想从哪件事聊起…"}
               onSubmitAnswers={(text, answers: AgentQuestionAnswer[]) => { void answer({ text, answers: answers.length ? answers : undefined }); }} />
-          </div>} />
-      </section>
-      <section className="atlas-interview-destinations" aria-label="下一站">
-        <h3>下一站</h3>
-        <div aria-live="polite">
-          {nextStops.length ? <AtlasRecommendationList recommendations={nextStops} disabled={working} onSelect={onSelect} />
+          </div>} />} destinations={nextStops.length ?
+            <AtlasRecommendationList recommendations={nextStops} disabled={working} onSelect={onSelect} />
             : <p className="muted">{recommendations.length ? "这组题目已探索过。聊聊新的情况，再看看下一站。"
               : "聊清想探索的方向后，小山会把推荐放在这里。"}</p>}
-        </div>
-      </section>
-    </div>
+  >
     {resetRevision !== undefined && <ResetInterviewDialog working={working}
       error={resetExpired ? "采访已更新。请返回查看最新记录后，再确认是否清空。" : error}
       onCancel={() => setResetRevision(undefined)} onConfirm={() => {
@@ -299,7 +323,7 @@ function InterviewDialog({ accountId, interview, exploredQuestions, connected, m
         对话，并恢复当时的「下一站」。
         {revertTarget.turn.action === "answer" && "原回答会回到底部输入框。"}</>}
       onClose={() => setRevertTarget(undefined)} onConfirm={() => { void revert(); }} />}
-  </dialog>;
+  </AtlasInterviewDialog>;
 }
 
 export function AtlasInterviewTopics({ accountId, connected, modelCatalog, defaultSelection, onModelUse, exploredQuestions, opening, pendingTopic,
@@ -324,14 +348,12 @@ export function AtlasInterviewTopics({ accountId, connected, modelCatalog, defau
   const nextStops = recommendations.filter(({ question }) => !exploredQuestions.has(question));
   return <>
     <section className="atlas-topics atlas-interview-topics" aria-labelledby="atlas-topics-title">
-      <button ref={launch} className="paper-action atlas-interview-launch" type="button" aria-haspopup="dialog"
-        disabled={opening || !connected && !interview.snapshot} onClick={() => {
+      <AtlasInterviewLaunch buttonRef={launch} label={interview.snapshot?.turns.length ? "继续和小山聊" : "让小山认识你"}
+        disabled={opening || !connected && !interview.snapshot} onOpen={() => {
           onSelect(undefined);
           setOpen(true);
           if (!interview.working) void interview.refresh();
-        }}>
-        <Icon name="question" />{interview.snapshot?.turns.length ? "继续和小山聊" : "让小山认识你"}
-      </button>
+        }} />
       <h2 id="atlas-topics-title">下一站</h2>
       <div aria-live="polite">
         {nextStops.length ? <AtlasRecommendationList recommendations={nextStops} pendingTopic={pendingTopic} activePreviewKey={activePreviewKey}

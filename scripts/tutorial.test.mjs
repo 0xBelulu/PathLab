@@ -655,17 +655,127 @@ test("each tutorial waits on its completed map until the user exits to the real 
   const renderCatalog = () => catalog.render(() => catalog.exports.TutorialCatalog(propsOf(renderLive(), "TutorialCatalog")));
   const selectChapter = (id) => propsWhere(renderCatalog(), ({ props }) => props["data-chapter"] === id, id)
     .onClick({ currentTarget: null });
-  for (const [id, title] of [["interview", "让小山认识你"], ["message", "写消息给作者"]]) {
-    selectChapter(id);
-    const dialog = propsOf(renderCatalog(), "ShareDialog");
-    assert.equal(dialog.title, title);
-    assert.doesNotMatch(renderToStaticMarkup(renderCatalog()), /tutorial-catalog-start/);
-    assert.equal(propsOf(renderLive(), "WorkspaceTabs").active, "map");
-    dialog.headerStart.props.onClick();
-    assert.equal(propsOf(renderCatalog(), "ShareDialog").title, "新手教程");
+  selectChapter("message");
+  const emptyChapter = propsOf(renderCatalog(), "ShareDialog");
+  assert.equal(emptyChapter.title, "写消息给作者");
+  assert.doesNotMatch(renderToStaticMarkup(renderCatalog()), /tutorial-catalog-start/);
+  emptyChapter.headerStart.props.onClick();
+  assert.equal(propsOf(renderCatalog(), "ShareDialog").title, "新手教程");
+
+  selectChapter("interview");
+  assert.equal(propsOf(renderCatalog(), "ShareDialog").title, "让小山认识你");
+  const startChapter = () => propsWhere(renderCatalog(), ({ props }) =>
+    props.className === "paper-action tutorial-catalog-start", "开始教程").onClick();
+  startChapter();
+  catalog.unmount();
+  let interviewPlayback;
+  const interview = hookHarness("../components/workbench/tutorial-interview.tsx", {
+    mocks: { "@/lib/client/debug-probe": { playDebugProbe: (frames, signal, onEvent, options) => new Promise((resolve) => {
+      assert.equal(options.keepFrameSpacing, true);
+      interviewPlayback = { frames, onEvent, finish() { interviewPlayback = undefined; resolve("finished"); } };
+      signal.addEventListener("abort", () => resolve("aborted"), { once: true });
+    }) } },
+  });
+  const renderInterview = () => interview.render(() => interview.exports.InterviewTutorial(propsOf(renderLive(), "InterviewTutorial")));
+  const interviewView = () => propsOf(renderInterview(), "AtlasInterviewDialog");
+  const composerForInterview = () => propsOf(interviewView().conversation.props.composer, "AgentComposer");
+  assert.equal(propsOf(renderInterview(), "TutorialNote").title, "先去地图");
+  assert.equal(propsOf(renderInterview(), "WorkspaceTabs").highlightMap, true);
+  assert.equal(findProps(renderInterview(), (node) => node.type?.name === "AtlasInterviewDialog"), undefined);
+  propsOf(renderInterview(), "WorkspaceTabs").onSelect("map");
+  assert.equal(propsOf(renderInterview(), "TutorialNote").title, "从地图打开采访");
+  const openInterview = () => propsOf(renderInterview(), "ExplorationAtlas").interviewGuide.onOpen();
+  openInterview();
+  assert.equal(propsOf(renderInterview(), "TutorialNote").title, "选一件想聊的事");
+
+  const recordedAnswers = ["我接下来想试的事", "去接触一批平时碰不到的人", "先试兴趣活动，去一次现场", "认识一两个能再联系的人"];
+  for (const [round, answer] of recordedAnswers.entries()) {
+    assert.equal(interviewPlayback, undefined, "waits for the user after every reply");
+    assert.equal(interviewView().conversation.props.turns.length, round);
+    const composer = composerForInterview();
+    assert.equal(composer.sendDisabled, true);
+    const { guidedOption, items, onChange } = composer.questions;
+    assert.equal(guidedOption, answer);
+    assert(items[0].options.includes(answer), "the choice is a genuine option in this round's question");
+    composer.onSubmitAnswers();
+    assert.equal(interviewView().conversation.props.turns.length, round);
+    onChange([{ question: items[0].question, answer }]);
+    assert.equal(composerForInterview().sendDisabled, false);
+    assert.equal(propsOf(renderInterview(), "TutorialNote").title, "发送这条回答");
+    assert.equal(interviewPlayback, undefined, "choosing never submits on its own");
+    composerForInterview().onSubmitAnswers();
+
+    const running = interviewView().conversation.props.turns;
+    assert.equal(running.length, round + 1);
+    assert.equal(running.at(-1).message, answer);
+    assert.equal(running.at(-1).status, "running");
+    assert.equal(propsOf(renderInterview(), "TutorialNote").title, "看看小山怎么回答");
+    assert.equal(composerForInterview().sendDisabled, true);
+    const { frames, onEvent, finish } = interviewPlayback;
+    const firstReply = frames.findIndex(({ event }) => event.type === "assistant.delta");
+    assert(firstReply > 2);
+    onEvent(frames[0].event);
+    onEvent(frames[1].event);
+    const streamedThought = interviewView().conversation.props.turns.at(-1).entries[0].streamedThought;
+    assert(streamedThought.length > 0);
+    for (const { event } of frames.slice(2, firstReply)) onEvent(event);
+    const thoughtOnly = interviewView().conversation.props.turns.at(-1);
+    assert(thoughtOnly.entries[0].streamedThought.length > streamedThought.length);
+    assert.equal(thoughtOnly.entries.length, 1);
+    onEvent(frames[firstReply].event);
+    const streaming = interviewView().conversation.props.turns.at(-1);
+    assert.equal(streaming.status, "running");
+    assert.equal(streaming.entries.at(-1).kind, "assistant");
+    assert.equal(composerForInterview().questions, undefined);
+    for (const { event } of frames.slice(firstReply + 1)) onEvent(event);
+    finish();
+    await settle();
+    const completed = interviewView().conversation.props.turns;
+    assert.equal(completed.length, round + 1, "replay only adds the assistant reply for the submitted round");
+    assert.equal(completed.at(-1).status, "done");
+    assert(completed.at(-1).entries[0].output.choices[0].message.reasoning_content.startsWith(streamedThought));
+    if (round === 0) {
+      interviewView().onClose();
+      assert.equal(propsOf(renderInterview(), "TutorialNote").title, "从地图打开采访");
+      openInterview();
+    }
   }
+  const finished = interviewView();
+  assert.equal(interviewPlayback, undefined);
+  assert.deepEqual(propsOf(finished.destinations, "AtlasRecommendationList").recommendations.map(({ question }) => question),
+    ["第一次去兴趣活动怎么开口搭话？", "活动上加的人之后怎么再约？"]);
+  const finalNote = propsOf(finished.children, "TutorialNote");
+  assert.equal(finalNote.title, "这两张题卡从哪里来");
+  assert.match(renderToStaticMarkup(finalNote.children), /第一次去兴趣活动.*开口.*认识能再联系的人.*再约/);
+  buttonWithText(finalNote.actions, "回到地图").onClick();
+  const guidedAtlas = () => propsOf(renderInterview(), "ExplorationAtlas");
+  assert.equal(propsOf(renderInterview(), "TutorialNote").title, "从「下一站」选一题");
+  assert.equal(propsOf(renderInterview(), "TutorialNote").actions, undefined);
+  const [firstStop, lastStop] = guidedAtlas().interviewGuide.recommendations;
+  guidedAtlas().interviewGuide.onPreviewChange(firstStop.question);
+  assert.equal(propsOf(renderInterview(), "TutorialNote").title, "确认这个出发点");
+  guidedAtlas().interviewGuide.onPreviewChange(undefined);
+  assert.equal(propsOf(renderInterview(), "TutorialNote").title, "从「下一站」选一题");
+  guidedAtlas().interviewGuide.onPreviewChange(lastStop.question);
+  guidedAtlas().onTopic(firstStop.question);
+  assert.equal(propsOf(renderInterview(), "TutorialNote").title, "确认这个出发点");
+  guidedAtlas().onTopic(lastStop.question);
+  assert.equal(propsOf(renderInterview(), "ExperienceGallery").collection.query, lastStop.question);
+  assert.equal(propsOf(renderInterview(), "AgentConversation").turns[0].message, lastStop.question);
+  const departureNote = propsOf(renderInterview(), "TutorialNote");
+  assert.equal(departureNote.title, "已经从地图出发");
+  assert.equal(requests.length, requestCount);
+  assert.equal(storageCalls.length, storageCount);
+  buttonWithText(departureNote.actions, "完成教程").onClick();
+  interview.unmount();
+  assert.equal(propsOf(renderLive(), "WorkspaceTabs").active, "map");
+  await settle();
+  requestCount = requests.length;
+  storageCount = storageCalls.length;
+
+  propsOf(renderLive(), "WorkspaceTabs").onTutorial();
   selectChapter("intro");
-  propsWhere(renderCatalog(), ({ props }) => props.className === "paper-action tutorial-catalog-start", "开始教程").onClick();
+  startChapter();
   catalog.unmount();
   entry = renderLive();
   assert.equal(entry.type.name, "TutorialWorkbench");
