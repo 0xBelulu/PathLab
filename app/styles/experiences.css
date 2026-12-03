@@ -90,7 +90,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  justify-content: center;
+  justify-content: flex-start;
   flex: 1;
   gap: 14px;
   min-width: 0;
@@ -212,7 +212,7 @@
   letter-spacing: -.015em;
   overflow-wrap: anywhere;
 }
-.group-card-title > span { display: inline-block; max-inline-size: 100%; }
+.group-card-title > span { display: inline-block; max-inline-size: 100%; text-wrap: balance; }
 .postcard-footer {
   display: flex;
   justify-content: space-between;
@@ -231,41 +231,34 @@
 .group-card-count, .group-card-link { white-space: nowrap; }
 .group-card-link { display: inline-flex; align-items: center; gap: 7px; }
 .postcard[data-role="mirror"] {
-  --card-paper: #f7f4ec;
-  --card-edge: #cfc6b5;
-  --card-ink: #6f6558;
+  --card-paper: #e8eef4;
+  --card-edge: #c8d3de;
+  --card-ink: #556471;
   --card-tilt: 0deg;
 }
+.postcard[data-role="mirror"] .person-postcard-name { color: #46535e; }
 .group-postcard[data-role="mirror"] {
   --card-entry-tilt: 0deg;
-  min-height: clamp(166px, 19cqw, 204px);
   border-style: dashed;
-  background: linear-gradient(180deg, #faf8f2, #f4efe5);
+  background: linear-gradient(180deg, #edf2f7, #e6ecf2);
   box-shadow: 0 1px 2px rgb(45 38 28 / .035);
 }
 .group-postcard[data-role="mirror"]:focus-visible {
   border-style: solid;
-  border-color: #b7ad9a;
+  border-color: #aebdcb;
   box-shadow: var(--paper-shadow-rest);
 }
 @media (hover: hover) {
   .group-postcard[data-role="mirror"]:hover:not(:disabled) {
     border-style: solid;
-    border-color: #b7ad9a;
+    border-color: #aebdcb;
     box-shadow: var(--paper-shadow-rest);
   }
 }
-.group-postcard[data-role="mirror"] .group-card-body { padding-block: 18px; gap: 11px; }
-.group-postcard[data-role="mirror"] .group-card-title {
-  color: #4f4840;
-  font-size: clamp(16.5px, 1.85cqw, 19.5px);
-  font-weight: 500;
-}
-.group-postcard[data-role="mirror"] .group-card-portrait { --portrait-size: 34px; }
+.group-postcard[data-role="mirror"] .group-card-title { color: #46535e; }
 .group-postcard[data-role="mirror"] .postcard-footer {
-  min-height: 40px;
   border-top-style: dashed;
-  background: rgb(232 225 212 / .24);
+  background: rgb(214 224 232 / .38);
 }
 .group-postcard[data-role="solution"]::after {
   content: "";
