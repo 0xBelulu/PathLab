@@ -53,6 +53,7 @@
   color: var(--ink);
   font-weight: 400;
   text-align: left;
+  touch-action: manipulation;
   transform: translateY(var(--card-lift, 0px)) rotate(var(--card-tilt));
   transition: transform .25s var(--ease-out), box-shadow .25s var(--ease-out);
 }
@@ -200,14 +201,9 @@
 .group-card-preview-row > strong { flex: none; max-width: 40%; color: var(--card-ink); font-weight: 600; }
 .group-postcard:not([data-drawing]):focus-visible .group-card-portraits { visibility: hidden; opacity: 0; }
 .group-postcard:not([data-drawing]):focus-visible .group-card-preview { visibility: visible; opacity: 1; }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .group-postcard:not([data-drawing]):hover .group-card-portraits { visibility: hidden; opacity: 0; }
   .group-postcard:not([data-drawing]):hover .group-card-preview { visibility: visible; opacity: 1; }
-}
-/* 触屏设备没有 hover：按住卡片时先预览，松开后的点按再打开分类。 */
-@media (hover: none) {
-  .group-postcard:not([data-drawing]):active .group-card-portraits { visibility: hidden; opacity: 0; }
-  .group-postcard:not([data-drawing]):active .group-card-preview { visibility: visible; opacity: 1; }
 }
 .group-card-title {
   max-width: 100%;
@@ -359,14 +355,9 @@
 .person-postcard-summary { color: var(--ink-soft); font-size: 13px; font-weight: 400; line-height: 1.75; overflow-wrap: anywhere; }
 .person-postcard:focus-visible .person-postcard-front { visibility: hidden; opacity: 0; }
 .person-postcard:focus-visible .person-postcard-preview { visibility: visible; opacity: 1; }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .person-postcard:hover .person-postcard-front { visibility: hidden; opacity: 0; }
   .person-postcard:hover .person-postcard-preview { visibility: visible; opacity: 1; }
-}
-/* 触屏设备没有 hover：按住卡片时先预览，松开后的点按再进入详情。 */
-@media (hover: none) {
-  .person-postcard:active .person-postcard-front { visibility: hidden; opacity: 0; }
-  .person-postcard:active .person-postcard-preview { visibility: visible; opacity: 1; }
 }
 
 .people-empty { padding: 40px 20px; text-align: center; color: var(--ink-faint); }
