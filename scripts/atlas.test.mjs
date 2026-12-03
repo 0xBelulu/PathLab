@@ -218,26 +218,27 @@ test("AtlasPlaceDetail shows the exploration name and edits it in place", () => 
   assert.doesNotMatch(renaming, /<h2/);
 });
 
+const atlasProps = {
+  items: places,
+  accountId: "acct",
+  headingRef: { current: null },
+  manageRef: { current: null },
+  managing: false,
+  loading: false,
+  opening: false,
+  error: "",
+  offline: true,
+  onManage() {},
+  onLoadDetail: async () => ({ revision: 1, turnCount: 1 }),
+  onOpen() {},
+  onShare() {},
+  onRename: async () => {},
+  onDelete: async () => {},
+};
+
 test("the atlas renders one overview control, read-only topics, and sparse slots", () => {
-  const props = {
-    items: places,
-    accountId: "acct",
-    headingRef: { current: null },
-    manageRef: { current: null },
-    managing: false,
-    loading: false,
-    opening: false,
-    error: "",
-    offline: true,
-    onManage() {},
-    onLoadDetail: async () => ({ revision: 1, turnCount: 1 }),
-    onOpen() {},
-    onShare() {},
-    onRename: async () => {},
-    onDelete: async () => {},
-  };
-  const readOnly = renderToStaticMarkup(React.createElement(ExplorationAtlas, props));
-  const interactive = renderToStaticMarkup(React.createElement(ExplorationAtlas, { ...props, onTopic() {} }));
+  const readOnly = renderToStaticMarkup(React.createElement(ExplorationAtlas, atlasProps));
+  const interactive = renderToStaticMarkup(React.createElement(ExplorationAtlas, { ...atlasProps, onTopic() {} }));
   const topicPanel = (markup) => markup.match(/<section class="atlas-topics"[^>]*>.*?<\/section>/s)?.[0] ?? "";
 
   assert.match(readOnly, /我的探索地图/);
@@ -249,13 +250,30 @@ test("the atlas renders one overview control, read-only topics, and sparse slots
   assert.doesNotMatch(topicPanel(interactive), /data-read-only|disabled=""/);
 
   const sparse = renderToStaticMarkup(React.createElement(ExplorationAtlas, {
-    ...props, items: [...places, { ...places[0], id: "remote", atlas: { slot: 999_999, question: "新的探索" } }],
+    ...atlasProps, items: [...places, { ...places[0], id: "remote", atlas: { slot: 999_999, question: "新的探索" } }],
   }));
   assert.equal([...sparse.matchAll(/class="atlas-region"/g)].length, 1);
   assert.match(sparse, /data-canvas-item="place:remote"/);
 
   const cached = renderToStaticMarkup(React.createElement(ExplorationAtlas, {
-    ...props, items: [{ ...places[0], id: "cached", title: "新探索", atlas: undefined }, ...places],
+    ...atlasProps, items: [{ ...places[0], id: "cached", title: "新探索", atlas: undefined }, ...places],
   }));
   assert.match(cached, /data-canvas-item="place:cached".*?class="atlas-place-text">新探索<\/span>/s);
+});
+
+test("the atlas keeps folder DOM order when a move reorders the synced snapshot", () => {
+  const items = [...places, { ...places[0], id: "c4", atlas: { slot: 3, question: "新的探索" } }];
+  const life = { id: "life", title: "生活", anchorSlot: 0, offset: { x: 0, y: 0 }, items: ["c1", "c2"], updatedAt: 10 };
+  const work = { id: "work", title: "工作", anchorSlot: 0, offset: { x: 30, y: 60 }, items: ["c3", "c4"], updatedAt: 20 };
+  const movedLife = { ...life, offset: { x: 10, y: 20 }, updatedAt: 30 };
+
+  function folderOrder(folders) {
+    const markup = renderToStaticMarkup(React.createElement(ExplorationAtlas, {
+      ...atlasProps, items, memoryLayout: { current: { version: 1, folders, placements: [], pending: [] } },
+    }));
+    return Array.from(markup.matchAll(/data-canvas-item="folder:([^"]+)"/g), ([, id]) => id);
+  }
+
+  assert.deepEqual(folderOrder([life, work]), ["life", "work"]);
+  assert.deepEqual(folderOrder([work, movedLife]), ["life", "work"]);
 });

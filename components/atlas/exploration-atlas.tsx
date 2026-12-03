@@ -87,6 +87,10 @@ export function ExplorationAtlas({
     if (finishedLoading && !offline) void layout.refresh();
   }, [loading, offline, layout.refresh]);
 
+  // 同步时更新时间会变，按地图槽位和 ID 排列可避免卡片换序后重播入场。
+  const orderedFolders = useMemo(() => [...layout.folders].sort(
+    ({ folder: a }, { folder: b }) => a.anchorSlot - b.anchorSlot || a.id.localeCompare(b.id),
+  ), [layout.folders]);
   const placePositionsMap = useMemo(() => new Map(
     layout.standalone.map(({ item, anchorSlot, offset }) => [item.id, { anchorSlot, offset }]),
   ), [layout.standalone]);
@@ -100,10 +104,10 @@ export function ExplorationAtlas({
   const entranceOrder = useMemo(() => new Map<string, number>(
     [
       ...layout.standalone.map(({ item, anchorSlot }) => ({ canvasId: `place:${item.id}`, anchorSlot })),
-      ...layout.folders.map(({ folder }) => ({ canvasId: `folder:${folder.id}`, anchorSlot: folder.anchorSlot })),
+      ...orderedFolders.map(({ folder }) => ({ canvasId: `folder:${folder.id}`, anchorSlot: folder.anchorSlot })),
     ].sort((a, b) => a.anchorSlot - b.anchorSlot)
       .map(({ canvasId }, index) => [canvasId, index] as const),
-  ), [layout.standalone, layout.folders]);
+  ), [layout.standalone, orderedFolders]);
 
   function handleMerge(draggedConversationId: string, target: AtlasMergeTarget) {
     const folderId = layout.mergeIntoTarget(draggedConversationId, target);
@@ -178,7 +182,7 @@ export function ExplorationAtlas({
     return region;
   }
   for (const place of layout.standalone) regionAt(place.anchorSlot).standalone.push(place);
-  for (const entry of layout.folders) regionAt(entry.folder.anchorSlot).folders.push(entry);
+  for (const entry of orderedFolders) regionAt(entry.folder.anchorSlot).folders.push(entry);
   for (const preview of previews) regionAt(preview.slot).previews.push(preview);
   if (!regions.size) regionAt(0);
   const visibleRegions = [...regions].sort(([a], [b]) => a - b);
