@@ -9,7 +9,7 @@ import { CanvasZoom } from "@/components/ui/canvas-zoom";
 import { AtlasPreview, useAtlasPreview } from "@/components/atlas/atlas-preview";
 import { AtlasDragGhost, AtlasFolderCard, AtlasPlaceCard, type AtlasPlace } from "@/components/atlas/atlas-canvas-cards";
 import { AtlasSurveying } from "@/components/atlas/atlas-surveying";
-import { AtlasTopics } from "@/components/atlas/atlas-topics";
+import { AtlasTopics, AtlasTutorialTopics } from "@/components/atlas/atlas-topics";
 import { AtlasInterviewTopics } from "@/components/atlas/atlas-interview";
 import { Icon } from "@/components/ui/icons";
 
@@ -377,7 +377,7 @@ export function ExplorationAtlas({
       {opening && <p className="atlas-notice" role="status"><span className="ink-loader" aria-hidden="true" />正在打开画布…</p>}
       <div className="atlas-layout">
         {interview ? <AtlasInterviewTopics key={accountId} accountId={accountId} connected={!offline} {...interview} {...topicProps} />
-          : <AtlasTopics {...topicProps} readOnly={!onTopic} />}
+          : onTopic ? <AtlasTopics {...topicProps} /> : <AtlasTutorialTopics revealing={topicProps.revealing} />}
         <section className="atlas-map" aria-label="已走过的地方" aria-busy={opening || loading}>
           <div className="atlas-canvas-tools">
             <p id="atlas-canvas-help">拖动空白处平移，滚轮或双指捏合缩放，把便签拖到一起可叠成文件夹。<span className="visually-hidden">

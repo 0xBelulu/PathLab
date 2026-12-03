@@ -812,7 +812,10 @@ button.atlas-place-label > .atlas-marker::before {
 }
 .atlas-topic-list button:hover:not(:disabled) { border-color: #8a9a80; }
 .atlas-topic-list button[aria-expanded="true"] { border-color: #b4a483; }
-.atlas-topic-list svg { color: var(--sage); }
+.atlas-topic-list svg { color: var(--sage); flex: none; }
+.atlas-recommendation-copy { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.atlas-recommendation-copy small { font: 400 .78rem/1.5 var(--font-sans); color: var(--ink-faint); }
+.atlas-interview-launch { margin-bottom: 14px; }
 .atlas-topic-shuffle {
   min-height: 44px;
   margin-top: 6px;
@@ -821,7 +824,7 @@ button.atlas-place-label > .atlas-marker::before {
   font-size: .84rem;
 }
 .atlas-topic-shuffle:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
-.atlas-topics[data-read-only] button:disabled { opacity: 1; cursor: default; }
+.atlas-topics[data-read-only] .atlas-topic-list button:disabled { opacity: 1; cursor: default; }
 
 @container atlas-content (max-width: 890px) {
   .atlas-layout {
@@ -829,9 +832,10 @@ button.atlas-place-label > .atlas-marker::before {
     grid-template-columns: minmax(0, 1fr);
   }
   .atlas-topic-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .atlas-interview-topics .atlas-topic-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
   .atlas-topic-list button { gap: 4px; padding-inline: 9px; }
   .atlas-topics { min-block-size: 0; padding-block-end: 0; }
-  .atlas-topics > :is(h2, p) { padding-inline-end: 60px; }
+  .atlas-topics > :is(h2, p), .atlas-interview-topics > div > p:first-child { padding-inline-end: 60px; }
   .atlas-kanshan { inset: 0 0 auto auto; inline-size: 56px; }
 }
 

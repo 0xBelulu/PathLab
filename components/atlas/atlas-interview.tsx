@@ -8,7 +8,7 @@ import { SearchToolCall } from "@/components/agent/search-tool-call";
 import { AgentToolCall } from "@/components/agent/tool-call";
 import type { AgentToolRenderer } from "@/components/agent/agent-turn";
 import { TurnBranchMenu } from "@/components/agent/turn-user";
-import { atlasPreviewConfirmId } from "@/components/atlas/atlas-preview";
+import { AtlasRecommendationList } from "@/components/atlas/atlas-topics";
 import { Icon } from "@/components/ui/icons";
 import { KanshanGreeting } from "@/components/ui/kanshan";
 import { RevertDialog } from "@/components/agent/turn-revert-dialog";
@@ -30,25 +30,6 @@ type Interview = ReturnType<typeof useAtlasInterview>;
 function interviewQuestions(turn?: InterviewTurn) {
   const { items } = interviewQuestionGroup(turn?.reply ?? interviewOpening);
   return items.length ? { id: turn?.id ?? "opening", items } : undefined;
-}
-
-function RecommendationList({ recommendations, pendingTopic, activePreviewKey, disabled, onSelect }: {
-  recommendations: InterviewRecommendation[];
-  pendingTopic?: string;
-  activePreviewKey?: number;
-  disabled: boolean;
-  onSelect: (question: string, trigger: HTMLButtonElement) => void;
-}) {
-  return <ul className="atlas-topic-list atlas-interview-recommendations">
-    {recommendations.map(({ question, reason }) => <li key={question}>
-      <button type="button" disabled={disabled} aria-expanded={pendingTopic === undefined ? undefined : question === pendingTopic}
-        aria-controls={question === pendingTopic && activePreviewKey !== undefined ? atlasPreviewConfirmId(activePreviewKey) : undefined}
-        onClick={(event) => onSelect(question, event.currentTarget)}>
-        <span className="atlas-interview-topic-copy"><span>{question}</span><small>{reason}</small></span>
-        <Icon name="arrow" size={15} className="arrow-nudge" />
-      </button>
-    </li>)}
-  </ul>;
 }
 
 const interviewTool: AgentToolRenderer = (call, { ended }) => {
@@ -299,7 +280,7 @@ function InterviewDialog({ accountId, interview, exploredQuestions, connected, m
       <section className="atlas-interview-destinations" aria-label="下一站">
         <h3>下一站</h3>
         <div aria-live="polite">
-          {nextStops.length ? <RecommendationList recommendations={nextStops} disabled={working} onSelect={onSelect} />
+          {nextStops.length ? <AtlasRecommendationList recommendations={nextStops} disabled={working} onSelect={onSelect} />
             : <p className="muted">{recommendations.length ? "这组题目已探索过。聊聊新的情况，再看看下一站。"
               : "聊清想探索的方向后，小山会把推荐放在这里。"}</p>}
         </div>
@@ -353,7 +334,7 @@ export function AtlasInterviewTopics({ accountId, connected, modelCatalog, defau
       </button>
       <h2 id="atlas-topics-title">下一站</h2>
       <div aria-live="polite">
-        {nextStops.length ? <RecommendationList recommendations={nextStops} pendingTopic={pendingTopic} activePreviewKey={activePreviewKey}
+        {nextStops.length ? <AtlasRecommendationList recommendations={nextStops} pendingTopic={pendingTopic} activePreviewKey={activePreviewKey}
           disabled={opening} onSelect={(question, button) => {
             triggerRef.current = button;
             onSelect(question === pendingTopic ? undefined : question);

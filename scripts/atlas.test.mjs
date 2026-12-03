@@ -236,17 +236,20 @@ const atlasProps = {
   onDelete: async () => {},
 };
 
-test("the atlas renders one overview control, read-only topics, and sparse slots", () => {
+test("the atlas renders one overview control, read-only tutorial recommendations, and sparse slots", () => {
   const readOnly = renderToStaticMarkup(React.createElement(ExplorationAtlas, atlasProps));
   const interactive = renderToStaticMarkup(React.createElement(ExplorationAtlas, { ...atlasProps, onTopic() {} }));
-  const topicPanel = (markup) => markup.match(/<section class="atlas-topics"[^>]*>.*?<\/section>/s)?.[0] ?? "";
+  const topicPanel = (markup) => markup.match(/<section class="atlas-topics[^"]*"[^>]*>.*?<\/section>/s)?.[0] ?? "";
 
   assert.match(readOnly, /我的探索地图/);
   assert.match(readOnly, /atlas-drag-ghost/);
   assert.equal([...interactive.matchAll(/回到起点/g)].length, 1);
   assert.doesNotMatch(interactive, /放全/);
-  assert.match(topicPanel(readOnly), /data-read-only="true".*下一站.*换一换/s);
+  assert.match(topicPanel(readOnly), /data-read-only="true".*继续和小山聊.*下一站.*教程示例/s);
+  assert.equal([...topicPanel(readOnly).matchAll(/<small>[^<]+<\/small>/g)].length, 2);
   assert.equal([...topicPanel(readOnly).matchAll(/<button[^>]*disabled=""/g)].length, 3);
+  assert.doesNotMatch(topicPanel(readOnly), /换一换/);
+  assert.match(topicPanel(interactive), /换一换/);
   assert.doesNotMatch(topicPanel(interactive), /data-read-only|disabled=""/);
 
   const sparse = renderToStaticMarkup(React.createElement(ExplorationAtlas, {

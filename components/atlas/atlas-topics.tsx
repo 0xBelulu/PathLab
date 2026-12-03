@@ -2,6 +2,7 @@ import { useState, type RefObject } from "react";
 import { atlasPreviewConfirmId } from "@/components/atlas/atlas-preview";
 import { Icon } from "@/components/ui/icons";
 import { KanshanGreeting } from "@/components/ui/kanshan";
+import type { InterviewRecommendation } from "@/lib/atlas-interview";
 
 const topics = [
   "人一定要找到自己热爱的事情吗？",
@@ -11,6 +12,50 @@ const topics = [
   "普通的生活，需要一个宏大的目标吗？",
 ];
 
+const tutorialRecommendations = [
+  {
+    question: "下班后怎么试出一件想坚持做的事？",
+    reason: "你想留一点时间给练习，可以先看看别人怎么用一个晚上试试新的兴趣。",
+  },
+  {
+    question: "工作忙的时候，怎么留出固定的练习时间？",
+    reason: "你也想留时间休息，可以参考别人怎么把练习排进一周的日程。",
+  },
+];
+
+export function AtlasRecommendationList({ recommendations, pendingTopic, activePreviewKey, disabled, onSelect }: {
+  recommendations: readonly Pick<InterviewRecommendation, "question" | "reason">[];
+  pendingTopic?: string;
+  activePreviewKey?: number;
+  disabled?: boolean;
+  onSelect?: (question: string, trigger: HTMLButtonElement) => void;
+}) {
+  return <ul className="atlas-topic-list">
+    {recommendations.map(({ question, reason }) => <li key={question}>
+      <button type="button" disabled={disabled || !onSelect} aria-expanded={pendingTopic === undefined ? undefined : question === pendingTopic}
+        aria-controls={question === pendingTopic && activePreviewKey !== undefined ? atlasPreviewConfirmId(activePreviewKey) : undefined}
+        onClick={(event) => onSelect?.(question, event.currentTarget)}>
+        <span className="atlas-recommendation-copy"><span>{question}</span><small>{reason}</small></span>
+        <Icon name="arrow" size={15} className="arrow-nudge" />
+      </button>
+    </li>)}
+  </ul>;
+}
+
+export function AtlasTutorialTopics({ revealing }: { revealing: boolean }) {
+  return <section className="atlas-topics atlas-interview-topics" aria-labelledby="atlas-topics-title" data-read-only>
+    <button className="paper-action atlas-interview-launch" type="button" disabled>
+      <Icon name="question" />继续和小山聊
+    </button>
+    <h2 id="atlas-topics-title">下一站</h2>
+    <div>
+      <AtlasRecommendationList recommendations={tutorialRecommendations} />
+      <p>教程示例。正式地图会根据你和小山聊的内容推荐题目。</p>
+    </div>
+    <KanshanGreeting pose="atlas" active={revealing} />
+  </section>;
+}
+
 export function AtlasTopics({
   exploredQuestions,
   opening,
@@ -18,7 +63,6 @@ export function AtlasTopics({
   revealing,
   activePreviewKey,
   triggerRef,
-  readOnly,
   onSelect,
 }: {
   exploredQuestions: ReadonlySet<string>;
@@ -27,7 +71,6 @@ export function AtlasTopics({
   revealing: boolean;
   activePreviewKey?: number;
   triggerRef: RefObject<HTMLButtonElement | null>;
-  readOnly: boolean;
   onSelect: (question: string | undefined) => void;
 }) {
   const [topicOrder, setTopicOrder] = useState(topics);
@@ -35,13 +78,13 @@ export function AtlasTopics({
   const nextTopics = remainingTopics.slice(0, 2);
 
   return (
-    <section className="atlas-topics" aria-labelledby="atlas-topics-title" data-read-only={readOnly || undefined}>
+    <section className="atlas-topics" aria-labelledby="atlas-topics-title">
       <h2 id="atlas-topics-title">下一站</h2>
       {nextTopics.length > 0 ? <>
         <p>从一个感兴趣的问题出发。</p>
         <ul className="atlas-topic-list" id="atlas-topic-list" aria-live="polite">
           {nextTopics.map((question) => <li key={question}>
-            <button type="button" disabled={opening || readOnly} aria-expanded={question === pendingTopic}
+            <button type="button" disabled={opening} aria-expanded={question === pendingTopic}
               aria-controls={question === pendingTopic && activePreviewKey !== undefined
                 ? atlasPreviewConfirmId(activePreviewKey) : undefined}
               onClick={(event) => {
@@ -53,7 +96,7 @@ export function AtlasTopics({
           </li>)}
         </ul>
         {remainingTopics.length > nextTopics.length && <button type="button" className="atlas-topic-shuffle"
-          aria-controls="atlas-topic-list" disabled={opening || readOnly}
+          aria-controls="atlas-topic-list" disabled={opening}
           onClick={() => {
             onSelect(undefined);
             setTopicOrder([...topicOrder.filter((question) => !nextTopics.includes(question)), ...nextTopics]);
