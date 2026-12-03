@@ -1,7 +1,7 @@
 {
   "firstDate": "2026-11-15",
-  "lastDate": "2026-12-02",
-  "lastCommit": "954e341dca25d1338c57905e9099c88d2cf7eb73",
+  "lastDate": "2026-12-03",
+  "lastCommit": "1262ab18e8e828b20f471b1f2617dbb00ec1e063",
   "timeZone": "Asia/Shanghai",
   "sourceExtensions": [
     ".ts",
@@ -154,13 +154,21 @@
       "lines": 55174,
       "added": 8705,
       "deleted": 3528
+    },
+    {
+      "date": "2026-12-03",
+      "commits": 25,
+      "files": 367,
+      "lines": 59424,
+      "added": 6109,
+      "deleted": 1859
     }
   ],
   "totals": {
-    "commits": 255,
-    "files": 337,
-    "lines": 55174,
-    "added": 94088,
-    "deleted": 38853
+    "commits": 280,
+    "files": 367,
+    "lines": 59424,
+    "added": 100197,
+    "deleted": 40712
   }
 }

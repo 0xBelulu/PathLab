@@ -65,7 +65,7 @@ export function ComposerPanel({
   sendBlockedReason, composerNotice, preferencesReady, zhihuReady, letterEntering, modelCatalog, model,
   invalidReasoning, selection, selectionLocked, draft, stagedItems, unavailableItems, canvasSendError, modelUsage,
   lastContext, inputRef, onDraftChange, onSubmit, onStop, onLetterSettled, onReconcile, onResume, onResend, onChangeSelection,
-  onOpenAgentStatus, onShowCurrentCanvas, onLogout, onReconnect, onRemoveItem, quotes, onRemoveQuote,
+  onOpenAgentStatus, onShowCurrentCanvas, onOpenNextStops, onLogout, onReconnect, onRemoveItem, quotes, onRemoveQuote,
 }: {
   inResearch: boolean;
   atlasOpen: boolean;
@@ -111,6 +111,7 @@ export function ComposerPanel({
   onChangeSelection: (selection: ModelSelection) => void;
   onOpenAgentStatus: () => void;
   onShowCurrentCanvas: () => void;
+  onOpenNextStops: () => void;
   onLogout: () => void;
   onReconnect: () => void;
   onRemoveItem: (id: string) => void;
@@ -185,19 +186,26 @@ export function ComposerPanel({
           : <button className="secondary" type="button" disabled={checkingConnection} onClick={onReconnect}>{checkingConnection ? "正在连接…" : "重新连接"}</button>)}
       </div>}
       {!inResearch && !opening && <>
-        <div className="example-bar">
-          <button className="example-button" type="button"
-            onClick={() => { onDraftChange(example); inputRef.current?.focus(); }}>
-            <span className="example-label">试试一个例子</span>
-            <span className="example-text" aria-live="polite">{example}</span>
+        <div className="home-shortcuts">
+          <div className="example-bar">
+            <button className="example-button" type="button"
+              onClick={() => { onDraftChange(example); inputRef.current?.focus(); }}>
+              <span className="example-label">试试一个例子</span>
+              <span className="example-text" aria-live="polite">{example}</span>
+              <Icon name="arrow" size={15} className="arrow-nudge" />
+            </button>
+            <button className="example-shuffle" type="button" aria-label="换一个例子"
+              onClick={() => {
+                const next = (exampleIndex + 1) % examples.length;
+                if (draft === example) onDraftChange(examples[next]);
+                setExampleIndex(next);
+              }}>换一换</button>
+          </div>
+          <button className="next-stop-entry" type="button" onClick={onOpenNextStops}>
+            <Icon name="star" size={17} />
+            <span>让小山帮你找下一站</span>
             <Icon name="arrow" size={15} className="arrow-nudge" />
           </button>
-          <button className="example-shuffle" type="button" aria-label="换一个例子"
-            onClick={() => {
-              const next = (exampleIndex + 1) % examples.length;
-              if (draft === example) onDraftChange(examples[next]);
-              setExampleIndex(next);
-            }}>换一换</button>
         </div>
         {hasCanvas && <button className="toolbar-button current-canvas" type="button" onClick={onShowCurrentCanvas}>
           {pending ? "查看当前进度" : "返回当前画布"}<Icon name="arrow" />

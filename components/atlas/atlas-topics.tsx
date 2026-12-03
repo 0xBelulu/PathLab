@@ -53,12 +53,12 @@ export function AtlasRecommendationList({ recommendations, pendingTopic, activeP
   </ul>;
 }
 
-export function AtlasInterviewLaunch({ buttonRef, label, onOpen, disabled, highlighted }: {
-  buttonRef?: Ref<HTMLButtonElement>; label: string; onOpen?: () => void; disabled?: boolean; highlighted?: boolean;
+export function AtlasInterviewLaunch({ buttonRef, label, onOpen, disabled, highlighted, spotlight }: {
+  buttonRef?: Ref<HTMLButtonElement>; label: string; onOpen?: () => void; disabled?: boolean; highlighted?: boolean; spotlight?: boolean;
 }) {
   return <button ref={buttonRef} className="paper-action atlas-interview-launch" type="button"
     aria-haspopup={onOpen ? "dialog" : undefined} disabled={disabled || !onOpen}
-    data-tutorial-highlight={highlighted ? "target" : undefined} onClick={onOpen}>
+    data-tutorial-highlight={highlighted ? "target" : undefined} data-spotlight={spotlight ? "" : undefined} onClick={onOpen}>
     <Icon name="question" />{label}
   </button>;
 }

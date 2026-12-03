@@ -3,7 +3,7 @@ export type IconName =
   | "arrow" | "thinking" | "history" | "document" | "question" | "eye" | "eyeOff" | "logout"
   | "plus" | "minus" | "fit" | "external" | "clock" | "alert" | "branch" | "spark" | "lock"
   | "user" | "play" | "pause" | "grip" | "map" | "compass" | "edit" | "trash" | "link" | "share" | "folder"
-  | "undo" | "info" | "bookmark" | "quote" | "comment";
+  | "undo" | "info" | "bookmark" | "quote" | "comment" | "star";
 
 const paths: Record<IconName, string> = {
   trace: "M3 4h18v16H3z M15 4v16 M18 8h.01 M18 12h.01",
@@ -48,13 +48,14 @@ const paths: Record<IconName, string> = {
   quote: "M10 6H5v7h5V9l-3 9M20 6h-5v7h5V9l-3 9",
   comment: "M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-5l-4 3v-3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z M8 9h8m-8 4h5",
   info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 11v5m0-8h.01",
+  star: "M10.5 7 Q11 11.5 15 12.5 Q11.5 13.5 10.5 18 Q9.5 14 6 13 Q9.8 11.8 10.5 7 Z M17.5 4 Q18 6 19.5 6.5 Q18 7.2 17.5 9 Q17 7.2 15.5 6.5 Q17 6 17.5 4 Z",
 };
 
 export function Icon({ name, size = 16, className }: { name: IconName; size?: number; className?: string }) {
   return (
     <svg aria-hidden="true" className={className} width={size} height={size} viewBox="0 0 24 24" fill="none"
       stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      <path d={paths[name]} fill={name === "stop" ? "currentColor" : undefined} />
+      <path d={paths[name]} fill={name === "stop" || name === "star" ? "currentColor" : undefined} />
     </svg>
   );
 }

@@ -75,6 +75,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const atlasOpen = section === "map";
   const activeTab = section === "start" || section === "map" ? section : undefined;
   const [atlasError, setAtlasError] = useState("");
+  const [atlasLaunchFlash, setAtlasLaunchFlash] = useState(false);
   const [opening, setOpening] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [answerError, setAnswerError] = useState("");
@@ -359,6 +360,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   function closeAtlas(focus = true) {
     cancelAtlasOpening();
     setHistoryOpen(false);
+    setAtlasLaunchFlash(false);
     setSection("start");
     if (focus) startNav.current?.focus();
   }
@@ -373,9 +375,10 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     window.requestAnimationFrame(() => workspaceMain.current?.focus());
   }
 
-  function showAtlas(error = "") {
+  function showAtlas(error = "", flashLaunch = false) {
     setHistoryOpen(false);
     setAtlasError(error);
+    setAtlasLaunchFlash(flashLaunch);
     setSection("map");
     void refreshHistory();
     window.requestAnimationFrame(() => atlasHeading.current?.focus());
@@ -752,6 +755,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
         {atlasOpen && !favorites.open && <ExplorationAtlas items={historyView} accountId={accountId} headingRef={atlasHeading} loading={historyLoading} historyReady={historyReady} suspended={suspended}
           opening={opening} error={atlasError || historyError} offline={!connected}
           interview={debugMode ? undefined : { modelCatalog, defaultSelection: browserSelection.current, onModelUse: refreshQuota }}
+          interviewLaunchFlash={atlasLaunchFlash}
           onLoadDetail={sync.downloadPreview} onRename={renameConversation} onDelete={deleteConversation}
           onShare={(id) => setSharePanel({ type: "publish", id })}
           manageRef={manageRecords} managing={historyOpen} onManage={() => {
@@ -834,7 +838,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
                 openAgentStatus();
                 window.requestAnimationFrame(() => conversationCollapse.current?.focus());
               }}
-              onShowCurrentCanvas={showCurrentCanvas} onLogout={onLogout} onReconnect={onReconnect} />
+              onShowCurrentCanvas={showCurrentCanvas} onOpenNextStops={() => showAtlas("", true)}
+              onLogout={onLogout} onReconnect={onReconnect} />
           </ConversationWorkspace>
         </main>
         {historyOpen && <HistoryPanel items={historyView} activeId={historyConversationId} loading={historyLoading} error={atlasError || historyError}

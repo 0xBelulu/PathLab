@@ -327,7 +327,7 @@ function InterviewDialog({ accountId, interview, exploredQuestions, connected, m
 }
 
 export function AtlasInterviewTopics({ accountId, connected, modelCatalog, defaultSelection, onModelUse, exploredQuestions, opening, pendingTopic,
-  activePreviewKey, triggerRef, revealing, onSelect }: {
+  activePreviewKey, triggerRef, revealing, onSelect, launchFlash }: {
   accountId: string;
   connected: boolean;
   modelCatalog: ModelCatalog;
@@ -340,6 +340,7 @@ export function AtlasInterviewTopics({ accountId, connected, modelCatalog, defau
   triggerRef: RefObject<HTMLButtonElement | null>;
   revealing: boolean;
   onSelect: (question: string | undefined) => void;
+  launchFlash?: boolean;
 }) {
   const interview = useAtlasInterview(accountId, connected, onModelUse);
   const [open, setOpen] = useState(false);
@@ -351,7 +352,7 @@ export function AtlasInterviewTopics({ accountId, connected, modelCatalog, defau
       <div className="atlas-topics-head">
         <h2 id="atlas-topics-title">下一站</h2>
         <AtlasInterviewLaunch buttonRef={launch} label={interview.snapshot?.turns.length ? "继续和小山聊" : "让小山认识你"}
-          disabled={opening || !connected && !interview.snapshot} onOpen={() => {
+          spotlight={launchFlash} disabled={opening || !connected && !interview.snapshot} onOpen={() => {
             onSelect(undefined);
             setOpen(true);
             if (!interview.working) void interview.refresh();

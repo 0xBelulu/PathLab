@@ -129,3 +129,15 @@
   70% { opacity: .1; }
   100% { opacity: 0; transform: scale(2.2); }
 }
+
+/* 从「开始」页点「让小山帮你找下一站」进来时，入口按钮只闪一下，落到纸上后不再保持高亮。 */
+.atlas-interview-launch[data-spotlight] {
+  animation: atlas-launch-spotlight 1.5s var(--ease-out) 180ms both;
+}
+
+@keyframes atlas-launch-spotlight {
+  0% { box-shadow: 0 0 0 0 rgb(92 106 89 / 0); border-color: var(--line); background-color: var(--paper-raised); }
+  22% { box-shadow: 0 0 0 4px rgb(92 106 89 / .32); border-color: #93a189; background-color: #e9eee1; }
+  55% { box-shadow: 0 0 0 4px rgb(92 106 89 / .28); border-color: #93a189; background-color: #e9eee1; }
+  100% { box-shadow: 0 0 0 12px rgb(92 106 89 / 0); border-color: var(--line); background-color: var(--paper-raised); }
+}
