@@ -74,7 +74,7 @@
 .consultation-layout .agent-workspace-heading { flex: none; justify-content: flex-end; border-bottom: 1px solid var(--line); }
 .consultation-layout .agent-workspace > .agent-status-panel { flex: 1; min-height: 0; overflow: auto; }
 .consultation-layout .compose-area { flex: none; padding: 10px 14px 14px; border-top: 1px solid var(--line); }
-.consultation-layout .turn { padding: 0; }
+.consultation-layout .turn { padding: 0; border-top: 0; }
 .consultation-offline { padding: 12px 16px; color: var(--ink-faint); }
 
 .consultation-layout .conversation-scroll:has(.consultation-context) { display: flex; flex-direction: column; }
