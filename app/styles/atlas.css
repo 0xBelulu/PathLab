@@ -815,7 +815,15 @@ button.atlas-place-label > .atlas-marker::before {
 .atlas-topic-list svg { color: var(--sage); flex: none; }
 .atlas-recommendation-copy { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .atlas-recommendation-copy small { font: 400 .78rem/1.5 var(--font-sans); color: var(--ink-faint); }
-.atlas-interview-launch { margin-bottom: 14px; }
+.atlas-topics-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-bottom: 14px;
+}
+.atlas-interview-launch { flex: none; }
 .atlas-topic-shuffle {
   min-height: 44px;
   margin-top: 6px;
@@ -835,7 +843,7 @@ button.atlas-place-label > .atlas-marker::before {
   .atlas-interview-topics .atlas-topic-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
   .atlas-topic-list button { gap: 4px; padding-inline: 9px; }
   .atlas-topics { min-block-size: 0; padding-block-end: 0; }
-  .atlas-topics > :is(h2, p), .atlas-interview-topics > div > p:first-child { padding-inline-end: 60px; }
+  .atlas-topics > :is(h2, p), .atlas-topics-head, .atlas-interview-topics > div > p:first-child { padding-inline-end: 60px; }
   .atlas-kanshan { inset: 0 0 auto auto; inline-size: 56px; }
 }
 

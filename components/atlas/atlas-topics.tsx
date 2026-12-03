@@ -72,9 +72,11 @@ export function AtlasTutorialTopics({ revealing, interviewGuide, pendingTopic, a
 }) {
   const recommendations = interviewGuide?.recommendations ?? tutorialRecommendations;
   return <section className="atlas-topics atlas-interview-topics" aria-labelledby="atlas-topics-title" data-read-only={!interviewGuide || undefined}>
-    <AtlasInterviewLaunch label={interviewGuide && !interviewGuide.resuming ? "让小山认识你" : "继续和小山聊"}
-      buttonRef={interviewGuide?.launchRef} onOpen={interviewGuide?.onOpen} highlighted={Boolean(interviewGuide && !recommendations.length)} />
-    <h2 id="atlas-topics-title">下一站</h2>
+    <div className="atlas-topics-head">
+      <h2 id="atlas-topics-title">下一站</h2>
+      <AtlasInterviewLaunch label={interviewGuide && !interviewGuide.resuming ? "让小山认识你" : "继续和小山聊"}
+        buttonRef={interviewGuide?.launchRef} onOpen={interviewGuide?.onOpen} highlighted={Boolean(interviewGuide && !recommendations.length)} />
+    </div>
     <div>
       {recommendations.length ? <AtlasRecommendationList recommendations={recommendations} pendingTopic={pendingTopic}
         activePreviewKey={activePreviewKey} onSelect={onSelect} highlightChoices={Boolean(onSelect && !pendingTopic)} />

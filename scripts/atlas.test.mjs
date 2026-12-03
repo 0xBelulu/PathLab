@@ -245,7 +245,7 @@ test("the atlas renders one overview control, read-only tutorial recommendations
   assert.match(readOnly, /atlas-drag-ghost/);
   assert.equal([...interactive.matchAll(/回到起点/g)].length, 1);
   assert.doesNotMatch(interactive, /放全/);
-  assert.match(topicPanel(readOnly), /data-read-only="true".*继续和小山聊.*下一站.*教程示例/s);
+  assert.match(topicPanel(readOnly), /data-read-only="true".*下一站.*继续和小山聊.*教程示例/s);
   assert.equal([...topicPanel(readOnly).matchAll(/<small>[^<]+<\/small>/g)].length, 2);
   assert.equal([...topicPanel(readOnly).matchAll(/<button[^>]*disabled=""/g)].length, 3);
   assert.doesNotMatch(topicPanel(readOnly), /换一换/);

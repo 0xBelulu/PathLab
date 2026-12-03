@@ -348,13 +348,15 @@ export function AtlasInterviewTopics({ accountId, connected, modelCatalog, defau
   const nextStops = recommendations.filter(({ question }) => !exploredQuestions.has(question));
   return <>
     <section className="atlas-topics atlas-interview-topics" aria-labelledby="atlas-topics-title">
-      <AtlasInterviewLaunch buttonRef={launch} label={interview.snapshot?.turns.length ? "继续和小山聊" : "让小山认识你"}
-        disabled={opening || !connected && !interview.snapshot} onOpen={() => {
-          onSelect(undefined);
-          setOpen(true);
-          if (!interview.working) void interview.refresh();
-        }} />
-      <h2 id="atlas-topics-title">下一站</h2>
+      <div className="atlas-topics-head">
+        <h2 id="atlas-topics-title">下一站</h2>
+        <AtlasInterviewLaunch buttonRef={launch} label={interview.snapshot?.turns.length ? "继续和小山聊" : "让小山认识你"}
+          disabled={opening || !connected && !interview.snapshot} onOpen={() => {
+            onSelect(undefined);
+            setOpen(true);
+            if (!interview.working) void interview.refresh();
+          }} />
+      </div>
       <div aria-live="polite">
         {nextStops.length ? <AtlasRecommendationList recommendations={nextStops} pendingTopic={pendingTopic} activePreviewKey={activePreviewKey}
           disabled={opening} onSelect={(question, button) => {
