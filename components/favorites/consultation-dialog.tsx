@@ -307,6 +307,15 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
         </footer>
       </section>
       <AgentWorkspace turns={turns} follow={follow} statusKey={branchId}
+        opening={restored && !turns.length && <div className="consultation-context">
+          <h3>以下内容会被直接参考</h3>
+          <dl>
+            <dt>人物经历</dt><dd>各阶段的经历和原文摘录</dd>
+            <dt>原探索对话</dt><dd>最初的问题和近三轮对话</dd>
+            <dt>画布索引</dt><dd>当前画布上的卡片目录</dd>
+          </dl>
+          <p>聊过的背景可以略过，直接提问。</p>
+        </div>}
         branches={navigation.otherBranches} controlsDisabled={!canChange} onSwitchBranch={switchBranch}
         questionsFor={(index) => questionGroup(turns, index)?.items}
         controlsFor={(turn, index) => {

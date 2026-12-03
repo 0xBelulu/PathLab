@@ -44,9 +44,22 @@
 .consultation-layout .turn { padding: 0; }
 .consultation-offline { padding: 12px 16px; color: var(--ink-faint); }
 
+.consultation-layout .conversation-scroll:has(.consultation-context) { display: flex; flex-direction: column; }
+.consultation-layout .conversation-content:has(> .consultation-context) { display: grid; flex: 1; place-items: center; }
+.consultation-context {
+  width: min(100%, 310px);
+  color: var(--ink-faint);
+  font-size: .84rem;
+  line-height: 1.6;
+}
+.consultation-context h3 { color: var(--ink-soft); font-size: inherit; font-weight: 600; }
+.consultation-context dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 10px 0; }
+.consultation-context dt { font-weight: 600; }
+.consultation-context dd { margin: 0; }
+
 @media (max-width: 650px) {
   .consultation-dialog[data-size="wide"] { height: calc(100dvh - 24px); }
-  .consultation-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(320px, 1fr); overflow-y: auto; }
+  .consultation-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: max-content minmax(28rem, 1fr); overflow-y: auto; }
   .consultation-paper { border-inline-end: 0; border-bottom: 1px solid var(--line); }
   .consultation-paper textarea { min-height: 8rem; }
   .consultation-paper-actions > :is(button, a), .consultation-versions > button { min-height: 44px; }
