@@ -668,7 +668,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   }
 
   function restartDebug() {
-    const message = lastDebugMessage.current || examples[0].draft;
+    const message = lastDebugMessage.current || examples[0];
     startOver();
     setHomeDraft(message);
     window.requestAnimationFrame(() => inputRef.current?.focus());

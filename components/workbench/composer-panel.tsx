@@ -118,6 +118,7 @@ export function ComposerPanel({
   onRemoveQuote: (index?: number) => void;
 }) {
   const [exampleIndex, setExampleIndex] = useState(0);
+  const example = examples[exampleIndex];
   const hasStaged = !readOnly && inResearch && stagedItems.length > 0;
   const hasQuotes = !readOnly && inResearch && quotes.length > 0;
   const hasAttachments = hasStaged || hasQuotes;
@@ -186,15 +187,15 @@ export function ComposerPanel({
       {!inResearch && !opening && <>
         <div className="example-bar">
           <button className="example-button" type="button"
-            onClick={() => { onDraftChange(examples[exampleIndex].draft); inputRef.current?.focus(); }}>
+            onClick={() => { onDraftChange(example); inputRef.current?.focus(); }}>
             <span className="example-label">试试一个例子</span>
-            <span className="example-text" aria-live="polite">{examples[exampleIndex].label}</span>
+            <span className="example-text" aria-live="polite">{example}</span>
             <Icon name="arrow" size={15} className="arrow-nudge" />
           </button>
           <button className="example-shuffle" type="button" aria-label="换一个例子"
             onClick={() => {
               const next = (exampleIndex + 1) % examples.length;
-              onDraftChange(draft === examples[exampleIndex].draft ? examples[next].draft : draft);
+              if (draft === example) onDraftChange(examples[next]);
               setExampleIndex(next);
             }}>换一换</button>
         </div>
