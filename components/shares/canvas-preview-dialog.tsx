@@ -14,8 +14,8 @@ type DialogProps = {
   onClose: () => void;
 };
 
-export function ShareDialog({ title, subtitle, size, closeLabel = "关闭分享面板", closeOnBackdrop = true, onClose, children, className }: DialogProps & {
-  children: ReactNode; className?: string;
+export function ShareDialog({ title, subtitle, size, closeLabel = "关闭分享面板", closeOnBackdrop = true, onClose, children, className, headerStart }: DialogProps & {
+  children: ReactNode; className?: string; headerStart?: ReactNode;
 }) {
   const heading = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -31,14 +31,15 @@ export function ShareDialog({ title, subtitle, size, closeLabel = "关闭分享�
   }
 
   return <dialog className={`share-dialog paper-surface${className ? " " + className : ""}`} data-size={size} ref={dialogRef}
-    aria-labelledby={heading} onClick={(event) => { if (closeOnBackdrop && event.target === event.currentTarget) close(); }}
+    aria-labelledby={headerStart ? undefined : heading} aria-label={headerStart ? title : undefined}
+    onClick={(event) => { if (closeOnBackdrop && event.target === event.currentTarget) close(); }}
     onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}
     onCancel={(event) => { event.preventDefault(); close(); }}>
     <header className="share-dialog-heading panel-heading">
-      <div className="share-dialog-title panel-heading-copy">
+      {headerStart || <div className="share-dialog-title panel-heading-copy">
         <h2 id={heading}>{title}</h2>
         {subtitle && <p className="share-dialog-subtitle panel-heading-subtitle">{subtitle}</p>}
-      </div>
+      </div>}
       <button className="icon-button panel-close" type="button" autoFocus aria-label={closeLabel} title="关闭" onClick={close}>
         <Icon name="close" size={18} />
       </button>

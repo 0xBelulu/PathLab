@@ -651,6 +651,22 @@ test("each tutorial waits on its completed map until the user exits to the real 
   let requestCount = requests.length;
   let storageCount = storageCalls.length;
   propsOf(root, "WorkspaceTabs").onTutorial();
+  const catalog = hookHarness("../components/workbench/tutorial-catalog.tsx");
+  const renderCatalog = () => catalog.render(() => catalog.exports.TutorialCatalog(propsOf(renderLive(), "TutorialCatalog")));
+  const selectChapter = (id) => propsWhere(renderCatalog(), ({ props }) => props["data-chapter"] === id, id)
+    .onClick({ currentTarget: null });
+  for (const [id, title] of [["interview", "让小山认识你"], ["message", "写消息给作者"]]) {
+    selectChapter(id);
+    const dialog = propsOf(renderCatalog(), "ShareDialog");
+    assert.equal(dialog.title, title);
+    assert.doesNotMatch(renderToStaticMarkup(renderCatalog()), /tutorial-catalog-start/);
+    assert.equal(propsOf(renderLive(), "WorkspaceTabs").active, "map");
+    dialog.headerStart.props.onClick();
+    assert.equal(propsOf(renderCatalog(), "ShareDialog").title, "新手教程");
+  }
+  selectChapter("intro");
+  propsWhere(renderCatalog(), ({ props }) => props.className === "paper-action tutorial-catalog-start", "开始教程").onClick();
+  catalog.unmount();
   entry = renderLive();
   assert.equal(entry.type.name, "TutorialWorkbench");
   for (const [listener, name] of listeners) if (name === "focus") listener();
@@ -708,13 +724,10 @@ test("each tutorial waits on its completed map until the user exits to the real 
   propsOf(root, "WorkspaceTabs").onFavorites();
   assert.deepEqual(propsOf(renderTutorial(), "FavoritesPanel").entries, []);
   continueGuide();
-  assert.equal(guide().cue.kind, "intro");
-  assert.equal(tabs().highlightTutorialEntry, false);
-  assert.equal(composer().home.canChoose, false);
-  guide().onAcknowledge();
   assert.equal(guide().cue.kind, "tutorial-entry");
   assert.equal(guide().chapter, 0);
   assert.equal(tabs().highlightTutorialEntry, true);
+  assert.equal(composer().home.canChoose, false);
   composer().home.onChoose(tutorialTracks[0].id);
   assert.equal(composer().home.id, undefined);
   tabs().onSelect("map");
@@ -731,9 +744,9 @@ test("each tutorial waits on its completed map until the user exits to the real 
       requestCount = requests.length;
       storageCount = storageCalls.length;
       propsOf(root, "WorkspaceTabs").onTutorial();
+      propsOf(renderLive(), "TutorialCatalog").onStart();
       entry = renderLive();
       assert.equal(entry.type.name, "TutorialWorkbench");
-      guide().onAcknowledge();
       guide().onAcknowledge();
     }
     const preferenceCount = preferenceWrites.length;
@@ -1198,6 +1211,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
   root = renderLive();
   assert.equal(propsOf(root, "WorkspaceTabs").active, "start");
   propsOf(root, "WorkspaceTabs").onTutorial();
+  propsOf(renderLive(), "TutorialCatalog").onStart();
   assert.equal(renderLive().type.name, "TutorialWorkbench");
   live.unmount();
 });

@@ -171,7 +171,7 @@ function tutorialCopy(cue: TutorialCue, riemann: boolean): NoteCopy {
     case "tutorial-entry":
       return [
         "随时可以再打开教程",
-        ["退出演示后，点顶栏的「更多」，再选「新手教程」，就能重新打开。"],
+        ["退出演示后，点顶栏的「更多」，再选「新手教程」里的「入门篇」，就能重新打开。"],
       ];
     case "examples":
       return [

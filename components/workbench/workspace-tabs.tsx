@@ -6,7 +6,7 @@ import { useSlidingIndicator } from "@/hooks/use-sliding-indicator";
 
 export function WorkspaceTabs({
   active, startRef, favorites, favoritesRef, onFavorites, onSelect, aboutRef, onAbout,
-  onTutorial, highlightTutorialEntry, highlightMap, onManageShares, onOpenHelp,
+  onTutorial, tutorialDialog, highlightTutorialEntry, highlightMap, onManageShares, onOpenHelp,
 }: {
   active?: "start" | "map" | "about";
   startRef: Ref<HTMLButtonElement>;
@@ -15,6 +15,7 @@ export function WorkspaceTabs({
   aboutRef?: Ref<HTMLButtonElement>;
   onAbout?: () => void;
   onTutorial?: () => void;
+  tutorialDialog?: boolean;
   highlightTutorialEntry?: boolean;
   highlightMap?: boolean;
   onManageShares?: () => void;
@@ -80,7 +81,7 @@ export function WorkspaceTabs({
             setMoreOpen(false);
             onManageShares();
           }}><Icon name="link" />分享管理</button>}
-          {onTutorial && <button className="toolbar-button" type="button"
+          {onTutorial && <button className="toolbar-button" type="button" aria-haspopup={tutorialDialog ? "dialog" : undefined}
             data-tutorial-highlight={highlightTutorialEntry && moreOpen ? "target" : undefined} onClick={() => {
               moreButton.current?.focus();
               setMoreOpen(false);

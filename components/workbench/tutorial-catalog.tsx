@@ -1,0 +1,82 @@
+"use client";
+
+import { useLayoutEffect, useRef, useState } from "react";
+import { ShareDialog } from "@/components/shares/canvas-preview-dialog";
+import { Icon, type IconName } from "@/components/ui/icons";
+
+type Chapter = { id: "intro" | "interview" | "message"; title: string; summary: string; icon: IconName };
+
+const intro: Chapter = {
+  id: "intro", title: "入门篇", summary: "从一个问题开始，走一遍探索流程", icon: "document",
+};
+const topics: readonly Chapter[] = [
+  { id: "interview", title: "让小山认识你", summary: "聊聊近况，看看小山推荐的下一站", icon: "comment" },
+  { id: "message", title: "写消息给作者", summary: "从一篇经历出发，起草一条请教消息", icon: "edit" },
+];
+
+export function TutorialCatalog({ onStart, onClose }: { onStart: () => void; onClose: () => void }) {
+  const [chapter, setChapter] = useState<Chapter>();
+  const from = useRef<HTMLButtonElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const hasLesson = chapter?.id === "intro";
+
+  useLayoutEffect(() => {
+    if (chapter) {
+      if (body.current) body.current.scrollTop = 0;
+      heading.current?.focus({ preventScroll: true });
+    } else {
+      from.current?.focus();
+    }
+  }, [chapter]);
+
+  function chapterButton(item: Chapter) {
+    return <button key={item.id} type="button" className="tutorial-chapter-row" data-chapter={item.id}
+      onClick={(event) => { from.current = event.currentTarget; setChapter(item); }}>
+      <span className="tutorial-chapter-icon"><Icon name={item.icon} /></span>
+      <span className="tutorial-chapter-label">
+        <strong>{item.title}</strong>
+        <span>{item.summary}</span>
+      </span>
+      <Icon name="chevron" size={14} />
+    </button>;
+  }
+
+  return <ShareDialog className="tutorial-catalog paper-inset" title={chapter?.title ?? "新手教程"}
+    closeLabel="关闭新手教程" onClose={onClose} headerStart={chapter &&
+      <button className="paper-action is-quiet tutorial-catalog-back" type="button" onClick={() => setChapter(undefined)}>
+        <Icon name="arrow" />返回目录
+      </button>}>
+    <div className="tutorial-catalog-body" ref={body}>
+      {/* 保留目录的高度，窄屏换页时纸张和关闭按钮不移动。 */}
+      <div className="tutorial-catalog-index" aria-hidden={chapter ? true : undefined} inert={Boolean(chapter)}>
+        {chapterButton(intro)}
+        <h3>专题</h3>
+        {topics.map(chapterButton)}
+      </div>
+      {chapter && <div className="tutorial-chapter-page" key={chapter.id}>
+        <div className="tutorial-chapter-cover">
+          <div>
+            <p className="tutorial-chapter-kicker">{hasLesson ? "新手教程" : "专题"}</p>
+            <h2 ref={heading} tabIndex={-1}>{chapter.title}</h2>
+            {hasLesson && <p className="tutorial-chapter-summary">带着一个问题出发，跟小山读经历、找线索。</p>}
+          </div>
+          {hasLesson && <div className="tutorial-chapter-photo paper-card paper-tone paper-inset" data-paper="sage" aria-hidden="true">
+            <span className="about-tape is-hero" />
+            <span className="tutorial-chapter-mascot" />
+          </div>}
+        </div>
+        {hasLesson && <>
+          <ul className="tutorial-chapter-route" aria-label="本节内容">
+            <li>发出问题</li><li>阅读经历</li><li>回看探索</li>
+          </ul>
+          <div className="tutorial-chapter-actions">
+            <button className="paper-action tutorial-catalog-start" type="button" onClick={onStart}>
+              开始教程<Icon name="arrow" />
+            </button>
+          </div>
+        </>}
+      </div>}
+    </div>
+  </ShareDialog>;
+}

@@ -32,12 +32,14 @@ const emptyChat: Chat = { turns: [] };
 const overview: ExperienceView = {};
 const noop = () => {};
 
-export function TutorialWorkbench({ accountId, publicEntry = false, onExit, onOptOut }: {
-  accountId: string; publicEntry?: boolean; onExit: (outcome: "completed" | "exited") => void; onOptOut?: () => void;
+export function TutorialWorkbench({ accountId, publicEntry = false, skipWelcome = false, onExit, onOptOut }: {
+  accountId: string; publicEntry?: boolean; skipWelcome?: boolean;
+  onExit: (outcome: "completed" | "exited") => void; onOptOut?: () => void;
 }) {
   const replay = useTutorialPlayback();
   const { activeId, explorations, sample } = replay;
-  const [lesson, advance] = useReducer(reduceTutorialLesson, publicEntry ? { step: "examples" } : emptyTutorialLesson);
+  const [lesson, advance] = useReducer(reduceTutorialLesson,
+    publicEntry ? { step: "examples" } : skipWelcome ? { step: "tutorial-entry" } : emptyTutorialLesson);
   const [section, setSection] = useState<"start" | "map" | "canvas">("start");
   const [views, setViews] = useState<Partial<Record<TutorialExplorationId, ExperienceView>>>({});
   const [reasoningOpen, setReasoningOpen] = useState(false);
@@ -59,8 +61,8 @@ export function TutorialWorkbench({ accountId, publicEntry = false, onExit, onOp
   const conversationCollapse = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (publicEntry) guideHeading.current?.focus({ preventScroll: true });
-  }, [publicEntry]);
+    if (publicEntry || skipWelcome) guideHeading.current?.focus({ preventScroll: true });
+  }, [publicEntry, skipWelcome]);
 
   const exploration = activeId ? explorations[activeId] : undefined;
   const { phase, script, chat = emptyChat, summary } = exploration ?? {};

@@ -37,6 +37,7 @@ import { saveLocalConversation } from "@/lib/client/local-history";
 import { useWorkspaceFavorites } from "@/components/workbench/workspace-favorites";
 import { FavoriteButton } from "@/components/favorites/favorite-button";
 import { rememberTutorialOptOut, shouldInviteToTutorial } from "@/lib/client/tutorial-preferences";
+import { TutorialCatalog } from "@/components/workbench/tutorial-catalog";
 import { TutorialWorkbench } from "@/components/workbench/tutorial-workbench";
 import { AboutPage, type ChangelogEntry } from "@/components/about/about-page";
 
@@ -47,6 +48,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   changelog: readonly ChangelogEntry[];
 }) {
   const [tutorialEntry, setTutorialEntry] = useState<"automatic" | "manual">();
+  const [tutorialCatalogOpen, setTutorialCatalogOpen] = useState(false);
   const tutorialShownOnStart = useRef(false);
   const tutorialOptedOut = useRef(false);
   const suspended = useRef(false);
@@ -270,12 +272,12 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       tutorialShownOnStart.current = false;
       return;
     }
-    if (tutorialEntry || tutorialShownOnStart.current || tutorialOptedOut.current || busy || helpOpen || sharePanel || debugEnabled()) return;
+    if (tutorialEntry || tutorialCatalogOpen || tutorialShownOnStart.current || tutorialOptedOut.current || busy || helpOpen || sharePanel || debugEnabled()) return;
     const linked = new URLSearchParams(window.location.search).get("conversation");
     if (linked && linked !== liveChat.conversationId) return;
     tutorialShownOnStart.current = true;
     if (shouldInviteToTutorial(accountId)) beginTutorial("automatic");
-  }, [accountId, startVisible, tutorialEntry, busy, helpOpen, sharePanel, liveChat.conversationId]);
+  }, [accountId, startVisible, tutorialEntry, tutorialCatalogOpen, busy, helpOpen, sharePanel, liveChat.conversationId]);
 
   useEffect(() => {
     if (!tutorialEntry) return;
@@ -636,6 +638,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   }
 
   function beginTutorial(entry: "automatic" | "manual") {
+    setTutorialCatalogOpen(false);
     setAboutOpen(false);
     suspended.current = true;
     playback.exit(false);
@@ -687,7 +690,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     error={playback.error} onOpen={() => { void playback.open(); }} onExit={() => playback.exit()} />;
   const shareableCanvasId = section === "canvas" && !readOnly && !debugConversation && liveChat.turns.length > 0
     ? liveChat.conversationId : undefined;
-  if (tutorialEntry) return <TutorialWorkbench accountId={accountId} onExit={finishTutorial} onOptOut={optOutOfTutorial} />;
+  if (tutorialEntry) return <TutorialWorkbench accountId={accountId} skipWelcome={tutorialEntry === "manual"}
+    onExit={finishTutorial} onOptOut={optOutOfTutorial} />;
 
   return (
     <div className={`workbench paper-desk${inResearch ? " canvas-workbench experience-workbench" : ""}`} onKeyDown={(event) => {
@@ -721,7 +725,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               if (next === "start") showStart(); else showAtlas();
             }}
             onManageShares={() => setSharePanel({ type: "manage" })}
-            onOpenHelp={() => setHelpOpen(true)} onTutorial={() => beginTutorial("manual")} />
+            onOpenHelp={() => setHelpOpen(true)} tutorialDialog onTutorial={() => setTutorialCatalogOpen(true)} />
         </div>
         <div className="top-actions">
           {(inResearch || atlasOpen) && <button className="toolbar-button new-chat" type="button" onClick={() => {
@@ -844,6 +848,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       {sharePanel?.type === "manage" && <CanvasShareManager accountId={accountId}
         connected={connected} onClose={() => setSharePanel(undefined)} />}
       {helpOpen && <QaDialog onClose={() => setHelpOpen(false)} />}
+      {tutorialCatalogOpen && <TutorialCatalog onStart={() => beginTutorial("manual")} onClose={() => setTutorialCatalogOpen(false)} />}
       {debugMode && !atlasOpen && !aboutOpen && <DebugPanel slow={motionSlow} onSlow={() => setMotionSlow((slow) => !slow)} onRestart={restartDebug} />}
     </div>
   );
