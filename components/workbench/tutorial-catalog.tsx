@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { ShareDialog } from "@/components/shares/canvas-preview-dialog";
 import { Icon, type IconName } from "@/components/ui/icons";
+import { TutorialNote } from "@/components/ui/tutorial-note";
 import type { TutorialChapter } from "@/lib/client/tutorial";
 
 type Chapter = { id: TutorialChapter; title: string; summary: string; icon: IconName };
@@ -12,6 +13,18 @@ const chapters: readonly Chapter[] = [
   { id: "intro", title: "核心篇", summary: "从一个问题开始，走一遍探索流程", icon: "document" },
   { id: "message", title: "写消息给作者", summary: "从一篇经历出发，起草一条请教消息", icon: "edit" },
 ];
+
+export function TutorialInvitation({ onOptOut, onClose }: {
+  onOptOut: () => void; onClose: () => void;
+}) {
+  return <TutorialNote className="tutorial-invitation" title="欢迎来到 PathLab" onClose={onClose}
+    targetSelector='[data-tutorial-highlight="target"]' scrollTarget={false}
+    actions={
+      <button className="paper-action is-quiet" type="button" onClick={onOptOut}>不再提示</button>
+    }>
+    <p>打开顶栏的「更多」，再选「新手教程」。</p>
+  </TutorialNote>;
+}
 
 export function TutorialCatalog({ onStart, onInterview, onMessage, onClose }: {
   onStart: () => void; onInterview: () => void; onMessage: () => void; onClose: () => void;

@@ -30,8 +30,7 @@ export function TutorialComposer({
 }) {
   const prompt = tutorialTracks.find(({ id }) => id === home?.id)?.prompt ?? "";
   const homeForm = !inResearch && home ? home : undefined;
-  const homePlaceholder = cue === "intro" ? "先点教程便签上的「开始教程」"
-    : cue === "tutorial-entry" ? "点便签上的「我知道了」后即可选择示例" : "点下方任一张卡片，自动填入示例";
+  const homePlaceholder = cue === "tutorial-entry" ? "点便签上的「我知道了」后即可选择示例" : "点下方任一张卡片，自动填入示例";
   return <>
     {!inResearch && <div className="empty-intro">
       <h1>从你最近在想的事说起</h1>

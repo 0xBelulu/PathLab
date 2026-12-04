@@ -82,8 +82,10 @@ export function TutorialNote({
   actions,
   pageKey,
   chapter,
+  className,
   headingRef,
   docked,
+  onClose,
   targetSelector,
   scrollTarget = true,
 }: {
@@ -92,8 +94,10 @@ export function TutorialNote({
   actions?: ReactNode;
   pageKey?: string | number;
   chapter?: string;
+  className?: string;
   headingRef?: Ref<HTMLHeadingElement>;
   docked?: boolean;
+  onClose?: () => void;
   targetSelector?: string;
   scrollTarget?: boolean;
 }) {
@@ -293,7 +297,7 @@ export function TutorialNote({
     {docked && <div className="tutorial-card-space" style={{ height: dockHeight }} aria-hidden="true" />}
     <aside
       ref={cardRef}
-      className="tutorial-card"
+      className={className ? `tutorial-card ${className}` : "tutorial-card"}
       data-docked={docked || undefined}
       data-draggable={draggable || undefined}
       data-dragging={dragging || undefined}
@@ -307,6 +311,11 @@ export function TutorialNote({
         if (event.target === event.currentTarget) setSettled(true);
       }}
       onKeyDown={(event) => {
+        if (event.key === "Escape" && onClose) {
+          event.stopPropagation();
+          onClose();
+          return;
+        }
         if (!draggable || event.target !== event.currentTarget) return;
         const delta = arrowDelta(event.key);
         if (!delta) return;
@@ -319,6 +328,9 @@ export function TutorialNote({
       <div className="tutorial-meta">
         <span className="tutorial-badge"><Icon name="compass" size={14} />新手教程</span>
         {chapter && <span className="tutorial-chapter">{chapter}</span>}
+        {onClose && <button className="icon-button tutorial-note-close" type="button" aria-label="关闭新手引导" onClick={onClose}>
+          <Icon name="close" size={18} />
+        </button>}
       </div>
       <div ref={scrollRef} className="tutorial-scroll" role="status" aria-atomic="true" data-scrollable={scrollable || undefined}>
         <div key={pageKey} className="tutorial-copy" data-paged={pageKey !== undefined || undefined}>

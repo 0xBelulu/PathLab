@@ -25,7 +25,7 @@ const scripts = {
   [tutorialRiemannId]: require("../lib/client/tutorial-scripts/riemann.json"),
 };
 const { shouldInviteToTutorial, rememberTutorialOptOut } = require("../lib/client/tutorial-preferences.ts");
-const { TutorialInstruction } = require("../components/workbench/tutorial-notes.tsx");
+const { TutorialInvitation } = require("../components/workbench/tutorial-catalog.tsx");
 const { AccessForm } = require("../components/auth/auth.tsx");
 const { default: WorkbenchPage } = require("../components/workbench/workbench-page.tsx");
 restore();
@@ -951,20 +951,50 @@ test("each tutorial waits on its completed map until the user exits to the real 
     checkingConnection: false, connectionError: "", cacheError: "", onReconnect: quiet, onLogout: quiet };
   const renderLive = () => live.render(() => live.exports.Workbench(account));
   const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const invitation = () => TutorialInvitation(propsOf(renderLive(), "TutorialInvitation"));
   renderLive();
-  let entry = renderLive();
-  assert.equal(entry.type.name, "TutorialWorkbench");
-  entry.props.onExit("exited");
+  const invitationHtml = renderToStaticMarkup(invitation());
+  assert.match(invitationHtml, /<aside class="tutorial-card tutorial-invitation"/);
+  assert.match(invitationHtml, /aria-label="关闭新手引导"/);
+  assert.doesNotMatch(invitationHtml, /<dialog/);
+  assert.deepEqual([...invitationHtml.matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map(([, label]) => label), ["不再提示"]);
+  propsOf(renderLive(), "WorkspaceTabs").onSelect("map");
+  let root = renderLive();
+  assert.equal(findElement(root, (node) => node.type?.name === "TutorialInvitation"), undefined);
+  propsOf(root, "WorkspaceTabs").onSelect("start");
+  renderLive();
+  invitation().props.onClose();
+  assert.equal(propsOf(renderLive(), "WorkspaceTabs").active, "start");
+  assert.equal(findElement(renderLive(), (node) => node.type?.name === "TutorialInvitation"), undefined);
+  assert.equal(storedPreferences.has("pathlab:tutorial:existing"), false);
   await settle();
   propsOf(renderLive(), "WorkspaceTabs").onSelect("map");
   await settle();
-  let root = renderLive();
+  root = renderLive();
   assert.deepEqual(propsOf(root, "ExplorationAtlas").items, history.conversations);
   propsOf(root, "WorkspaceTabs").onSelect("start");
   renderLive();
-  entry = renderLive();
-  assert.equal(entry.type.name, "TutorialWorkbench");
-  entry.props.onExit("exited");
+  root = renderLive();
+  assert.equal(root.props["data-tutorial-scope"], "");
+  const menu = hookHarness("../components/workbench/workspace-tabs.tsx", {
+    mocks: { "@/hooks/use-sliding-indicator": { useSlidingIndicator: quiet } },
+  });
+  const renderMenu = () => menu.render(() => menu.exports.WorkspaceTabs(propsOf(renderLive(), "WorkspaceTabs")));
+  const moreTrigger = () => propsWhere(renderMenu(), ({ props }) => props["aria-controls"] === "workspace-more-options", "更多");
+  const tutorialItem = () => propsWhere(renderMenu(), (node) => node.type === "button" && node.props.children?.includes?.("新手教程"), "新手教程");
+  assert.equal(moreTrigger()["data-tutorial-highlight"], "target");
+  assert.equal(tutorialItem()["data-tutorial-highlight"], undefined);
+  moreTrigger().onClick();
+  assert.equal(moreTrigger()["data-tutorial-highlight"], undefined);
+  assert.equal(tutorialItem()["data-tutorial-highlight"], "target");
+  assert.equal(findElement(renderLive(), (node) => node.type?.name === "TutorialCatalog"), undefined);
+  tutorialItem().onClick();
+  menu.unmount();
+  root = renderLive();
+  assert.equal(propsOf(root, "WorkspaceTabs").active, "start");
+  propsOf(root, "TutorialCatalog").onClose();
+  assert.equal(findElement(renderLive(), (node) => node.type?.name === "TutorialInvitation"), undefined);
+  assert.equal(storedPreferences.has("pathlab:tutorial:existing"), false);
   propsOf(renderLive(), "WorkspaceTabs").onSelect("map");
   await settle();
   root = renderLive();
@@ -1192,7 +1222,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
   selectChapter("intro");
   startChapter();
   catalog.unmount();
-  entry = renderLive();
+  let entry = renderLive();
   assert.equal(entry.type.name, "TutorialWorkbench");
   for (const [listener, name] of listeners) if (name === "focus") listener();
 
@@ -1723,11 +1753,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
   live.unmount();
 
   renderLive();
-  entry = renderLive();
-  assert.equal(entry.type.name, "TutorialWorkbench", "completion should still allow the invitation after a reload");
-  const optOut = buttonWithText(TutorialInstruction(guide()).props.actions, "不再提示");
-  optOut.onClick();
-  tutorial.unmount();
+  buttonWithText(invitation().props.actions, "不再提示").onClick();
   assert.equal(storedPreferences.get("pathlab:tutorial:existing"), "opted-out");
   assert.equal(propsOf(renderLive(), "WorkspaceTabs").active, "start");
   live.unmount();
@@ -1735,6 +1761,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
   renderLive();
   root = renderLive();
   assert.equal(propsOf(root, "WorkspaceTabs").active, "start");
+  assert.equal(findElement(root, (node) => node.type?.name === "TutorialInvitation"), undefined);
   propsOf(root, "WorkspaceTabs").onTutorial();
   propsOf(renderLive(), "TutorialCatalog").onStart();
   assert.equal(renderLive().type.name, "TutorialWorkbench");

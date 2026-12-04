@@ -160,14 +160,6 @@ function passionExplorationCopy(cue: TutorialCue): NoteCopy | undefined {
 
 function tutorialCopy(cue: TutorialCue, riemann: boolean): NoteCopy {
   switch (cue.kind) {
-    case "intro":
-      return [
-        "欢迎来到 PathLab",
-        [
-          "遇到生活或学业里的选择时，最让人安心的往往不是「标准答案」，而是走过相似路的人当时怎么想、后来怎样了。",
-          "PathLab 会先把你的困惑拆成可探索的岔路口，再去真实经历里按路数归类，方便你对照着读、顺手摘录触动你的片段。",
-        ],
-      ];
     case "tutorial-entry":
       return [
         "随时可以再打开教程",
@@ -426,9 +418,8 @@ export function TutorialSplitPane({ zone, question }: { zone: "canvas" | "agent"
   );
 }
 
-export function TutorialInstruction({ chapter, cue, track, error, headingRef, docked, onAcknowledge, onOptOut }: {
+export function TutorialInstruction({ chapter, cue, track, error, headingRef, docked, onAcknowledge }: {
   chapter: 0 | 1 | 2 | 3; cue: TutorialCue; track?: TutorialTrackId; error?: string; headingRef?: Ref<HTMLHeadingElement>; docked?: boolean; onAcknowledge: () => void;
-  onOptOut?: () => void;
 }) {
   const exampleCopy = track === "tutorial-math" ? mathExplorationCopy(cue)
     : track === "tutorial-passion" ? passionExplorationCopy(cue) : undefined;
@@ -442,10 +433,7 @@ export function TutorialInstruction({ chapter, cue, track, error, headingRef, do
       : cue.kind === "checkpoint" ? cue.checkpoint
       : cue.kind === "question-choice" ? `${cue.itemId}:${cue.option}`
       : cue.kind === "atlas" ? cue.failed ? "atlas-retry" : cue.progress.kind : cue.kind}
-    actions={acknowledgement && <>
-      <button type="button" className="tutorial-action" onClick={onAcknowledge}>{acknowledgement.label}</button>
-      {cue.kind === "intro" && onOptOut && <button type="button" className="paper-action is-quiet" onClick={onOptOut}>不再提示</button>}
-    </>}>
+    actions={acknowledgement && <button type="button" className="tutorial-action" onClick={onAcknowledge}>{acknowledgement.label}</button>}>
     {paragraphs.map((text, index) => <p key={index}>{text}</p>)}
     {cue.kind === "riemann-sources" && <ul className="tutorial-source-links" aria-label="黎曼猜想公开来源">
       <li><a href="https://alpo.ge/remark.pdf" target="_blank" rel="noreferrer">原始发布</a></li>

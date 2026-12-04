@@ -26,7 +26,7 @@ import { tutorialAccountId, tutorialTimeId, type TutorialChapter, type TutorialE
 import { loadConsultationTutorialScene } from "@/lib/client/tutorial-consultation";
 import { applyTutorialAtlasChange, tutorialAtlasTargets } from "@/lib/client/tutorial-atlas";
 import {
-  emptyTutorialLesson, matchesTutorialSubmission, reduceTutorialLesson, resolveTutorialGuide, tutorialAcknowledgement, tutorialLessonTargets,
+  matchesTutorialSubmission, reduceTutorialLesson, resolveTutorialGuide, tutorialAcknowledgement, tutorialLessonTargets,
 } from "@/lib/client/tutorial-lesson";
 import type { ConversationPreview } from "@/lib/probe-events";
 import { shareCanvasSnapshot } from "@/lib/share-snapshot";
@@ -43,14 +43,14 @@ const letterSteps = {
   author: ["从经历开始写信", "点底栏的「写消息给作者」。"],
 } as const;
 
-export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntry = false, skipWelcome = false, onExit, onOptOut }: {
-  chapter?: TutorialChapter; publicEntry?: boolean; skipWelcome?: boolean;
-  onExit: (outcome: "completed" | "exited") => void; onOptOut?: () => void;
+export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntry = false, onExit }: {
+  chapter?: TutorialChapter; publicEntry?: boolean;
+  onExit: (outcome: "completed" | "exited") => void;
 }) {
   const replay = useTutorialPlayback();
   const { activeId, dispatch, explorations, sample } = replay;
   const [lesson, advance] = useReducer(reduceTutorialLesson,
-    publicEntry ? { step: "examples" } : skipWelcome ? { step: "tutorial-entry" } : emptyTutorialLesson);
+    publicEntry ? { step: "examples" } : { step: "tutorial-entry" });
   const [section, setSection] = useState<"start" | "map" | "canvas">("start");
   const [views, setViews] = useState<Partial<Record<TutorialExplorationId, ExperienceView>>>({});
   const [reasoningOpen, setReasoningOpen] = useState(false);
@@ -101,8 +101,8 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
   }, [dispatch, letterChapter, letterLoadAttempt]);
 
   useEffect(() => {
-    if (publicEntry || skipWelcome) guideHeading.current?.focus({ preventScroll: true });
-  }, [publicEntry, skipWelcome]);
+    if (introChapter) guideHeading.current?.focus({ preventScroll: true });
+  }, [introChapter]);
 
   const exploration = activeId ? explorations[activeId] : undefined;
   const { phase, script, chat: recordedChat = emptyChat, summary } = exploration ?? {};
@@ -468,7 +468,7 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
       </main>
       {!historyOpen && cue && <TutorialInstruction chapter={chapter}
         cue={cue} track={guidedId} headingRef={guideHeading} docked={tutorialAtlasOpen && cue.kind === "atlas"} onAcknowledge={acknowledge}
-        onOptOut={onOptOut} error={homeSample?.status === "failed" ? replay.error : undefined} />}
+        error={homeSample?.status === "failed" ? replay.error : undefined} />}
       {!historyOpen && interviewChapter && interview.note}
       {!historyOpen && letterChapter && !favorites.consultationOpen && <TutorialNote pageKey={favorites.revisitStep} chapter="写消息给作者"
         title={letterSteps[favorites.revisitStep][0]}

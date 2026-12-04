@@ -138,7 +138,7 @@
   --tutorial-highlight-layer: 50;
   isolation: isolate;
 }
-.tutorial-workbench { position: relative; }
+.workbench[data-tutorial-scope] { position: relative; }
 
 .tutorial-highlight-layer {
   position: absolute;
@@ -296,6 +296,14 @@
   gap: 8px 10px;
   margin-top: 12px;
 }
+.tutorial-card .tutorial-note-close {
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-end: 4px;
+  width: 44px;
+  height: 44px;
+}
+.tutorial-card:has(.tutorial-note-close) .tutorial-meta { padding-inline-end: 36px; }
 .tutorial-workbench .conversation.is-empty {
   justify-content: flex-start;
   overflow-y: auto;
@@ -549,6 +557,28 @@ button.tutorial-model:hover:not(:disabled) {
     width: auto;
     max-height: min(36dvh, 260px);
     margin: 0 12px max(12px, env(safe-area-inset-bottom));
+  }
+}
+
+.tutorial-card.tutorial-invitation {
+  position: relative;
+  inset: auto;
+  z-index: 4;
+  flex: none;
+  width: min(340px, calc(100% - 24px));
+  max-height: min(44dvh, 240px);
+  margin: 8px clamp(12px, 2.6vw, 32px) max(12px, env(safe-area-inset-bottom));
+  padding: 14px 16px;
+}
+.tutorial-invitation .tutorial-actions { justify-content: flex-end; margin-top: 8px; }
+.tutorial-invitation .tutorial-actions > button { min-height: 44px; font-size: .88rem; }
+.workbench:has(> .tutorial-invitation) .conversation.is-empty { overflow-y: auto; }
+@media (min-width: 1440px) {
+  .tutorial-card.tutorial-invitation {
+    position: fixed;
+    inset: auto auto max(16px, env(safe-area-inset-bottom)) 24px;
+    width: clamp(265px, calc((100vw - 940px) / 2 + 8px), 340px);
+    margin: 0;
   }
 }
 

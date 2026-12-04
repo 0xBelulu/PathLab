@@ -106,10 +106,6 @@ test("math and passion guides carry their opening questions through the recorded
 });
 
 test("tutorial instructions only provide reading acknowledgements", () => {
-  const intro = renderGuide({ kind: "intro" }, 0);
-  assert.match(intro, /开场/);
-  assert.match(intro, /欢迎来到 PathLab/);
-  assert.deepEqual([...intro.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((entry) => entry[1]), ["开始教程"]);
   const entry = renderGuide({ kind: "tutorial-entry" }, 0);
   assert.match(entry, /开场/);
   assert.match(entry, /顶栏的「更多」，再选「新手教程」/);
@@ -179,7 +175,6 @@ test("the home composer has real example and reasoning controls alongside the fi
     home: { level: "off", canChoose: cue === "examples", reasoningEnabled: cue.startsWith("reasoning"),
       reasoningOpen: cue === "reasoning-slider", onChoose() {}, onReasoningOpen() {}, onLevel() {}, ...home },
   }));
-  assert.match(render("intro"), /先点教程便签上的「开始教程」/);
   const entry = render("tutorial-entry");
   assert.match(entry, /点便签上的「我知道了」后即可选择示例/);
   assert.equal((entry.match(/class="tutorial-track" disabled/g) ?? []).length, 3);
