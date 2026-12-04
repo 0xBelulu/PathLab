@@ -15,7 +15,7 @@ const { CanvasThoughtCard } = require("../components/canvas/canvas-thought.tsx")
 const { CanvasContinuationCard, CanvasQuestionCard } = require("../components/canvas/canvas-interactions.tsx");
 const { ExperienceDetail } = require("../components/experiences/experience-detail.tsx");
 const { ViewedPeoplePanel } = require("../components/favorites/viewed-people-panel.tsx");
-const { revisitPersonTones } = require("../lib/revisit.ts");
+const { partitionViewedPeople, revisitPersonTones } = require("../lib/revisit.ts");
 const { tutorialLessonTargets } = require("../lib/client/tutorial-lesson.ts");
 const { tutorialTurnCanvas } = require("../lib/client/tutorial.ts");
 const sampled = require("../lib/client/tutorial-scripts/passion.json");
@@ -361,5 +361,136 @@ test("ViewedPeoplePanel split layout integrates the scrollable preview window wi
   }));
   assert.match(detailHtml, /<header class="letter-heading">[\s\S]*?<h1[^>]*>先拆掉「一碰就上瘾」的误区<\/h1>[\s\S]*?<p class="letter-intro">/);
   assert.match(detailHtml, /class="letter-source"/);
+});
 
+test("partitionViewedPeople pins saved people, keeps recent stream with grace threshold, and preserves sticky items", () => {
+  const makePerson = (index, savedCardId) => ({
+    visit: { conversationId: `conv-${Math.floor(index / 4)}`, personKey: `p-${index}`, cardId: `c-${index}`, viewedAt: 1000 - index },
+    title: `探索 ${Math.floor(index / 4)}`,
+    branchId: "original",
+    cards: [{
+      role: "general",
+      item: {
+        id: savedCardId ?? `c-${index}`,
+        groupId: "g",
+        title: `标题 ${index}`,
+        nickname: `人物${index}`,
+        summary: "摘要",
+        relevance: "关联",
+        sections: [],
+        source: { ref: `src-${index}`, title: "原文", author: "作者", url: "https://www.zhihu.com/question/1/answer/1", excerpt: "" },
+      },
+    }],
+  });
+  const people = Array.from({ length: 20 }, (_, index) => makePerson(index));
+  const savedSet = new Set(["c-18", "c-19"]);
+  const isPinned = (target) => target.cards.some(({ item }) => savedSet.has(item.id));
+
+  // 18 unpinned people in split mode: 15 + 3 grace -> show all 18 without load-more
+  const withinGrace = partitionViewedPeople({
+    people,
+    isPinned,
+    layout: "split",
+    recentLimit: 15,
+    pinnedExpanded: false,
+  });
+  assert.deepEqual(withinGrace.pinned.map(({ visit }) => visit.personKey), ["p-18", "p-19"]);
+  assert.equal(withinGrace.recent.length, 18);
+  assert.equal(withinGrace.hasMoreRecent, false);
+
+  // 19 unpinned people (> 15 + 3 grace) -> cap at 15 and report remaining
+  const manyPeople = Array.from({ length: 21 }, (_, index) => makePerson(index));
+  const overGrace = partitionViewedPeople({
+    people: manyPeople,
+    isPinned,
+    layout: "split",
+    recentLimit: 15,
+    pinnedExpanded: false,
+  });
+  assert.equal(overGrace.pinned.length, 2);
+  assert.equal(overGrace.recent.length, 15);
+  assert.equal(overGrace.remainingLocalRecentCount, 4);
+  assert.equal(overGrace.hasMoreRecent, true);
+
+  // Cards layout caps at 9 when > 12 unpinned items, and caps pinned at 6 when > 8
+  const manySaved = Array.from({ length: 24 }, (_, index) => makePerson(index));
+  const bigSavedSet = new Set(Array.from({ length: 9 }, (_, index) => `c-${index + 15}`));
+  const cardsPartition = partitionViewedPeople({
+    people: manySaved,
+    isPinned: (target) => target.cards.some(({ item }) => bigSavedSet.has(item.id)),
+    layout: "cards",
+    recentLimit: 9,
+    pinnedExpanded: false,
+  });
+  assert.equal(cardsPartition.allPinnedCount, 9);
+  assert.equal(cardsPartition.pinned.length, 6);
+  assert.equal(cardsPartition.hiddenPinnedCount, 3);
+  assert.equal(cardsPartition.recent.length, 9);
+  assert.equal(cardsPartition.remainingLocalRecentCount, 6);
+
+  // Unfavoriting an older item keeps it visible via stickyKeys without breaking recentLimit
+  const sticky = partitionViewedPeople({
+    people: manyPeople,
+    isPinned: () => false,
+    layout: "split",
+    recentLimit: 15,
+    pinnedExpanded: false,
+    stickyKeys: new Set([JSON.stringify(["conv-4", "p-19"])]),
+  });
+  assert.equal(sticky.recent.length, 16);
+  assert.equal(sticky.recent.at(-1).visit.personKey, "p-19");
+});
+
+test("ViewedPeoplePanel renders pinned favorites first and caps initial recent lists in both layouts", () => {
+  const makePerson = (index) => ({
+    visit: { conversationId: "conv", personKey: `k-${index}`, cardId: `card-${index}`, viewedAt: 2000 - index },
+    title: "主题探索",
+    branchId: "original",
+    cards: [{
+      role: "general",
+      item: {
+        id: `card-${index}`,
+        groupId: "g",
+        title: `标题 ${index}`,
+        nickname: `阿${index}`,
+        summary: "摘要",
+        relevance: "关联",
+        sections: [],
+        source: { ref: `s-${index}`, title: "来源", author: "作者", url: "https://www.zhihu.com/question/1/answer/1", excerpt: "" },
+      },
+    }],
+  });
+  const people = Array.from({ length: 20 }, (_, index) => makePerson(index));
+  const isSaved = (_person, item) => item.id === "card-19";
+
+  const splitHtml = renderToStaticMarkup(React.createElement(ViewedPeoplePanel, {
+    people,
+    loading: false,
+    error: "",
+    layout: "split",
+    onLayout() {},
+    onRead() {},
+    onOpenExploration() {},
+    isSaved,
+    hasMore: true,
+    totalCount: 30,
+  }));
+  assert.match(splitHtml, /30 位人物/);
+  assert.match(splitHtml, /aria-label="已收藏的人物"[\s\S]*?阿19[\s\S]*?aria-label="最近看过的人物"/);
+  assert.match(splitHtml, /加载更多（还有 14 位）/);
+  // Default selected person in split mode should be the pinned item at the top of the rail
+  assert.match(splitHtml, /class="revisit-preview-head"[\s\S]*?阿19/);
+
+  const cardsHtml = renderToStaticMarkup(React.createElement(ViewedPeoplePanel, {
+    people,
+    loading: false,
+    error: "",
+    layout: "cards",
+    onLayout() {},
+    onRead() {},
+    onOpenExploration() {},
+    isSaved,
+  }));
+  assert.equal((cardsHtml.match(/class="[^"]*\bperson-postcard(?:\s|")/g) ?? []).length, 10);
+  assert.match(cardsHtml, /加载更多（还有 10 位）/);
 });

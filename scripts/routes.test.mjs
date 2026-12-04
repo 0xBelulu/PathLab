@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import Module from "node:module";
 import { dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
@@ -12,6 +13,9 @@ const http = require("../lib/server/http.ts");
 const { ApiError } = http;
 const { searchLimits } = require("../lib/search-types.ts");
 const conversations = require("../lib/server/agent/conversations.ts");
+const experiencesLib = require("../lib/experiences.ts");
+const revisitLib = require("../lib/revisit.ts");
+const conversationCodec = require("../lib/server/agent/conversation-codec.ts");
 const messageQuotes = require("../lib/message-quotes.ts");
 const readMessageQuotes = require("../lib/server/message-quotes.ts");
 restore();
@@ -483,4 +487,122 @@ test("atlas route enforces auth, validates folder/placement mutations and delega
   assert.equal(okCreate.status, 200);
   assert.deepEqual(await okCreate.json(), { ok: true, version: 3 });
   assert.equal(calls.at(-1)[1].folder.title, "新文件夹");
+});
+
+// --- revisit route ---------------------------------------------------------
+
+test("revisit route windows recent people while including older favorited people without bystander leakage", async () => {
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec(`
+    CREATE TABLE accounts (id TEXT PRIMARY KEY, favorites_version INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE conversations (
+      id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, updated_at INTEGER NOT NULL,
+      branch_id TEXT NOT NULL DEFAULT 'original'
+    );
+    CREATE TABLE conversation_parts (
+      conversation_id TEXT NOT NULL, section TEXT NOT NULL, ordinal INTEGER NOT NULL, chunk INTEGER NOT NULL, body TEXT NOT NULL,
+      PRIMARY KEY (conversation_id, section, ordinal, chunk)
+    );
+    CREATE TABLE favorites (
+      owner TEXT NOT NULL, id TEXT NOT NULL, source_key TEXT, entry TEXT, created_at INTEGER NOT NULL, canonical_id TEXT,
+      PRIMARY KEY (owner, id)
+    );
+    INSERT INTO accounts (id) VALUES ('acct');
+  `);
+  sqlite.exec(readFileSync(new URL("../migrations/0021_person_visits.sql", import.meta.url), "utf8"));
+  const db = {
+    prepare(sql) {
+      const stmt = sqlite.prepare(sql);
+      const wrap = (params) => ({
+        execSync() {
+          if (stmt.columns().length) return { results: stmt.all(...params), meta: { changes: 0 } };
+          return { results: [], meta: { changes: Number(stmt.run(...params).changes) } };
+        },
+        async run() { return this.execSync(); },
+        async first() { return stmt.get(...params) ?? null; },
+        async all() { return { results: stmt.all(...params), meta: { changes: 0 } }; },
+      });
+      return { bind: (...params) => wrap(params), ...wrap([]) };
+    },
+    async batch(statements) {
+      return statements.map((statement) => statement.execSync());
+    },
+  };
+
+  const makeCollection = (prefix, count, twoCardsFirst = false) => ({
+    query: prefix,
+    revision: 1,
+    groups: [
+      { id: `${prefix}-m`, title: "当时", role: "mirror" },
+      { id: `${prefix}-s`, title: "后来", role: "solution" },
+    ],
+    items: Array.from({ length: count }, (_, index) => {
+      const base = {
+        id: `${prefix}-card-${index}`,
+        groupId: `${prefix}-m`,
+        personRef: `${prefix}-p-${index}`,
+        nickname: `${prefix}-人${index}`,
+        title: `${prefix}-题${index}`,
+        identity: "身份",
+        summary: "摘要",
+        relevance: "关联",
+        sections: [],
+        source: { ref: `${prefix}-src-${index}`, title: "原文", author: "作者", url: "https://www.zhihu.com/question/1/answer/1", excerpt: "" },
+      };
+      if (twoCardsFirst && index === 0) {
+        return [base, { ...base, id: `${prefix}-card-${index}-later`, groupId: `${prefix}-s` }];
+      }
+      return [base];
+    }).flat(),
+    order: [],
+  });
+
+  const insertConv = sqlite.prepare("INSERT INTO conversations (id, owner, title, updated_at) VALUES (?, 'acct', ?, ?)");
+  const insertPart = sqlite.prepare("INSERT INTO conversation_parts (conversation_id, section, ordinal, chunk, body) VALUES (?, 'state', 0, 0, ?)");
+  const insertVisit = sqlite.prepare("INSERT INTO person_visits (owner, conversation_id, person_key, card_id, viewed_at) VALUES ('acct', ?, ?, ?, ?)");
+
+  // Old conversation: person 0 is favorited on her mirror card while visit points to her solution card; person 1 is NOT favorited
+  const oldCol = makeCollection("old", 2, true);
+  insertConv.run("conv-old", "旧探索", 100);
+  insertPart.run("conv-old", JSON.stringify({ experiences: oldCol }));
+  insertVisit.run("conv-old", JSON.stringify(["old-src-0", "old-p-0"]), "old-card-0-later", 10);
+  insertVisit.run("conv-old", JSON.stringify(["old-src-1", "old-p-1"]), "old-card-1", 20);
+  sqlite.prepare("INSERT INTO favorites (owner, id, source_key, entry, created_at) VALUES ('acct', 'fav-1', 'sk-1', ?, 50)")
+    .run(JSON.stringify({ id: "fav-1", kind: "person", conversationId: "conv-old", target: "person:old-card-0", title: "标题", text: "摘要", exploration: "旧探索", createdAt: 50 }));
+
+  // New conversation with 3 recent visits
+  const newCol = makeCollection("new", 3);
+  insertConv.run("conv-new", "新探索", 200);
+  insertPart.run("conv-new", JSON.stringify({ experiences: newCol }));
+  insertVisit.run("conv-new", JSON.stringify(["new-src-0", "new-p-0"]), "new-card-0", 100);
+  insertVisit.run("conv-new", JSON.stringify(["new-src-1", "new-p-1"]), "new-card-1", 200);
+  insertVisit.run("conv-new", JSON.stringify(["new-src-2", "new-p-2"]), "new-card-2", 300);
+
+  const revisitRoute = loadRoute("../lib/server/routes/revisit.ts", {
+    "@/lib/experiences": experiencesLib,
+    "@/lib/revisit": revisitLib,
+    "../agent/conversation-codec": conversationCodec,
+    "../environment": { serverEnvironment: () => ({ DB: db }) },
+    "../http": http,
+    "../session": { requireSession: async () => "acct" },
+  });
+
+  assert.equal((await revisitRoute.GET(new Request("http://localhost/api/revisit?limit=0"))).status, 400);
+  assert.equal((await revisitRoute.GET(new Request("http://localhost/api/revisit?limit=bad"))).status, 400);
+
+  // limit=2 -> newest 2 visits (new-2, new-1) + old favorited person (old-0), excluding old-1 bystander and new-0
+  const limited = await (await revisitRoute.GET(new Request("http://localhost/api/revisit?limit=2"))).json();
+  assert.equal(limited.visits.length, 5);
+  assert.equal(limited.hasMore, true);
+  assert.deepEqual(limited.people.map(({ visit }) => visit.cardId), ["new-card-2", "new-card-1", "old-card-0-later"]);
+
+  // limit=4 -> covers remaining non-pinned (new-0, old-1) as well -> hasMore becomes false
+  const expanded = await (await revisitRoute.GET(new Request("http://localhost/api/revisit?limit=4"))).json();
+  assert.equal(expanded.hasMore, false);
+  assert.equal(expanded.people.length, 5);
+
+  // No limit -> backwards-compatible full response
+  const full = await (await revisitRoute.GET(new Request("http://localhost/api/revisit"))).json();
+  assert.equal(full.hasMore, false);
+  assert.equal(full.people.length, 5);
 });

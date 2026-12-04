@@ -495,6 +495,67 @@ test("switching from the revisit preview to postcards always shows the card grid
   assertGrid();
 });
 
+test("ViewedPeoplePanel keeps unpinned items stable, toggles pinned section, and loads more", (t) => {
+  const browser = { matchMedia: () => ({ matches: true }), requestAnimationFrame() {} };
+  for (const [key, value] of Object.entries(browser)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous);
+      else delete globalThis[key];
+    });
+  }
+  const harness = hookHarness("../components/favorites/viewed-people-panel.tsx");
+  t.after(() => harness.unmount());
+  const makePerson = (index) => ({
+    visit: { conversationId: "exp", personKey: `k-${index}`, cardId: `card-${index}`, viewedAt: 2000 - index },
+    title: "探索主题",
+    branchId: "original",
+    cards: [{
+      role: "general",
+      item: { id: `card-${index}`, groupId: "g", nickname: `阿${index}`, title: `标题 ${index}`, sections: [], source: { ref: `src-${index}` } },
+    }],
+  });
+  const people = Array.from({ length: 20 }, (_, index) => makePerson(index));
+  const saved = new Set(["card-19"]);
+  let loadMoreCalls = 0;
+  const render = () => harness.render(() => harness.exports.ViewedPeoplePanel({
+    people,
+    layout: "split",
+    loading: false,
+    error: "",
+    hasMore: true,
+    totalCount: 30,
+    onLoadMore: () => { loadMoreCalls += 1; },
+    onLayout() {},
+    onRead() {},
+    onOpenExploration() {},
+    isSaved: (_person, item) => saved.has(item.id),
+  }));
+
+  let html = renderToStaticMarkup(render());
+  assert.match(html, /aria-label="已收藏的人物"[\s\S]*?阿19/);
+  assert.match(html, /加载更多（还有 14 位）/);
+
+  // Collapse pinned group
+  propsWhere(render(), ({ props }) => props.className === "revisit-group-toggle", "pinned toggle").onClick();
+  html = renderToStaticMarkup(render());
+  assert.doesNotMatch(html, /aria-label="已收藏的人物"/);
+
+  // Expand pinned group back and un-favorite card-19 while open -> stays visible in recent stream
+  propsWhere(render(), ({ props }) => props.className === "revisit-group-toggle", "pinned toggle").onClick();
+  saved.delete("card-19");
+  html = renderToStaticMarkup(render());
+  assert.doesNotMatch(html, /class="revisit-group is-pinned"/);
+  assert.match(html, /阿19/);
+
+  // Clicking load more triggers onLoadMore and widens the displayed window
+  propsWhere(render(), ({ props }) => typeof props.className === "string" && props.className.includes("revisit-more-button"), "load more").onClick({ detail: 1 });
+  assert.equal(loadMoreCalls, 1);
+  html = renderToStaticMarkup(render());
+  assert.match(html, /阿17/);
+});
+
 test("the tutorial slider commits clicks and drags on pointerup and supports keyboard steps", () => {
   const harness = hookHarness("../components/agent/model-pickers.tsx", {
     hooks: ["../hooks/use-popover.ts", "../hooks/use-slider-gesture.ts"],

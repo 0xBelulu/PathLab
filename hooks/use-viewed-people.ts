@@ -6,16 +6,28 @@ import { changeLocalVisits, emptyVisits, localConversation, type LocalVisits } f
 import { newerVisits, personVisitKey, viewedPerson, type PendingPersonVisit, type PersonVisit, type RevisitSnapshot, type ViewedPerson } from "@/lib/revisit";
 
 const revisitPath = "/api/revisit";
+const initialFetchLimit = 24;
+const fetchLimitStep = 24;
+const maxWindowLimit = 1000;
 
 function sorted(people: Iterable<ViewedPerson>) {
   return [...people].sort((a, b) => b.visit.viewedAt - a.visit.viewedAt || personVisitKey(a.visit).localeCompare(personVisitKey(b.visit)));
 }
 
 export function useViewedPeople(accountId: string, connected: boolean, visible: boolean, {
-  ephemeral, suspended, deleted,
-}: { ephemeral?: boolean; suspended?: RefObject<boolean>; deleted?: RefObject<ReadonlySet<string>> }) {
+  ephemeral, suspended, deleted, favoritePersonTargets,
+}: {
+  ephemeral?: boolean;
+  suspended?: RefObject<boolean>;
+  deleted?: RefObject<ReadonlySet<string>>;
+  favoritePersonTargets?: ReadonlySet<string>;
+}) {
   const [people, setPeople] = useState<ViewedPerson[]>([]);
   const [loading, setLoading] = useState(!ephemeral);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [totalCount, setTotalCount] = useState<number>();
+  const [allVisits, setAllVisits] = useState<PersonVisit[]>([]);
   const [error, setError] = useState("");
   const current = useRef(emptyVisits);
   const localWrites = useRef(Promise.resolve());
@@ -23,7 +35,19 @@ export function useViewedPeople(accountId: string, connected: boolean, visible: 
   const loaded = useRef(false);
   const syncing = useRef<Promise<void> | undefined>(undefined);
   const pendingRefresh = useRef(false);
+  const fetchLimit = useRef(initialFetchLimit);
+  const loadingMoreRef = useRef(false);
+  const favoriteTargets = useRef(favoritePersonTargets);
+  favoriteTargets.current = favoritePersonTargets;
   const paused = Boolean(suspended?.current);
+
+  useEffect(() => {
+    fetchLimit.current = initialFetchLimit;
+    loaded.current = false;
+    setHasMore(false);
+    setTotalCount(undefined);
+    setAllVisits([]);
+  }, [accountId]);
 
   const commit = useCallback((edit: (state: LocalVisits) => LocalVisits) => {
     const task = localWrites.current.then(async () => {
@@ -54,18 +78,64 @@ export function useViewedPeople(accountId: string, connected: boolean, visible: 
         try {
           const local = await commit((state) => state);
           if (visible && (!loaded.current || !connected)) {
-            const visits = newerVisits(local.visits, local.pending);
-            const ids = [...new Set(visits.map(({ conversationId }) => conversationId))];
+            const visits = newerVisits(local.visits, local.pending)
+              .filter(({ conversationId }) => !deleted?.current.has(conversationId));
+            const favTargets = favoriteTargets.current;
+            const favConvs = new Set<string>();
+            if (favTargets) {
+              for (const entry of favTargets) favConvs.add(entry.slice(0, entry.indexOf("\0")));
+            }
+            const recentWindow = new Set<string>();
+            const selected = new Map<string, PersonVisit>();
+            let recentPicked = 0;
+            let lastIndex = -1;
+            for (let index = 0; index < visits.length; index += 1) {
+              const visit = visits[index];
+              const key = personVisitKey(visit);
+              if (recentPicked < fetchLimit.current) {
+                selected.set(key, visit);
+                recentWindow.add(key);
+                lastIndex = index;
+                if (!favTargets?.has(`${visit.conversationId}\0${visit.cardId}`)) recentPicked += 1;
+              } else if (favConvs.has(visit.conversationId)) {
+                selected.set(key, visit);
+              }
+            }
+            const selectedVisits = [...selected.values()];
+            const ids = [...new Set(selectedVisits.map(({ conversationId }) => conversationId))];
             const canvases = new Map(await Promise.all(ids.map(async (id) =>
               [id, await localConversation(accountId, id).catch(() => undefined)] as const)));
+            const resolved = selectedVisits.map((visit) => {
+              const key = personVisitKey(visit);
+              const canvas = canvases.get(visit.conversationId);
+              const person = canvas
+                ? viewedPerson(visit, canvas.title, canvas.branchId ?? "original", canvas.experiences)
+                : undefined;
+              return { visit, key, person };
+            });
+            if (!connected) {
+              const localResolved = new Set<string>();
+              for (const { visit, key, person } of resolved) {
+                if (!person) continue;
+                const isFavorited = favTargets
+                  ? person.cards.some(({ item }) => favTargets.has(`${visit.conversationId}\0${item.id}`))
+                  : false;
+                if (recentWindow.has(key) || isFavorited) localResolved.add(key);
+              }
+              const offlineHasMore = visits.some((visit, index) => index > lastIndex && !localResolved.has(personVisitKey(visit)));
+              setAllVisits(visits);
+              setHasMore(offlineHasMore);
+              setTotalCount(offlineHasMore ? visits.length : undefined);
+            }
             setPeople((previous) => {
               const existing = new Map(previous.map((person) => [personVisitKey(person.visit), person]));
-              return visits.flatMap((visit) => {
-                const canvas = canvases.get(visit.conversationId);
-                const person = canvas
-                  ? viewedPerson(visit, canvas.title, canvas.branchId ?? "original", canvas.experiences)
-                  : existing.get(personVisitKey(visit));
-                return person ? [person] : [];
+              return resolved.flatMap(({ visit, key, person }) => {
+                const target = person ?? existing.get(key);
+                if (!target) return [];
+                const isFavorited = favTargets
+                  ? target.cards.some(({ item }) => favTargets.has(`${visit.conversationId}\0${item.id}`))
+                  : false;
+                return recentWindow.has(key) || isFavorited ? [target] : [];
               });
             });
           }
@@ -97,9 +167,13 @@ export function useViewedPeople(accountId: string, connected: boolean, visible: 
             }) }));
           }
           if (visible && !suspended?.current) {
-            const snapshot = await api<RevisitSnapshot>(revisitPath, undefined, "GET", accountId);
+            const query = fetchLimit.current <= maxWindowLimit ? `${revisitPath}?limit=${fetchLimit.current}` : revisitPath;
+            const snapshot = await api<RevisitSnapshot>(query, undefined, "GET", accountId);
             const { pending } = await commit((state) => ({ ...state, visits: snapshot.visits }));
             const pendingKeys = new Set(pending.map(personVisitKey));
+            const activeVisits = deleted
+              ? snapshot.visits.filter(({ conversationId }) => !deleted.current.has(conversationId))
+              : snapshot.visits;
             setPeople((previous) => {
               const next = new Map(snapshot.people.map((person) => [personVisitKey(person.visit), person]));
               for (const person of previous) {
@@ -108,6 +182,9 @@ export function useViewedPeople(accountId: string, connected: boolean, visible: 
               }
               return sorted(next.values());
             });
+            setAllVisits(activeVisits);
+            setHasMore(Boolean(snapshot.hasMore));
+            setTotalCount(snapshot.hasMore ? activeVisits.length : undefined);
             loaded.current = true;
           }
           setError("");
@@ -161,7 +238,18 @@ export function useViewedPeople(accountId: string, connected: boolean, visible: 
     }
   }
 
+  const loadMore = useCallback(() => {
+    if (ephemeral || paused || loadingMoreRef.current) return;
+    fetchLimit.current += fetchLimitStep;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    void latest.current().finally(() => {
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+    });
+  }, [ephemeral, paused]);
+
   return { people: deleted ? people.filter(({ visit }) => !deleted.current.has(visit.conversationId)) : people,
-    loading, error, refresh, record,
+    allVisits, loading, loadingMore, hasMore, totalCount, error, refresh, loadMore, record,
     forgetDemo: (id: string) => { if (ephemeral) setPeople((previous) => previous.filter(({ visit }) => visit.conversationId !== id)); } };
 }

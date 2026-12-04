@@ -40,7 +40,13 @@ export function useWorkspaceFavorites({
   const tabRef = useRef<HTMLButtonElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const favorites = useFavorites(accountId, connected, open, { ephemeral, suspended });
-  const viewed = useViewedPeople(accountId, connected, open && section === "people", { ephemeral, suspended, deleted });
+  const favoritePersonTargets = useMemo(() => new Set(
+    favorites.entries.filter((entry) => entry.kind === "person")
+      .map(({ conversationId, target }) => `${conversationId}\0${target.slice("person:".length)}`),
+  ), [favorites.entries]);
+  const viewed = useViewedPeople(accountId, connected, open && section === "people", {
+    ephemeral, suspended, deleted, favoritePersonTargets,
+  });
   const saved = useMemo(() => new Map(favorites.entries.filter((entry) => entry.kind !== "quote" && entry.conversationId === conversationId)
     .map(({ target, id }) => [target, id])), [conversationId, favorites.entries]);
   const canSave = enabled && !favorites.loading && Boolean(conversationId);
@@ -155,6 +161,9 @@ export function useWorkspaceFavorites({
       onOpenExploration={openOriginal} peopleView={`${layout}:${people.length > 0}`}
       highlightPeople={Boolean(demoConsultation && section === "favorites")}
       people={section === "people" && <ViewedPeoplePanel people={people} loading={demoConsultation ? !demoConsultation.person : viewed.loading} error={viewed.error}
+        toneSource={demoConsultation ? undefined : viewed.allVisits}
+        hasMore={demoConsultation ? false : viewed.hasMore} loadingMore={demoConsultation ? false : viewed.loadingMore}
+        totalCount={demoConsultation ? undefined : viewed.totalCount} onLoadMore={demoConsultation ? undefined : viewed.loadMore}
         layout={layout} onLayout={setLayout} onOpenExploration={openOriginal}
         tutorialGuide={demoGuide}
         onReaderChange={demoConsultation ? setReadingDemoPerson : undefined}
