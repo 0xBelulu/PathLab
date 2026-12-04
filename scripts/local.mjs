@@ -18,6 +18,6 @@ const { outputFiles } = await build({ absWorkingDir: root, entryPoints: ["lib/se
   bundle: true, platform: "node", target: "node22", format: "cjs", write: false });
 await writeFile(bundle, outputFiles[0].contents);
 const { startLocalServer } = createRequire(import.meta.url)(bundle);
-await startLocalServer({ origin: values.site ?? "https://pathlab.pages.dev", port,
+await startLocalServer({ origin: values.site ?? "https://pathlab-9oe.pages.dev", port,
   database: join(data, "workspace.sqlite"), migrations: join(root, "migrations"), assets });
 console.log(`本机工作台 http://127.0.0.1:${port}/app`);

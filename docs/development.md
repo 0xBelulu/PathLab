@@ -50,7 +50,7 @@ npm.cmd run dev -- --ip 127.0.0.1
 
 ```powershell
 npm.cmd run build
-npm.cmd run local -- --site https://pathlab.pages.dev
+npm.cmd run local -- --site https://pathlab-9oe.pages.dev
 ```
 
 打开 `http://127.0.0.1:8790/app`，用网站账号登录。本机服务只监听 `127.0.0.1`，默认数据目录为 `.pathlab-local/`。可用 `--port` 和 `--data` 另选端口和数据目录。每个目录绑定一个站点和账号，换账号时选择另一个目录。供应商密钥仍由网站运营者配置，运行本机版无需填写 `.dev.vars`。本地数据目录内含工作区和该账号的网站会话，请使用当前系统用户的私有目录。
