@@ -25,7 +25,6 @@ import { runFirstSendTransition } from "@/lib/client/motion";
 import { DebugPanel } from "@/components/agent/debug-panel";
 import { ComposerPanel } from "@/components/workbench/composer-panel";
 import { QuotaIndicator } from "@/components/workbench/daily-quota";
-import { LocalWorkspaceControl } from "@/components/workbench/local-workspace-control";
 import { useDailyQuota } from "@/hooks/use-daily-quota";
 import { quotaBusy, quotaExhausted } from "@/lib/daily-quota";
 import { examples } from "@/lib/client/examples";
@@ -43,9 +42,8 @@ import { TutorialCatalog } from "@/components/workbench/tutorial-catalog";
 import { TutorialWorkbench } from "@/components/workbench/tutorial-workbench";
 import { AboutPage, type ChangelogEntry } from "@/components/about/about-page";
 
-export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, localWorkspace, connected, checkingConnection, connectionError, onReconnect, cacheError, onLogout, onTutorialChange, changelog }: {
+export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, connected, checkingConnection, connectionError, onReconnect, cacheError, onLogout, onTutorialChange, changelog }: {
   modelCatalog: ModelCatalog; zhihuReady: boolean; accountId: string; accountName?: string; connected: boolean;
-  localWorkspace?: boolean;
   checkingConnection: boolean; connectionError: string; onReconnect: () => void;
   cacheError: string; onLogout: () => void; onTutorialChange?: (active: boolean) => void;
   changelog: readonly ChangelogEntry[];
@@ -786,7 +784,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, lo
             <Icon name="new" size={15} /> <span>新建探索</span>
           </button>}
           {!connected && <span className="offline-label" role="status">{checkingConnection ? "正在连接" : "连接未确认"}</span>}
-          {localWorkspace && <LocalWorkspaceControl accountId={accountId} />}
           <QuotaIndicator quota={quota} connected={connected} accountName={accountName}
             onOpen={refreshQuota} onLogout={() => { playback.exit(false); onLogout(); }} />
         </div>

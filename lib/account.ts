@@ -4,7 +4,7 @@ export type AccountStatus = "pending" | "active" | "rejected" | "disabled";
 export type AccountDecision = "approve" | "reject" | "disable";
 export type AccountAction = AccountDecision | "delete";
 export type AccountSummary = { id: string; name: string };
-export type SessionView = { account: AccountSummary; modelCatalog: ModelCatalog; zhihuReady: boolean; localWorkspace?: boolean };
+export type SessionView = { account: AccountSummary; modelCatalog: ModelCatalog; zhihuReady: boolean };
 
 export type ManagedAccount = {
   id: string;

@@ -129,8 +129,7 @@ export function POST(request: Request, waitUntil?: (task: Promise<void>) => void
       ? await prepareRun(session, store, payload, operationId) : await prepareResume(store, payload);
     const { conversation, run, settings, archive, startDetails, snapshotBody, newTurn } = prepared;
     const replacingRun = "replacingRun" in prepared ? prepared.replacingRun : undefined;
-    const local = Boolean(serverEnvironment().localProviders);
-    if (!local && isDeepSeekFlash(settings.model)) await requireDailyBudget(session);
+    if (isDeepSeekFlash(settings.model)) await requireDailyBudget(session);
     if (newTurn) limit(`probe:${session}`, 6, 60);
     else limit(`probe-resume:${session}`, 40, 60);
     request.signal.throwIfAborted();
@@ -156,7 +155,7 @@ export function POST(request: Request, waitUntil?: (task: Promise<void>) => void
     const recording = recordProbe({
       runId, startedAt: requestedAt, turnIndex: conversation.history.length - 1, message: archive.message,
     }, payload, operationId);
-    const baseD1Queries = !local && isDeepSeekFlash(settings.model) ? 2 : 1;
+    const baseD1Queries = isDeepSeekFlash(settings.model) ? 2 : 1; // requireSession + optional requireDailyBudget
     return ndjson(createProbeStream({
       store, conversation, run, settings, started, archive, recording, runId, order,
       stop, signal, requestSignal: request.signal, streamDetails: payload.streamDetails === true,

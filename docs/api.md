@@ -23,12 +23,6 @@ Cloudflare Pages Functions 为工作台提供同源 `/api/*` 接口。请求体�
 | `/api/llm` | 请求体加 `"stream":true` 可读取 NDJSON。将各行 `assistant.delta` 的 `text` 依次拼接，成功时以包含 `model` 的 `llm.end` 结束，模型请求失败时以包含 `error` 的 `llm.error` 结束。 |
 | `/api/search` | `POST {"scope":"zhihu","query":"…","count":5}`，`scope` 可填 `zhihu` 或 `web`。站内最多 10 条，全网最多 20 条，默认 5 条。每账号每分钟 20 次。请求头带 `Cache-Control: no-cache` 可绕过缓存，且不并入进行中的相同查询。 |
 
-## 本机工作台网关
-
-`/api/local-provider` 要求网站账号登录。`GET` 提供本机版支持的模型与工具配置。`POST` 提交一个带 UUID `id` 的模型或搜索任务，返回 HTTP 202。`GET ?id=…` 检查同一账号的任务或读取结果。相同 ID 和参数可以重试，参数变化时返回 409。`DELETE {"id":"…"}` 停止同一账号仍在排队或运行的任务。供应商调用由队列消费 Worker 执行，每项执行时限约 3 分钟，结果保留约 20 分钟。
-
-`/api/workspace-backup` 存取当前账号的设备备份。`POST` 接收设备 ID、递增的 `revision` 和压缩后的 `data`，相同版本和数据可以重试。`GET` 列出备份，`GET ?id=…` 返回该设备的最新备份。回环地址的 `/api/local-workspace` 提供本机备份状态，并支持在空白工作区恢复。
-
 ## 地图采访与下一站
 
 `/api/atlas/interview` 要求账号登录。以下响应均为 `{revision,rounds,phase,turns,recommendations}`。`rounds` 计首次采访已提交的回答，`phase` 为 `interview` 或 `recommended`。旧的推荐反馈阶段读出时统一为 `recommended`。推荐包含 `question`、`reason` 与 `sourceTurns`（一基对话轮次）。`turns` 按时间顺序返回，每轮含用户原话、助手回复及可选的执行回执。历史轮次可能带有旧版的 `accept` 或 `reject` 操作。

@@ -3,7 +3,7 @@ import { ApiError, asRecord } from "./http";
 import { invalidUpstream, upstreamStatus } from "./upstream";
 import { configuredProfile } from "./llm-profiles";
 import type { ModelCatalog } from "@/lib/model-options";
-import { serverEnvironment, setting, type ProviderModel } from "./environment";
+import { serverEnvironment, setting } from "./environment";
 import { requestModel, type ModelExchange } from "./agent/model-call";
 
 type Message = { role: "system" | "user" | "assistant"; content: string };
@@ -37,20 +37,11 @@ function readModel(id: string, prefix: string) {
     throw new ApiError(503, "llm_config", `${prefix}TOKEN_LIMIT_FIELD 应为 max_completion_tokens 或 max_tokens。`);
   }
   return { id, name: value("NAME") || model, key, model, profileId, profile, tokenField,
-    endpoint: configuredEndpoint(value("BASE_URL") || profile.baseUrl) } satisfies Pick<ProviderModel, "id" | "name" | "model" | "profileId" | "tokenField"> & {
-    key: string; endpoint: URL; profile: typeof profile;
-  };
+    endpoint: configuredEndpoint(value("BASE_URL") || profile.baseUrl) };
 }
 
 function configuredModels() {
   const env = serverEnvironment();
-  if (env.localProviders) {
-    const { models, defaultId, origin } = env.localProviders;
-    return { defaultId, models: models.map((model) => ({
-      ...model, key: "", endpoint: new URL("/api/local-provider", origin),
-      profile: configuredProfile(model.profileId, model.reasoningLevels.map(({ id }) => id).join(",")),
-    })) };
-  }
   const list = setting(env, "LLM_MODELS");
   if (!list) {
     if (!setting(env, "LLM_API_KEY") && !setting(env, "LLM_MODEL")) {
@@ -75,12 +66,6 @@ function configuredModels() {
   const defaultId = models.find(({ id }) => id === preferred)?.id ?? models[0]?.id;
   if (defaultId && defaultId !== preferred) warnings.push(`默认模型 ${preferred} 不可用，当前使用 ${defaultId}。`);
   return { models, defaultId, errors, warnings };
-}
-
-export function providerModels(): ProviderModel[] {
-  return configuredModels().models.map(({ id, name, model, profileId, tokenField, profile }) => ({
-    id, name, model, profileId, tokenField, reasoningLevels: profile.reasoningLevels, defaultReasoningLevel: profile.defaultReasoningLevel,
-  }));
 }
 
 export function llmOptions(): ModelCatalog {
