@@ -187,10 +187,10 @@ test("offline questions do not say submitting, and busy or offline chats remain 
 });
 
 
-test("a disabled composer explains connection failures and exposes reconnect or sign-in", () => {
+test("a disabled composer explains connection failures and exposes reconnect", () => {
   const props = { modelCatalog: { models: [{ id: "deepseek", name: "DeepSeek", reasoningLevels: [] }] },
     zhihuReady: true, accountId: "account", accountName: "测试成员", connected: false, checkingConnection: false, connectionError: "",
-    sessionExpired: false, cacheError: "", onReconnect() {}, onLogout() {},
+    cacheError: "", onReconnect() {}, onLogout() {},
   };
   const disconnected = renderToStaticMarkup(React.createElement(Workbench, props));
   assert.ok(disconnected.includes("连接尚未确认，请重新连接后发送。"));
@@ -202,12 +202,6 @@ test("a disabled composer explains connection failures and exposes reconnect or 
   assert.ok(!disconnected.includes("agent-status-toggle"));
   assert.ok(!disconnected.includes("new-chat"));
   assert.ok(!disconnected.includes("sign-out-button"));
-  const expired = renderToStaticMarkup(React.createElement(Workbench, { ...props,
-    sessionExpired: true, connectionError: "登录已失效，请重新登录后发送。",
-  }));
-  assert.ok(expired.includes("登录已失效，请重新登录后发送。"));
-  assert.ok(expired.includes("重新登录</button>"));
-  assert.ok(!expired.includes("重新连接</button>"));
   const quotaView = renderToStaticMarkup(React.createElement(QuotaIndicator, {
     connected: true, accountName: "测试成员",
     quota: { status: "ok", remainingPercent: 79, resetAt: Date.now() + 60_000 },

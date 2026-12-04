@@ -16,13 +16,14 @@ class ApiRequestError extends Error {
 }
 
 // Run the workbench page's actual effect and event handlers without rendering its children.
-function homeHarness(request) {
+function homeHarness(request, { cached = session } = {}) {
   const hooks = [];
   const effects = [];
   const listeners = new Map();
   const timers = new Map();
   let cursor = 0;
   let timerId = 0;
+  let activeAccount = cached?.account.id;
   const originals = new Map(["window", "navigator", "setTimeout", "clearTimeout"].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   const browser = { onLine: true };
   const overrides = {
@@ -46,7 +47,14 @@ function homeHarness(request) {
     },
     "@/components/auth/auth": { AccessForm: () => null },
     "@/lib/client/client-api": { api: request, ApiRequestError },
-    "@/lib/client/local-history": { activeAccountKey: "account", readSession: async () => session, rememberSession: async () => {}, signedOut: () => false },
+    "@/lib/client/local-history": {
+      activeAccountKey: "account",
+      activeAccount: () => activeAccount,
+      readSession: async () => activeAccount === cached?.account.id ? cached : undefined,
+      forgetSession: (id) => { if (activeAccount === id) activeAccount = undefined; },
+      rememberSession: async (data) => { activeAccount = data.account.id; },
+      signedOut: () => false,
+    },
     "@/components/workbench/workbench": { Workbench },
   };
   const originalLoad = Module._load;
@@ -70,6 +78,7 @@ function homeHarness(request) {
   return {
     browser, timers,
     view() { const view = render(); assert.equal(view.type, Workbench); return view; },
+    entry() { const view = render(); assert.equal(view.type.name, "WorkbenchEntry"); return view; },
     fire(name) { listeners.get(name)?.(); },
     retry() { const [id, timer] = timers.entries().next().value; timers.delete(id); timer.callback(); },
     close() {
@@ -83,6 +92,43 @@ function homeHarness(request) {
 }
 
 async function flush() { for (let index = 0; index < 12; index++) await Promise.resolve(); }
+
+test("opening with a stale cache waits for verification and shows sign-in when the session is rejected", async () => {
+  const verification = Promise.withResolvers();
+  const home = homeHarness(async (path, _body, method) => {
+    assert.equal(path, "/api/session");
+    if (method === "POST") return session;
+    assert.equal(method, undefined);
+    return verification.promise;
+  });
+  try {
+    await flush();
+    assert.equal(home.entry().props.booting, true);
+    verification.reject(new ApiRequestError(401));
+    await flush();
+    assert.equal(home.entry().props.booting, false);
+    assert.equal(home.entry().props.sessionExpired, true);
+    assert.equal(home.timers.size, 0);
+
+    home.browser.onLine = false;
+    home.fire("offline");
+    await flush();
+    assert.equal(home.entry().props.sessionExpired, true);
+
+    home.browser.onLine = true;
+    await home.entry().props.login({ username: "tester", password: "test-password" });
+    assert.equal(home.view().props.connected, true);
+  } finally { home.close(); }
+});
+
+test("a first-time visitor sees the regular sign-in form after the session check", async () => {
+  const home = homeHarness(async () => { throw new ApiRequestError(401); }, { cached: null });
+  try {
+    await flush();
+    assert.equal(home.entry().props.booting, false);
+    assert.equal(home.entry().props.sessionExpired, false);
+  } finally { home.close(); }
+});
 
 test("cached sessions stop retrying after three failures and reconnect without remounting the workbench", async () => {
   let calls = 0;
@@ -113,7 +159,7 @@ test("cached sessions stop retrying after three failures and reconnect without r
   } finally { home.close(); }
 });
 
-test("a temporary background verification failure keeps sending available but an expired session does not", async () => {
+test("a temporary background verification failure keeps sending available, while expiration returns to sign-in", async () => {
   let failure;
   const home = homeHarness(async () => { if (failure) throw failure; return session; });
   try {
@@ -123,14 +169,12 @@ test("a temporary background verification failure keeps sending available but an
     home.fire("focus");
     await flush();
     assert.equal(home.view().props.connected, true);
-    assert.equal(home.view().props.sessionExpired, false);
     assert.ok(home.view().props.connectionError);
     failure = new ApiRequestError(401);
     home.fire("focus");
     await flush();
-    assert.equal(home.view().props.connected, false);
-    assert.equal(home.view().props.sessionExpired, true);
-    assert.match(home.view().props.connectionError, /重新登录/);
+    assert.equal(home.entry().props.booting, false);
+    assert.equal(home.entry().props.sessionExpired, true);
     assert.equal(home.timers.size, 0);
   } finally { home.close(); }
 });

@@ -42,9 +42,9 @@ import { TutorialCatalog } from "@/components/workbench/tutorial-catalog";
 import { TutorialWorkbench } from "@/components/workbench/tutorial-workbench";
 import { AboutPage, type ChangelogEntry } from "@/components/about/about-page";
 
-export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, connected, checkingConnection, connectionError, sessionExpired, onReconnect, cacheError, onLogout, onTutorialChange, changelog }: {
+export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, connected, checkingConnection, connectionError, onReconnect, cacheError, onLogout, onTutorialChange, changelog }: {
   modelCatalog: ModelCatalog; zhihuReady: boolean; accountId: string; accountName?: string; connected: boolean;
-  checkingConnection: boolean; connectionError: string; sessionExpired: boolean; onReconnect: () => void;
+  checkingConnection: boolean; connectionError: string; onReconnect: () => void;
   cacheError: string; onLogout: () => void; onTutorialChange?: (active: boolean) => void;
   changelog: readonly ChangelogEntry[];
 }) {
@@ -770,7 +770,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
             aria-label="新建探索" title="新建探索">
             <Icon name="new" size={15} /> <span>新建探索</span>
           </button>}
-          {!connected && <span className="offline-label" role="status">{checkingConnection ? "正在连接" : sessionExpired ? "登录已失效" : "连接未确认"}</span>}
+          {!connected && <span className="offline-label" role="status">{checkingConnection ? "正在连接" : "连接未确认"}</span>}
           <QuotaIndicator quota={quota} connected={connected} accountName={accountName}
             onOpen={refreshQuota} onLogout={() => { playback.exit(false); onLogout(); }} />
         </div>
@@ -840,7 +840,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
             <ComposerPanel
               inResearch={inResearch} atlasOpen={atlasOpen} opening={opening} readOnly={readOnly}
               busy={busy} hasCanvas={hasCanvas} pending={pending} connected={connected}
-              checkingConnection={checkingConnection} connectionError={connectionError} sessionExpired={sessionExpired}
+              checkingConnection={checkingConnection} connectionError={connectionError}
               loadError={editing && !recovering ? "" : loadError} hasConversation={Boolean(chat.conversationId)} recovering={recovering}
               canSend={canSend && !editing} canStop={canStop} visibleStopping={visibleStopping} sendBlockedReason={sendBlockedReason}
               composerNotice={composerNotice} preferencesReady={preferencesReady} zhihuReady={zhihuReady}
@@ -866,7 +866,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
                 window.requestAnimationFrame(() => conversationCollapse.current?.focus());
               }}
               onShowCurrentCanvas={showCurrentCanvas} onOpenNextStops={() => showAtlas("", true)}
-              onLogout={onLogout} onReconnect={onReconnect} />
+              onReconnect={onReconnect} />
           </ConversationWorkspace>
         </main>
         {historyOpen && <HistoryPanel items={historyView} activeId={historyConversationId} loading={historyLoading} error={atlasError || historyError}

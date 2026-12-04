@@ -628,7 +628,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
   });
   const existingModel = { id: "existing-model", name: "已有模型", reasoningLevels: [{ id: "low", label: "低" }] };
   const account = { accountId: "existing", connected: true, modelCatalog: { models: [existingModel] }, zhihuReady: true,
-    checkingConnection: false, connectionError: "", sessionExpired: false, cacheError: "", onReconnect: quiet, onLogout: quiet };
+    checkingConnection: false, connectionError: "", cacheError: "", onReconnect: quiet, onLogout: quiet };
   const renderLive = () => live.render(() => live.exports.Workbench(account));
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   renderLive();

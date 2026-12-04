@@ -8,7 +8,7 @@ import { useSlidingIndicator } from "@/hooks/use-sliding-indicator";
 
 export type Login = (credentials: { username: string; password: string }) => Promise<void>;
 
-export function AccessForm({ login }: { login: Login }) {
+export function AccessForm({ login, sessionExpired = false }: { login: Login; sessionExpired?: boolean }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState("");
   const [visible, setVisible] = useState(false);
@@ -101,8 +101,8 @@ export function AccessForm({ login }: { login: Login }) {
         </div>
         <span className="access-serial" aria-hidden="true">PASS · 01</span>
       </div>
-      <p key={applying ? "apply-hint" : "login-hint"} className="access-hint">
-        {applying ? "填写称呼与账号信息，审核通过后即可使用。" : "用用户名和密码打开你的工作台。"}
+      <p key={applying ? "apply-hint" : "login-hint"} className="access-hint" role={!applying && sessionExpired ? "status" : undefined}>
+        {applying ? "填写称呼与账号信息，审核通过后即可使用。" : sessionExpired ? "登录已失效，请重新登录。" : "用用户名和密码打开你的工作台。"}
       </p>
 
       {submitted ? (

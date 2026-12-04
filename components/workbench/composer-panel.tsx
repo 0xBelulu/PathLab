@@ -61,11 +61,11 @@ export { ComposerSendButton } from "@/components/agent/agent-composer";
 
 export function ComposerPanel({
   inResearch, atlasOpen, opening, readOnly, busy, hasCanvas, pending, connected, checkingConnection,
-  connectionError, sessionExpired, loadError, hasConversation, recovering, canSend, canStop, visibleStopping,
+  connectionError, loadError, hasConversation, recovering, canSend, canStop, visibleStopping,
   sendBlockedReason, composerNotice, preferencesReady, zhihuReady, letterEntering, modelCatalog, model,
   invalidReasoning, selection, selectionLocked, draft, stagedItems, unavailableItems, canvasSendError, modelUsage,
   lastContext, inputRef, onDraftChange, onSubmit, onStop, onLetterSettled, onReconcile, onResume, onResend, onChangeSelection,
-  onOpenAgentStatus, onShowCurrentCanvas, onOpenNextStops, onLogout, onReconnect, onRemoveItem, quotes, onRemoveQuote,
+  onOpenAgentStatus, onShowCurrentCanvas, onOpenNextStops, onReconnect, onRemoveItem, quotes, onRemoveQuote,
 }: {
   inResearch: boolean;
   atlasOpen: boolean;
@@ -77,7 +77,6 @@ export function ComposerPanel({
   connected: boolean;
   checkingConnection: boolean;
   connectionError: string;
-  sessionExpired: boolean;
   loadError: string;
   hasConversation: boolean;
   recovering: boolean;
@@ -112,7 +111,6 @@ export function ComposerPanel({
   onOpenAgentStatus: () => void;
   onShowCurrentCanvas: () => void;
   onOpenNextStops: () => void;
-  onLogout: () => void;
   onReconnect: () => void;
   onRemoveItem: (id: string) => void;
   quotes: MessageQuote[];
@@ -127,8 +125,7 @@ export function ComposerPanel({
   const unavailable = hasStaged && unavailableItems.size > 0;
   const showProgressAction = inResearch && !readOnly && Boolean(loadError) && (hasConversation || onResend) && (recovering || !busy);
   const progressAction = !connected
-    ? { label: sessionExpired ? "重新登录" : checkingConnection ? "正在连接…" : "重新连接",
-      click: sessionExpired ? onLogout : onReconnect, disabled: checkingConnection && !sessionExpired }
+    ? { label: checkingConnection ? "正在连接…" : "重新连接", click: onReconnect, disabled: checkingConnection }
     : !busy && onResend ? { label: "重新发送", click: onResend }
       : !busy && onResume ? { label: "继续本轮", click: onResume }
         : { label: "重新同步进度", click: onReconcile };
@@ -181,9 +178,8 @@ export function ComposerPanel({
       </div>}
       {composerNotice && <div className="composer-status">
         <p id="message-send-status" role="status">{composerNotice}</p>
-        {(!connected || connectionError) && (!showProgressAction || connected) && (sessionExpired
-          ? <button className="secondary" type="button" onClick={onLogout}>重新登录</button>
-          : <button className="secondary" type="button" disabled={checkingConnection} onClick={onReconnect}>{checkingConnection ? "正在连接…" : "重新连接"}</button>)}
+        {(!connected || connectionError) && (!showProgressAction || connected) && (
+          <button className="secondary" type="button" disabled={checkingConnection} onClick={onReconnect}>{checkingConnection ? "正在连接…" : "重新连接"}</button>)}
       </div>}
       {!inResearch && !opening && <>
         <div className="home-shortcuts">

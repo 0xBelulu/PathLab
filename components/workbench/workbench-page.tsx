@@ -5,8 +5,10 @@ import type { SessionView } from "@/lib/account";
 import type { ChangelogEntry } from "@/components/about/about-page";
 import { AccessForm, EntryShowcase, type Login } from "@/components/auth/auth";
 import { api, ApiRequestError } from "@/lib/client/client-api";
-import { activeAccountKey, lockLocalAccount, readSession, rememberSession, signedOut } from "@/lib/client/local-history";
+import { activeAccount, activeAccountKey, forgetSession, lockLocalAccount, readSession, rememberSession, signedOut } from "@/lib/client/local-history";
 import { Workbench } from "@/components/workbench/workbench";
+
+const offlineNotice = "当前离线，联网后可发送消息。";
 
 export default function WorkbenchPage({ changelog }: { changelog: readonly ChangelogEntry[] }) {
   const [session, setSession] = useState<SessionView>();
@@ -56,44 +58,55 @@ export default function WorkbenchPage({ changelog }: { changelog: readonly Chang
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
     let inFlight: number | undefined;
-    async function verify(reloadLocal = false) {
-      if (loggingIn.current || (!reloadLocal && (tutorialActive.current || inFlight === generation.current))) return;
+    async function verify(force = false) {
+      if (loggingIn.current || (!force && (tutorialActive.current || inFlight === generation.current))) return;
       clearTimeout(retryTimer);
       const attempt = ++generation.current;
+      const account = activeAccount();
+      const online = navigator.onLine;
       inFlight = attempt;
-      setCheckingConnection(true);
+      setCheckingConnection(online);
+      if (!online) {
+        setConnected(false);
+        setConnectionError(offlineNotice);
+      }
       try {
-        if (reloadLocal) {
-          const local = await readSession().catch(() => undefined);
-          if (attempt !== generation.current) return;
-          setSession(local);
-          setConnected(false);
-          if (local) setBooting(false);
-        }
         if (signedOut()) {
-          if (navigator.onLine) void signOutRequest();
+          if (online) void signOutRequest();
           return;
         }
-        if (!navigator.onLine) {
-          setConnected(false);
-          setConnectionError("当前离线，联网后可发送消息。");
-          return;
-        }
-        const data = await api<SessionView>("/api/session");
-        if (attempt === generation.current) {
-          failures = 0;
-          accept(data);
-        }
-      } catch (error) {
-        if (attempt === generation.current) {
-          const expired = error instanceof ApiRequestError && [401, 403].includes(error.status);
-          // A temporary background check failure does not invalidate a verified session.
-          setConnected((verified) => expired || !navigator.onLine ? false : verified);
-          setSessionExpired(expired);
-          setConnectionError(expired ? "登录已失效，请重新登录后发送。" : "暂时无法连接服务器，草稿仍保留。请检查网络或重新连接。");
-          if (!expired && navigator.onLine && ++failures < 3) {
-            retryTimer = setTimeout(() => { void verify(); }, failures === 1 ? 2000 : 5000);
+        if (online) {
+          try {
+            const data = await api<SessionView>("/api/session");
+            if (attempt === generation.current) {
+              failures = 0;
+              accept(data);
+            }
+            return;
+          } catch (error) {
+            if (attempt !== generation.current) return;
+            if (error instanceof ApiRequestError && [401, 403].includes(error.status)) {
+              if (account) forgetSession(account);
+              setSession(undefined);
+              setConnected(false);
+              setConnectionError("");
+              setSessionExpired((previouslyExpired) => previouslyExpired || Boolean(account));
+              return;
+            }
+            // A temporary background check failure does not invalidate a verified session.
+            if (navigator.onLine) {
+              setConnectionError("暂时无法连接服务器，草稿仍保留。请检查网络或重新连接。");
+            } else {
+              setConnected(false);
+              setConnectionError(offlineNotice);
+            }
           }
+        }
+        const local = await readSession().catch(() => undefined);
+        if (attempt !== generation.current) return;
+        if (local) setSession((current) => current ?? local);
+        if (online && navigator.onLine && ++failures < 3) {
+          retryTimer = setTimeout(() => { void verify(); }, failures === 1 ? 2000 : 5000);
         }
       } finally {
         if (inFlight === attempt) inFlight = undefined;
@@ -105,19 +118,17 @@ export default function WorkbenchPage({ changelog }: { changelog: readonly Chang
     }
     reconnect.current = () => { failures = 0; void verify(); };
     const verifyOnline = () => { void verify(); };
-    const backOnline = () => { failures = 0; void verify(); };
-    const offline = () => {
-      ++generation.current;
-      clearTimeout(retryTimer);
-      setConnected(false);
-      setCheckingConnection(false);
-      setConnectionError("当前离线，联网后可发送消息。");
-      setBooting(false);
+    const backOnline = () => {
+      failures = 0;
+      if (!tutorialActive.current) void verify(true);
     };
+    const offline = () => { void verify(true); };
     const accountChanged = (event: StorageEvent) => {
-      if (event.key !== activeAccountKey) return;
+      if (event.key !== activeAccountKey || loggingIn.current) return;
       setSession(undefined);
       setConnected(false);
+      setBooting(true);
+      failures = 0;
       void verify(true);
     };
     void verify(true);
@@ -138,10 +149,10 @@ export default function WorkbenchPage({ changelog }: { changelog: readonly Chang
 
   if (session) return <Workbench key={session.account.id} accountId={session.account.id} changelog={changelog}
     accountName={session.account.name} modelCatalog={session.modelCatalog} zhihuReady={session.zhihuReady}
-    connected={connected} checkingConnection={checkingConnection} connectionError={connectionError} sessionExpired={sessionExpired}
+    connected={connected} checkingConnection={checkingConnection} connectionError={connectionError}
     onReconnect={() => reconnect.current()} cacheError={cacheError} onLogout={signOut} onTutorialChange={onTutorialChange} />;
 
-  return <WorkbenchEntry booting={booting} login={async (credentials) => {
+  return <WorkbenchEntry booting={booting} sessionExpired={sessionExpired} login={async (credentials) => {
     loggingIn.current = true;
     ++generation.current;
     try {
@@ -153,7 +164,7 @@ export default function WorkbenchPage({ changelog }: { changelog: readonly Chang
   }} />;
 }
 
-function WorkbenchEntry({ booting, login }: { booting: boolean; login: Login }) {
+function WorkbenchEntry({ booting, sessionExpired, login }: { booting: boolean; sessionExpired: boolean; login: Login }) {
   return (
     <div className="entry-stage paper-desk">
       <div className="entry-shell">
@@ -184,7 +195,7 @@ function WorkbenchEntry({ booting, login }: { booting: boolean; login: Login }) 
                 <span>正在打开工作台…</span>
               </div>
             ) : (
-              <AccessForm login={login} />
+              <AccessForm login={login} sessionExpired={sessionExpired} />
             )}
           </section>
           <EntryShowcase />
