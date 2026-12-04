@@ -137,7 +137,7 @@ export default function Journey() {
 
         <section id="continue" className={`${s.chapter} ${s.mapChapter}`} aria-labelledby="continue-title">
           <div className={s.copy}>
-            <p className={s.eyebrow}>下一站，由你选</p>
+            <p className={s.eyebrow}>留在画布上</p>
             <h2 id="continue-title">这一轮结束了，<br />探索还没结束。</h2>
             <dl className={s.resume}>
               <div><dt>回到探索地图</dt><dd>每张画布都是地图上的一站，点开就能接着看。</dd></div>

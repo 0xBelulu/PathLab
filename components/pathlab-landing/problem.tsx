@@ -3,8 +3,27 @@ import styles from './problem.module.css';
 
 const painPoints = [
   { id: 'one', className: styles.cardOne, label: '高赞先被看见' },
-  { id: 'two', className: styles.cardTwo, label: '细节散在长文角落' },
-  { id: 'three', className: styles.cardThree, label: '读完无法替你试错' },
+  { id: 'two', className: styles.cardTwo, label: '读到一个人，触及不到' },
+  { id: 'three', className: styles.cardThree, label: '找不到探索的方向' },
+] as const;
+
+// 第二拍：三个卡点各由一个 agent 接住，一一对应。
+const answers = [
+  {
+    name: '探索',
+    picks: ['高赞先被看见'],
+    text: '按你的处境找相似经历，不按热度排。',
+  },
+  {
+    name: '写信',
+    picks: ['读到一个人，触及不到'],
+    text: '把想请教的话起草成一条能直接发给作者的消息。',
+  },
+  {
+    name: '下一站',
+    picks: ['找不到探索的方向'],
+    text: '先和小山聊两句，把方向收成两张题卡。',
+  },
 ] as const;
 
 export default function Problem() {
@@ -26,7 +45,8 @@ export default function Problem() {
 
         <div className={styles.reading}>
           <div className={styles.copy}>
-            <p>问答流按热度排序，不按你的处境排序。</p>
+            <p className={styles.copyBeatOne}>问答流按热度排序，不按你的处境排序。</p>
+            <p className={styles.copyBeatTwo}>三个卡点，PathLab 各有一个 agent 对着。</p>
           </div>
 
           <div className={styles.stage}>
@@ -69,6 +89,18 @@ export default function Problem() {
               </div>
               <figcaption className={styles.puzzledNote}>越刷，越拿不准哪一条适合自己。</figcaption>
             </figure>
+
+            <ul className={styles.answers} aria-label="对应的三个 agent">
+              {answers.map(({ name, picks, text }) => (
+                <li key={name} className={styles.answer}>
+                  <span className={styles.answerName}>{name}</span>
+                  <div className={styles.answerBody}>
+                    <p className={styles.answerPicks}><b>接</b>{picks.map((pick) => `「${pick}」`).join('')}</p>
+                    <p className={styles.answerText}>{text}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
           </div>
         </div>
       </div>

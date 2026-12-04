@@ -7,9 +7,11 @@ import LandingPointer from './landing-pointer';
 import { ArrowIcon } from './cartography';
 import Hero from './hero';
 import ZhihuSection from './zhihu-section';
+import Problem from './problem';
 import Journey from './journey';
 import MeetKanshan from './meet';
-import Problem from './problem';
+import Letter from './letter';
+import NextStop from './next-stop';
 import styles from './landing.module.css';
 
 export interface PathLabLandingProps {
@@ -36,6 +38,8 @@ export default function PathLabLanding({
         <Problem />
         <MeetKanshan />
         <Journey />
+        <Letter />
+        <NextStop />
         <section className={`${chapter.chapter} ${styles.closing}`} id="closing" data-pl-stage="closing" aria-labelledby="closing-title">
           <div className={`${chapter.rail} ${chapter.body} ${styles.closingInner}`}>
             <div className={styles.closingText}>

@@ -45,6 +45,23 @@
   margin-block-start: 11px;
   font-weight: 550;
 }
+.stages {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 15px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-faint);
+  font-family: var(--font-sans);
+  font-size: clamp(.82rem, 1.05vw, .92rem);
+  line-height: 1.5;
+  letter-spacing: .02em;
+}
+.stages li + li::before {
+  content: "·";
+  margin-inline: 9px;
+  color: var(--ink-ghost);
+}
 .openingEnter {
   display: inline-flex;
   align-items: center;

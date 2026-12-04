@@ -8,7 +8,8 @@ const navLinks = [
   { id: 'zhihu', href: '#zhihu', label: '亲历' },
   { id: 'meet', href: '#meet', label: '搭档' },
   { id: 'questions', href: '#questions', label: '探索' },
-  { id: 'continue', href: '#continue', label: '地图' },
+  { id: 'letter', href: '#letter', label: '请教' },
+  { id: 'next-stop', href: '#next-stop', label: '下一站' },
 ] as const;
 
 const sectionToNav: Record<string, string> = {
@@ -19,7 +20,9 @@ const sectionToNav: Record<string, string> = {
   questions: 'questions',
   demo: 'questions',
   takeaway: 'questions',
-  continue: 'continue',
+  continue: 'questions',
+  letter: 'letter',
+  'next-stop': 'next-stop',
   closing: '',
 };
 

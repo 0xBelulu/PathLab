@@ -6,6 +6,8 @@ import { clampProgress, easeToward, sceneProgress } from './scroll-physics';
 const DESKTOP = '(min-width: 920px) and (min-height: 600px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)';
 const ATLAS = '(min-width: 851px) and (min-height: 500px) and (prefers-reduced-motion: no-preference)';
 const JOURNEY = '(min-width: 1080px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)';
+/** 原本就 pin 住的章节；新章节在标记上写 data-pl-pin 即可。 */
+const PINNED = new Set(['hero', 'zhihu', 'problem', 'meet', 'journey']);
 type Scene = { element: HTMLElement; hero: boolean; pinned: boolean; value: number; target: number };
 type JourneyVisual = { element: HTMLElement; from: number; to: number; progress?: number };
 
@@ -19,11 +21,17 @@ export default function ScrollChoreography() {
     const atlas = window.matchMedia(ATLAS);
     const journey = window.matchMedia(JOURNEY);
     const journeyStage = root.querySelector<HTMLElement>('[data-pl-stage="journey"]');
-    const visuals = Array.from(
-      journeyStage?.querySelectorAll<HTMLElement>('[data-journey-view]') ?? [],
-      (element): JourneyVisual => ({ element, from: 0, to: 1 }),
-    );
-    const referenceVisual = visuals.find(({ element }) => element.dataset.journeyView === 'reference');
+    // 每个带多步视觉的章节各自一组，journey 用 data-journey-view，新章节用 data-pl-view。
+    const visualsByStage = new Map<HTMLElement, JourneyVisual[]>();
+    for (const element of root.querySelectorAll<HTMLElement>('[data-journey-view], [data-pl-view]')) {
+      const stage = element.closest<HTMLElement>('[data-pl-stage]');
+      if (!stage) continue;
+      const list = visualsByStage.get(stage) ?? [];
+      list.push({ element, from: 0, to: 1 });
+      visualsByStage.set(stage, list);
+    }
+    const referenceVisual = (journeyStage && visualsByStage.get(journeyStage))
+      ?.find(({ element }) => element.dataset.journeyView === 'reference');
     const reference = referenceVisual?.element.querySelector<HTMLElement>('[data-journey-reference]');
     const canvasPaper = journeyStage?.querySelector<HTMLElement>('[data-journey-canvas] [data-paper]');
     let referenceRevealEndAt = 0;
@@ -56,13 +64,14 @@ export default function ScrollChoreography() {
       referenceHeight = canvasHeight;
     }
 
-    function updateJourney(progress: number) {
-      for (const visual of visuals) {
+    function updateStage(stage: HTMLElement, progress: number) {
+      for (const visual of visualsByStage.get(stage) ?? []) {
         const next = Math.min(visual.to, Math.max(visual.from, progress));
         if (next === visual.progress) continue;
         visual.progress = next;
         visual.element.style.setProperty('--pl-scene-p', next.toFixed(5));
       }
+      if (stage !== journeyStage) return;
       // The reference paper can use the latest measured height as soon as it fades in.
       syncReferenceHeight();
       const readable = progress >= referenceRevealEndAt && progress < referenceCloseAt;
@@ -95,8 +104,9 @@ export default function ScrollChoreography() {
       for (const scene of scenes) {
         const next = immediate ? scene.target : easeToward(scene.value, scene.target, delta, scene.hero ? 82 : 74);
         if (scene.value !== next || immediate) {
-          if (scene.element !== journeyStage) scene.element.style.setProperty('--pl-scene-p', next.toFixed(5));
-          else if (journey.matches) updateJourney(next);
+          if (visualsByStage.has(scene.element)) {
+            if (journey.matches) updateStage(scene.element, next);
+          } else scene.element.style.setProperty('--pl-scene-p', next.toFixed(5));
           scene.value = next;
         }
         needsAnotherFrame ||= next !== scene.target;
@@ -110,7 +120,7 @@ export default function ScrollChoreography() {
       if (!root || started) return;
       scenes = Array.from(root.querySelectorAll<HTMLElement>('[data-pl-stage]'), element => ({
         element, hero: element.dataset.plStage === 'hero',
-        pinned: element.dataset.plStage === 'hero' || element.dataset.plStage === 'zhihu' || element.dataset.plStage === 'problem' || element.dataset.plStage === 'meet' || element.dataset.plStage === 'journey', value: 0, target: 0,
+        pinned: PINNED.has(element.dataset.plStage ?? '') || element.hasAttribute('data-pl-pin'), value: 0, target: 0,
       }));
       immediate = dirty = true;
       tick(performance.now());
@@ -157,26 +167,35 @@ export default function ScrollChoreography() {
       else delete root.dataset.scrollMotion;
       if (atlas.matches) root.dataset.atlasScroll = 'on';
       else delete root.dataset.atlasScroll;
-      if (journeyStage && journey.matches) {
-        for (const visual of visuals) {
-          const style = getComputedStyle(visual.element);
-          visual.from = Number(style.getPropertyValue('--progress-from') || '0');
-          visual.to = Number(style.getPropertyValue('--progress-to') || '1');
+      // 多步章节的 sticky 与进度写入共用同一套门控，避免 sticky 生效而进度不动。
+      if (journey.matches) root.dataset.stageScroll = 'on';
+      else delete root.dataset.stageScroll;
+      if (journey.matches) {
+        for (const list of visualsByStage.values()) {
+          for (const visual of list) {
+            const style = getComputedStyle(visual.element);
+            visual.from = Number(style.getPropertyValue('--progress-from') || '0');
+            visual.to = Number(style.getPropertyValue('--progress-to') || '1');
+          }
         }
-        const timings = getComputedStyle(journeyStage);
-        referenceRevealEndAt = Number(timings.getPropertyValue('--reference-reveal-end-at'));
-        referenceCloseAt = Number(timings.getPropertyValue('--reference-close-at'));
-      } else resetJourney();
+        if (journeyStage) {
+          const timings = getComputedStyle(journeyStage);
+          referenceRevealEndAt = Number(timings.getPropertyValue('--reference-reveal-end-at'));
+          referenceCloseAt = Number(timings.getPropertyValue('--reference-close-at'));
+        }
+      } else resetStages();
       // Sample after the layout flags are set so the pin distance is accurate.
       if (desktop.matches || atlas.matches) {
         if (started) onLayout();
         else start();
       } else stop();
     }
-    function resetJourney() {
-      for (const visual of visuals) {
-        visual.element.style.removeProperty('--pl-scene-p');
-        visual.progress = undefined;
+    function resetStages() {
+      for (const list of visualsByStage.values()) {
+        for (const visual of list) {
+          visual.element.style.removeProperty('--pl-scene-p');
+          visual.progress = undefined;
+        }
       }
       referenceReadable = referenceHeight = undefined;
       if (!reference) return;
@@ -216,7 +235,8 @@ export default function ScrollChoreography() {
       if (deepLinkFrame) window.cancelAnimationFrame(deepLinkFrame);
       delete root.dataset.scrollMotion;
       delete root.dataset.atlasScroll;
-      resetJourney();
+      delete root.dataset.stageScroll;
+      resetStages();
       stop();
     };
   }, []);
