@@ -157,6 +157,22 @@
   outline-offset: 4px;
 }
 
+/* 地图卡片的提示描边随卡片叠放，并留在纸面内。 */
+[data-tutorial-scope] .atlas-place-label[data-tutorial-highlight]:enabled {
+  position: relative;
+}
+[data-tutorial-scope] .atlas-place-label[data-tutorial-highlight]:enabled::after {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border: 2px solid var(--tutorial-target-ring);
+  border-radius: inherit;
+  pointer-events: none;
+}
+[data-tutorial-scope] .atlas-place-label[data-tutorial-highlight]:focus-visible {
+  outline-offset: -7px;
+}
+
 .tutorial-header-actions {
   display: flex;
   gap: 8px;
