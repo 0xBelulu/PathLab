@@ -834,6 +834,80 @@ button.atlas-place-label > .atlas-marker::before {
   margin-bottom: 14px;
 }
 .atlas-interview-launch { flex: none; }
+.atlas-interview-launch[data-spotlight] {
+  border-color: var(--paper-pencil);
+  background: var(--paper-pencil);
+  color: var(--paper-raised);
+  box-shadow: 0 0 0 2px var(--paper), 0 4px 12px -6px rgb(52 68 53 / .52);
+}
+.atlas-interview-launch[data-spotlight]:hover:not(:disabled) {
+  border-color: #3a4b37;
+  background: #3a4b37;
+  color: #fff;
+}
+
+.atlas-topics-empty-slot {
+  display: grid;
+  align-items: start;
+}
+.atlas-topics-empty-slot > * { grid-area: 1 / 1; }
+.atlas-topics .atlas-topics-empty-note { margin-top: 0; }
+.atlas-topics-empty-note[data-callout-hidden] {
+  opacity: 0;
+  transform: translateY(4px);
+  pointer-events: none;
+}
+
+.atlas-launch-callout {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: -9px;
+  padding-inline-end: 8px;
+  color: #3d634d;
+  pointer-events: none;
+}
+.atlas-launch-callout.is-collapsible {
+  overflow: hidden;
+  max-height: 54px;
+  margin-bottom: 10px;
+}
+.atlas-launch-callout[data-state="leaving"] {
+  opacity: 0;
+  transform: translateY(-3px);
+}
+.atlas-launch-callout.is-collapsible[data-state="leaving"] {
+  max-height: 0;
+  margin-top: 0;
+  margin-bottom: 0;
+}
+.atlas-launch-chalk-text {
+  display: inline-block;
+  padding-bottom: 2px;
+  font-family: var(--font-hand);
+  font-size: clamp(.78rem, 1.05cqw, .86rem);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: .01em;
+  white-space: nowrap;
+  transform: rotate(-1.6deg);
+  transform-origin: right bottom;
+}
+.atlas-launch-chalk-underline {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin-top: -2px;
+  overflow: visible;
+}
+.atlas-launch-underline-path { opacity: .78; }
+.atlas-launch-chalk-arrow {
+  flex: none;
+  width: clamp(36px, 4.2cqw, 42px);
+  height: 33px;
+  overflow: visible;
+}
 .atlas-topic-shuffle {
   min-height: 44px;
   margin-top: 6px;
@@ -853,7 +927,8 @@ button.atlas-place-label > .atlas-marker::before {
   .atlas-interview-topics .atlas-topic-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
   .atlas-topic-list button { gap: 4px; padding-inline: 9px; }
   .atlas-topics { min-block-size: 0; padding-block-end: 0; }
-  .atlas-topics > :is(h2, p), .atlas-topics-head, .atlas-interview-topics > div > p:first-child { padding-inline-end: 60px; }
+  .atlas-topics > :is(h2, p), .atlas-topics-head, .atlas-interview-topics .atlas-topics-empty-note, .atlas-interview-topics > div > p:first-child { padding-inline-end: 60px; }
+  .atlas-launch-callout { padding-inline-end: 68px; }
   .atlas-kanshan { inset: 0 0 auto auto; inline-size: 56px; }
 }
 

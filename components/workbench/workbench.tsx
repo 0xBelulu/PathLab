@@ -782,6 +782,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
           opening={opening} error={atlasError || historyError} offline={!connected}
           interview={debugMode ? undefined : { modelCatalog, defaultSelection: browserSelection.current, onModelUse: refreshQuota }}
           interviewLaunchFlash={atlasLaunchFlash}
+          onDismissInterviewLaunchFlash={() => setAtlasLaunchFlash(false)}
           onLoadDetail={sync.downloadPreview} onRename={renameConversation} onDelete={deleteConversation}
           onShare={(id) => setSharePanel({ type: "publish", id })}
           manageRef={manageRecords} managing={historyOpen} onManage={() => {

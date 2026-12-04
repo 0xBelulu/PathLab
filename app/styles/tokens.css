@@ -3,6 +3,7 @@
 
   --font-sans: var(--font-instrument-sans), "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
   --font-serif-cn: var(--font-noto-serif-sc), "Songti SC", "Noto Serif SC", "Source Han Serif SC", "SimSun", Georgia, serif;
+  --font-hand: "Kaiti SC", "STKaiti", "KaiTi", "BiauKai", var(--font-serif-cn);
   --font-display: var(--font-instrument-serif), var(--font-serif-cn);
   --font-mono: var(--font-plex-mono), "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 

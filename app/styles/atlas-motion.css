@@ -130,14 +130,51 @@
   100% { opacity: 0; transform: scale(2.2); }
 }
 
-/* 从「开始」页点「让小山帮你找下一站」进来时，入口按钮只闪一下，落到纸上后不再保持高亮。 */
-.atlas-interview-launch[data-spotlight] {
-  animation: atlas-launch-spotlight 1.5s var(--ease-out) 180ms both;
+/* 从「开始」页点「让小山帮你找下一站」进来时，用实心绿按钮配黑板报式手绘箭头批注停留 4 秒，随后淡出并显出原提示语。 */
+@media (prefers-reduced-motion: no-preference) {
+  .atlas-launch-callout {
+    transition: opacity var(--dur-3) var(--ease-out), transform var(--dur-3) var(--ease-out);
+  }
+  .atlas-launch-callout.is-collapsible {
+    transition:
+      opacity var(--dur-3) var(--ease-out),
+      transform var(--dur-3) var(--ease-out),
+      max-height var(--dur-3) var(--ease-out),
+      margin-top var(--dur-3) var(--ease-out),
+      margin-bottom var(--dur-3) var(--ease-out);
+  }
+  .atlas-topics-empty-note {
+    transition: opacity var(--dur-3) var(--ease-out) 110ms, transform var(--dur-3) var(--ease-out) 110ms;
+  }
+  .atlas-topics-empty-note[data-callout-hidden] {
+    transition: opacity var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out);
+  }
+  .atlas-launch-callout[data-state="active"] .atlas-launch-arrow-shaft {
+    stroke-dasharray: 100;
+    animation: atlas-chalk-draw 400ms var(--ease-out) 100ms backwards;
+  }
+  .atlas-launch-callout[data-state="active"] .atlas-launch-arrow-head {
+    stroke-dasharray: 100;
+    animation: atlas-chalk-draw 200ms var(--ease-out) 440ms backwards;
+  }
+  .atlas-launch-callout[data-state="active"] .atlas-launch-chalk-text {
+    animation: atlas-chalk-text-in 300ms var(--ease-out) 320ms backwards;
+  }
+  .atlas-launch-callout[data-state="active"] .atlas-launch-underline-path {
+    stroke-dasharray: 100;
+    animation: atlas-chalk-underline-in 340ms var(--ease-out) 480ms backwards;
+  }
 }
 
-@keyframes atlas-launch-spotlight {
-  0% { box-shadow: 0 0 0 0 rgb(92 106 89 / 0); border-color: var(--line); background-color: var(--paper-raised); }
-  22% { box-shadow: 0 0 0 4px rgb(92 106 89 / .32); border-color: #93a189; background-color: #e9eee1; }
-  55% { box-shadow: 0 0 0 4px rgb(92 106 89 / .28); border-color: #93a189; background-color: #e9eee1; }
-  100% { box-shadow: 0 0 0 12px rgb(92 106 89 / 0); border-color: var(--line); background-color: var(--paper-raised); }
+@keyframes atlas-chalk-draw {
+  from { stroke-dashoffset: 100; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes atlas-chalk-text-in {
+  from { opacity: 0; transform: translateY(4px) rotate(-1.6deg); }
+  to { opacity: 1; transform: translateY(0) rotate(-1.6deg); }
+}
+@keyframes atlas-chalk-underline-in {
+  from { stroke-dashoffset: 100; opacity: 0; }
+  to { stroke-dashoffset: 0; opacity: .78; }
 }

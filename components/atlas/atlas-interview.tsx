@@ -326,8 +326,29 @@ function InterviewDialog({ accountId, interview, exploredQuestions, connected, m
   </AtlasInterviewDialog>;
 }
 
+function AtlasLaunchCallout({ copy, leaving, collapsible }: {
+  copy: string; leaving: boolean; collapsible?: boolean;
+}) {
+  return <div className={`atlas-launch-callout${collapsible ? " is-collapsible" : ""}`}
+    data-state={leaving ? "leaving" : "active"} aria-hidden="true">
+    <span className="atlas-launch-chalk-text">
+      <span>{copy}</span>
+      <svg className="atlas-launch-chalk-underline" viewBox="0 0 120 6" preserveAspectRatio="none" fill="none">
+        <path className="atlas-launch-underline-path" pathLength={100} d="M2 4.2 Q 38 1.5, 76 3.6 T 118 2.4"
+          stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      </svg>
+    </span>
+    <svg className="atlas-launch-chalk-arrow" viewBox="0 0 46 36" fill="none">
+      <path className="atlas-launch-arrow-shaft" pathLength={100} d="M3 29 C 17 28, 30 22, 33 6"
+        stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" />
+      <path className="atlas-launch-arrow-head" pathLength={100} d="M25.5 11.5 L 33.4 4.4 L 38.6 13.4"
+        stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  </div>;
+}
+
 export function AtlasInterviewTopics({ accountId, connected, modelCatalog, defaultSelection, onModelUse, exploredQuestions, opening, pendingTopic,
-  activePreviewKey, triggerRef, revealing, onSelect, launchFlash }: {
+  activePreviewKey, triggerRef, revealing, onSelect, launchFlash, onDismissLaunchFlash }: {
   accountId: string;
   connected: boolean;
   modelCatalog: ModelCatalog;
@@ -341,31 +362,78 @@ export function AtlasInterviewTopics({ accountId, connected, modelCatalog, defau
   revealing: boolean;
   onSelect: (question: string | undefined) => void;
   launchFlash?: boolean;
+  onDismissLaunchFlash?: () => void;
 }) {
   const interview = useAtlasInterview(accountId, connected, onModelUse);
   const [open, setOpen] = useState(false);
+  const [localDismissed, setLocalDismissed] = useState(false);
+  const [calloutLeaving, setCalloutLeaving] = useState(false);
+  const wasActive = useRef(false);
+  const dismissCallback = useRef(onDismissLaunchFlash);
+  dismissCallback.current = onDismissLaunchFlash;
   const launch = useRef<HTMLButtonElement>(null);
   const recommendations = interview.snapshot?.recommendations ?? [];
   const nextStops = recommendations.filter(({ question }) => !exploredQuestions.has(question));
+  const canLaunch = !opening && (connected || Boolean(interview.snapshot));
+  const activeGuide = Boolean(launchFlash && !localDismissed && canLaunch && !interview.loadError);
+  const showCallout = activeGuide || calloutLeaving;
+  const calloutCopy = interview.snapshot?.turns.length ? "点这儿，接着和小山聊" : "点这儿，先和小山聊聊";
+
+  useEffect(() => {
+    if (!launchFlash) setLocalDismissed(false);
+  }, [launchFlash]);
+
+  useEffect(() => {
+    if (activeGuide) {
+      wasActive.current = true;
+      setCalloutLeaving(false);
+      const timer = window.setTimeout(() => {
+        setLocalDismissed(true);
+        dismissCallback.current?.();
+      }, 4000);
+      return () => window.clearTimeout(timer);
+    }
+    if (!wasActive.current) return;
+    wasActive.current = false;
+    setCalloutLeaving(true);
+    const timer = window.setTimeout(() => setCalloutLeaving(false), 420);
+    return () => window.clearTimeout(timer);
+  }, [activeGuide]);
+
+  function dismissGuide() {
+    setLocalDismissed(true);
+    dismissCallback.current?.();
+  }
+
   return <>
     <section className="atlas-topics atlas-interview-topics" aria-labelledby="atlas-topics-title">
       <div className="atlas-topics-head">
         <h2 id="atlas-topics-title">下一站</h2>
         <AtlasInterviewLaunch buttonRef={launch} label={interview.snapshot?.turns.length ? "继续和小山聊" : "让小山认识你"}
-          spotlight={launchFlash} disabled={opening || !connected && !interview.snapshot} onOpen={() => {
+          spotlight={activeGuide} disabled={!canLaunch} onOpen={() => {
+            dismissGuide();
             onSelect(undefined);
             setOpen(true);
             if (!interview.working) void interview.refresh();
           }} />
       </div>
       <div aria-live="polite">
-        {nextStops.length ? <AtlasRecommendationList recommendations={nextStops} pendingTopic={pendingTopic} activePreviewKey={activePreviewKey}
-          disabled={opening} onSelect={(question, button) => {
-            triggerRef.current = button;
-            onSelect(question === pendingTopic ? undefined : question);
-          }} /> : <p>{!connected ? "联网后可查看小山的推荐。" : interview.loadError ? "暂时读不到推荐。可以打开采访重试。"
-            : recommendations.length ? "这组题目已探索过。聊聊新的情况，再看看下一站。"
-              : interview.snapshot ? "先和小山聊聊，再看看适合你的下一站。" : "正在读取下一站…"}</p>}
+        {nextStops.length ? <>
+          {showCallout && <AtlasLaunchCallout copy={calloutCopy} leaving={calloutLeaving} collapsible />}
+          <AtlasRecommendationList recommendations={nextStops} pendingTopic={pendingTopic} activePreviewKey={activePreviewKey}
+            disabled={opening} onSelect={(question, button) => {
+              dismissGuide();
+              triggerRef.current = button;
+              onSelect(question === pendingTopic ? undefined : question);
+            }} />
+        </> : <div className="atlas-topics-empty-slot">
+          {showCallout && <AtlasLaunchCallout copy={calloutCopy} leaving={calloutLeaving} />}
+          <p className="atlas-topics-empty-note" data-callout-hidden={activeGuide || undefined}>
+            {!connected ? "联网后可查看小山的推荐。" : interview.loadError ? "暂时读不到推荐。可以打开采访重试。"
+              : recommendations.length ? "这组题目已探索过。聊聊新的情况，再看看下一站。"
+                : interview.snapshot ? "先和小山聊聊，再看看适合你的下一站。" : "正在读取下一站…"}
+          </p>
+        </div>}
       </div>
       <KanshanGreeting pose="atlas" active={revealing} />
     </section>

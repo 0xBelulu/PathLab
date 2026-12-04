@@ -31,7 +31,7 @@ type Renaming =
 
 export function ExplorationAtlas({
   items, accountId, headingRef, manageRef, managing, loading, opening, error, offline, historyReady, memoryLayout, suspended, guide, interview, interviewGuide,
-  interviewLaunchFlash,
+  interviewLaunchFlash, onDismissInterviewLaunchFlash,
   onManage, onLoadDetail, onOpen, onShare, onRename, onDelete, onTopic,
 }: {
   items: ConversationSummary[];
@@ -57,6 +57,7 @@ export function ExplorationAtlas({
   interview?: { modelCatalog: ModelCatalog; defaultSelection?: ModelSelection; onModelUse: () => void };
   interviewGuide?: AtlasInterviewGuide;
   interviewLaunchFlash?: boolean;
+  onDismissInterviewLaunchFlash?: () => void;
 }) {
   const [selected, setSelected] = useState<Selection>();
   const [localTopic, setLocalTopic] = useState<string>();
@@ -382,7 +383,7 @@ export function ExplorationAtlas({
       {opening && <p className="atlas-notice" role="status"><span className="ink-loader" aria-hidden="true" />正在打开画布…</p>}
       <div className="atlas-layout">
         {interview ? <AtlasInterviewTopics key={accountId} accountId={accountId} connected={!offline} {...interview} {...topicProps}
-          launchFlash={interviewLaunchFlash} />
+          launchFlash={interviewLaunchFlash} onDismissLaunchFlash={onDismissInterviewLaunchFlash} />
           : interviewGuide || !onTopic ? <AtlasTutorialTopics revealing={topicProps.revealing} interviewGuide={interviewGuide}
             pendingTopic={pendingTopic} activePreviewKey={activeKey} onSelect={onTopic && ((question, button) => {
               topicTrigger.current = button;

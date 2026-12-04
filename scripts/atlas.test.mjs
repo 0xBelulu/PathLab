@@ -10,6 +10,7 @@ const { atlasOverviewView } = require("../lib/client/atlas-overview.ts");
 const { atlasLayoutNotice, flushAtlasPending, reconcileAtlasLayout } = require("../hooks/atlas-layout-sync.ts");
 const { ApiRequestError } = require("../lib/client/client-api.ts");
 const { AtlasFolderDetail } = require("../components/atlas/atlas-folder-detail.tsx");
+const { AtlasInterviewTopics } = require("../components/atlas/atlas-interview.tsx");
 const { AtlasPlaceDetail } = require("../components/atlas/atlas-place-detail.tsx");
 const { ExplorationAtlas } = require("../components/atlas/exploration-atlas.tsx");
 
@@ -330,4 +331,36 @@ test("tutorial atlas does not expose real map-sync feedback", () => {
     ...atlasProps, memoryLayout: { current: layout },
   }));
   assert.doesNotMatch(markup, /atlas-layout-feedback/);
+});
+
+test("AtlasInterviewTopics shows the chalkboard callout and hides the empty note only while the launch guide is active and enabled", () => {
+  const baseInterviewProps = {
+    accountId: "acct",
+    connected: true,
+    modelCatalog: { models: [] },
+    onModelUse() {},
+    exploredQuestions: new Set(),
+    opening: false,
+    triggerRef: { current: null },
+    revealing: false,
+    onSelect() {},
+  };
+
+  const guided = renderToStaticMarkup(React.createElement(AtlasInterviewTopics, {
+    ...baseInterviewProps, launchFlash: true,
+  }));
+  assert.match(guided, /class="paper-action atlas-interview-launch"[^>]*data-spotlight=""/);
+  assert.match(guided, /class="atlas-launch-callout"[^>]*>.*点这儿，先和小山聊聊/s);
+  assert.match(guided, /class="atlas-topics-empty-note"[^>]*data-callout-hidden="true"/);
+
+  const settled = renderToStaticMarkup(React.createElement(AtlasInterviewTopics, {
+    ...baseInterviewProps, launchFlash: false,
+  }));
+  assert.doesNotMatch(settled, /data-spotlight|atlas-launch-callout|data-callout-hidden/);
+
+  const offlineEmpty = renderToStaticMarkup(React.createElement(AtlasInterviewTopics, {
+    ...baseInterviewProps, connected: false, launchFlash: true,
+  }));
+  assert.doesNotMatch(offlineEmpty, /data-spotlight|atlas-launch-callout|data-callout-hidden/);
+  assert.match(offlineEmpty, /联网后可查看小山的推荐/);
 });
