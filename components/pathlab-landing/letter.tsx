@@ -84,12 +84,12 @@ const revisedReply = receiptRevised.map(text => ({ text }));
 export default function Letter() {
   const { playbackEnd, sentAt, messageEnd, rewriteFrom, rewriteTo, replyFrom, replyTo } = letterRevision;
   return (
-    <section id="letter" data-pl-stage="letter" data-pl-pin data-pl-dialogue className={`${chapter.chapter} ${panel.dialogue} ${s.section}`} style={{ '--letter-end': playbackEnd } as CSSProperties} aria-labelledby="letter-title">
+    <section data-pl-stage="letter" data-pl-pin data-pl-dialogue className={`${chapter.chapter} ${panel.dialogue} ${s.section}`} style={{ '--letter-end': playbackEnd } as CSSProperties} aria-labelledby="letter-title">
       <div className={panel.pin}>
         <div className={`${chapter.rail} ${chapter.body} ${s.spread}`}>
           <div className={s.copy}>
-            <p className={s.eyebrow}>写信</p>
-            <h2 id="letter-title">读到一个人，<br />把想问的话发出去。</h2>
+            <p className={s.eyebrow}>给作者写信</p>
+            <h3 id="letter-title">读到一个人，<br />把想问的话发出去。</h3>
             <p>说清你想问哪一段、自己的经历写多少，PathLab 起草成一条私信。哪一段不满意，划出来说一句，它只改那一段。</p>
             <p className={s.take}><b>发出</b>一条复制就能发给作者的私信</p>
           </div>
@@ -97,7 +97,7 @@ export default function Letter() {
           <div className={panel.view} data-pl-view>
             <div className={`${panel.panel} ${s.playback}`}>
               <header className={panel.panelHead}>
-                <h3 className={panel.panelTitle}>{title}</h3>
+                <h4 className={panel.panelTitle}>{title}</h4>
                 <span className={panel.panelClose}><Icon name="close" size={15} /></span>
               </header>
 

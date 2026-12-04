@@ -1,4 +1,5 @@
 import chapter from './chapter.module.css';
+import { featureChapters } from './feature-chapter';
 import styles from './problem.module.css';
 
 const painPoints = [
@@ -9,9 +10,9 @@ const painPoints = [
 
 // 每个玩法只说「什么时候用」和「你带走什么」，具体怎么做留给后面各自的章节。
 const plays = [
-  { id: 'explore', name: '探索', when: '你带着一个问题来', verb: '带走', take: '一份能动手的计划' },
-  { id: 'letter', name: '写信', when: '你读到一个人，想请教', verb: '发出', take: '一条能直接发的私信' },
-  { id: 'next', name: '下一站', when: '你连问题都没有', verb: '出发', take: '两道点一下就能开始的题' },
+  { ...featureChapters.explore, when: '你带着一个问题来', verb: '带走', take: '一份能动手的计划' },
+  { ...featureChapters.letter, when: '你读到一个人，想请教', verb: '发出', take: '一条能直接发的私信' },
+  { ...featureChapters.next, when: '你连问题都没有', verb: '出发', take: '两道点一下就能开始的题' },
 ] as const;
 
 export default function Problem() {
@@ -97,9 +98,9 @@ export default function Problem() {
           </header>
 
           <ul className={styles.plays} aria-label="PathLab 的三种玩法">
-            {plays.map(({ id, name, when, verb, take }, index) => (
+            {plays.map(({ id, number, name, when, verb, take }) => (
               <li key={id} className={styles.play}>
-                <span className={styles.playIndex} aria-hidden="true">{`0${index + 1}`}</span>
+                <span className={chapter.featureNumber}>{number}</span>
                 <h3>{name}</h3>
                 <p className={styles.playWhen}>{when}</p>
                 <p className={styles.playTake}><b>{verb}</b>{take}</p>

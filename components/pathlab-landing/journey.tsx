@@ -1,5 +1,6 @@
 import chapter from './chapter.module.css';
 import { Icon } from '@/components/ui/icons';
+import FeatureChapter from './feature-chapter';
 import JourneyCanvas from './journey-canvas';
 import JourneyReference, { researchPlanHref } from './journey-reference';
 import s from './journey.module.css';
@@ -8,6 +9,12 @@ const chosen = '做了五年的题，被Claude解了。接下来呢？';
 const mapTitle = '半年研究计划';
 const cityPlan = '换城前的一周试住清单';
 const projectPlan = '项目停下后的成果清单';
+const journeySections = {
+  ask: { id: 'start-exploring', label: '从问题开始' },
+  work: { id: 'demo', label: '读别人的经历' },
+  plan: { id: 'takeaway', label: '带走一份计划' },
+  map: { id: 'continue', label: '回到地图，接着看' },
+} as const;
 const starters = [
   ['学习', '线代题会算，可总觉得没学懂，怎么补？'],
   ['研究 · 黎曼猜想', chosen],
@@ -86,12 +93,12 @@ function AtlasFinish() {
 
 export default function Journey() {
   return (
-    <div className={s.wash} data-pl-stage="journey">
-      <div className={s.journey}>
-        <section id="questions" className={`${s.chapter} ${s.askChapter}`} aria-labelledby="questions-title">
+    <FeatureChapter feature="explore" className={s.wash} contents={Object.values(journeySections)}>
+      <div className={`${chapter.rail} ${s.journey}`} data-pl-stage="journey">
+        <section id={journeySections.ask.id} className={`${s.chapter} ${s.askChapter}`} aria-labelledby="questions-title">
           <div className={s.copy}>
-            <p className={s.eyebrow}>探索</p>
-            <h2 id="questions-title">写下一个问题，<br />看相似处境的人<br />怎么走。</h2>
+            <p className={s.eyebrow}>{journeySections.ask.label}</p>
+            <h3 id="questions-title">写下一个问题，<br />看相似处境的人<br />怎么走。</h3>
             <p>PathLab 去知乎找走过相似路的人，把他们当时的处境和后来的做法摊在同一张画布上。你挑一个方向，它再整理成一份能动手的计划。</p>
             <p className={s.take}><b>带走</b>一份能对照的经历，和一份能动手的计划</p>
           </div>
@@ -111,10 +118,10 @@ export default function Journey() {
           </div>
         </div>
 
-        <section id="demo" className={`${s.chapter} ${s.workChapter}`} aria-labelledby="pathlab-demo-title">
+        <section id={journeySections.work.id} className={`${s.chapter} ${s.workChapter}`} aria-labelledby="pathlab-demo-title">
           <div className={s.copy}>
-            <p className={s.eyebrow}>读别人的经历</p>
-            <h2 id="pathlab-demo-title">看看别人怎么走，<br />再选自己的下一步。</h2>
+            <p className={s.eyebrow}>{journeySections.work.label}</p>
+            <h3 id="pathlab-demo-title">看看别人怎么走，<br />再选自己的下一步。</h3>
             <p>它先核对公开进展，再找有出处的亲历。你选一个方向，它按你的条件把能试的做法留在画布上。</p>
             <ProofSources />
           </div>
@@ -124,10 +131,10 @@ export default function Journey() {
           <div className={s.canvasPlane} data-journey-canvas><JourneyCanvas /></div>
         </div>
 
-        <section id="takeaway" className={`${s.chapter} ${s.takeawayChapter}`} aria-labelledby="takeaway-title">
+        <section id={journeySections.plan.id} className={`${s.chapter} ${s.takeawayChapter}`} aria-labelledby="takeaway-title">
           <div className={s.copy}>
-            <p className={s.eyebrow}>带走一份计划</p>
-            <h2 id="takeaway-title">聊完这一轮，<br />手里有了下一步。</h2>
+            <p className={s.eyebrow}>{journeySections.plan.label}</p>
+            <h3 id="takeaway-title">聊完这一轮，<br />手里有了下一步。</h3>
             <p>你想在半年内做出一个小结果。它从你已有的推导、代码和算例里整理出四条可试的路，再排一份六周启动表。收藏起来，下次打开就知道从哪儿动手。</p>
             <a href={researchPlanHref} className={s.referenceLink}>阅读完整研究计划 <Icon name="arrow" size={15} /></a>
           </div>
@@ -136,10 +143,10 @@ export default function Journey() {
           <div className={s.canvasPlane}><JourneyReference /></div>
         </div>
 
-        <section id="continue" className={`${s.chapter} ${s.mapChapter}`} aria-labelledby="continue-title">
+        <section id={journeySections.map.id} className={`${s.chapter} ${s.mapChapter}`} aria-labelledby="continue-title">
           <div className={s.copy}>
-            <p className={s.eyebrow}>回到地图，接着看</p>
-            <h2 id="continue-title">这一轮结束了，<br />探索还没结束。</h2>
+            <p className={s.eyebrow}>{journeySections.map.label}</p>
+            <h3 id="continue-title">这一轮结束了，<br />探索还没结束。</h3>
             <dl className={s.resume}>
               <div><dt>回到探索地图</dt><dd>每张画布都是地图上的一站，点开就能接着看。</dd></div>
               <div><dt>在画布上继续</dt><dd>选一个方向，或写下自己的想法，暂存后发送就能接着探索。</dd></div>
@@ -148,6 +155,6 @@ export default function Journey() {
         </section>
         <div className={`${s.visual} ${s.mapVisual}`} data-journey-view="map"><AtlasFinish /></div>
       </div>
-    </div>
+    </FeatureChapter>
   );
 }

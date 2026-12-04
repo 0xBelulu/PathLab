@@ -9,6 +9,7 @@ import Hero from './hero';
 import ZhihuSection from './zhihu-section';
 import Problem from './problem';
 import Journey from './journey';
+import FeatureChapter from './feature-chapter';
 import Letter from './letter';
 import NextStop from './next-stop';
 import styles from './landing.module.css';
@@ -36,8 +37,8 @@ export default function PathLabLanding({
         <ZhihuSection />
         <Problem />
         <Journey />
-        <Letter />
-        <NextStop />
+        <FeatureChapter feature="letter"><Letter /></FeatureChapter>
+        <FeatureChapter feature="next"><NextStop /></FeatureChapter>
         <section className={`${chapter.chapter} ${styles.closing}`} id="closing" data-pl-stage="closing" aria-labelledby="closing-title">
           <div className={`${chapter.rail} ${chapter.body} ${styles.closingInner}`}>
             <div className={styles.closingText}>

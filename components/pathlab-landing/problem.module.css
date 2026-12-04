@@ -390,12 +390,6 @@
     0 12px 26px -16px rgb(46 42 30 / .34);
 }
 
-.playIndex {
-  color: var(--ink-ghost);
-  font: 500 .7rem/1 var(--font-mono);
-  letter-spacing: .14em;
-}
-
 .play h3 {
   margin-block-start: .75em;
   color: var(--ink);

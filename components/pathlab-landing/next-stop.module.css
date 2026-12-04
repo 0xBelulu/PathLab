@@ -91,7 +91,7 @@
   vertical-align: .3em;
 }
 
-.copy h2 {
+.copy h3 {
   margin-block: 14px clamp(15px, 2.35vw, 26px);
   color: var(--ink);
   font: 600 clamp(1.75rem, 11cqi, 3.6rem)/1.18 var(--font-serif-cn);

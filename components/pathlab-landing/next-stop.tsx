@@ -104,12 +104,12 @@ const cards = [
 
 export default function NextStop() {
   return (
-    <section id="next-stop" data-pl-stage="next-stop" data-pl-pin data-pl-dialogue className={`${chapter.chapter} ${panel.dialogue} ${s.section}`} aria-labelledby="next-stop-title">
+    <section data-pl-stage="next-stop" data-pl-pin data-pl-dialogue className={`${chapter.chapter} ${panel.dialogue} ${s.section}`} aria-labelledby="next-stop-title">
       <div className={panel.pin}>
         <div className={`${chapter.rail} ${chapter.body} ${s.spread}`}>
           <div className={s.copy}>
-            <p className={s.eyebrow}>下一站</p>
-            <h2 id="next-stop-title">没有具体问题，<br />就先聊两句。</h2>
+            <p className={s.eyebrow}>聊出一个方向</p>
+            <h3 id="next-stop-title">没有具体问题，<br />就先聊两句。</h3>
             <p>说说你在意什么、想试什么。它问几句，把方向收成两道题。</p>
             <p className={s.take}><b>出发</b>两道点一下就能开始探索的问题</p>
           </div>
@@ -117,7 +117,7 @@ export default function NextStop() {
           <div className={panel.view} data-pl-view>
             <div className={`${panel.panel} ${s.playback}`}>
               <header className={panel.panelHead}>
-                <h3 className={panel.panelTitle}>{title}</h3>
+                <h4 className={panel.panelTitle}>{title}</h4>
                 <div className={panel.panelActions}>
                   <span className={panel.panelAction}>Agent 状态</span>
                   <span className={panel.panelAction}>重新寻找</span>
