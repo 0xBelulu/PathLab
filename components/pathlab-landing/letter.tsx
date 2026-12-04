@@ -1,7 +1,10 @@
-import type { CSSProperties } from 'react';
+import { Fragment, type CSSProperties } from 'react';
 import chapter from './chapter.module.css';
 import panel from './agent-panel.module.css';
+import { AgentOptions, AgentReply, AgentReveal, agentTiming } from './agent-reveal';
 import { Icon } from '@/components/ui/icons';
+import LetterAnnotation from './letter-annotation';
+import { letterRevision } from './letter-timing';
 import s from './letter.module.css';
 
 // 面板文案逐句取自 components/favorites/consultation-dialog.tsx 与
@@ -24,6 +27,7 @@ const intro = '这篇里可问的地方不少，先对上你想请她讲哪一�
 
 const questions = [
   {
+    from: .14, to: .18, click: [.181, .351],
     label: '问哪一段',
     question: '你更想请她讲哪一段？',
     chosen: 0,
@@ -34,6 +38,7 @@ const questions = [
     ],
   },
   {
+    from: .354, to: .388, click: [.389, .559],
     label: '你自己的处境',
     question: '你自己的经历要写进去多少？',
     chosen: 0,
@@ -72,14 +77,15 @@ const receiptRevised = [
   '如果还想再压缩，或者觉得「更难受的是」这三个字把她的感受说重了，我可以换成更中性的说法。',
 ]; // L147-L151
 
-/** 元素在章节进度里的出现位置，--k 决定过渡带宽。 */
-const at = (value: number, k = 14): CSSProperties => ({ '--at': value, '--k': k }) as CSSProperties;
-const pick = (value: number): CSSProperties => ({ '--pick-at': value }) as CSSProperties;
+const draftTimings = [[.574, .588], [.588, .645], [.645, .67], [.67, .725], [.725, .742]] as const;
+const draftReply = receiptDrafted.map(text => ({ text }));
+const revisedReply = receiptRevised.map(text => ({ text }));
 
 export default function Letter() {
+  const { playbackEnd, sentAt, messageEnd, rewriteFrom, rewriteTo, replyFrom, replyTo } = letterRevision;
   return (
-    <section id="letter" data-pl-stage="letter" data-pl-pin className={`${chapter.chapter} ${s.letter}`} aria-labelledby="letter-title">
-      <div className={s.pin}>
+    <section id="letter" data-pl-stage="letter" data-pl-pin data-pl-dialogue className={`${chapter.chapter} ${panel.dialogue} ${s.section}`} style={{ '--letter-end': playbackEnd } as CSSProperties} aria-labelledby="letter-title">
+      <div className={panel.pin}>
         <div className={`${chapter.rail} ${chapter.body} ${s.spread}`}>
           <div className={s.copy}>
             <p className={s.eyebrow}>写信</p>
@@ -88,8 +94,8 @@ export default function Letter() {
             <p className={s.take}><b>发出</b>一条复制就能发给作者的私信</p>
           </div>
 
-          <div className={s.stage} data-pl-view>
-            <div className={`${panel.panel} ${s.panel}`}>
+          <div className={panel.view} data-pl-view>
+            <div className={`${panel.panel} ${s.playback}`}>
               <header className={panel.panelHead}>
                 <h3 className={panel.panelTitle}>{title}</h3>
                 <span className={panel.panelClose}><Icon name="close" size={15} /></span>
@@ -100,18 +106,34 @@ export default function Letter() {
                   <header className={panel.paperHead}>
                     <h4 className={panel.paperTitle}>{draftTitle}</h4>
                     <span className={panel.version}>
-                      <span className={panel.reveal} style={at(0.36)}>第 1 版</span>
-                      <span className={panel.reveal} style={at(0.82, 18)}>第 2 版</span>
+                      <span className={panel.fadeOut} style={agentTiming(rewriteTo, rewriteTo + .019)}>
+                        <span className={panel.fadeIn} style={agentTiming(.742, .755)}>第 1 版</span>
+                      </span>
+                      <span className={panel.fadeIn} style={agentTiming(rewriteTo, rewriteTo + .019)}>第 2 版</span>
                     </span>
                   </header>
-                  <div className={`${panel.paperBody} ${s.paperBody}`}>
-                    <p className={`${panel.placeholder} ${panel.dismiss}`} style={at(0.3)}>{draftPlaceholder}</p>
-                    {draft.map((paragraph, index) => index === 1
-                      ? <div className={`${panel.swap} ${panel.reveal}`} style={at(0.4)} key={paragraph}>
-                        <p className={panel.dismiss} style={at(0.8, 18)}>{paragraph}</p>
-                        <p className={panel.reveal} style={at(0.82, 18)}>{revised}</p>
-                      </div>
-                      : <p className={panel.reveal} style={at(0.32 + index * 0.07)} key={paragraph}>{paragraph}</p>)}
+                  <div className={panel.paperBody}>
+                    <AgentReveal from={.554} to={.574} dismiss>
+                      <p className={panel.placeholder}>{draftPlaceholder}</p>
+                    </AgentReveal>
+                    {draft.map((paragraph, index) => {
+                      const [from, to] = draftTimings[index];
+                      return index === 1
+                        ? <div className={`${panel.swap} ${s.annotationAnchor}`} key={paragraph}>
+                          <div className={panel.fadeOut} style={agentTiming(rewriteFrom - .018, rewriteFrom)}>
+                            <AgentReveal from={from} to={to} output>
+                              <p className={`${panel.draftParagraph} ${s.selectionParagraph}`} data-letter-selection>
+                                <span className={s.selectionInk} data-letter-selection-ink aria-hidden="true" />
+                                <span data-letter-selection-text>{paragraph}</span>
+                                <span className={s.selectionPointer} data-letter-selection-pointer aria-hidden="true" hidden />
+                              </p>
+                            </AgentReveal>
+                          </div>
+                          <AgentReveal from={rewriteFrom} to={rewriteTo} output><p className={panel.draftParagraph}>{revised}</p></AgentReveal>
+                          <LetterAnnotation comment={quoteComment} />
+                        </div>
+                        : <AgentReveal from={from} to={to} output key={paragraph}><p className={panel.draftParagraph}>{paragraph}</p></AgentReveal>;
+                    })}
                   </div>
                   <footer className={panel.paperFoot}>
                     <span className={panel.paperAction}><Icon name="copy" size={14} />复制草稿</span>
@@ -126,48 +148,43 @@ export default function Letter() {
                       <span className={panel.segment}>Agent 状态</span>
                     </span>
                   </div>
-                  <div className={`${panel.thread} ${s.thread}`}>
-                    <div className={`${panel.context} ${panel.dismiss}`} style={at(0.05)}>
-                      <h4>以下内容会被直接参考</h4>
-                      <dl>
-                        {context.map(([term, detail]) => <><dt key={term}>{term}</dt><dd key={detail}>{detail}</dd></>)}
-                      </dl>
-                      <p className={panel.contextNote}>聊过的背景可以略过，直接提问。</p>
-                    </div>
-                    <p className={`${panel.msgUser} ${panel.reveal}`} style={at(0.06)}>{composerText}</p>
-                    <div className={`${panel.msg} ${panel.reveal}`} style={at(0.1)}><p>{intro}</p></div>
-                    {questions.map(({ label, question, chosen, options }, index) => (
-                      <div className={`${panel.ask} ${panel.reveal}`} style={at(0.13 + index * 0.05)} key={question}>
-                        <span className={panel.askLabel}>{label}</span>
-                        <span className={panel.askQuestion}>{question}</span>
-                        <div className={panel.options}>
-                          {options.map((option, optionIndex) => (
-                            <span
-                              className={panel.option}
-                              data-chosen={optionIndex === chosen ? '' : undefined}
-                              style={optionIndex === chosen ? pick(0.3) : undefined}
-                              key={option}
-                            >{option}</span>
-                          ))}
-                        </div>
+                  <div className={panel.thread}>
+                    <div className={`${panel.fadeOut} ${panel.threadIntro}`} style={agentTiming(.027, .052)}>
+                      <div className={panel.context}>
+                        <h4>以下内容会被直接参考</h4>
+                        <dl>
+                          {context.map(([term, detail]) => <Fragment key={term}><dt>{term}</dt><dd>{detail}</dd></Fragment>)}
+                        </dl>
+                        <p className={panel.contextNote}>聊过的背景可以略过，直接提问。</p>
                       </div>
-                    ))}
-                    <div className={`${panel.msg} ${panel.reveal}`} style={at(0.64)}>
-                      {receiptDrafted.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
                     </div>
-                    <div className={`${panel.msg} ${panel.reveal}`} style={at(0.86)}>
-                      {receiptRevised.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
+                    <div className={panel.threadFlow}>
+                      <AgentReveal from={.052} to={.075}><p className={panel.msgUser}>{composerText}</p></AgentReveal>
+                      <AgentReply from={.082} to={.135} lines={[{ text: intro }]} />
+                      {questions.map(({ from, to, click, label, question, chosen, options }) => (
+                        <AgentReveal from={from} to={to} key={question}>
+                          <div className={panel.ask}>
+                            <span className={panel.askLabel}>{label}</span>
+                            <span className={panel.askQuestion}>{question}</span>
+                            <AgentOptions options={options} chosen={chosen} click={click} />
+                          </div>
+                        </AgentReveal>
+                      ))}
+                      <AgentReply from={.742} to={.806} lines={draftReply} />
+                      <AgentReveal from={sentAt} to={messageEnd}>
+                        <div className={panel.quote} data-letter-annotation-sent>
+                          <span className={panel.quoteComment}>{quoteComment}</span>
+                          <span className={panel.quoteText}>{quoteText}</span>
+                        </div>
+                      </AgentReveal>
+                      <AgentReply from={replyFrom} to={replyTo} lines={revisedReply} />
                     </div>
                   </div>
                   <div className={panel.composer}>
-                    <div className={`${panel.quote} ${panel.reveal}`} style={at(0.7)}>
-                      <span className={panel.quoteComment}>{quoteComment}</span>
-                      <span className={panel.quoteText}>{quoteText}</span>
-                    </div>
                     <div className={panel.composerInput}>
                       <span className={panel.swap}>
-                        <span className={panel.dismiss} style={at(0.05)}>{composerText}</span>
-                        <span className={`${panel.placeholder} ${panel.reveal}`} style={at(0.07)}>{composerPlaceholder}</span>
+                        <span className={panel.fadeOut} style={agentTiming(.044, .065)}>{composerText}</span>
+                        <span className={`${panel.placeholder} ${panel.fadeIn}`} style={agentTiming(.056, .075)}>{composerPlaceholder}</span>
                       </span>
                     </div>
                     <div className={panel.composerBar}>

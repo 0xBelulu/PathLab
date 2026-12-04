@@ -1,0 +1,40 @@
+.target {
+  --clicked: clamp(0, calc((var(--guide-p) - .52) * 13), 1);
+  --press: clamp(0, min(calc((var(--guide-p) - .47) * 10), calc((.74 - var(--guide-p)) * 9)), 1);
+}
+
+.guide {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: var(--tip-x);
+  pointer-events: none;
+  --approach: clamp(0, calc(var(--guide-p) / .45), 1);
+  --offset: calc((1 - var(--approach)) * (1 - var(--approach)));
+  --depart: clamp(0, calc((var(--guide-p) - .73) / .27), 1);
+  opacity: clamp(0, min(calc(var(--guide-p) * 8), calc(1 - var(--depart))), 1);
+  translate:
+    calc(-2px + var(--guide-x, 76px) * var(--offset) + 15px * var(--depart))
+    calc(-2px + var(--guide-y, 25px) * var(--offset) + 13px * var(--depart));
+  transform-origin: 2px 2px;
+  scale: calc(1 - var(--press) * .09);
+}
+.guide svg { display: block; position: relative; filter: drop-shadow(0 2px 2px rgb(30 37 30 / .24)); }
+.guide::before {
+  content: "";
+  position: absolute;
+  width: 27px;
+  height: 27px;
+  top: 2px;
+  left: 2px;
+  translate: -50% -50%;
+  scale: calc(.6 + var(--press) * .4);
+  opacity: var(--press);
+  border: 1.5px solid #a66a49;
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :global([data-pathlab][data-stage-scroll="on"]) .guide { display: block; }
+}

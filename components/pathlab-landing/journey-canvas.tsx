@@ -1,5 +1,6 @@
 import { Icon } from '@/components/ui/icons';
-import GuideCursor from './journey-cursor';
+import GuideCursor from './guide-cursor';
+import cursor from './guide-cursor.module.css';
 import JourneyWork from './journey-work';
 import s from './journey-canvas.module.css';
 
@@ -26,7 +27,7 @@ export default function JourneyCanvas() {
             <p>这五年积下来的方法，还能解什么题？</p>
             <div className={s.thoughtActions}>
               <ul className={s.choices} aria-label="探索方向">
-                <li className={`${s.choice} ${s.direction}`} data-journey-target="direction">
+                <li className={`${s.choice} ${s.direction} ${cursor.target}`} data-journey-target="direction">
                   <span className={s.choiceFace}><i aria-hidden="true"><Icon name="check" size={10} /></i>看看被抢先之后</span>
                   <GuideCursor />
                 </li>
@@ -64,7 +65,7 @@ export default function JourneyCanvas() {
                   <li className={s.choice}><span className={s.choiceFace}><i aria-hidden="true" />先整理已有方法</span></li>
                   <li className={`${s.choice} ${s.answer}`}><span className={s.choiceFace}><i aria-hidden="true"><Icon name="check" size={10} /></i>半年内交一个可发表的小结果</span></li>
                 </ul>
-                <span className={s.alignmentSubmission}>
+                <span className={`${s.alignmentSubmission} ${cursor.target}`}>
                   <span className={s.staged} aria-hidden="true">已暂存</span>
                   <span className={`${s.choice} ${s.submit}`} data-journey-target="submit">
                     <span className={s.submitFace}>

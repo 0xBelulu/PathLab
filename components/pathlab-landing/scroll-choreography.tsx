@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { createLetterSelection } from './letter-selection';
 import { clampProgress, easeToward, sceneProgress } from './scroll-physics';
 
 const DESKTOP = '(min-width: 920px) and (min-height: 600px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)';
@@ -8,7 +9,7 @@ const ATLAS = '(min-width: 851px) and (min-height: 500px) and (prefers-reduced-m
 const JOURNEY = '(min-width: 1080px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)';
 /** 原本就 pin 住的章节；新章节在标记上写 data-pl-pin 即可。 */
 const PINNED = new Set(['hero', 'zhihu', 'problem', 'journey']);
-type Scene = { element: HTMLElement; hero: boolean; pinned: boolean; value: number; target: number };
+type Scene = { element: HTMLElement; hero: boolean; pinned: boolean; dialogue: boolean; value: number; target: number };
 type JourneyVisual = { element: HTMLElement; from: number; to: number; progress?: number };
 
 export default function ScrollChoreography() {
@@ -21,6 +22,8 @@ export default function ScrollChoreography() {
     const atlas = window.matchMedia(ATLAS);
     const journey = window.matchMedia(JOURNEY);
     const journeyStage = root.querySelector<HTMLElement>('[data-pl-stage="journey"]');
+    const letterStage = root.querySelector<HTMLElement>('[data-pl-stage="letter"]');
+    const letterSelection = letterStage && createLetterSelection(letterStage);
     // 每个带多步视觉的章节各自一组，journey 用 data-journey-view，新章节用 data-pl-view。
     const visualsByStage = new Map<HTMLElement, JourneyVisual[]>();
     for (const element of root.querySelectorAll<HTMLElement>('[data-journey-view], [data-pl-view]')) {
@@ -71,6 +74,7 @@ export default function ScrollChoreography() {
         visual.progress = next;
         visual.element.style.setProperty('--pl-scene-p', next.toFixed(5));
       }
+      if (stage === letterStage) letterSelection?.update(progress);
       if (stage !== journeyStage) return;
       // The reference paper can use the latest measured height as soon as it fades in.
       syncReferenceHeight();
@@ -102,7 +106,10 @@ export default function ScrollChoreography() {
       }
       let needsAnotherFrame = false;
       for (const scene of scenes) {
-        const next = immediate ? scene.target : easeToward(scene.value, scene.target, delta, scene.hero ? 82 : 74);
+        // 对话输出取当前滚动位置，快速滚动或回看时与对话框同步。
+        const next = immediate || scene.dialogue
+          ? scene.target
+          : easeToward(scene.value, scene.target, delta, scene.hero ? 82 : 74);
         if (scene.value !== next || immediate) {
           if (visualsByStage.has(scene.element)) {
             if (journey.matches) updateStage(scene.element, next);
@@ -120,7 +127,8 @@ export default function ScrollChoreography() {
       if (!root || started) return;
       scenes = Array.from(root.querySelectorAll<HTMLElement>('[data-pl-stage]'), element => ({
         element, hero: element.dataset.plStage === 'hero',
-        pinned: PINNED.has(element.dataset.plStage ?? '') || element.hasAttribute('data-pl-pin'), value: 0, target: 0,
+        pinned: PINNED.has(element.dataset.plStage ?? '') || element.hasAttribute('data-pl-pin'),
+        dialogue: element.hasAttribute('data-pl-dialogue'), value: 0, target: 0,
       }));
       immediate = dirty = true;
       tick(performance.now());
@@ -135,11 +143,12 @@ export default function ScrollChoreography() {
               canvasHeight = entry.borderBoxSize?.[0]?.blockSize;
               syncReferenceHeight();
             }
-            if (entry.target === root) onLayout();
+            if (entry.target === root || entry.target === letterSelection?.paragraph) onLayout();
           }
         });
         observer.observe(root);
         if (canvasPaper) observer.observe(canvasPaper, { box: 'border-box' });
+        if (letterSelection) observer.observe(letterSelection.paragraph);
       }
       started = true;
     }
@@ -191,6 +200,7 @@ export default function ScrollChoreography() {
       } else stop();
     }
     function resetStages() {
+      letterSelection?.reset();
       for (const list of visualsByStage.values()) {
         for (const visual of list) {
           visual.element.style.removeProperty('--pl-scene-p');

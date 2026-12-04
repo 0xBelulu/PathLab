@@ -1,6 +1,124 @@
-.letter { color: var(--ink); }
+.section { --dialogue-travel: calc(clamp(1450px, 210svh, 2400px) * var(--letter-end)); }
+.playback { --p: var(--letter-end); }
 
-.pin { display: grid; }
+.annotationAnchor { position: relative; }
+.selectionParagraph { position: relative; isolation: isolate; }
+
+.selectionInk, .selectionPointer, .annotation { display: none; pointer-events: none; }
+
+.selectionInk {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+
+.selectionInk > span {
+  position: absolute;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent-wash), var(--accent) 16%);
+}
+
+.selectionPointer {
+  position: absolute;
+  width: 7px;
+  height: 17px;
+  border-block: 1.5px solid var(--ink);
+  translate: -50% -50%;
+  filter: drop-shadow(0 0 1px var(--paper-raised));
+}
+
+.selectionPointer::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 50%;
+  border-inline-start: 1.5px solid var(--ink);
+  translate: -50% 0;
+}
+
+.annotation {
+  position: absolute;
+  inset: 100% 0 auto;
+  z-index: 3;
+  padding-block-start: 3px;
+  grid-template-areas: "annotation";
+}
+
+.annotationStep {
+  grid-area: annotation;
+  justify-self: end;
+  align-self: start;
+  --enter-progress: clamp(0, calc((var(--p) - var(--enter)) / .02), 1);
+  --exit-progress: clamp(0, calc((var(--p) - var(--exit)) / .021), 1);
+  opacity: calc(var(--enter-progress) * (1 - var(--exit-progress)));
+  translate: 0 calc((1 - var(--enter-progress)) * 5px - var(--exit-progress) * 3px);
+}
+
+.annotationChip, .annotationSend, .annotationHeading {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: 600 .76rem/1.35 var(--font-sans);
+}
+
+.annotationChip {
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--paper-raised);
+  box-shadow: var(--shadow-xs);
+  color: var(--accent);
+}
+
+.annotationNote {
+  display: grid;
+  gap: 8px;
+  inline-size: min(20rem, 100%);
+  padding: 11px 13px 10px;
+  border: 1px solid var(--line-strong);
+  border-inline-start: 2px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--paper-sheet);
+  box-shadow: var(--paper-shadow-rest);
+}
+
+.annotationHeading { color: var(--accent); }
+
+.annotationText {
+  min-block-size: 1.65em;
+  color: var(--ink);
+  font: 400 .84rem/1.65 var(--font-sans);
+  text-wrap: pretty;
+}
+
+.annotationFoot {
+  display: flex;
+  justify-content: flex-end;
+  padding-block-start: 7px;
+  border-block-start: 1px solid var(--line);
+}
+
+.annotationSend {
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  color: var(--paper-raised);
+  background: color-mix(in srgb, var(--accent), var(--ink) calc(var(--press) * 15%));
+}
+
+.annotationAction {
+  position: relative;
+  --guide-p: clamp(0, calc((var(--p) - var(--from)) / var(--span)), 1);
+  --guide-x: -41px;
+  --guide-y: 10px;
+  --tip-x: 56%;
+  scale: calc(1 - var(--press) * .04);
+}
+
+@media (min-width: 1080px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :global([data-pathlab][data-stage-scroll="on"]) .playback { --p: calc(var(--pl-scene-p, 0) * var(--letter-end)); }
+  :global([data-pathlab][data-stage-scroll="on"]) :is(.selectionInk, .selectionPointer:not([hidden])) { display: block; }
+  :global([data-pathlab][data-stage-scroll="on"]) .annotation { display: grid; }
+}
 
 .spread {
   display: grid;
@@ -58,50 +176,6 @@
   font-weight: 600;
 }
 
-/* --p 缺省为 1：窄屏、触屏、减少动态效果或脚本未加载时，面板直接呈现最终状态。 */
-.stage {
-  min-inline-size: 0;
-  --p: 1;
-  --progress-from: 0;
-  --progress-to: 1;
-}
-
-/* 桌面端整章 pin 住：面板固定高度，对话从底部往上推，草稿逐段写出。 */
-@media (min-width: 1080px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  :global([data-pathlab][data-stage-scroll="on"]) .letter {
-    display: block;
-    min-block-size: calc(100svh + clamp(340px, 52svh, 540px));
-    overflow-x: clip;
-  }
-
-  :global([data-pathlab][data-stage-scroll="on"]) .pin {
-    position: sticky;
-    top: 0;
-    block-size: 100svh;
-    align-content: center;
-  }
-
-  :global([data-pathlab][data-stage-scroll="on"]) .stage { --p: var(--pl-scene-p, 0); }
-
-  :global([data-pathlab][data-stage-scroll="on"]) .panel { block-size: min(78svh, 690px); }
-
-  :global([data-pathlab][data-stage-scroll="on"]) .thread {
-    justify-content: flex-end;
-    overflow: hidden;
-    mask-image: linear-gradient(to bottom, transparent, #000 34px);
-  }
-
-  :global([data-pathlab][data-stage-scroll="on"]) .paperBody { overflow: auto; }
-}
-
-/* 矮窗口收紧排版，保证草稿和两题在最小尺寸下仍能读全。 */
-@media (min-width: 1080px) and (max-height: 720px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  :global([data-pathlab][data-stage-scroll="on"]) .panel { block-size: 82svh; }
-  :global([data-pathlab][data-stage-scroll="on"]) .paperBody { font-size: .82rem; line-height: 1.66; }
-  :global([data-pathlab][data-stage-scroll="on"]) .thread { gap: 10px; padding-block: 12px; }
-  :global([data-pathlab][data-stage-scroll="on"]) .ask { padding: 9px 11px; }
-}
-
-@media (max-width: 1080px) {
+@media (width < 1080px) {
   .spread { grid-template-columns: minmax(0, 1fr); }
 }

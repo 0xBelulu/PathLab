@@ -80,38 +80,49 @@
 
 .column + .column { border-inline-start: 1px solid var(--line); }
 
-/* 滚动叙事：--p 由 ScrollChoreography 写入，缺省为 1（降级态全部展开）。
-   每个元素用行内 --at 标出自己的出现位置，--k 控制过渡带宽。
-   进度先线性夹到 0–1，再走探索章图钉用的那条缓出曲线 t(2-t)：起步快、落点软。 */
-.reveal {
-  --t: clamp(0, calc((var(--p, 1) - var(--at, 0)) * var(--k, 9)), 1);
-  --in: calc(var(--t) * (2 - var(--t)));
-  max-block-size: calc(var(--in) * var(--limit, 44rem));
-  opacity: var(--in);
-  overflow: hidden;
+.view { min-inline-size: 0; --p: 1; }
+.pin { display: grid; }
+
+.reveal, .fadeIn, .fadeOut, .option[data-chosen] {
+  --t: clamp(0, calc((var(--p) - var(--from)) / var(--span)), 1);
 }
 
-.dismiss {
-  --t: clamp(0, calc((var(--p, 1) - var(--at, 0)) * var(--k, 9)), 1);
-  --out: calc(var(--t) * (2 - var(--t)));
-  max-block-size: calc((1 - var(--out)) * var(--limit, 44rem));
-  opacity: calc(1 - var(--out));
-  overflow: hidden;
+/* 按内容的实际高度展开。正文沿着排定的行向下显露，换行位置保持稳定。 */
+.reveal {
+  --in: var(--t);
+  display: grid;
+  opacity: clamp(0, calc(var(--in) * 2), 1);
 }
+
+.reveal[data-output] { opacity: 1; }
+.reveal[data-dismiss] { --in: calc(1 - var(--t)); display: none; }
+.reveal > div { display: grid; min-block-size: 0; overflow: hidden; }
+
+@keyframes reveal-size {
+  from { grid-template-rows: minmax(0, 0fr); }
+  to { grid-template-rows: minmax(0, 1fr); }
+}
+
+.fadeIn { opacity: var(--t); }
+.fadeOut { display: none; }
 
 .thread {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1;
-  gap: 13px;
   min-block-size: 0;
   padding: 16px 18px;
 }
 
-/* 消息保持自然高度，溢出部分由面板顶部的渐隐遮罩收掉。
-   .reveal / .dismiss 带 overflow: hidden，会把 flex 的自动最小尺寸降到 0；
-   不锁住的话，内容一超出面板高度，所有消息会按比例被压扁并各自截断。 */
-.thread > * { flex: none; }
+.threadFlow {
+  display: grid;
+  align-content: start;
+  flex: none;
+}
+
+.threadIntro { position: absolute; inset: 0; align-content: center; }
+.threadFlow > .reveal > div > * { margin-block-end: var(--thread-gap, 13px); }
 
 .threadHead {
   display: flex;
@@ -153,12 +164,12 @@
   text-wrap: pretty;
 }
 
-.msg p + p { margin-block-start: .7em; }
+.reply p { padding-block-end: .7em; }
 
 .msg strong { font-weight: 650; }
 
 .msgUser {
-  align-self: flex-end;
+  justify-self: end;
   max-inline-size: 82%;
   padding: 8px 14px;
   border: 1px solid #e2d9c6;
@@ -170,6 +181,7 @@
 }
 
 .work {
+  justify-self: start;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -196,11 +208,15 @@
 }
 
 .option[data-chosen] {
-  --t: clamp(0, calc((var(--p, 1) - var(--pick-at, 0)) * var(--k, 9)), 1);
-  --pick: calc(var(--t) * (2 - var(--t)));
-  border-color: color-mix(in srgb, var(--accent) calc(var(--pick) * 44%), #e0d8c6);
-  background: color-mix(in srgb, var(--accent-wash) calc(var(--pick) * 100%), #f6f2e7);
-  color: color-mix(in srgb, var(--ink) calc(var(--pick) * 100%), var(--ink-soft));
+  --guide-p: var(--t);
+  --guide-x: -42px;
+  --guide-y: -17px;
+  --tip-x: 57%;
+  position: relative;
+  scale: calc(1 - var(--press) * .03);
+  border-color: color-mix(in srgb, var(--accent) calc(var(--clicked) * 44%), #e0d8c6);
+  background: color-mix(in srgb, var(--accent-wash) calc(var(--clicked) * 100%), #f6f2e7);
+  color: color-mix(in srgb, var(--ink) calc(var(--clicked) * 100%), var(--ink-soft));
 }
 
 .ask .options { display: grid; }
@@ -238,7 +254,7 @@
   line-height: 1.6;
 }
 
-.context h3 {
+.context h4 {
   color: var(--ink);
   font-size: .86rem;
   font-weight: 650;
@@ -402,7 +418,7 @@
   text-wrap: pretty;
 }
 
-.paperBody p + p { margin-block-start: .8em; }
+.draftParagraph { padding-block-end: .8em; }
 
 .placeholder { color: var(--ink-ghost); }
 
@@ -412,11 +428,13 @@
 }
 
 .swap > * { grid-area: swap; }
+.swap > .reveal { align-self: start; }
 
 .quote {
   display: grid;
+  justify-self: end;
+  max-inline-size: 90%;
   gap: 5px;
-  margin-block-end: 2px;
   padding: 9px 12px;
   border-inline-start: 2px solid var(--accent);
   border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
@@ -450,6 +468,48 @@
 .paperAction { display: inline-flex; align-items: center; gap: 5px; }
 
 .paperLink { color: var(--paper-pencil); text-decoration: underline; text-underline-offset: 3px; }
+
+@media (min-width: 1080px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :global([data-pathlab][data-stage-scroll="on"]) .dialogue {
+    display: block;
+    min-block-size: calc(100svh + var(--dialogue-travel));
+    overflow-x: clip;
+  }
+
+  :global([data-pathlab][data-stage-scroll="on"]) .pin {
+    position: sticky;
+    top: 0;
+    block-size: 100svh;
+    align-content: center;
+  }
+
+  :global([data-pathlab][data-stage-scroll="on"]) .view { --p: var(--pl-scene-p, 0); }
+  :global([data-pathlab][data-stage-scroll="on"]) .panel { block-size: min(78svh, 690px); }
+  /* 用暂停的网格动画采样滚动进度，直接对 fr 做 calc 在浏览器中无效。 */
+  :global([data-pathlab][data-stage-scroll="on"]) .reveal {
+    animation: reveal-size var(--dur-3) linear calc(-1 * var(--in) * var(--dur-3)) both paused;
+  }
+  :global([data-pathlab][data-stage-scroll="on"]) .reveal[data-dismiss] { display: grid; }
+  :global([data-pathlab][data-stage-scroll="on"]) .fadeOut { display: block; opacity: calc(1 - var(--t)); }
+
+  :global([data-pathlab][data-stage-scroll="on"]) .thread {
+    justify-content: flex-end;
+    overflow: clip;
+    mask-image: linear-gradient(to bottom, transparent, #000 22px);
+  }
+
+  /* 有空位时从上往下长，写满后才随新增的行向上跟进。 */
+  :global([data-pathlab][data-stage-scroll="on"]) .threadFlow { min-block-size: 100%; }
+  :global([data-pathlab][data-stage-scroll="on"]) .paperBody { overflow: auto; scrollbar-gutter: stable; }
+}
+
+@media (min-width: 1080px) and (max-height: 720px) {
+  :global([data-pathlab][data-stage-scroll="on"]) .panel { block-size: 82svh; }
+  :global([data-pathlab][data-stage-scroll="on"]) .thread { --thread-gap: 10px; padding-block: 12px; }
+  :global([data-pathlab][data-stage-scroll="on"]) .paperBody { font-size: .82rem; line-height: 1.66; }
+  :global([data-pathlab][data-stage-scroll="on"]) .msg { font-size: .84rem; line-height: 1.62; }
+  :global([data-pathlab][data-stage-scroll="on"]) .ask { padding: 9px 11px; }
+}
 
 /* 窄屏把两栏改成上下阅读，去掉左右分栏的边线。 */
 @media (max-width: 760px) {

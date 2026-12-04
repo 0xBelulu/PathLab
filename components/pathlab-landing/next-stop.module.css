@@ -1,6 +1,69 @@
-.nextStop { color: var(--ink); }
+.section {
+  --interview-progress-end: .9;
+  --playback-end: .94;
+  --dialogue-travel: calc(clamp(1850px, 270svh, 3100px) / var(--interview-progress-end) / var(--playback-end));
+}
 
-.pin { display: grid; }
+.recommendations { display: grid; }
+.recommendations > * { grid-area: 1 / 1; }
+
+@keyframes recommendation-land {
+  from {
+    opacity: 0;
+    visibility: hidden;
+    transform: perspective(500px) translate(var(--lift-x), 16px) rotateX(9deg) rotate(var(--lift-angle));
+    animation-timing-function: var(--ease-paper-rise);
+  }
+  58% {
+    opacity: 1;
+    visibility: visible;
+    transform: perspective(500px) translate(0, -3px) rotateX(-2deg);
+    box-shadow: var(--paper-shadow-lift);
+    animation-timing-function: var(--ease-paper-settle);
+  }
+  to {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    box-shadow: var(--shadow-xs);
+  }
+}
+
+@keyframes recommendation-arrow-in {
+  0%, 52% { opacity: 0; translate: -5px 0; }
+  to { opacity: 1; translate: 0; }
+}
+
+@media (min-width: 1080px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  /* 播放完毕后，面板还有一小段固定在原位的滚动距离。 */
+  :global([data-pathlab][data-stage-scroll="on"]) .playback {
+    --playback-progress: clamp(0, calc(var(--pl-scene-p, 0) / var(--playback-end)), 1);
+    --p: var(--playback-progress);
+  }
+
+  :global([data-pathlab][data-stage-scroll="on"]) .interview {
+    --p: clamp(0, calc(var(--playback-progress) / var(--interview-progress-end)), 1);
+  }
+
+  :global([data-pathlab][data-stage-scroll="on"]) .recommendationCard {
+    --card-progress: clamp(0, calc((var(--p) - var(--from)) / var(--span)), 1);
+    --card-delay: calc(-1 * var(--card-progress) * var(--dur-4));
+    --lift-x: -10px;
+    --lift-angle: -3deg;
+    transform-origin: 22% 85%;
+    animation: recommendation-land var(--dur-4) linear var(--card-delay) both paused;
+  }
+
+  :global([data-pathlab][data-stage-scroll="on"]) .recommendationCard + .recommendationCard {
+    --lift-x: 6px;
+    --lift-angle: 2deg;
+    transform-origin: 78% 85%;
+  }
+
+  :global([data-pathlab][data-stage-scroll="on"]) .recommendationArrow {
+    animation: recommendation-arrow-in var(--dur-4) var(--ease-paper-settle) var(--card-delay) both paused;
+  }
+}
 
 .spread {
   display: grid;
@@ -58,54 +121,6 @@
   font-weight: 600;
 }
 
-/* --p 缺省为 1：窄屏、触屏、减少动态效果或脚本未加载时，面板直接呈现最终状态。 */
-.stage {
-  min-inline-size: 0;
-  --p: 1;
-  --progress-from: 0;
-  --progress-to: 1;
-}
-
-.turn {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-inline-size: 0;
-}
-
-/* 桌面端整章 pin 住：对话流从底部往上推，右侧题卡在末段落位。 */
-@media (min-width: 1080px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  :global([data-pathlab][data-stage-scroll="on"]) .nextStop {
-    display: block;
-    min-block-size: calc(100svh + clamp(340px, 52svh, 540px));
-    overflow-x: clip;
-  }
-
-  :global([data-pathlab][data-stage-scroll="on"]) .pin {
-    position: sticky;
-    top: 0;
-    block-size: 100svh;
-    align-content: center;
-  }
-
-  :global([data-pathlab][data-stage-scroll="on"]) .stage { --p: var(--pl-scene-p, 0); }
-
-  :global([data-pathlab][data-stage-scroll="on"]) .panel { block-size: min(78svh, 690px); }
-
-  :global([data-pathlab][data-stage-scroll="on"]) .thread {
-    justify-content: flex-end;
-    overflow: hidden;
-    mask-image: linear-gradient(to bottom, transparent, #000 34px);
-  }
-}
-
-/* 矮窗口收紧排版，保证末轮追问和题卡在最小尺寸下仍能读全。 */
-@media (min-width: 1080px) and (max-height: 720px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  :global([data-pathlab][data-stage-scroll="on"]) .panel { block-size: 82svh; }
-  :global([data-pathlab][data-stage-scroll="on"]) .thread { gap: 10px; padding-block: 12px; }
-  :global([data-pathlab][data-stage-scroll="on"]) .msg { font-size: .84rem; line-height: 1.62; }
-}
-
-@media (max-width: 1080px) {
+@media (width < 1080px) {
   .spread { grid-template-columns: minmax(0, 1fr); }
 }

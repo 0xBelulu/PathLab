@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Icon } from '@/components/ui/icons';
 import { SafeMarkdown } from '@/components/ui/markdown';
-import GuideCursor from './journey-cursor';
+import GuideCursor from './guide-cursor';
+import cursor from './guide-cursor.module.css';
 import s from './journey-canvas.module.css';
 
 const referenceHref = '/pathlab/riemann-research-plan.md';
@@ -24,7 +25,7 @@ export default function JourneyReference({ standalone = false }: { standalone?: 
             <Heading id="journey-reference-title">{heading.slice(2)}</Heading>
           </div>
           <div className={s.referenceActions}>
-            {!standalone && <span className={s.referenceFavorite} aria-hidden="true">
+            {!standalone && <span className={`${s.referenceFavorite} ${cursor.target}`} aria-hidden="true">
               <span className={s.favoriteFace}>
                 <span className={s.toSave}><Icon name="bookmark" size={15} />收藏整理</span>
                 <span className={s.saved}><Icon name="check" size={15} />已收藏</span>
