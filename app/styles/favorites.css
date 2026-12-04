@@ -532,7 +532,6 @@
 }
 .favorites-empty p, .favorite-status { margin: 0; }
 .favorite-status { margin-bottom: 12px; color: var(--ink-soft); font-size: .84rem; }
-.favorite-status > button { margin-inline-start: 8px; }
 
 .favorites-reader {
   display: block;

@@ -18,6 +18,7 @@
   animation: slide-out-right var(--dur-3) var(--ease-out) both;
   pointer-events: none;
 }
+.history-panel .sync-notice { position: absolute; }
 .history-list {
   flex: 1;
   display: flex;

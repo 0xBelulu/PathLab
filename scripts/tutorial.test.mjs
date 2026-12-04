@@ -18,6 +18,7 @@ const { playDebugProbe } = require("../lib/client/debug-probe.ts");
 const localHistory = require("../lib/client/local-history.ts");
 const { emptyAtlasLayout, emptyFavorites } = localHistory;
 const clientApi = require("../lib/client/client-api.ts");
+const syncFailureHooks = ["../hooks/use-delayed-sync-failure.ts"];
 const scripts = {
   "tutorial-math": require("../lib/client/tutorial-scripts/math.json"),
   "tutorial-passion": require("../lib/client/tutorial-scripts/passion.json"),
@@ -663,6 +664,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
   const sharedHooks = [
     "../components/workbench/conversation-workspace.tsx", "../components/workbench/workspace-favorites.tsx",
     "../hooks/use-favorites.ts", "../hooks/use-viewed-people.ts", "../hooks/use-canvas-staging.ts",
+    ...syncFailureHooks,
   ];
   let savedNotebook = existingNotes;
   const mocks = {
@@ -1379,7 +1381,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
     assert.equal(atlas().items.find(({ id }) => id === companion).title, scripts[companion].title);
     assert.deepEqual((await atlas().onLoadDetail(tutorialTimeId)).experiences.thoughts[0].response.choices, ["practice"]);
 
-    const layout = hookHarness("../hooks/use-atlas-layout.ts");
+    const layout = hookHarness("../hooks/use-atlas-layout.ts", { hooks: syncFailureHooks });
     const map = () => {
       const { items, memoryLayout, guide } = atlas();
       return layout.render(() => layout.exports.useAtlasLayout("existing", true, items, { memory: memoryLayout, allowMemoryChange: guide?.allowChange }));
@@ -1489,7 +1491,7 @@ test("an edge-limited drag and the next folder step work without crypto.randomUU
   Object.defineProperty(globalThis, "crypto", { value: { getRandomValues: randomValues }, configurable: true });
   t.after(() => Object.defineProperty(globalThis, "crypto", cryptoProperty));
 
-  const harness = hookHarness("../hooks/use-atlas-layout.ts");
+  const harness = hookHarness("../hooks/use-atlas-layout.ts", { hooks: syncFailureHooks });
   const [first, second] = tutorialTracks;
   const places = tutorialTracks.map(({ id }, slot) => ({ id, atlas: { slot } }));
   const memory = { current: emptyAtlasLayout };
@@ -1531,7 +1533,7 @@ test("atlas imports saved offsets after history sync using the confirmed slot", 
   }
   const writes = [];
   let local = emptyAtlasLayout;
-  const harness = hookHarness("../hooks/use-atlas-layout.ts", { mocks: {
+  const harness = hookHarness("../hooks/use-atlas-layout.ts", { hooks: syncFailureHooks, mocks: {
     "@/lib/client/client-api": { api: async (_path, change, method) => {
       if (method === "POST") writes.push(change);
       return { version: writes.length, folders: [], placements: writes };
@@ -1553,6 +1555,87 @@ test("atlas imports saved offsets after history sync using the confirmed slot", 
     await map(true, true, confirmed).refresh();
     assert.deepEqual(writes.map(({ conversationId, anchorSlot, offset }) => [conversationId, anchorSlot, offset]), [["old", 4, { x: 16, y: 20 }]]);
     assert.equal(offsets.get(migrationKey), "1");
+  } finally {
+    harness.unmount();
+  }
+});
+
+test("live atlas keeps the latest placement visible through writes and only reports sustained sync failure", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const events = { addEventListener() {}, removeEventListener() {} };
+  for (const [key, value] of Object.entries({ window: events, document: { ...events, visibilityState: "visible" } })) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous);
+      else delete globalThis[key];
+    });
+  }
+  const firstWrite = Promise.withResolvers();
+  const nextWrite = Promise.withResolvers();
+  const enteredNextWrite = Promise.withResolvers();
+  const waitForTasks = () => new Promise(setImmediate);
+  const places = [{ id: "place", atlas: { slot: 0 } }];
+  let snapshot = { version: 1, folders: [], placements: [] };
+  let local = { ...snapshot, pending: [] };
+  let failures = 0;
+  let failing = false;
+  const writes = [];
+  const harness = hookHarness("../hooks/use-atlas-layout.ts", {
+    hooks: syncFailureHooks,
+    mocks: {
+      "@/lib/client/client-api": { ...clientApi, async api(_path, change, method) {
+        if (method === "POST") {
+          if (failing) {
+            failures += 1;
+            throw new clientApi.ApiRequestError(503, "test_unavailable", "Fixture: temporary failure");
+          }
+          snapshot = { ...snapshot, version: snapshot.version + 1, placements: [change] };
+        }
+        return snapshot;
+      } },
+      "@/lib/client/local-history": { emptyAtlasLayout, async changeLocalAtlasLayout(_account, edit) {
+        const gate = writes.shift();
+        if (gate === nextWrite) enteredNextWrite.resolve();
+        if (gate) await gate.promise;
+        return local = edit(local);
+      } },
+    },
+  });
+  const map = () => harness.render(() => harness.exports.useAtlasLayout("account", true, places));
+  const first = { x: 10, y: 10 };
+  const latest = { x: 20, y: 25 };
+  try {
+    await map().refresh();
+    writes.push(firstWrite, nextWrite);
+    failing = true;
+    map().movePlace("place", 0, first);
+    map().movePlace("place", 0, latest);
+    assert.deepEqual(map().standalone[0].offset, latest);
+    firstWrite.resolve();
+    await enteredNextWrite.promise;
+    assert.deepEqual(local.pending[0].offset, first);
+    assert.deepEqual(map().standalone[0].offset, latest);
+    nextWrite.resolve();
+    await waitForTasks();
+    assert.equal(map().notice, "");
+
+    t.mock.timers.tick(10_000);
+    await waitForTasks();
+    assert.ok(failures >= 2);
+    t.mock.timers.tick(19_999);
+    await waitForTasks();
+    assert.equal(map().notice, "");
+    t.mock.timers.tick(1);
+    assert.match(map().notice, /稍后会再同步/);
+    assert.deepEqual(map().standalone[0].offset, latest);
+
+    failing = false;
+    t.mock.timers.tick(10_000);
+    await waitForTasks();
+    assert.equal(map().notice, "");
+    assert.deepEqual(map().standalone[0].offset, latest);
+    assert.deepEqual(local.pending, []);
   } finally {
     harness.unmount();
   }
@@ -1580,8 +1663,8 @@ test("tutorial map and favorites keep edits in memory and reopen with a clean sa
       else delete globalThis[key];
     });
   }
-  const atlas = hookHarness("../hooks/use-atlas-layout.ts");
-  const notebook = hookHarness("../hooks/use-favorites.ts");
+  const atlas = hookHarness("../hooks/use-atlas-layout.ts", { hooks: syncFailureHooks });
+  const notebook = hookHarness("../hooks/use-favorites.ts", { hooks: syncFailureHooks });
   let places = [];
   let memory = { current: emptyAtlasLayout };
   const map = () => atlas.render(() => atlas.exports.useAtlasLayout("existing", true, places, { memory }));
@@ -1605,7 +1688,6 @@ test("tutorial map and favorites keep edits in memory and reopen with a clean sa
   assert.ok(await notes().add({ ...capture, kind: "quote", text: "一段摘录" }));
   assert.equal(await notes().add({ ...capture, kind: "quote", text: "一段摘录" }), undefined);
   assert.deepEqual(notes().entries.map(({ kind }) => kind).sort(), ["person", "quote"]);
-  assert.equal(notes().pendingCount, 0);
   await notes().refresh();
 
   atlas.unmount();
@@ -1640,7 +1722,7 @@ test("live favorites retain an undo queued during a duplicate save and use condi
   const requests = [];
   let cached = { ...emptyFavorites, version: 0 };
   let version = 1;
-  const harness = hookHarness("../hooks/use-favorites.ts", { mocks: {
+  const harness = hookHarness("../hooks/use-favorites.ts", { hooks: syncFailureHooks, mocks: {
     "@/lib/client/local-history": { ...localHistory, async changeLocalFavorites(_account, change) {
       return cached = change(cached);
     } },
@@ -1670,7 +1752,7 @@ test("live favorites retain an undo queued during a duplicate save and use condi
   acknowledge.resolve({ ok: true, id: canonical.id });
   await sync;
   assert.deepEqual(render(true).entries, []);
-  assert.equal(render(true).pendingCount, 0);
+  assert.deepEqual(cached.pending, []);
   const previous = cached;
   await render(true).refresh();
   assert.equal(cached, previous);

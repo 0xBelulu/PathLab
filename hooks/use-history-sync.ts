@@ -133,11 +133,10 @@ export function useHistorySync({
     onClearPendingModel(id);
     setHistoryItems((items) => items.filter((item) => item.id !== id));
     if (isCurrentConversation(id)) onStartOver();
-    setDeletionNotice(connected ? "已从本机移除，正在同步删除。" : "已从本机移除，联网后同步删除。");
     void deleteLocalConversation(accountId, id).catch(() => {
       setLocalError("删除请求暂存在当前页面，本机存储恢复后可保存。请保持页面打开至同步完成。");
     }).then(() => flushDeletions()).then(() => refreshHistory());
-  }, [accountId, connected, isCurrentConversation, flushDeletions, onClearPendingModel, onStartOver, refreshHistory]);
+  }, [accountId, isCurrentConversation, flushDeletions, onClearPendingModel, onStartOver, refreshHistory]);
 
   const invalidateHistory = useCallback(() => { ++historyRequest.current; }, []);
 

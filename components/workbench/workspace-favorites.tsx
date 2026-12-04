@@ -152,7 +152,7 @@ export function useWorkspaceFavorites({
     } : undefined,
     turnProps: { favoritesEnabled: canSave },
     panel: open && <FavoritesPanel accountId={accountId} connected={connected} demoPreview={demoPreview}
-      entries={favorites.entries} loading={favorites.loading} pending={favorites.pendingCount} error={favorites.error} headingRef={headingRef}
+      entries={favorites.entries} loading={favorites.loading} error={favorites.error} headingRef={headingRef}
       section={section} onSection={(next) => {
         if (next === section) return;
         setSection(next);

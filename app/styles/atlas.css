@@ -69,16 +69,6 @@
   padding-inline: 9px;
   font-size: inherit;
 }
-.atlas-layout-feedback:has(span:not(:empty)) {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  margin-block: 0 8px;
-  color: var(--ink-soft);
-  font-size: .79rem;
-}
-.atlas-layout-feedback[data-rejected] { color: var(--error); }
 .atlas-viewport {
   position: relative;
   isolation: isolate;

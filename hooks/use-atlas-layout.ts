@@ -7,7 +7,8 @@ import {
 } from "@/lib/atlas";
 import { api } from "@/lib/client/client-api";
 import { changeLocalAtlasLayout, emptyAtlasLayout, type LocalAtlasLayout } from "@/lib/client/local-history";
-import { atlasLayoutNotice, flushAtlasPending, reconcileAtlasLayout } from "./atlas-layout-sync";
+import { flushAtlasPending, reconcileAtlasLayout } from "./atlas-layout-sync";
+import { useDelayedSyncFailure } from "./use-delayed-sync-failure";
 
 type AtlasPlaceSeed = { id: string; atlas: { slot: number }; temporaryAtlasSlot?: true };
 
@@ -74,6 +75,14 @@ function latestTimestamp(layout: LocalAtlasLayout) {
   return Math.max(Date.now(), max + 1);
 }
 
+function queueChange(layout: LocalAtlasLayout, change: AtlasChange): LocalAtlasLayout {
+  const updatedAt = latestTimestamp(layout);
+  const timed = change.action === "createFolder"
+    ? { ...change, folder: { ...change.folder, updatedAt } }
+    : { ...change, updatedAt };
+  return { ...layout, pending: compactPending(layout.pending, timed) };
+}
+
 export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, connected: boolean, places: readonly T[], {
   memory, suspended, allowMemoryChange, historyReady,
 }: { memory?: RefObject<LocalAtlasLayout>; suspended?: RefObject<boolean>; allowMemoryChange?: (change: AtlasChange) => boolean;
@@ -82,9 +91,10 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
   const migratedKey = `pathlab:atlas-positions-migrated:${accountId}`;
   const [state, setState] = useState(() => memory?.current ?? emptyAtlasLayout);
   const [storageUnavailable, setStorageUnavailable] = useState(false);
-  const [waitingForSync, setWaitingForSync] = useState(false);
-  const [rejected, setRejected] = useState(false);
+  const [syncFailed, setSyncFailed] = useState(false);
   const current = useRef(state);
+  const localLayout = useRef(state);
+  const localEdits = useRef<AtlasChange[]>([]);
   const localWrites = useRef(Promise.resolve());
   const inFlight = useRef<Promise<void> | undefined>(undefined);
   const retry = useRef(false);
@@ -96,11 +106,16 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
   const resolvedRef = useRef(resolved);
   resolvedRef.current = resolved;
 
-  const persist = useCallback((change: (cached: LocalAtlasLayout) => LocalAtlasLayout, syncOptimistic = true) => {
-    if (syncOptimistic) {
-      const optimistic = change(current.current);
-      current.current = optimistic;
-      setState(optimistic);
+  const publish = useCallback(() => {
+    const next = localEdits.current.reduce(queueChange, localLayout.current);
+    current.current = next;
+    setState(next);
+  }, []);
+
+  const persist = useCallback((change: (cached: LocalAtlasLayout) => LocalAtlasLayout, optimistic?: AtlasChange) => {
+    if (optimistic) {
+      localEdits.current.push(optimistic);
+      publish();
     }
     const task = localWrites.current.then(async () => {
       let next: LocalAtlasLayout;
@@ -108,23 +123,25 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
         next = await changeLocalAtlasLayout(accountId, (cached) => {
           if (!memoryOnly.current) return change(cached);
           const pending = new Map(cached.pending.map((item) => [item.id, item]));
-          for (const item of current.current.pending) pending.set(item.id, item);
-          const newest = cached.version >= current.current.version ? cached : current.current;
+          for (const item of localLayout.current.pending) pending.set(item.id, item);
+          const newest = cached.version >= localLayout.current.version ? cached : localLayout.current;
           return change({ ...newest, pending: [...pending.values()] });
         });
         memoryOnly.current = false;
       } catch {
-        next = change(current.current);
+        next = change(localLayout.current);
         memoryOnly.current = true;
       }
-      current.current = next;
-      setState(next);
+      localLayout.current = next;
+      // 正在等待落盘的新操作继续叠在本机快照上。
+      if (optimistic) localEdits.current.shift();
+      publish();
       setStorageUnavailable(memoryOnly.current);
       return next;
     });
     localWrites.current = task.then(() => {}, () => {});
     return task;
-  }, [accountId]);
+  }, [accountId, publish]);
 
   const refresh = useCallback(async () => {
     if (memory || suspended?.current) return;
@@ -143,8 +160,12 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
             if (!legacy.size) return cached;
             const pending = legacyPlacementChanges(legacy, placesRef.current, latestTimestamp(cached));
             return pending.length === legacy.size ? { ...cached, pending } : cached;
-          }, false);
-          if (!connected || suspended?.current) return;
+          });
+          if (suspended?.current) return;
+          if (!connected) {
+            setSyncFailed(false);
+            return;
+          }
 
           const receipt = await flushAtlasPending(local.pending,
             (change) => api("/api/atlas", change, "POST", accountId), () => Boolean(suspended?.current));
@@ -169,16 +190,10 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
             markLegacyMigrated(migratedKey);
           }
 
-          let rolledBack = false;
-          await persist((cached) => {
-            if (suspended?.current) return cached;
-            const result = reconcileAtlasLayout(cached, snapshot, receipt);
-            rolledBack = result.rolledBack;
-            return result.layout;
-          }, false);
-          if (rolledBack && !suspended?.current) setRejected(true);
+          await persist((cached) => suspended?.current ? cached : reconcileAtlasLayout(cached, snapshot, receipt));
+          if (!suspended?.current) setSyncFailed(false);
         } catch {
-          // 离线或临时错误时继续展示本机布局，等待下次触发再同步。
+          if (!suspended?.current) setSyncFailed(current.current.pending.length > 0);
         }
       } while (retry.current && !suspended?.current);
     };
@@ -188,15 +203,9 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
   }, [accountId, connected, historyReady, legacyKey, memory, migratedKey, persist, suspended]);
 
   const pending = !memory && state.pending.length > 0;
-  useEffect(() => {
-    if (!pending || !connected) {
-      setWaitingForSync(false);
-      return;
-    }
-    // 正常的快速同步不用闪现提示。
-    const timer = window.setTimeout(() => setWaitingForSync(true), 600);
-    return () => window.clearTimeout(timer);
-  }, [connected, pending]);
+  const notice = useDelayedSyncFailure(!pending ? "" : storageUnavailable && (!connected || syncFailed)
+    ? "这次地图摆放暂留在当前页面。你可以继续整理。"
+    : connected && syncFailed ? "地图已保存在这台设备上，稍后会再同步。" : "");
 
   const latestRefresh = useRef(refresh);
   latestRefresh.current = refresh;
@@ -213,12 +222,16 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
     sync();
     window.addEventListener("focus", sync);
     document.addEventListener("visibilitychange", sync);
+    const timer = setInterval(() => {
+      if (!inFlight.current && current.current.pending.length && (connected || memoryOnly.current)) sync();
+    }, 10_000);
     return () => {
       active = false;
+      clearInterval(timer);
       window.removeEventListener("focus", sync);
       document.removeEventListener("visibilitychange", sync);
     };
-  }, [memory, refresh]);
+  }, [connected, memory, refresh]);
 
   const enqueue = useCallback((build: (snapshot: AtlasSnapshot, timestamp: number) => AtlasChange | undefined) => {
     if (memory) {
@@ -232,12 +245,10 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
       setState(next);
       return true;
     }
-    void persist((cached) => {
-      const effective = applyAtlasChanges(cached, cached.pending);
-      const change = build(effective, latestTimestamp(cached));
-      if (!change) return cached;
-      return { ...cached, pending: compactPending(cached.pending, change) };
-    });
+    const cached = current.current;
+    const change = build(applyAtlasChanges(cached, cached.pending), latestTimestamp(cached));
+    if (!change) return false;
+    void persist((local) => queueChange(local, change), change);
     if (connected) void latestRefresh.current();
     return true;
   }, [allowMemoryChange, connected, memory, persist]);
@@ -317,10 +328,7 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
     standalone: resolved.standalone,
     inFolder: resolved.inFolder,
     previewSlot: resolved.previewSlot,
-    notice: memory ? undefined : atlasLayoutNotice({
-      pending, storageUnavailable, waiting: !connected || waitingForSync, rejected,
-    }),
-    dismissRejection: () => setRejected(false),
+    notice,
     refresh,
     movePlace,
     moveFolder,

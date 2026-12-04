@@ -184,6 +184,34 @@
   pointer-events: auto;
 }
 
+.sync-notice {
+  position: fixed;
+  z-index: 3;
+  inset-block-end: max(12px, env(safe-area-inset-bottom));
+  inset-inline: 12px;
+}
+.sync-notice:not(.visually-hidden) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  max-width: min(32rem, calc(100% - 24px));
+  margin-inline: auto;
+  padding: 9px 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper-sheet);
+  box-shadow: var(--shadow-sm);
+  color: var(--ink-soft);
+  font-size: .82rem;
+  line-height: 1.5;
+  pointer-events: none;
+}
+.sync-notice > button { flex: none; pointer-events: auto; }
+@media (pointer: coarse) {
+  .sync-notice > button { min-height: 44px; }
+}
+
 /* 暖色磨砂遮罩：抽屉从一侧淡出，原生 dialog 从中心压暗，模糊参数保持一致。 */
 .drawer-scrim {
   position: absolute;

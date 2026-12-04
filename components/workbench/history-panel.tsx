@@ -4,10 +4,11 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ConversationSummary } from "@/lib/probe-events";
 import { Icon } from "@/components/ui/icons";
 import { EmptyState, SkeletonList } from "@/components/ui/feedback";
+import { SyncNotice } from "@/components/ui/sync-notice";
 
 const timestamp = new Intl.DateTimeFormat("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
-export function HistoryPanel({ items, activeId, loading, error, disabled, readOnly, notice, closing, onClose, onClosed, onOpen, onRename, onDelete }: {
+export function HistoryPanel({ items, activeId, loading, error, disabled, readOnly, notice, syncError = "", closing, onClose, onClosed, onOpen, onRename, onDelete }: {
   items: ConversationSummary[];
   activeId?: string;
   loading: boolean;
@@ -15,6 +16,7 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, readOn
   disabled: boolean;
   readOnly: boolean;
   notice: string;
+  syncError?: string;
   closing: boolean;
   onClose: () => void;
   onClosed: () => void;
@@ -61,6 +63,7 @@ export function HistoryPanel({ items, activeId, loading, error, disabled, readOn
         <button className="icon-button panel-close" type="button" aria-label="关闭记录管理" title="关闭记录管理"
           ref={closeButton} onClick={onClose}><Icon name="close" size={18} /></button>
       </div>
+      <SyncNotice message={syncError} />
       <div className="history-list">
         {notice && <p className="history-notice" role="status">{notice}</p>}
         {disabled && <p className="history-notice" role="status"><span className="ink-loader" aria-hidden="true" />正在打开画布…</p>}

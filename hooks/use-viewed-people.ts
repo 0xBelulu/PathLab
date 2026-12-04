@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { api, ApiRequestError } from "@/lib/client/client-api";
 import { changeLocalVisits, emptyVisits, localConversation, type LocalVisits } from "@/lib/client/local-history";
 import { newerVisits, personVisitKey, viewedPerson, type PendingPersonVisit, type PersonVisit, type RevisitSnapshot, type ViewedPerson } from "@/lib/revisit";
+import { useDelayedSyncFailure } from "./use-delayed-sync-failure";
 
 const revisitPath = "/api/revisit";
 const initialFetchLimit = 24;
@@ -29,6 +30,8 @@ export function useViewedPeople(accountId: string, connected: boolean, visible: 
   const [totalCount, setTotalCount] = useState<number>();
   const [allVisits, setAllVisits] = useState<PersonVisit[]>([]);
   const [error, setError] = useState("");
+  const [syncFailure, setSyncFailure] = useState("");
+  const delayedFailure = useDelayedSyncFailure(syncFailure);
   const current = useRef(emptyVisits);
   const localWrites = useRef(Promise.resolve());
   const memoryOnly = useRef(false);
@@ -140,7 +143,10 @@ export function useViewedPeople(accountId: string, connected: boolean, visible: 
             });
           }
           if (!connected || suspended?.current) {
-            if (!connected) setError(memoryOnly.current ? "浏览记录暂存在当前页面。" : "");
+            if (!connected) {
+              setError("");
+              setSyncFailure(memoryOnly.current && local.pending.length ? "最近的浏览记录暂留在当前页面，联网后会再试。" : "");
+            }
             return;
           }
           const sent = new Map<string, PendingPersonVisit>();
@@ -188,8 +194,16 @@ export function useViewedPeople(accountId: string, connected: boolean, visible: 
             loaded.current = true;
           }
           setError("");
+          setSyncFailure("");
         } catch {
-          setError("浏览记录暂未同步，正在显示本机内容。");
+          if (loadingMoreRef.current) setError("暂时读不到更早的记录，请稍后重试。");
+          else if (visible && !loaded.current && !current.current.visits.length && !current.current.pending.length) {
+            setError("暂时读不到浏览记录，请稍后重试。");
+          } else {
+            setSyncFailure(memoryOnly.current && current.current.pending.length
+              ? "最近的浏览记录暂留在当前页面，稍后会再试。"
+              : "正在显示这台设备上的浏览记录，稍后会再同步。");
+          }
         } finally {
           if (visible) setLoading(false);
         }
@@ -250,6 +264,6 @@ export function useViewedPeople(accountId: string, connected: boolean, visible: 
   }, [ephemeral, paused]);
 
   return { people: deleted ? people.filter(({ visit }) => !deleted.current.has(visit.conversationId)) : people,
-    allVisits, loading, loadingMore, hasMore, totalCount, error, refresh, loadMore, record,
+    allVisits, loading, loadingMore, hasMore, totalCount, error: error || delayedFailure, refresh, loadMore, record,
     forgetDemo: (id: string) => { if (ephemeral) setPeople((previous) => previous.filter(({ visit }) => visit.conversationId !== id)); } };
 }

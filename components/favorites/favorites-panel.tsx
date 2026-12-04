@@ -5,6 +5,7 @@ import { FavoriteExplorationPreview } from "@/components/favorites/favorite-expl
 import { Icon, type IconName } from "@/components/ui/icons";
 import { SafeMarkdown } from "@/components/ui/markdown";
 import { PaperSwitch } from "@/components/ui/paper-switch";
+import { SyncNotice } from "@/components/ui/sync-notice";
 import type { CanvasSharePreview } from "@/lib/canvas-shares";
 import { afterNextPaint } from "@/lib/client/motion";
 import { favoriteKinds, type FavoriteEntry, type FavoriteKind } from "@/lib/favorites";
@@ -22,11 +23,11 @@ const revisitSections = [
 export type RevisitSection = typeof revisitSections[number]["value"];
 const collectedDate = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", timeZone: "Asia/Shanghai" });
 
-export function FavoritesPanel({ entries, accountId, connected, demoPreview, loading, pending, error, onSync, onRemove, onOpenExploration,
+export function FavoritesPanel({ entries, accountId, connected, demoPreview, loading, error, onSync, onRemove, onOpenExploration,
   headingRef, section, onSection, people, peopleView, highlightPeople }: {
   entries: FavoriteEntry[]; accountId: string; connected: boolean;
   demoPreview?: (id: string) => CanvasSharePreview | undefined;
-  loading: boolean; pending: number; error: string; onSync?: () => void;
+  loading: boolean; error: string; onSync?: () => void;
   onRemove: (id: string) => Promise<void>;
   onOpenExploration: (id: string, onError: (message: string) => void) => void;
   headingRef: RefObject<HTMLHeadingElement | null>;
@@ -106,8 +107,6 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
           <PaperSwitch label="收藏类型" value={category} options={favoriteCategories} onChange={setCategory} />
         </div>
         <div className="favorites-body" ref={listScroll}>
-          {error && <p className="favorite-status" role="status">{error}{onSync && <button className="text-button" type="button" onClick={onSync}>重试</button>}</p>}
-          {!error && pending > 0 && <p className="favorite-status" role="status">{pending} 条改动待同步</p>}
           {visible.length === 0 ? <div key={category} className="favorites-empty" data-category={category} role="status">
             <span className="favorite-entry-icon"><Icon name={current.icon} size={16} /></span>
             <p>{loading ? "正在打开收藏…" : current.empty}</p>
@@ -154,5 +153,6 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
         setPreview(undefined);
         window.requestAnimationFrame(() => headingRef.current?.focus({ preventScroll: true }));
       }} />}
+    {section === "favorites" && <SyncNotice message={error} onRetry={onSync} />}
   </section>;
 }

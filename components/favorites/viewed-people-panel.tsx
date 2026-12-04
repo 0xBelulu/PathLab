@@ -8,6 +8,7 @@ import { FavoriteButton } from "@/components/favorites/favorite-button";
 import { FavoriteSelection } from "@/components/favorites/favorite-selection";
 import { Icon } from "@/components/ui/icons";
 import { PaperSwitch } from "@/components/ui/paper-switch";
+import { SyncNotice } from "@/components/ui/sync-notice";
 import { experienceName, type Experience } from "@/lib/experiences";
 import {
   partitionViewedPeople, personVisitKey, recentCard, revisitInitialLimits, revisitPersonTones,
@@ -245,8 +246,6 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
       <PaperSwitch label="回看布局" value={layout} options={layouts} onChange={switchLayout} />
     </div>
     <div className="revisit-content favorites-body" ref={content}>
-      {error && <p className="favorite-status" role="status">{error}{onSync &&
-        <button className="text-button" type="button" onClick={onSync}>重试</button>}</p>}
       {!people.length ? <div className="favorites-empty" role="status">
         <span className="favorite-entry-icon"><Icon name="user" size={16} /></span>
         <p>{loading ? "正在打开浏览记录…" : hasMore ? "最近的浏览在当前版本不可见。" : "在探索里打开过的人物，会出现在这里。"}</p>
@@ -316,6 +315,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
         </section>}
       </div>}
     </div>
+    <SyncNotice message={error} onRetry={onSync} />
     {consult && !consultationOpen && <FavoriteSelection key={JSON.stringify([activeKey, activeCardId])}
       canQuote={(target) => target === quoteSource} onQuote={(source, text, comment) => consult({ source, text, comment })} />}
   </div>;

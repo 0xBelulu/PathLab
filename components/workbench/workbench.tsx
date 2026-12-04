@@ -887,7 +887,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
           </ConversationWorkspace>
         </main>
         {historyOpen && <HistoryPanel items={historyView} activeId={historyConversationId} loading={historyLoading} error={atlasError || historyError}
-          disabled={opening} readOnly={!connected} notice={[deletionNotice || (!connected ? "当前显示本机历史。可删除本机记录，联网后同步删除。" : ""), localError || cacheError].filter(Boolean).join(" ")}
+          disabled={opening} readOnly={!connected} notice={!connected ? "当前显示本机历史。可删除本机记录，联网后同步删除。" : ""}
+          syncError={[deletionNotice, localError || cacheError].filter(Boolean).join(" ")}
           closing={historyClosing} onClose={closeHistory} onClosed={finishHistoryClose} onOpen={(id) => { void sync.openConversation(id, "atlas"); }}
           onRename={renameConversation} onDelete={deleteConversation} />}
       </div>

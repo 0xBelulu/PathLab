@@ -6,6 +6,7 @@ import { changeLocalFavorites, emptyFavorites, favoriteEntries, type LocalFavori
 import {
   favoriteSourceKey, type FavoriteCapture, type FavoriteChange, type FavoriteEntry, type FavoriteSaveResult, type FavoritesReadResult,
 } from "@/lib/favorites";
+import { useDelayedSyncFailure } from "./use-delayed-sync-failure";
 
 export function useFavorites(accountId: string, connected: boolean, open: boolean, {
   ephemeral = false, suspended,
@@ -14,6 +15,8 @@ export function useFavorites(accountId: string, connected: boolean, open: boolea
   const [state, setState] = useState(emptyFavorites);
   const [loading, setLoading] = useState(!ephemeral);
   const [error, setError] = useState("");
+  const [syncFailure, setSyncFailure] = useState("");
+  const delayedFailure = useDelayedSyncFailure(syncFailure);
   const current = useRef(state);
   const localWrites = useRef(Promise.resolve());
   const inFlight = useRef<Promise<void> | undefined>(undefined);
@@ -61,7 +64,8 @@ export function useFavorites(accountId: string, connected: boolean, open: boolea
           if (suspended?.current) return;
           if (!connected || local.version >= 0 || local.pending.length) setLoading(false);
           if (!connected) {
-            setError(memoryOnly.current ? "本机存储暂不可用，保持页面打开以便联网同步。" : "");
+            setError("");
+            setSyncFailure(memoryOnly.current && local.pending.length ? "收藏改动暂留在当前页面，联网后会再试。" : "");
             return;
           }
           const acknowledged = new Map<string, FavoriteChange>();
@@ -98,9 +102,14 @@ export function useFavorites(accountId: string, connected: boolean, open: boolea
           });
           setLoading(false);
           setError(rejected);
+          setSyncFailure("");
         } catch {
           setLoading(false);
-          setError(memoryOnly.current ? "收藏暂存在当前页面，连接恢复后会再次同步。" : "收藏暂未同步，正在显示本机内容。");
+          const { version, pending } = current.current;
+          if (version < 0 && !pending.length) setError("暂时打不开收藏，请稍后重试。");
+          else setSyncFailure(memoryOnly.current && pending.length
+            ? "收藏改动暂留在当前页面，稍后会再试。"
+            : "正在显示这台设备上的收藏，稍后会再同步。");
         }
       } while (retry.current && !suspended?.current);
     };
@@ -153,7 +162,6 @@ export function useFavorites(accountId: string, connected: boolean, open: boolea
   }
 
   return {
-    entries, loading, error, add, remove, refresh,
-    pendingCount: ephemeral ? 0 : state.pending.length,
+    entries, loading, error: error || delayedFailure, add, remove, refresh,
   };
 }
