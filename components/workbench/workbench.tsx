@@ -26,6 +26,7 @@ import { DebugPanel } from "@/components/agent/debug-panel";
 import { ComposerPanel } from "@/components/workbench/composer-panel";
 import { QuotaIndicator } from "@/components/workbench/daily-quota";
 import { useDailyQuota } from "@/hooks/use-daily-quota";
+import { useAtlasInterview } from "@/hooks/use-atlas-interview";
 import { quotaBusy, quotaExhausted } from "@/lib/daily-quota";
 import { examples } from "@/lib/client/examples";
 import { replaceActiveConversation } from "@/lib/client/conversation-url";
@@ -223,6 +224,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       void sync.openConversation(id, "atlas", { onOpened, onError, revisit: { target, onLand } });
     },
   });
+  const atlasInterview = useAtlasInterview(accountId, connected, atlasOpen && !favorites.open && !aboutOpen && !debugMode && !tutorialEntry, refreshQuota);
   const activeRevisit = !playback.view && revisitEntry?.conversationId === chat.conversationId &&
     revisitEntry?.branchId === (chat.branchId ?? "original") ? revisitEntry : undefined;
   const historyView = historyItem && historyItem.title !== explorationTitle
@@ -793,7 +795,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
         {favorites.panel}
         {atlasOpen && !favorites.open && <ExplorationAtlas items={historyView} accountId={accountId} headingRef={atlasHeading} loading={historyLoading} historyReady={historyReady} suspended={suspended}
           opening={opening} error={atlasError || historyError} offline={!connected}
-          interview={debugMode ? undefined : { modelCatalog, defaultSelection: browserSelection.current, onModelUse: refreshQuota }}
+          interview={debugMode ? undefined : { interview: atlasInterview, modelCatalog, defaultSelection: browserSelection.current }}
           interviewLaunchFlash={atlasLaunchFlash}
           onDismissInterviewLaunchFlash={() => setAtlasLaunchFlash(false)}
           onLoadDetail={sync.downloadPreview} onRename={renameConversation} onDelete={deleteConversation}

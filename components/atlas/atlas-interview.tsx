@@ -12,7 +12,7 @@ import { AtlasInterviewLaunch, AtlasRecommendationList } from "@/components/atla
 import { Icon } from "@/components/ui/icons";
 import { KanshanGreeting } from "@/components/ui/kanshan";
 import { RevertDialog } from "@/components/agent/turn-revert-dialog";
-import { useAtlasInterview } from "@/hooks/use-atlas-interview";
+import type { useAtlasInterview } from "@/hooks/use-atlas-interview";
 import {
   interviewAnswerLimit, interviewOpening, interviewOpeningText, interviewProgress, interviewQuestionGroup,
   type InterviewRecommendation, type InterviewTurn,
@@ -24,7 +24,7 @@ import { readInterviewInput, restoreInterviewTurn, writeInterviewInput, type Int
 import { resolveModelSelection, type ModelCatalog, type ModelSelection } from "@/lib/model-options";
 import { toolNames } from "@/lib/tool-names";
 
-type Interview = ReturnType<typeof useAtlasInterview>;
+export type Interview = ReturnType<typeof useAtlasInterview>;
 
 export function interviewQuestions(turn?: InterviewTurn) {
   const { items } = interviewQuestionGroup(turn?.reply ?? interviewOpening);
@@ -284,7 +284,7 @@ function InterviewDialog({ accountId, interview, exploredQuestions, connected, m
           opening={snapshot && (latest || activeTurn) && <AssistantMessage text={interviewOpeningText(turns[0])} />}
           notice={!snapshot ? (loadError || !connected ? <div className="atlas-interview-load">
             <p role="alert">{loadError || "联网后可以打开采访。"}</p>
-            {connected && <button className="paper-action" type="button" onClick={() => { void refresh(); }}>重试</button>}
+            {connected && <button className="paper-action" type="button" onClick={() => { void refresh({ force: true }); }}>重试</button>}
           </div> : <p className="working" role="status"><span />正在读取采访…</p>)
             : !editTarget && error && !revertTarget && resetRevision === undefined ? <p className="atlas-interview-load" role="alert">{error}</p>
             : activeTurn?.status === "error" && <div className="atlas-interview-retry">
@@ -347,13 +347,13 @@ function AtlasLaunchCallout({ copy, leaving, collapsible }: {
   </div>;
 }
 
-export function AtlasInterviewTopics({ accountId, connected, modelCatalog, defaultSelection, onModelUse, exploredQuestions, opening, pendingTopic,
+export function AtlasInterviewTopics({ accountId, connected, modelCatalog, defaultSelection, interview, exploredQuestions, opening, pendingTopic,
   activePreviewKey, triggerRef, revealing, onSelect, launchFlash, onDismissLaunchFlash }: {
   accountId: string;
   connected: boolean;
   modelCatalog: ModelCatalog;
   defaultSelection?: ModelSelection;
-  onModelUse: () => void;
+  interview: Interview;
   exploredQuestions: ReadonlySet<string>;
   opening: boolean;
   pendingTopic?: string;
@@ -364,7 +364,6 @@ export function AtlasInterviewTopics({ accountId, connected, modelCatalog, defau
   launchFlash?: boolean;
   onDismissLaunchFlash?: () => void;
 }) {
-  const interview = useAtlasInterview(accountId, connected, onModelUse);
   const [open, setOpen] = useState(false);
   const [localDismissed, setLocalDismissed] = useState(false);
   const [calloutLeaving, setCalloutLeaving] = useState(false);
@@ -372,12 +371,16 @@ export function AtlasInterviewTopics({ accountId, connected, modelCatalog, defau
   const dismissCallback = useRef(onDismissLaunchFlash);
   dismissCallback.current = onDismissLaunchFlash;
   const launch = useRef<HTMLButtonElement>(null);
-  const recommendations = interview.snapshot?.recommendations ?? [];
+  const { topics } = interview;
+  const recommendations = topics?.recommendations ?? [];
   const nextStops = recommendations.filter(({ question }) => !exploredQuestions.has(question));
   const canLaunch = !opening && (connected || Boolean(interview.snapshot));
-  const activeGuide = Boolean(launchFlash && !localDismissed && canLaunch && !interview.loadError);
+  const activeGuide = Boolean(launchFlash && !localDismissed && canLaunch && (topics || !interview.loadError));
   const showCallout = activeGuide || calloutLeaving;
-  const calloutCopy = interview.snapshot?.turns.length ? "点这儿，接着和小山聊" : "点这儿，先和小山聊聊";
+  const calloutCopy = topics?.started ? "点这儿，接着和小山聊" : "点这儿，先和小山聊聊";
+  const emptyNote = topics
+    ? recommendations.length ? "这组题目已探索过。聊聊新的情况，再看看下一站。" : "先和小山聊聊，再看看适合你的下一站。"
+    : !connected ? "联网后可查看小山的推荐。" : interview.loadError ? "暂时读不到推荐。可以打开采访重试。" : "正在读取下一站…";
 
   useEffect(() => {
     if (!launchFlash) setLocalDismissed(false);
@@ -409,7 +412,7 @@ export function AtlasInterviewTopics({ accountId, connected, modelCatalog, defau
     <section className="atlas-topics atlas-interview-topics" aria-labelledby="atlas-topics-title">
       <div className="atlas-topics-head">
         <h2 id="atlas-topics-title">下一站</h2>
-        <AtlasInterviewLaunch buttonRef={launch} label={interview.snapshot?.turns.length ? "继续和小山聊" : "让小山认识你"}
+        <AtlasInterviewLaunch buttonRef={launch} label={topics?.started ? "继续和小山聊" : "让小山认识你"}
           spotlight={activeGuide} disabled={!canLaunch} onOpen={() => {
             dismissGuide();
             onSelect(undefined);
@@ -429,9 +432,7 @@ export function AtlasInterviewTopics({ accountId, connected, modelCatalog, defau
         </> : <div className="atlas-topics-empty-slot">
           {showCallout && <AtlasLaunchCallout copy={calloutCopy} leaving={calloutLeaving} />}
           <p className="atlas-topics-empty-note" data-callout-hidden={activeGuide || undefined}>
-            {!connected ? "联网后可查看小山的推荐。" : interview.loadError ? "暂时读不到推荐。可以打开采访重试。"
-              : recommendations.length ? "这组题目已探索过。聊聊新的情况，再看看下一站。"
-                : interview.snapshot ? "先和小山聊聊，再看看适合你的下一站。" : "正在读取下一站…"}
+            {emptyNote}
           </p>
         </div>}
       </div>

@@ -1,9 +1,36 @@
-import type { InterviewCallEvent, InterviewTurn } from "@/lib/atlas-interview";
+import type { InterviewCallEvent, InterviewRecommendation, InterviewSnapshot, InterviewTurn } from "@/lib/atlas-interview";
 import type { AgentQuestionResponse } from "@/lib/agent-questions";
 import { reduceAgentTurn, type AgentTurn } from "@/lib/client/agent-turn";
 import { record } from "@/lib/client/call-utils";
 
 export type InterviewInputDraft = AgentQuestionResponse & { revision: number };
+
+type InterviewTopics = {
+  started: boolean;
+  recommendations: Pick<InterviewRecommendation, "question" | "reason">[];
+};
+
+function interviewTopicsKey(accountId: string) {
+  return `pathlab:atlas-interview-topics:${accountId}`;
+}
+
+export function interviewTopics({ turns, recommendations }: InterviewSnapshot): InterviewTopics {
+  return { started: turns.length > 0, recommendations: recommendations.map(({ question, reason }) => ({ question, reason })) };
+}
+
+export function readInterviewTopics(accountId: string): InterviewTopics | undefined {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(interviewTopicsKey(accountId)) ?? "null") as InterviewTopics | null;
+    if (saved && typeof saved.started === "boolean" && Array.isArray(saved.recommendations) &&
+        saved.recommendations.every((item) => typeof item?.question === "string" && typeof item.reason === "string")) return saved;
+  } catch { /* 浏览器存储可能不可用。 */ }
+}
+
+export function writeInterviewTopics(accountId: string, topics: InterviewTopics) {
+  try {
+    sessionStorage.setItem(interviewTopicsKey(accountId), JSON.stringify(topics));
+  } catch { /* 当前页面仍可保留最近的推荐。 */ }
+}
 
 function interviewDraftKey(accountId: string) {
   return `pathlab:atlas-interview-input:${accountId}`;

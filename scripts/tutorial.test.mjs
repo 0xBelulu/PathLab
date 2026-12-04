@@ -619,12 +619,13 @@ test("each tutorial waits on its completed map until the user exits to the real 
       if (path === "/api/conversations") return history;
       if (path === "/api/favorites" || path.startsWith("/api/favorites?version=")) return existingNotes;
       if (path === "/api/quota") return { status: "available", resetAt: Date.now() + 10000 };
+      if (path === "/api/atlas/interview") return { revision: 0, rounds: 0, phase: "interview", turns: [], recommendations: [] };
       assert.fail(`Unexpected account request: ${path}`);
     } },
   };
   const live = hookHarness("../components/workbench/workbench.tsx", {
     hooks: [...sharedHooks, "../hooks/use-conversation-sync.ts", "../hooks/use-history-sync.ts",
-      "../hooks/use-daily-quota.ts", "../hooks/use-replay.ts"], mocks,
+      "../hooks/use-daily-quota.ts", "../hooks/use-atlas-interview.ts", "../hooks/use-replay.ts"], mocks,
   });
   const existingModel = { id: "existing-model", name: "已有模型", reasoningLevels: [{ id: "low", label: "低" }] };
   const account = { accountId: "existing", connected: true, modelCatalog: { models: [existingModel] }, zhihuReady: true,
@@ -648,6 +649,8 @@ test("each tutorial waits on its completed map until the user exits to the real 
   propsOf(renderLive(), "WorkspaceTabs").onSelect("map");
   await settle();
   root = renderLive();
+  assert.equal(requests.filter((path) => path === "/api/atlas/interview").length, 1);
+  assert.equal(propsOf(root, "ExplorationAtlas").interview.interview.snapshot.revision, 0);
   let requestCount = requests.length;
   let storageCount = storageCalls.length;
   propsOf(root, "WorkspaceTabs").onTutorial();

@@ -338,7 +338,7 @@ test("AtlasInterviewTopics shows the chalkboard callout and hides the empty note
     accountId: "acct",
     connected: true,
     modelCatalog: { models: [] },
-    onModelUse() {},
+    interview: { loadError: "" },
     exploredQuestions: new Set(),
     opening: false,
     triggerRef: { current: null },
@@ -363,4 +363,25 @@ test("AtlasInterviewTopics shows the chalkboard callout and hides the empty note
   }));
   assert.doesNotMatch(offlineEmpty, /data-spotlight|atlas-launch-callout|data-callout-hidden/);
   assert.match(offlineEmpty, /联网后可查看小山的推荐/);
+});
+
+test("AtlasInterviewTopics keeps the last cards and launch label when refresh is pending, fails, or goes offline", () => {
+  const topics = {
+    started: true,
+    recommendations: [{ question: "第一次去兴趣活动怎么开口搭话？", reason: "看看别人的第一次。" }],
+  };
+  const render = (connected, loadError, exploredQuestions = new Set()) => renderToStaticMarkup(React.createElement(AtlasInterviewTopics, {
+    accountId: "acct", connected, modelCatalog: { models: [] }, interview: { topics, loadError },
+    exploredQuestions, opening: false, triggerRef: { current: null }, revealing: false, onSelect() {},
+  }));
+
+  for (const markup of [render(true, ""), render(true, "读取超时"), render(false, "")]) {
+    assert.match(markup, /继续和小山聊/);
+    assert.match(markup, /第一次去兴趣活动怎么开口搭话/);
+    assert.match(markup, /看看别人的第一次/);
+    assert.doesNotMatch(markup, /正在读取下一站|暂时读不到推荐|联网后可查看小山的推荐/);
+  }
+  const explored = render(true, "读取超时", new Set([topics.recommendations[0].question]));
+  assert.match(explored, /这组题目已探索过/);
+  assert.doesNotMatch(explored, /第一次去兴趣活动怎么开口搭话/);
 });

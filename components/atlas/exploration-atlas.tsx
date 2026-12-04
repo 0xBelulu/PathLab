@@ -10,7 +10,7 @@ import { AtlasPreview, useAtlasPreview } from "@/components/atlas/atlas-preview"
 import { AtlasDragGhost, AtlasFolderCard, AtlasPlaceCard, type AtlasPlace } from "@/components/atlas/atlas-canvas-cards";
 import { AtlasSurveying } from "@/components/atlas/atlas-surveying";
 import { AtlasTopics, AtlasTutorialTopics, type AtlasInterviewGuide } from "@/components/atlas/atlas-topics";
-import { AtlasInterviewTopics } from "@/components/atlas/atlas-interview";
+import { AtlasInterviewTopics, type Interview } from "@/components/atlas/atlas-interview";
 import { Icon } from "@/components/ui/icons";
 
 type AtlasGuide = {
@@ -54,7 +54,7 @@ export function ExplorationAtlas({
   memoryLayout?: RefObject<LocalAtlasLayout>;
   suspended?: RefObject<boolean>;
   guide?: AtlasGuide;
-  interview?: { modelCatalog: ModelCatalog; defaultSelection?: ModelSelection; onModelUse: () => void };
+  interview?: { interview: Interview; modelCatalog: ModelCatalog; defaultSelection?: ModelSelection };
   interviewGuide?: AtlasInterviewGuide;
   interviewLaunchFlash?: boolean;
   onDismissInterviewLaunchFlash?: () => void;
