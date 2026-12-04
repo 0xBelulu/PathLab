@@ -16,7 +16,7 @@ class ApiRequestError extends Error {
 }
 
 // Run the workbench page's actual effect and event handlers without rendering its children.
-function homeHarness(request, { cached = session } = {}) {
+function homeHarness(request, { cached = session, local = false } = {}) {
   const hooks = [];
   const effects = [];
   const listeners = new Map();
@@ -24,10 +24,11 @@ function homeHarness(request, { cached = session } = {}) {
   let cursor = 0;
   let timerId = 0;
   let activeAccount = cached?.account.id;
-  const originals = new Map(["window", "navigator", "setTimeout", "clearTimeout"].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  const originals = new Map(["window", "document", "navigator", "setTimeout", "clearTimeout"].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   const browser = { onLine: true };
   const overrides = {
     window: { addEventListener(name, handler) { listeners.set(name, handler); }, removeEventListener(name) { listeners.delete(name); } },
+    document: { querySelector() { return local ? {} : null; } },
     navigator: browser,
     setTimeout(callback, wait) { const id = ++timerId; timers.set(id, { callback, wait }); return id; },
     clearTimeout(id) { timers.delete(id); },
@@ -193,6 +194,18 @@ test("going offline disables online operations and reconnecting restores the sam
     await flush();
     assert.equal(home.view().props.connected, true);
     assert.equal(home.view().key, original.key);
+  } finally { home.close(); }
+});
+
+test("a local workspace still reaches its local runtime when the browser is offline", async () => {
+  const home = homeHarness(async () => ({ ...session, localWorkspace: true }), { local: true });
+  try {
+    await flush();
+    home.browser.onLine = false;
+    home.fire("offline");
+    await flush();
+    assert.equal(home.view().props.connected, true);
+    assert.equal(home.view().props.localWorkspace, true);
   } finally { home.close(); }
 });
 

@@ -1,6 +1,7 @@
 import { archivedContinuationTool, recordedToolName, toolNames } from "@/lib/tool-names";
 import type { ContextBytes, ProbeEvent } from "@/lib/probe-events";
 import { ApiError, asRecord, requiredText } from "../http";
+import { environment } from "../environment";
 import type { llmSettings } from "../llm";
 import { search } from "../zhihu";
 import { summarize, type ActiveRun, type Conversation, type ModelMessage, type ToolCall } from "./conversations";
@@ -216,6 +217,7 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
   emit: Emit, signal: AbortSignal, active: () => Promise<void>, publishStream?: PublishModelStream,
   onD1Queries?: (count: number) => void, limits = sliceLimits): Promise<"handoff" | void> {
   const archive = conversation.history.at(-1)!;
+  const cloudSlice = !environment.getStore()?.localProviders;
   let previous: ModelMessage[] | undefined;
   let modelCalls = 0;
   let chars = 0;
@@ -241,7 +243,7 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
         for (const { function: call } of latest.tool_calls) chars += call.arguments.length;
       }
       // 画布写入和下一次完整模型请求各用一片，避免同一次调用同时承担两份序列化开销。
-      if (modelCalls >= limits.modelCalls || largeSlice() || writesCanvas(latest, batch.canvasToolVersion === undefined)) return handoff();
+      if (cloudSlice && (modelCalls >= limits.modelCalls || largeSlice() || writesCanvas(latest, batch.canvasToolVersion === undefined))) return handoff();
     },
     async modelStep() {
       const pendingId = run.pendingModelId;
@@ -281,7 +283,7 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
           },
         });
         // 只在模型流完整保存后检查。最终回答直接收尾，重型画布参数留给下一片校验。
-        if (message.tool_calls?.length) {
+        if (cloudSlice && message.tool_calls?.length) {
           chars += modelOutputChars(message);
           if (largeSlice() || writesCanvas(message, archivedTools)) {
             return handoff();

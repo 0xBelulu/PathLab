@@ -1,0 +1,36 @@
+name = "pathlab-provider"
+main = "workers/provider.ts"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "pathlab"
+database_id = "7576cb9f-0abe-40fb-939c-720dec8de04e"
+migrations_dir = "migrations"
+
+[[queues.consumers]]
+queue = "pathlab-provider"
+max_batch_size = 1
+max_batch_timeout = 0
+
+[triggers]
+crons = ["*/10 * * * *"]
+
+[env.preview]
+name = "pathlab-provider-preview"
+
+[[env.preview.d1_databases]]
+binding = "DB"
+database_name = "pathlab-preview"
+database_id = "2b0743fc-3ac6-49ff-83ff-477e017810da"
+migrations_dir = "migrations"
+
+[[env.preview.queues.consumers]]
+queue = "pathlab-provider-preview"
+max_batch_size = 1
+max_batch_timeout = 0
+
+[env.preview.triggers]
+crons = ["*/10 * * * *"]

@@ -64,7 +64,7 @@ export function ComposerPanel({
   connectionError, loadError, hasConversation, recovering, canSend, canStop, visibleStopping,
   sendBlockedReason, composerNotice, preferencesReady, zhihuReady, letterEntering, modelCatalog, model,
   invalidReasoning, selection, selectionLocked, draft, stagedItems, unavailableItems, canvasSendError, modelUsage,
-  lastContext, inputRef, onDraftChange, onSubmit, onStop, onLetterSettled, onReconcile, onResume, onResend, onChangeSelection,
+  lastContext, inputRef, onDraftChange, onSubmit, onStop, onLetterSettled, onReconcile, onRetry, onResume, onResend, onChangeSelection,
   onOpenAgentStatus, onShowCurrentCanvas, onOpenNextStops, onReconnect, onRemoveItem, quotes, onRemoveQuote,
 }: {
   inResearch: boolean;
@@ -105,6 +105,7 @@ export function ComposerPanel({
   onStop: () => void;
   onLetterSettled: () => void;
   onReconcile: () => void;
+  onRetry?: () => void;
   onResume?: () => void;
   onResend?: () => void;
   onChangeSelection: (selection: ModelSelection) => void;
@@ -127,8 +128,9 @@ export function ComposerPanel({
   const progressAction = !connected
     ? { label: checkingConnection ? "正在连接…" : "重新连接", click: onReconnect, disabled: checkingConnection }
     : !busy && onResend ? { label: "重新发送", click: onResend }
-      : !busy && onResume ? { label: "继续本轮", click: onResume }
-        : { label: "重新同步进度", click: onReconcile };
+      : onRetry ? { label: "立刻重试", click: onRetry }
+        : !busy && onResume ? { label: "继续本轮", click: onResume }
+          : { label: "检查进度", click: onReconcile };
   return <>
     {!inResearch && !opening && <div className="empty-intro">
       <h1>从你最近在想的事说起</h1>

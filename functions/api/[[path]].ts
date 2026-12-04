@@ -15,6 +15,8 @@ import * as diagnostics from "@/lib/server/routes/diagnostics";
 import * as favorites from "@/lib/server/routes/favorites";
 import * as revisit from "@/lib/server/routes/revisit";
 import * as consultation from "@/lib/server/routes/consultation";
+import * as localProvider from "@/lib/server/routes/local-provider";
+import * as workspaceBackup from "@/lib/server/routes/workspace-backup";
 
 type Handler = (request: Request, waitUntil?: (task: Promise<void>) => void) => Promise<Response>;
 const routes = new Map<string, Record<string, Handler>>([
@@ -26,6 +28,8 @@ const routes = new Map<string, Record<string, Handler>>([
   ["/api/shares", { GET: canvasShares.GET, POST: canvasShares.POST, DELETE: canvasShares.DELETE }],
   ["/api/shared-canvas", { GET: canvasShares.publicCanvas }],
   ["/api/probe", probe], ["/api/llm", llm], ["/api/search", search],
+  ["/api/local-provider", { GET: localProvider.GET, POST: localProvider.POST, DELETE: localProvider.DELETE }],
+  ["/api/workspace-backup", { GET: workspaceBackup.GET, POST: workspaceBackup.POST }],
   ["/api/quota", quota], ["/api/diagnostics", diagnostics],
   ["/api/applications", applications], ["/api/admin/accounts", { GET: admin.accounts, POST: admin.review }],
   ["/api/admin/usage", { GET: admin.usage }], ["/api/admin/diagnostics", { GET: admin.diagnostics }],

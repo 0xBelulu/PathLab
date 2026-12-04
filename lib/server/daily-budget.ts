@@ -48,7 +48,7 @@ export async function requireDailyBudget(owner: string, now = Date.now()) {
   assertAvailable(await dailyQuota(owner, now), now);
 }
 
-export async function holdModelBudget(owner: string, id: string, requestedAt: number) {
+export async function holdModelBudget(owner: string, id: string, requestedAt: number, requiredUnits?: number) {
   const start = beijingDayStart(requestedAt);
   const { DB } = serverEnvironment();
   const cap = budgetUnits();
@@ -57,8 +57,8 @@ export async function holdModelBudget(owner: string, id: string, requestedAt: nu
     const result = await DB.prepare(`INSERT INTO daily_model_budget_calls (id, owner, day_start, units, pending_until)
       SELECT ?, ?, ?, MIN(?, ? - COALESCE(SUM(units), 0)), ?
       FROM daily_model_budget_calls WHERE owner = ? AND day_start = ?
-      HAVING COALESCE(SUM(units), 0) < ?`)
-      .bind(id, owner, start, callHold, cap, requestedAt + pendingMs, owner, start, cap).run();
+      HAVING COALESCE(SUM(units), 0) <= ?`)
+      .bind(id, owner, start, requiredUnits ?? callHold, cap, requestedAt + pendingMs, owner, start, cap - (requiredUnits ?? 1)).run();
     if (result.meta.changes) return;
     // A concurrent completion can free space after the write was declined. The caller can retry shortly.
     assertAvailable(await dailyQuota(owner, requestedAt), requestedAt);

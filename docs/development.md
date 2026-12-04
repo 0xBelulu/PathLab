@@ -44,6 +44,19 @@ npm.cmd run dev -- --ip 127.0.0.1
 
 [本地首页](http://127.0.0.1:8788) · [本地工作台](http://127.0.0.1:8788/app) · [本地免登录教程](http://127.0.0.1:8788/tutorial)
 
+### 使用网站额度的本机工作台
+
+向已经启用供应商网关的站点登录。使用带 `node:sqlite` 的 Node.js 22.13 或更新版本，在仓库构建并启动本机服务。
+
+```powershell
+npm.cmd run build
+npm.cmd run local -- --site https://pathlab.pages.dev
+```
+
+打开 `http://127.0.0.1:8790/app`，用网站账号登录。本机服务只监听 `127.0.0.1`，默认数据目录为 `.pathlab-local/`。可用 `--port` 和 `--data` 另选端口和数据目录。每个目录绑定一个站点和账号，换账号时选择另一个目录。供应商密钥仍由网站运营者配置，运行本机版无需填写 `.dev.vars`。本地数据目录内含工作区和该账号的网站会话，请使用当前系统用户的私有目录。
+
+启用站点网关时，先应用 `0026` 和 `0027` D1 迁移并创建队列。生产使用 `pathlab-provider`，预览使用 `pathlab-provider-preview`。[`wrangler.toml`](../wrangler.toml) 中的 Pages 生产者绑定为 `PROVIDER_JOBS`。用 [`wrangler.provider.toml`](../wrangler.provider.toml) 部署消费 Worker，按环境使用对应的 D1。把网站现用的 `LLM_*`、`ZHIHU_*` 和 `DAILY_MODEL_BUDGET_CNY` 配到各自消费 Worker，模型目录在 Pages 与 Worker 保持一致。模型 Key 和 Access Secret 使用 Secret。绑定完成后重新部署对应 Pages 环境。在预览站点先用本机工作台登录，跑一次探索、采访和请教。[Pages 绑定](https://developers.cloudflare.com/pages/functions/bindings/#queue-producers)
+
 ## 多模型配置
 
 [.env.example](../.env.example) 默认只启用 DeepSeek，并将其设为默认模型。如需接入其他兼容模型，可把多个别名填入 `LLM_MODELS`。本地修改 `.dev.vars` 后重启 Wrangler，线上在 Pages 生产和预览环境分别更新变量。
@@ -116,6 +129,8 @@ Flash 预算由 [`daily-budget.ts`](../lib/server/daily-budget.ts) 管理。每�
 [`scripts/probe-smoke.mjs`](../scripts/probe-smoke.mjs) 会启动环回地址上的模拟模型、知乎 API 和 Wrangler Pages，将 Functions、服务端代码、迁移和 Wrangler 配置复制到 `.next/pathlab-smoke-*` 的隔离项目。优先通过 Node 的 `node:sqlite` 导入 fixture，必要时改用 Wrangler CLI。需强制重跑迁移时，可移除上述空库缓存。`--serve` 使用真实构建产物 `out/`。构建会清空 `.next`，两项都要运行时先构建。
 
 Fixture 会校验提示词前缀、工具列表、事件字段和文本。改动这些契约时同步核对 fixture 并运行 `npm.cmd run smoke:probe -- --multi`。`experiences-fixture.mjs` 覆盖 CRUD、来源、长内容、渐进更新、回放、用量和持久化。`deletion-fixture.mjs` 与 `recovery-fixture.mjs` 覆盖删除、中断和恢复。
+
+`npm.cmd run test:local` 使用本机 SQLite、模拟网站与供应商。它验证三位 Agent 的本机执行、页面离开后继续保存、供应商网关重连、网站额度记账，以及云端备份恢复。
 
 ### 真实服务冒烟测试
 

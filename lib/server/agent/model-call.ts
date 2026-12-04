@@ -7,7 +7,7 @@ import { invalidUpstream, upstreamDetail, upstreamStatus } from "../upstream";
 import { recordModelUsage, recordModelUsageStatement } from "../usage";
 import { flashModelCost, modelUsageTime } from "./model-cost";
 
-export type ModelSettings = { key: string; model: string; endpoint: URL; profile: { modelTimeoutMs: number } };
+export type ModelSettings = { id?: string; key: string; model: string; endpoint: URL; profile: { modelTimeoutMs: number } };
 
 export type ModelExchange = { output?: unknown; httpStatus?: number; finishReason?: string; requestedAt?: number; d1Queries?: number };
 
@@ -22,6 +22,7 @@ const defaultMessages: ModelRequestMessages = {
 export type ModelRequestOptions = {
   billing?: { owner: string; id: string };
   timeoutMs?: number;
+  reserveUnits?: number;
   messages?: Partial<ModelRequestMessages>;
   checkPayload?: (payload: Record<string, unknown>) => void;
   onText?: (delta: string, content: string) => void | Promise<void>;
@@ -34,12 +35,28 @@ export async function requestModel(settings: ModelSettings, input: Record<string
   const { key, endpoint, profile } = settings;
   const { billing } = options;
   callerSignal?.throwIfAborted();
+  const local = environment.getStore()?.localProviders;
+  if (local && settings.id) {
+    const result = await local.model(settings.id, input, billing?.id ?? crypto.randomUUID(), callerSignal);
+    Object.assign(exchange, result);
+    const payload = asRecord(exchange.output);
+    if (!payload) throw invalidUpstream("LLM");
+    options.checkPayload?.(payload);
+    const choice = Array.isArray(payload.choices) ? asRecord(payload.choices[0]) : undefined;
+    const message = asRecord(choice?.message);
+    if (typeof message?.reasoning_content === "string") options.onDelta?.({ kind: "reasoning", text: message.reasoning_content });
+    if (typeof message?.content === "string" && message.content) {
+      options.onDelta?.({ kind: "answer" });
+      await options.onText?.(message.content, message.content);
+    }
+    return exchange;
+  }
   const requestedAt = Date.now();
   const hold = billing && isDeepSeekFlash(settings.model);
   let held = false;
   if (hold) {
     exchange.d1Queries = (exchange.d1Queries ?? 0) + 1;
-    await holdModelBudget(billing.owner, billing.id, requestedAt);
+    await holdModelBudget(billing.owner, billing.id, requestedAt, options.reserveUnits);
     held = true;
   }
   const messages = { ...defaultMessages, ...options.messages };

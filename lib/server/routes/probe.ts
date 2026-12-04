@@ -90,25 +90,31 @@ async function prepareRun(session: string, store: ConversationStore, payload: Re
 
 async function prepareResume(store: ConversationStore, payload: Record<string, unknown>) {
   const { conversationId, resume, message, canvasAction, modelId, reasoningLevel, mode, edit } = payload;
-  const runId = requiredText(asRecord(resume)?.runId, 64, "原运行 ID");
-  if ([message, canvasAction, modelId, reasoningLevel, mode, edit].some((value) => value !== undefined)) {
+  const resumeOptions = asRecord(resume);
+  const runId = requiredText(resumeOptions?.runId, 64, "原运行 ID");
+  const retry = resumeOptions?.retry;
+  if ((retry !== undefined && typeof retry !== "boolean") ||
+      [message, canvasAction, modelId, reasoningLevel, mode, edit].some((value) => value !== undefined)) {
     throw new ApiError(400, "invalid_resume", "请单独继续本轮探索，继续时使用原模型和思考档位。");
   }
   const conversation = await store.load(conversationId);
-  assertIdle(conversation);
+  const replacingRun = retry && conversation.busy ? runId : undefined;
+  if (!replacingRun) assertIdle(conversation);
   const archive = conversation.history.at(-1);
+  const checkpointId = replacingRun ? archive?.events.findLast((event) => event.type === "run.start")?.runId
+    : resumableRunId(conversation);
   const run = conversation.run;
   const original = run?.resumeModel;
-  if (!archive || !run || !original || runId !== resumableRunId(conversation)) {
+  if (!archive || !run || !original || runId !== checkpointId) {
     throw new ApiError(409, "resume_unavailable", "本轮的状态已变化，请同步进度。");
   }
   const settings = llmSettings(run.modelId);
   if (settings.model !== original.model || settings.endpoint.href !== original.endpoint || settings.profileId !== original.profileId) {
     throw new ApiError(409, "resume_model_changed", "原模型的配置已变化，请恢复原模型配置后继续本轮。");
   }
-  return { conversation, run, settings, archive, snapshotBody: undefined, newTurn: false,
+  return { conversation, run, settings, archive, snapshotBody: undefined, newTurn: false, replacingRun,
     startDetails: { resume: { runId, discardedModelId: run.pendingModelId,
-      ...(archive.events.at(-1)?.type === "run.handoff" && { handoff: true as const }) } } };
+      ...(!retry && archive.events.at(-1)?.type === "run.handoff" && { handoff: true as const }) } } };
 }
 
 export function POST(request: Request, waitUntil?: (task: Promise<void>) => void) {
@@ -119,13 +125,20 @@ export function POST(request: Request, waitUntil?: (task: Promise<void>) => void
     request.signal.throwIfAborted();
     const operationId = payload.operationId === undefined ? randomUUID() : requiredText(payload.operationId, 64, "操作 ID");
     const store = new ConversationStore(serverEnvironment().DB, session);
-    const { conversation, run, settings, archive, startDetails, snapshotBody, newTurn } = payload.resume === undefined
+    const prepared = payload.resume === undefined
       ? await prepareRun(session, store, payload, operationId) : await prepareResume(store, payload);
-    if (isDeepSeekFlash(settings.model)) await requireDailyBudget(session);
+    const { conversation, run, settings, archive, startDetails, snapshotBody, newTurn } = prepared;
+    const replacingRun = "replacingRun" in prepared ? prepared.replacingRun : undefined;
+    const local = Boolean(serverEnvironment().localProviders);
+    if (!local && isDeepSeekFlash(settings.model)) await requireDailyBudget(session);
     if (newTurn) limit(`probe:${session}`, 6, 60);
     else limit(`probe-resume:${session}`, 40, 60);
     request.signal.throwIfAborted();
-    const runId = await store.claim(conversation, operationId, newTurn);
+    const runId = await store.claim(conversation, operationId, newTurn, replacingRun);
+    if (replacingRun) {
+      live.get(replacingRun)?.abort();
+      archive.events.push({ type: "run.stopped" });
+    }
     conversation.run = run;
     const stop = new AbortController();
     live.set(runId, stop);
@@ -143,7 +156,7 @@ export function POST(request: Request, waitUntil?: (task: Promise<void>) => void
     const recording = recordProbe({
       runId, startedAt: requestedAt, turnIndex: conversation.history.length - 1, message: archive.message,
     }, payload, operationId);
-    const baseD1Queries = isDeepSeekFlash(settings.model) ? 2 : 1; // requireSession + optional requireDailyBudget
+    const baseD1Queries = !local && isDeepSeekFlash(settings.model) ? 2 : 1;
     return ndjson(createProbeStream({
       store, conversation, run, settings, started, archive, recording, runId, order,
       stop, signal, requestSignal: request.signal, streamDetails: payload.streamDetails === true,

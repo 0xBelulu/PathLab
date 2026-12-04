@@ -51,6 +51,9 @@ export class ConversationStore {
   private sourceBodies = new WeakMap<ResearchSource, string>();
   private turnBodies = new WeakMap<Conversation["turns"][number], string>();
   private messageBodies: { value: string; body: string }[] = [];
+  private stateBody?: Pick<Conversation, "experiences" | "modelSelection" | "revertedAtRevision"> & {
+    canvasRevision: number; body: string;
+  };
   private lease?: string;
   private branches: BranchRow[] = [];
   private fork?: Fork;
@@ -64,6 +67,16 @@ export class ConversationStore {
     if (cached !== undefined) return cached;
     const body = JSON.stringify(event);
     this.eventBodies.set(event, body);
+    return body;
+  }
+
+  private serializeState(conversation: Conversation) {
+    const { experiences, modelSelection, revertedAtRevision } = conversation;
+    const cached = this.stateBody;
+    if (cached?.experiences === experiences && cached.canvasRevision === experiences.revision &&
+        cached.modelSelection === modelSelection && cached.revertedAtRevision === revertedAtRevision) return cached.body;
+    const body = serializeState(conversation);
+    this.stateBody = { experiences, modelSelection, revertedAtRevision, canvasRevision: experiences.revision, body };
     return body;
   }
 
@@ -278,8 +291,8 @@ export class ConversationStore {
     return snapshot.input.quotes;
   }
 
-  async claim(conversation: Conversation, operationId: string, submitted = false) {
-    assertIdle(conversation);
+  async claim(conversation: Conversation, operationId: string, submitted = false, replacingRun?: string) {
+    if (!replacingRun) assertIdle(conversation);
     const lease = crypto.randomUUID();
     const { id, title, revision } = conversation;
     const now = Date.now();
@@ -290,9 +303,10 @@ export class ConversationStore {
       .bind(id, this.owner, title, now, this.owner, operationId));
     statements.push(
       this.db.prepare(`UPDATE conversations SET active_run = ?, lease_until = ?, updated_at = ?
-        WHERE id = ? AND owner = ? AND revision = ? AND (active_run IS NULL OR lease_until <= ?)
+        WHERE id = ? AND owner = ? AND revision = ?
+        AND ${replacingRun ? "active_run = ?" : "(active_run IS NULL OR lease_until <= ?)"}
         AND NOT EXISTS (SELECT 1 FROM operations WHERE owner = ? AND id = ?)`)
-        .bind(lease, now + leaseMs, now, id, this.owner, revision, now, this.owner, operationId),
+        .bind(lease, now + leaseMs, now, id, this.owner, revision, replacingRun ?? now, this.owner, operationId),
       this.db.prepare(`INSERT INTO operations (owner, id, conversation_id, submitted_at)
         SELECT ?, ?, id, ? FROM conversations WHERE owner = ? AND id = ? AND active_run = ?`)
         .bind(this.owner, operationId, submitted ? now : null, this.owner, id, lease),
@@ -322,7 +336,7 @@ export class ConversationStore {
     // 轮前状态在处理提交前序列化，与首条消息在同一次事务中落盘。
     const snapshotKey = `snapshot:${history.length - 1}`;
     if (snapshotBody !== undefined) next.set(snapshotKey, snapshotBody);
-    next.set("state:0", serializeState(conversation));
+    next.set("state:0", this.serializeState(conversation));
     if (run) next.set("run:0", JSON.stringify(run));
     let sourceIndex = 0;
     for (const [ref, source] of sources) {

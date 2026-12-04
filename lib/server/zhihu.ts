@@ -24,7 +24,8 @@ function durationSetting(key: string, fallback: number) {
 }
 
 export function zhihuConfigured() {
-  return Boolean(setting(serverEnvironment(), "ZHIHU_ACCESS_SECRET"));
+  const env = serverEnvironment();
+  return env.localProviders?.zhihuReady ?? Boolean(setting(env, "ZHIHU_ACCESS_SECRET"));
 }
 
 function plainText(value: unknown, max?: number) {
@@ -175,7 +176,9 @@ function startSearch(scope: SearchScope, query: string, count: number, secret: s
 export async function search(scope: SearchScope, query: string, count: number,
   { fresh = false, signal }: { fresh?: boolean; signal?: AbortSignal } = {}) {
   signal?.throwIfAborted();
-  const secret = setting(serverEnvironment(), "ZHIHU_ACCESS_SECRET");
+  const env = serverEnvironment();
+  if (env.localProviders) return env.localProviders.search(scope, query, count, fresh, signal);
+  const secret = setting(env, "ZHIHU_ACCESS_SECRET");
   if (!secret) {
     throw new ApiError(503, "zhihu_not_configured", "请在服务端填写 ZHIHU_ACCESS_SECRET。");
   }

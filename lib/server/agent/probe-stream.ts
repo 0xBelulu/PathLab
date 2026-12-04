@@ -82,13 +82,12 @@ export function createProbeStream({
             lastSentAt = performance.now();
           } catch { disconnect(); }
         };
-        const capture = (event: ProbeEvent) => {
+        const send = (event: ProbeEvent) => {
           // 归档事件由 ConversationStore 统一缓存序列化文本，避免大模型请求与回执重复 stringify。
           const serialized = event.type === "experiences.update" ? JSON.stringify(event) : store.serializeEvent(event);
           recording.event(serialized);
-          return encoder.encode(serialized + "\n");
+          if (!closed && !requestSignal.aborted) write(encoder.encode(serialized + "\n"));
         };
-        const send = (event: ProbeEvent) => write(capture(event));
         let saves = Promise.resolve();
         let saveErrored = false;
         let saveErrorDetail: string | undefined;
@@ -205,20 +204,12 @@ export function createProbeStream({
           if (terminal.type === "run.error") {
             console.warn("probe run failed", { runId, code: terminal.error.code, elapsedMs: failureElapsedMs, turnElapsedMs: elapsed() });
           }
-          const chunk = capture(terminal);
-          const handoff = terminal.type === "run.handoff";
-          if (handoff) {
-            // 断点和租约已提交，浏览器可以接力，录制由 waitUntil 保留的任务写入。
-            terminalSent = true;
-            write(chunk);
-            clearInterval(connectionHeartbeat);
-          }
+          // 主记录已经保存，先通知浏览器。回放和诊断的写入由 waitUntil 保留。
+          terminalSent = true;
+          send(terminal);
+          clearInterval(connectionHeartbeat);
           const tape = recording.finish();
           if (tape) await store.saveReplay(conversation.id, runId, order, tape, conversation.history.length - 1).catch(() => {});
-          if (!handoff) {
-            terminalSent = true;
-            write(chunk);
-          }
           if (terminal.type === "run.error") {
             await recordDiagnostic({
               source: "server",

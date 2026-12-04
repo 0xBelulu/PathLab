@@ -9,6 +9,8 @@ import { activeAccount, activeAccountKey, forgetSession, lockLocalAccount, readS
 import { Workbench } from "@/components/workbench/workbench";
 
 const offlineNotice = "当前离线，联网后可发送消息。";
+const canReachWorkbench = () => navigator.onLine || (typeof document !== "undefined" &&
+  Boolean(document.querySelector('meta[name="pathlab-runtime"][content="local"]')));
 
 export default function WorkbenchPage({ changelog }: { changelog: readonly ChangelogEntry[] }) {
   const [session, setSession] = useState<SessionView>();
@@ -48,7 +50,7 @@ export default function WorkbenchPage({ changelog }: { changelog: readonly Chang
     const url = new URL(window.location.href);
     url.searchParams.delete("conversation");
     window.history.replaceState(null, "", url);
-    if (navigator.onLine) void signOutRequest();
+    if (canReachWorkbench()) void signOutRequest();
   }
 
   useEffect(() => {
@@ -63,7 +65,7 @@ export default function WorkbenchPage({ changelog }: { changelog: readonly Chang
       clearTimeout(retryTimer);
       const attempt = ++generation.current;
       const account = activeAccount();
-      const online = navigator.onLine;
+      const online = canReachWorkbench();
       inFlight = attempt;
       setCheckingConnection(online);
       if (!online) {
@@ -94,7 +96,7 @@ export default function WorkbenchPage({ changelog }: { changelog: readonly Chang
               return;
             }
             // A temporary background check failure does not invalidate a verified session.
-            if (navigator.onLine) {
+            if (canReachWorkbench()) {
               setConnectionError("暂时无法连接服务器，草稿仍保留。请检查网络或重新连接。");
             } else {
               setConnected(false);
@@ -105,7 +107,7 @@ export default function WorkbenchPage({ changelog }: { changelog: readonly Chang
         const local = await readSession().catch(() => undefined);
         if (attempt !== generation.current) return;
         if (local) setSession((current) => current ?? local);
-        if (online && navigator.onLine && ++failures < 3) {
+        if (online && canReachWorkbench() && ++failures < 3) {
           retryTimer = setTimeout(() => { void verify(); }, failures === 1 ? 2000 : 5000);
         }
       } finally {
@@ -148,7 +150,7 @@ export default function WorkbenchPage({ changelog }: { changelog: readonly Chang
   }, []);
 
   if (session) return <Workbench key={session.account.id} accountId={session.account.id} changelog={changelog}
-    accountName={session.account.name} modelCatalog={session.modelCatalog} zhihuReady={session.zhihuReady}
+    accountName={session.account.name} modelCatalog={session.modelCatalog} zhihuReady={session.zhihuReady} localWorkspace={session.localWorkspace}
     connected={connected} checkingConnection={checkingConnection} connectionError={connectionError}
     onReconnect={() => reconnect.current()} cacheError={cacheError} onLogout={signOut} onTutorialChange={onTutorialChange} />;
 

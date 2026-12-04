@@ -6,6 +6,7 @@ const interrupted = "测试中断上下文，先想清楚能接受的安排。";
 const disconnected = "测试网页断线后继续生成。";
 const crashed = "测试执行进程退出后恢复。";
 const retryRequest = "测试直接恢复断开的模型请求。";
+const retryActive = "测试立刻重试还在执行的模型请求。";
 const retryToolBatch = "测试直接恢复尚未执行完的工具批次。";
 const partial = "我先看你们各自能接受的时间安排，再";
 const finished = "已经接上保存的进度。";
@@ -49,6 +50,12 @@ export function recoveryResponse(input, index, toolCall, repeated) {
     checkProtocol(input.messages);
     breakStream = !repeated;
     content = breakStream ? partial : finished;
+  } else if (last.role === "user" && last.content.startsWith(retryActive)) {
+    calls = [toolCall("retry-active-write", "edit_canvas", { notes: [{ title: "验证接管", content: "已经写入的整理卡只保留一份。" }] })];
+  } else if (last.tool_call_id === "retry-active-write") {
+    checkProtocol(input.messages);
+    holdStream = !repeated;
+    content = holdStream ? partial : finished;
   } else if (last.role === "user" && last.content.startsWith(retryToolBatch)) {
     calls = [toolCall("resume-write", "edit_canvas", { notes: [{ title: "验证重启", content: "重启后仍只有这一张整理卡。" }] }),
       toolCall("resume-pending", "search_zhihu", { query: resumeQueries.pending }),
@@ -206,6 +213,30 @@ export async function verifyResume({ origin, cookie, otherCookie, calls, resumeS
     assert.deepEqual(replay.runs.at(-1).frames[0].body.resume, { runId: start.runId });
     assert.equal((await post(origin, "/api/probe", payload(start), cookie)).status, 409);
     console.log("PASS  同轮恢复原样重发断开的模型请求、完整推理保留、双标签去重、回放与提问计数");
+
+    const activeOffset = calls.length;
+    const active = await disconnectAt(await post(origin, "/api/probe", { message: retryActive }, cookie),
+      (event) => event.type === "assistant.delta", (start) => post(origin, "/api/probe", payload(start), cookie));
+    const activeId = active.conversationId;
+    assert.equal((await detail(activeId)).activeRunId, active.runId);
+    const takeover = { conversationId: activeId, resume: { runId: active.runId, retry: true } };
+    try {
+      const responses = await Promise.all([1, 2].map(() => post(origin, "/api/probe", takeover, cookie)));
+      assert.deepEqual(responses.map(({ status }) => status).sort(), [200, 409]);
+      const resumed = await readEvents(responses.find(({ ok }) => ok));
+      assert.equal(resumed[0].resume.runId, active.runId);
+      assert.notEqual(resumed[0].runId, active.runId);
+      assert.equal(resumed.at(-1).type, "run.end");
+      assert.equal(calls[activeOffset + 1].body, calls[activeOffset + 2].body);
+      const saved = await detail(activeId);
+      assert.deepEqual(saved.turns.map(({ message }) => message), [retryActive]);
+      assert.equal(saved.turns[0].events.at(-1).type, "run.end");
+      assert.equal(saved.experiences.notes.length, 1);
+      assert.equal(await submittedCount(activeId), 1);
+    } finally {
+      calls[activeOffset + 1].releaseStream();
+    }
+    console.log("PASS  旧请求仍持有租约时立即接管，从已保存的模型请求继续且保留已写入的卡片");
   }
 
   const offset = calls.length;

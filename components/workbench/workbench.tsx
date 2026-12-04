@@ -25,6 +25,7 @@ import { runFirstSendTransition } from "@/lib/client/motion";
 import { DebugPanel } from "@/components/agent/debug-panel";
 import { ComposerPanel } from "@/components/workbench/composer-panel";
 import { QuotaIndicator } from "@/components/workbench/daily-quota";
+import { LocalWorkspaceControl } from "@/components/workbench/local-workspace-control";
 import { useDailyQuota } from "@/hooks/use-daily-quota";
 import { quotaBusy, quotaExhausted } from "@/lib/daily-quota";
 import { examples } from "@/lib/client/examples";
@@ -42,8 +43,9 @@ import { TutorialCatalog } from "@/components/workbench/tutorial-catalog";
 import { TutorialWorkbench } from "@/components/workbench/tutorial-workbench";
 import { AboutPage, type ChangelogEntry } from "@/components/about/about-page";
 
-export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, connected, checkingConnection, connectionError, onReconnect, cacheError, onLogout, onTutorialChange, changelog }: {
+export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, localWorkspace, connected, checkingConnection, connectionError, onReconnect, cacheError, onLogout, onTutorialChange, changelog }: {
   modelCatalog: ModelCatalog; zhihuReady: boolean; accountId: string; accountName?: string; connected: boolean;
+  localWorkspace?: boolean;
   checkingConnection: boolean; connectionError: string; onReconnect: () => void;
   cacheError: string; onLogout: () => void; onTutorialChange?: (active: boolean) => void;
   changelog: readonly ChangelogEntry[];
@@ -514,6 +516,19 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     void runner.streamTurn(latest.id, { conversationId: chat.conversationId, resume: { runId: chat.resumableRunId } }, false);
   }
 
+  const retryRunId = chat.activeRunId ?? (recoveryPlan.current?.conversationId === chat.conversationId
+    ? recoveryPlan.current?.runId : undefined);
+
+  function retryTurn() {
+    const id = chat.conversationId;
+    if (debugMode || playback.session.current || readOnly || !id || viewId.current !== id || !retryRunId ||
+        !connected || quotaNotice || !latest || sending.current || opening || revertInFlight.current || stopping) return;
+    ++detailRequest.current;
+    setRemoteRunning(false);
+    follow.current = true;
+    void runner.streamTurn(latest.id, { conversationId: id, resume: { runId: retryRunId, retry: true } }, false);
+  }
+
   function requestRevert(turnIndex: number) {
     const id = liveChat.conversationId;
     if (!id || viewId.current !== id || !canRevert || sending.current || revertInFlight.current ||
@@ -771,6 +786,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
             <Icon name="new" size={15} /> <span>新建探索</span>
           </button>}
           {!connected && <span className="offline-label" role="status">{checkingConnection ? "正在连接" : "连接未确认"}</span>}
+          {localWorkspace && <LocalWorkspaceControl accountId={accountId} />}
           <QuotaIndicator quota={quota} connected={connected} accountName={accountName}
             onOpen={refreshQuota} onLogout={() => { playback.exit(false); onLogout(); }} />
         </div>
@@ -855,6 +871,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               onDraftChange={setDraft} onSubmit={submit} onStop={() => { void runner.stopRun(); }}
               onLetterSettled={() => setLetterEntering(false)}
               onReconcile={() => { if (chat.conversationId) sync.retryProgress(chat.conversationId); }}
+              onRetry={!quotaNotice && !stopping && retryRunId ? retryTurn : undefined}
               onResume={!editing && !recovering && !quotaNotice && chat.resumableRunId ? resumeTurn : undefined}
               onResend={!quotaNotice && retrySubmission ? () => {
                 if (busy || sending.current || playback.session.current) return;

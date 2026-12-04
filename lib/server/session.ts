@@ -1,11 +1,11 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { AccountStatus } from "@/lib/account";
-import { serverEnvironment } from "./environment";
+import { environment, serverEnvironment } from "./environment";
 import { ApiError } from "./http";
 import { normalizePassword, verifyPassword } from "./passwords.cjs";
 import { cookieValue, sessionCookieHeader, sessionSigningSecret } from "./session-cookie";
 
-const sessionCookie = "pathlab_session";
+const sessionCookie = () => environment.getStore()?.localProviders ? "pathlab_local_session" : "pathlab_session";
 const sessionSeconds = 8 * 60 * 60;
 
 type AccountRow = {
@@ -22,7 +22,13 @@ function equal(left: string, right: string) {
 }
 
 export function sessionHeader(request: Request, value = "", maxAge = 0) {
-  return sessionCookieHeader(request, sessionCookie, "/", value, maxAge);
+  return sessionCookieHeader(request, sessionCookie(), "/", value, maxAge);
+}
+
+export function sessionForAccount(account: { id: string; name: string; session_version: number }, maxAge = sessionSeconds) {
+  const expires = Math.floor(Date.now() / 1000) + maxAge;
+  const payload = `${account.id}.${account.session_version}.${expires}`;
+  return { value: `${payload}.${sign(payload)}`, maxAge, account: { id: account.id, name: account.name } };
 }
 
 export async function createSession(username: string | undefined, input: unknown) {
@@ -35,13 +41,11 @@ export async function createSession(username: string | undefined, input: unknown
   if (row.status === "pending") throw new ApiError(403, "account_pending", "申请正在等待审核。");
   if (row.status === "rejected") throw new ApiError(403, "account_rejected", "申请未通过，请联系管理员。");
   if (row.status !== "active") throw new ApiError(403, "account_disabled", "账号已停用，请联系管理员。");
-  const expires = Math.floor(Date.now() / 1000) + sessionSeconds;
-  const payload = `${row.id}.${row.session_version}.${expires}`;
-  return { value: `${payload}.${sign(payload)}`, maxAge: sessionSeconds, account: { id: row.id, name: row.name } };
+  return sessionForAccount(row);
 }
 
 export async function currentSession(request: Request) {
-  const raw = cookieValue(request, sessionCookie);
+  const raw = cookieValue(request, sessionCookie());
   const fields = /^([a-f0-9-]{36})\.(\d+)\.(\d{10})\.([\w-]{43})$/.exec(raw);
   if (!fields) return;
   const [, id, version, expires, mac] = fields;

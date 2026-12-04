@@ -27,7 +27,7 @@ export type StreamTurnPayload = {
   conversationId?: string;
   branchId?: string;
   edit?: { turnIndex: number; revision: number };
-  resume?: { runId: string };
+  resume?: { runId: string; retry?: true };
   message?: string;
   canvasAction?: CanvasAction | CanvasActionBatch;
   quotes?: MessageQuote[];

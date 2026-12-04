@@ -23,6 +23,12 @@ Cloudflare Pages Functions 为工作台提供同源 `/api/*` 接口。请求体�
 | `/api/llm` | 请求体加 `"stream":true` 可读取 NDJSON。将各行 `assistant.delta` 的 `text` 依次拼接，成功时以包含 `model` 的 `llm.end` 结束，模型请求失败时以包含 `error` 的 `llm.error` 结束。 |
 | `/api/search` | `POST {"scope":"zhihu","query":"…","count":5}`，`scope` 可填 `zhihu` 或 `web`。站内最多 10 条，全网最多 20 条，默认 5 条。每账号每分钟 20 次。请求头带 `Cache-Control: no-cache` 可绕过缓存，且不并入进行中的相同查询。 |
 
+## 本机工作台网关
+
+`/api/local-provider` 要求网站账号登录。`GET` 提供本机版支持的模型与工具配置。`POST` 提交一个带 UUID `id` 的模型或搜索任务，返回 HTTP 202。`GET ?id=…` 检查同一账号的任务或读取结果。相同 ID 和参数可以重试，参数变化时返回 409。`DELETE {"id":"…"}` 停止同一账号仍在排队或运行的任务。供应商调用由队列消费 Worker 执行，每项执行时限约 3 分钟，结果保留约 20 分钟。
+
+`/api/workspace-backup` 存取当前账号的设备备份。`POST` 接收设备 ID、递增的 `revision` 和压缩后的 `data`，相同版本和数据可以重试。`GET` 列出备份，`GET ?id=…` 返回该设备的最新备份。回环地址的 `/api/local-workspace` 提供本机备份状态，并支持在空白工作区恢复。
+
 ## 地图采访与下一站
 
 `/api/atlas/interview` 要求账号登录。以下响应均为 `{revision,rounds,phase,turns,recommendations}`。`rounds` 计首次采访已提交的回答，`phase` 为 `interview` 或 `recommended`。旧的推荐反馈阶段读出时统一为 `recommended`。推荐包含 `question`、`reason` 与 `sourceTurns`（一基对话轮次）。`turns` 按时间顺序返回，每轮含用户原话、助手回复及可选的执行回执。历史轮次可能带有旧版的 `accept` 或 `reject` 操作。
@@ -70,6 +76,7 @@ Cloudflare Pages Functions 为工作台提供同源 `/api/*` 接口。请求体�
 | `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"continue_exploration","id":"继续卡 ID","version":1,"directionId":"方向 ID","text":"补充条件"}}` 选择方向并可附加最多 500 字的 `text`。只传 `text` 可提交自定义想法。旧单条卡可省略 `directionId` 和 `text` 直接接受，也可沿用旧式简短确认。服务端保存回应并开启新一轮，`run.start.message` 带实际发送给 Agent 的内容。无有效选择或文字时返回 400，已处理或过期时返回 409。 |
 | `/api/probe` | `POST {"conversationId":"…","canvasAction":{"type":"share_experiment","id":"实验 ID","version":1,"values":{"输入 ID":4}}}` 分享实验。按控件 ID 提交全部当前数值，新轮的 `run.start.message` 带服务端生成的消息。实验过期时返回 409。 |
 | `/api/probe` | `POST {"conversationId":"…","resume":{"runId":"…"}}` 继续最近一轮，`resume.runId` 取流末帧 `run.handoff.runId` 或详情的 `resumableRunId`。继续时沿用原模型配置，省略 `message`、`canvasAction`、`modelId`、`reasoningLevel` 和 `mode`。两个标签同时提交时只有一个会获得执行租约。原运行仍在执行或状态已变化时返回 409。 |
+| `/api/probe` | `POST {"conversationId":"…","resume":{"runId":"…","retry":true}}` 立即重试最近一轮。`runId` 可取原流的 `run.start.runId`、当前 `activeRunId` 或 `resumableRunId`。仍在执行时，服务端原子替换该运行的租约，并从最新已保存的断点继续。租约或检查点已变更时返回 409。 |
 | `/api/probe` | `DELETE {"conversationId":"…","runId":"…"}` 停止 `run.start` 对应的请求或等待接力的断点。`run.stopped` 可从该请求的流或已保存的历史读取。 |
 
 DeepSeek Flash 请求在开始前遇到当前账号额度用尽或被占满时返回 `429` 和 `Retry-After`，错误码为 `daily_quota_exhausted` 或 `daily_quota_busy`。流已打开后，探索通过 `run.error`、直调通过 `llm.error` 报告相同错误码。
@@ -99,7 +106,7 @@ DeepSeek Flash 请求在开始前遇到当前账号额度用尽或被占满时�
 
 服务端会在安全检查点分段执行较长的探索。每片累计模型输出与恢复执行的工具参数达到 12,000 个 UTF‑16 代码单元、模型上下文与已完成工具结果的 JSON 载荷达到 96 KiB，或模型调用了 `edit_canvas` 时，可在模型调用结束后先保存待执行的工具批次并交接。含 `edit_canvas` 的工具批次完成后再次交接，让画布写入和下一次模型调用分属两片。其他工具批次完成后，如果本片已执行至少两次模型调用或达到上述体积阈值，则在下一次模型调用前交接。模型给出最终正文时直接结束本轮。
 
-`run.handoff {runId, elapsedMs}` 表示本片已正常结束，断点已保存，租约已释放。收到事件后，工作台用同一会话 ID、新的 `operationId` 和 `resume: {runId}` 立即接棒，此时上一片的回放录制可能仍在写入。需要流式详情时继续发送 `streamDetails: true`。下一片的 `run.start.resume.handoff` 为 `true`，沿用此前已推送的画布，直至新的画布更新。累计运行耗时延续到下一片。`run.end`、`run.stopped` 和 `run.error` 结束整轮的当前执行，交接时退出页面可从历史点击「继续」。每账号每 60 秒最多提交 6 个新轮次，校验通过的继续请求使用独立的每 60 秒 40 次限额。每轮最多主动交接 40 次，再次触发交接时返回 `handoff_budget`。
+`run.handoff {runId, elapsedMs}` 表示本片已正常结束，断点已保存，租约已释放。收到事件后，工作台用同一会话 ID、新的 `operationId` 和 `resume: {runId}` 立即接棒。需要流式详情时继续发送 `streamDetails: true`。下一片的 `run.start.resume.handoff` 为 `true`，沿用此前已推送的画布，直至新的画布更新。累计运行耗时延续到下一片。`run.end`、`run.stopped` 和 `run.error` 结束整轮的当前执行。收到这些事件或 `run.handoff` 时，回放录制可能仍在写入。交接时退出页面可从历史点击「继续」。每账号每 60 秒最多提交 6 个新轮次，校验通过的继续请求使用独立的每 60 秒 40 次限额。每轮最多主动交接 40 次，再次触发交接时返回 `handoff_budget`。
 
 主流程的 `model.start` 事件包含实际发送给模型的请求正文 `input`、本轮请求前的历史消息条数 `historyLength` 和可选的 `contextBytes`。后者记录 `system`、`history`、`user`、`workbench`、`exchange` 和 `tools` 各段的 JSON 字节数，其中 `workbench` 包含本轮用户消息里的画布索引和工具批次后追加的检查点。三者随调用事件一同归档，`historyLength` 用于把上下文装配拆成历史与本轮。
 
