@@ -7,7 +7,7 @@ import styles from './landing.module.css';
 const navLinks = [
   { id: 'zhihu', href: '#zhihu', label: '亲历' },
   { id: 'questions', href: '#questions', label: '探索' },
-  { id: 'letter', href: '#letter', label: '请教' },
+  { id: 'letter', href: '#letter', label: '写信' },
   { id: 'next-stop', href: '#next-stop', label: '下一站' },
 ] as const;
 

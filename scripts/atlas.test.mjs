@@ -7,6 +7,8 @@ const {
   applyAtlasChange, applyAtlasChanges, defaultAtlasFolderTitle, resolveAtlasLayout,
 } = require("../lib/atlas.ts");
 const { atlasOverviewView } = require("../lib/client/atlas-overview.ts");
+const { atlasLayoutNotice, flushAtlasPending, reconcileAtlasLayout } = require("../hooks/atlas-layout-sync.ts");
+const { ApiRequestError } = require("../lib/client/client-api.ts");
 const { AtlasFolderDetail } = require("../components/atlas/atlas-folder-detail.tsx");
 const { AtlasPlaceDetail } = require("../components/atlas/atlas-place-detail.tsx");
 const { ExplorationAtlas } = require("../components/atlas/exploration-atlas.tsx");
@@ -279,4 +281,53 @@ test("the atlas keeps folder DOM order when a move reorders the synced snapshot"
 
   assert.deepEqual(folderOrder([life, work]), ["life", "work"]);
   assert.deepEqual(folderOrder([work, movedLife]), ["life", "work"]);
+});
+
+test("server-rejected atlas moves roll back with feedback while newly queued moves remain", async () => {
+  const confirmed = { version: 1, folders: [], placements: [] };
+  const rejected = { id: "rejected", action: "movePlace", conversationId: "c1", anchorSlot: 0, offset: { x: 21, y: 10 }, updatedAt: 10 };
+  const accepted = { id: "accepted", action: "movePlace", conversationId: "c2", anchorSlot: 1, offset: { x: 8, y: 9 }, updatedAt: 20 };
+  const queued = { id: "queued", action: "movePlace", conversationId: "c3", anchorSlot: 2, offset: { x: -3, y: 12 }, updatedAt: 30 };
+  const cached = { ...confirmed, pending: [rejected, accepted, queued] };
+  const before = resolveAtlasLayout(cached, cached.pending, places);
+  assert.deepEqual(before.standalone.find(({ item }) => item.id === "c1").offset, rejected.offset);
+
+  const receipt = await flushAtlasPending([rejected, accepted], async (change) => {
+    if (change === rejected) throw new ApiRequestError(404, "atlas_source_missing", "Fixture: missing source");
+  }, () => false);
+  const snapshot = { ...applyAtlasChange(confirmed, accepted), version: 2 };
+  const { layout, rolledBack } = reconcileAtlasLayout(cached, snapshot, receipt);
+  assert.equal(rolledBack, true);
+  const after = resolveAtlasLayout(layout, layout.pending, places);
+  const offset = (id) => after.standalone.find(({ item }) => item.id === id).offset;
+  assert.deepEqual(offset("c1"), { x: 0, y: 0 });
+  assert.deepEqual(offset("c2"), accepted.offset);
+  assert.deepEqual(offset("c3"), queued.offset);
+  assert.deepEqual(layout.pending, [queued]);
+  assert.match(atlasLayoutNotice({ pending: true, storageUnavailable: false, waiting: false, rejected: rolledBack }).text, /未保存/);
+
+  const replacement = { ...rejected, id: "replacement", offset: { x: 31, y: 40 }, updatedAt: 30 };
+  const superseded = reconcileAtlasLayout({ ...cached, pending: [replacement] }, snapshot, receipt);
+  assert.equal(superseded.rolledBack, false);
+  assert.deepEqual(superseded.layout.pending, [replacement]);
+});
+
+test("transient atlas errors leave edits queued and feedback does not claim a failed local save", async () => {
+  const moved = { id: "retry", action: "movePlace", conversationId: "c1", anchorSlot: 0, offset: { x: 1, y: 2 }, updatedAt: 10 };
+  await assert.rejects(flushAtlasPending([moved], async () => {
+    throw new ApiRequestError(503, "offline", "Fixture: temporary failure");
+  }, () => false), { status: 503 });
+  const normal = { pending: true, storageUnavailable: false, waiting: false, rejected: false };
+  assert.equal(atlasLayoutNotice(normal), undefined);
+  assert.match(atlasLayoutNotice({ ...normal, waiting: true }).text, /已存本机，待同步/);
+  assert.match(atlasLayoutNotice({ ...normal, storageUnavailable: true }).text, /未能保存/);
+  assert.equal(atlasLayoutNotice({ ...normal, pending: false, waiting: true }), undefined);
+});
+
+test("tutorial atlas does not expose real map-sync feedback", () => {
+  const layout = { version: 1, folders: [], placements: [], pending: [] };
+  const markup = renderToStaticMarkup(React.createElement(ExplorationAtlas, {
+    ...atlasProps, memoryLayout: { current: layout },
+  }));
+  assert.doesNotMatch(markup, /atlas-layout-feedback/);
 });

@@ -1,6 +1,43 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createAgentTestEnv } from "./helpers/agent-test-env.mjs";
+import { transpiledRequire as revisitTestLoader } from "./helpers/transpile.mjs";
+
+test("回到原探索定位到原分支与卡片，不会误开同 ID 的卡片", async () => {
+  const loader = revisitTestLoader(import.meta.url);
+  const { resolveRevisit } = loader.require("../lib/client/experience-view.ts");
+  loader.restore();
+  const target = { branchId: "fork", cardId: "card" };
+  const current = {
+    id: "exploration", revision: 7, status: "ready", otherBranches: [{ id: "fork", title: "另一条路径" }],
+    experiences: { groups: [{ id: "wrong" }], items: [{ id: "card", groupId: "wrong" }] },
+  };
+  const archived = {
+    ...current, branchId: "fork", revision: 8,
+    experiences: { groups: [{ id: "correct" }], items: [{ id: "card", groupId: "correct" }] },
+  };
+  let calls = 0;
+  const result = await resolveRevisit(current, target, undefined, async (branchId, revision) => {
+    calls++;
+    assert.equal(branchId, "fork");
+    assert.equal(revision, 7);
+    return archived;
+  });
+  assert.deepEqual(result.landing, { view: { groupId: "correct", personId: "card" } });
+  assert.equal(result.detail, archived);
+  assert.equal(calls, 1);
+  const unexpectedSwitch = async () => assert.fail("不应切换分支");
+  const missed = await resolveRevisit({ ...archived, experiences: { groups: [], items: [] } }, target, undefined, unexpectedSwitch);
+  assert.deepEqual(missed.landing.view, {});
+  assert.match(missed.landing.notice, /原卡片/);
+  const offline = await resolveRevisit(current, target, "未联网", unexpectedSwitch);
+  assert.deepEqual(offline.landing, { view: {}, notice: "未联网" });
+  const running = await resolveRevisit({ ...current, status: "running" }, target, undefined, unexpectedSwitch);
+  assert.match(running.landing.notice, /正在运行/);
+  const rejected = await resolveRevisit(current, target, undefined, async () => { throw new Error("changed"); });
+  assert.deepEqual(rejected.landing.view, {});
+  assert.match(rejected.landing.notice, /暂时无法切回/);
+});
 
 const {
   answerFromDraft,

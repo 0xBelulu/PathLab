@@ -13,6 +13,7 @@ import type { MessageQuote } from "@/lib/message-quotes";
 import { experienceAvatar, experiencePersonKey, newExplorationTitle, type Experience, type ExperienceCollection } from "@/lib/experiences";
 import { favoriteBodyLimit, favoriteQuoteLimit, type FavoriteCapture, type FavoriteTarget } from "@/lib/favorites";
 import type { ModelCatalog, ModelSelection } from "@/lib/model-options";
+import type { RevisitTarget } from "@/lib/client/experience-view";
 import { viewedPerson, type ViewedPerson } from "@/lib/revisit";
 import { tutorialModel, tutorialReasoningTarget } from "@/lib/client/tutorial-lesson";
 
@@ -27,7 +28,7 @@ export function useWorkspaceFavorites({
   demoConsultation?: { person?: ViewedPerson; onComplete: () => void };
   consultation?: { modelCatalog: ModelCatalog; defaultSelection?: ModelSelection; onModelUse: () => void };
   onQuoteToExploration?: (quote: MessageQuote) => void;
-  onOpenExploration: (id: string, onOpened: () => void, onError: (message: string) => void) => void;
+  onOpenExploration: (id: string, onOpened: () => void, onError: (message: string) => void, target?: RevisitTarget) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [section, setSection] = useState<RevisitSection>("favorites");
@@ -115,8 +116,8 @@ export function useWorkspaceFavorites({
     if (person) viewed.record(person, cardId);
   }
 
-  function openOriginal(id: string, onError: (message: string) => void) {
-    onOpenExploration(id, () => { setOpen(false); setReadingDemoPerson(false); }, onError);
+  function openOriginal(id: string, onError: (message: string) => void, target?: RevisitTarget) {
+    onOpenExploration(id, () => { setOpen(false); setReadingDemoPerson(false); }, onError, target);
   }
 
   function openLetter(target: ConsultationTarget, sourceUrl: string, incomingQuote?: ConsultationQuote) {

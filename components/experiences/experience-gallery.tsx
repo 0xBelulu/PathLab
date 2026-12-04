@@ -68,10 +68,11 @@ function canvasDrafts(collection: SharedCanvasContent, paths: ExperienceDraftPat
 export function ExperienceGallery({
   title, collection, draftPaths, draftFallbacks, draftedTitles, snapshot, paused, activity, finished, failed, canStage, activeInteraction, interactionError, submitting,
   questionDraft, onQuestionDraft, stagedActionFor, onStage, onUnstage, navigation, shared, overviewAction, favorites, onReadPerson,
-  thoughtGuide, questionGuide, continuationGuide, tutorialNoteId, tutorialExperimentId, orientSlot, showEmptyHint = true,
+  thoughtGuide, questionGuide, continuationGuide, tutorialNoteId, tutorialExperimentId, orientSlot, showEmptyHint = true, landing,
 }: {
   title: string; collection: SharedCanvasContent; activity?: string; finished: boolean; failed: boolean; canStage?: boolean;
   shared?: boolean; overviewAction?: ReactNode; orientSlot?: ReactNode; showEmptyHint?: boolean;
+  landing?: { view: ExperienceView; notice?: string };
   draftPaths?: ExperienceDraftPath[]; draftedTitles?: Record<string, string>; snapshot?: boolean; paused?: boolean;
   draftFallbacks?: CanvasDraft[];
   activeInteraction?: string; interactionError: string; submitting: boolean;
@@ -94,7 +95,8 @@ export function ExperienceGallery({
   favorites?: { saved: ReadonlyMap<FavoriteTarget, string>; onSave: (target: `person:${string}` | `note:${string}`) => void };
   onReadPerson?: (id: string) => void;
 }) {
-  const [localView, setLocalView] = useState<ExperienceView>({});
+  const [localView, setLocalView] = useState<ExperienceView>(() => landing?.view ?? {});
+  const [landingNotice, setLandingNotice] = useState(landing?.notice);
   const { groupId, personId } = navigation?.view ?? localView;
   const [queryOpen, setQueryOpen] = useState(false);
   const galleryId = useId();
@@ -138,7 +140,12 @@ export function ExperienceGallery({
     returnFocus.current = undefined;
   }, [page, idPrefix]);
 
+  useLayoutEffect(() => {
+    if (landing) headingRef.current?.focus({ preventScroll: true });
+  }, [landing]);
+
   function changeView(view: ExperienceView) {
+    setLandingNotice(undefined);
     if (navigation) navigation.onChange(view);
     else setLocalView(view);
   }
@@ -369,6 +376,7 @@ export function ExperienceGallery({
           {overviewAction}
         </div>}
         {collection.query && <Reveal id={queryId} className="people-query" open={queryOpen}><p>{collection.query}</p></Reveal>}
+        {landingNotice && <p className="people-query" role="status">{landingNotice}</p>}
       </header>
       {hasCards || activity ? <div className="canvas-board">
         <div className="canvas-board-head" data-active={Boolean(activity) || undefined}

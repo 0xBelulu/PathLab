@@ -5,8 +5,9 @@ import {
   applyAtlasChange, applyAtlasChanges, atlasFolderTitleLimit, defaultAtlasFolderTitle, fallbackUnpackPlacements,
   resolveAtlasLayout, type AtlasChange, type AtlasFolder, type AtlasMergeTarget, type AtlasOffset, type AtlasSnapshot,
 } from "@/lib/atlas";
-import { api, ApiRequestError } from "@/lib/client/client-api";
+import { api } from "@/lib/client/client-api";
 import { changeLocalAtlasLayout, emptyAtlasLayout, type LocalAtlasLayout } from "@/lib/client/local-history";
+import { atlasLayoutNotice, flushAtlasPending, reconcileAtlasLayout } from "./atlas-layout-sync";
 
 type AtlasPlaceSeed = { id: string; atlas: { slot: number }; temporaryAtlasSlot?: true };
 
@@ -80,6 +81,9 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
   const legacyKey = `pathlab:atlas-positions:${accountId}`;
   const migratedKey = `pathlab:atlas-positions-migrated:${accountId}`;
   const [state, setState] = useState(() => memory?.current ?? emptyAtlasLayout);
+  const [storageUnavailable, setStorageUnavailable] = useState(false);
+  const [waitingForSync, setWaitingForSync] = useState(false);
+  const [rejected, setRejected] = useState(false);
   const current = useRef(state);
   const localWrites = useRef(Promise.resolve());
   const inFlight = useRef<Promise<void> | undefined>(undefined);
@@ -115,6 +119,7 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
       }
       current.current = next;
       setState(next);
+      setStorageUnavailable(memoryOnly.current);
       return next;
     });
     localWrites.current = task.then(() => {}, () => {});
@@ -141,16 +146,8 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
           }, false);
           if (!connected || suspended?.current) return;
 
-          const acknowledged = new Set<string>();
-          for (const change of local.pending) {
-            if (suspended?.current) return;
-            try {
-              await api("/api/atlas", change, "POST", accountId);
-            } catch (problem) {
-              if (!(problem instanceof ApiRequestError) || ![400, 404, 413].includes(problem.status)) throw problem;
-            }
-            acknowledged.add(change.id);
-          }
+          const receipt = await flushAtlasPending(local.pending,
+            (change) => api("/api/atlas", change, "POST", accountId), () => Boolean(suspended?.current));
 
           if (suspended?.current) return;
           let snapshot = await api<AtlasSnapshot>("/api/atlas", undefined, "GET", accountId);
@@ -172,10 +169,14 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
             markLegacyMigrated(migratedKey);
           }
 
-          await persist((cached) => ({
-            ...(snapshot.version >= cached.version ? snapshot : { version: cached.version, folders: cached.folders, placements: cached.placements }),
-            pending: cached.pending.filter((change) => !acknowledged.has(change.id)),
-          }), false);
+          let rolledBack = false;
+          await persist((cached) => {
+            if (suspended?.current) return cached;
+            const result = reconcileAtlasLayout(cached, snapshot, receipt);
+            rolledBack = result.rolledBack;
+            return result.layout;
+          }, false);
+          if (rolledBack && !suspended?.current) setRejected(true);
         } catch {
           // 离线或临时错误时继续展示本机布局，等待下次触发再同步。
         }
@@ -185,6 +186,17 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
     inFlight.current = task;
     await task;
   }, [accountId, connected, historyReady, legacyKey, memory, migratedKey, persist, suspended]);
+
+  const pending = !memory && state.pending.length > 0;
+  useEffect(() => {
+    if (!pending || !connected) {
+      setWaitingForSync(false);
+      return;
+    }
+    // 正常的快速同步不用闪现提示。
+    const timer = window.setTimeout(() => setWaitingForSync(true), 600);
+    return () => window.clearTimeout(timer);
+  }, [connected, pending]);
 
   const latestRefresh = useRef(refresh);
   latestRefresh.current = refresh;
@@ -305,6 +317,10 @@ export function useAtlasLayout<T extends AtlasPlaceSeed>(accountId: string, conn
     standalone: resolved.standalone,
     inFolder: resolved.inFolder,
     previewSlot: resolved.previewSlot,
+    notice: memory ? undefined : atlasLayoutNotice({
+      pending, storageUnavailable, waiting: !connected || waitingForSync, rejected,
+    }),
+    dismissRejection: () => setRejected(false),
     refresh,
     movePlace,
     moveFolder,

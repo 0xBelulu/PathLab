@@ -89,9 +89,9 @@ export default function Letter() {
         <div className={`${chapter.rail} ${chapter.body} ${s.spread}`}>
           <div className={s.copy}>
             <p className={s.eyebrow}>给作者写信</p>
-            <h3 id="letter-title">读到一个人，<br />把想问的话发出去。</h3>
-            <p>说清你想问哪一段、自己的经历写多少，PathLab 起草成一条私信。哪一段不满意，划出来说一句，它只改那一段。</p>
-            <p className={s.take}><b>发出</b>一条复制就能发给作者的私信</p>
+            <h3 id="letter-title">读到一个人，<br />把想问的话写下来。</h3>
+            <p>说清想问哪一段、自己的经历写多少，小山会帮你起草。不满意的段落，可以划出来请它改。写好后，复制草稿，自己去知乎发送。</p>
+            <p className={s.take}><b>带走</b>一条可复制的请教消息</p>
           </div>
 
           <div className={panel.view} data-pl-view>

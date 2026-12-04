@@ -1,5 +1,6 @@
 "use client";
 
+import type { RevisitTarget } from "@/lib/client/experience-view";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ExperienceAuthorFooter, ExperienceDetailContent } from "@/components/experiences/experience-detail";
 import { BackButton, PersonCard, Portrait } from "@/components/experiences/experience-cards";
@@ -26,7 +27,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
   onLayout: (layout: RevisitLayout) => void;
   onRead: (person: ViewedPerson, cardId: string) => void;
   onSync?: () => void;
-  onOpenExploration: (id: string, onError: (message: string) => void) => void;
+  onOpenExploration: (id: string, onError: (message: string) => void, target: RevisitTarget) => void;
   onFavorite?: (person: ViewedPerson, item: Experience) => void;
   isSaved: (person: ViewedPerson, item: Experience) => boolean;
   consultationOpen?: boolean;
@@ -100,10 +101,11 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
     });
   }
 
-  function openExploration(target: ViewedPerson) {
+  function openExploration(target: ViewedPerson, cardId: string) {
     setOpening(true);
     setOpenError("");
-    onOpenExploration(target.visit.conversationId, (message) => { setOpening(false); setOpenError(message); });
+    onOpenExploration(target.visit.conversationId, (message) => { setOpening(false); setOpenError(message); },
+      { branchId: target.branchId, cardId });
   }
 
   function phases(target: ViewedPerson, current: ViewedCard) {
@@ -178,7 +180,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
           </div>
           <ExperienceAuthorFooter item={card.item} opening={opening} openError={openError}
             onConsult={consult ? () => consult() : undefined}
-            highlightConsult={tutorialGuide === "author"} onOpenExploration={() => openExploration(person)} />
+            highlightConsult={tutorialGuide === "author"} onOpenExploration={() => openExploration(person, card.item.id)} />
         </section>}
       </div>}
     </div>

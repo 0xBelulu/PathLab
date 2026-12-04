@@ -398,6 +398,10 @@ export function ExplorationAtlas({
               <button className="toolbar-button atlas-reset-view" type="button" onClick={resetView}><Icon name="compass" />回到起点</button>
             </div>
           </div>
+          {!ephemeral && <div className="atlas-layout-feedback" data-rejected={layout.notice?.rejected || undefined}>
+            <span role="status">{layout.notice?.text}</span>
+            {layout.notice?.rejected && <button className="text-button" type="button" onClick={layout.dismissRejection}>知道了</button>}
+          </div>}
           <div className="atlas-viewport" role="group" tabIndex={0} aria-label="探索画布" aria-describedby="atlas-canvas-help"
             {...viewportProps} onFocus={(event) => {
               if (!(event.target instanceof HTMLElement) || !event.target.matches(":focus-visible")) return;

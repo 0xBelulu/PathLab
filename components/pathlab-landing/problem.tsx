@@ -11,7 +11,7 @@ const painPoints = [
 // 每个玩法只说「什么时候用」和「你带走什么」，具体怎么做留给后面各自的章节。
 const plays = [
   { ...featureChapters.explore, when: '你带着一个问题来', verb: '带走', take: '一份能动手的计划' },
-  { ...featureChapters.letter, when: '你读到一个人，想请教', verb: '发出', take: '一条能直接发的私信' },
+  { ...featureChapters.letter, when: '你读到一个人，想请教', verb: '带走', take: '一条可复制的请教消息' },
   { ...featureChapters.next, when: '你连问题都没有', verb: '出发', take: '两道点一下就能开始的题' },
 ] as const;
 

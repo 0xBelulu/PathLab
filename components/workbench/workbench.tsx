@@ -9,6 +9,7 @@ import { HistoryPanel } from "@/components/workbench/history-panel";
 import { clearPendingModel, pendingModel, preferredModel, rememberModel } from "@/lib/client/model-preferences";
 import { ReplayControls } from "@/components/replay/replay-controls";
 import { Icon } from "@/components/ui/icons";
+import { revisitLanding, type RevisitLanding } from "@/lib/client/experience-view";
 import { ExperienceGallery } from "@/components/experiences/experience-gallery";
 import { ExplorationAtlas } from "@/components/atlas/exploration-atlas";
 import { WorkspaceTabs } from "@/components/workbench/workspace-tabs";
@@ -77,6 +78,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const [atlasError, setAtlasError] = useState("");
   const [atlasLaunchFlash, setAtlasLaunchFlash] = useState(false);
   const [opening, setOpening] = useState(false);
+  const [revisitEntry, setRevisitEntry] = useState<{ conversationId: string; branchId: string; serial: number; landing: RevisitLanding }>();
+  const revisitSerial = useRef(0);
   const [loadError, setLoadError] = useState("");
   const [answerError, setAnswerError] = useState("");
   const [streaming, setStreaming] = useState(false);
@@ -199,8 +202,29 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       staging.stageQuote(quote);
       window.requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
     } : undefined,
-    onOpenExploration: (id, onOpened, onError) => { void sync.openConversation(id, "atlas", { onOpened, onError }); },
+    onOpenExploration: (id, onOpened, onError, target) => {
+      if (!target) {
+        void sync.openConversation(id, "atlas", { onOpened, onError });
+        return;
+      }
+      const onLand = (landing: RevisitLanding, branchId: string) =>
+        setRevisitEntry({ conversationId: id, branchId, serial: ++revisitSerial.current, landing });
+      const branchId = liveChat.branchId ?? "original";
+      if (id === liveChat.conversationId && (branchId === target.branchId || sending.current || remoteRunning || reverting)) {
+        playback.exit(false);
+        closeAtlas(false);
+        setSection("canvas");
+        onLand(revisitLanding(target, branchId, liveExperiences, reverting
+          ? "探索正在切换分支，暂时无法回到原分支。"
+          : "这条探索正在运行，暂时无法切回原分支，已打开探索总览。"), branchId);
+        onOpened();
+        return;
+      }
+      void sync.openConversation(id, "atlas", { onOpened, onError, revisit: { target, onLand } });
+    },
   });
+  const activeRevisit = !playback.view && revisitEntry?.conversationId === chat.conversationId &&
+    revisitEntry?.branchId === (chat.branchId ?? "original") ? revisitEntry : undefined;
   const historyView = historyItem && historyItem.title !== explorationTitle
     ? historyItems.map((item) => item === historyItem ? { ...item, title: explorationTitle } : item)
     : historyItems;
@@ -527,6 +551,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     const current = () => viewId.current === id && detailRequest.current === attempt && !deletedConversations.current.has(id);
     revertInFlight.current = true;
     setReverting(true);
+    setRevisitEntry(undefined);
     setLoadError("");
     try {
       const { conversation } = await api<{ conversation: ConversationDetail }>("/api/conversations", { id, revision, branchId }, "POST", accountId);
@@ -617,6 +642,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     viewRevision.current = -1;
     setOpening(false);
     dispatch({ type: "reset" });
+    setRevisitEntry(undefined);
     if (!suspended.current) replaceActiveConversation(conversationId);
     setSelection(browserSelection.current);
     setRemoteRunning(false);
@@ -767,7 +793,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
           onOpen={(id) => { void sync.openConversation(id, "atlas"); }} onTopic={startAtlasTopic} />}
         <main className="workbench-main" id="workbench-main" ref={workspaceMain} tabIndex={-1} hidden={atlasOpen || favorites.open} aria-busy={busy}>
           {inResearch && <div className="experience-pane">
-            <ExperienceGallery key={playback.view ? "replay-" + playback.view.pass : `live-${chat.branchId ?? "original"}-${chat.revertedAtRevision ?? 0}`}
+            <ExperienceGallery key={playback.view ? "replay-" + playback.view.pass : `live-${chat.conversationId ?? ""}-${chat.branchId ?? "original"}-${chat.revertedAtRevision ?? 0}-${activeRevisit?.serial ?? 0}`}
+              landing={activeRevisit?.landing}
               collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [], order: [] }}
               title={playback.view ? chat.titleInfo?.title ?? newExplorationTitle : explorationTitle}
               draftPaths={draftPaths}

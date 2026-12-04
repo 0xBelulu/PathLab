@@ -7,6 +7,7 @@ import type { LocalRun, RetryProbeSubmission } from "@/hooks/use-probe-runner";
 import type { PendingComposerSend } from "@/hooks/use-canvas-staging";
 import { api, ApiRequestError, conversationPath, recoveryRunId } from "@/lib/client/client-api";
 import { localConversation, saveLocalConversation } from "@/lib/client/local-history";
+import { resolveRevisit, type RevisitLanding, type RevisitTarget } from "@/lib/client/experience-view";
 import { isDebugConversation } from "@/lib/client/debug-probe";
 import { replaceActiveConversation } from "@/lib/client/conversation-url";
 
@@ -161,15 +162,16 @@ export function useConversationSync({
     return true;
   }
 
-  async function openConversation(id: string, entry: ConversationEntry, { onOpened, onError }: {
+  async function openConversation(id: string, entry: ConversationEntry, { onOpened, onError, revisit }: {
     onOpened?: () => void; onError?: (message: string) => void;
+    revisit?: { target: RevisitTarget; onLand: (landing: RevisitLanding, branchId: string) => void };
   } = {}) {
     if (suspended?.current || isDebugConversation(id) || deletedConversations.current.has(id)) {
       onError?.("这条探索暂时无法打开。");
       return;
     }
     const fromAtlas = entry === "atlas";
-    if (fromAtlas && liveConversationId === id) {
+    if (fromAtlas && liveConversationId === id && !revisit) {
       exitReplay();
       closeAtlas(false);
       showCurrentCanvas();
@@ -186,15 +188,16 @@ export function useConversationSync({
     clearHistoryError();
     let hasLocal = false;
 
-    function present(conversation: ConversationDetail) {
+    function present(conversation: ConversationDetail, landing?: RevisitLanding) {
       if (fromAtlas) {
         closeAtlas(false);
         startOver();
         attempt = detailRequest.current;
         setOpening(true);
-        focusMain();
+        if (!landing) focusMain();
       }
       restore(conversation);
+      if (landing) revisit?.onLand(landing, conversation.branchId ?? "original");
       setSection((current) => current === "map" ? current : "canvas");
       onOpened?.();
     }
@@ -202,6 +205,35 @@ export function useConversationSync({
     try {
       const local = await localConversation(accountId, id).catch(() => undefined);
       if (suspended?.current || attempt !== detailRequest.current || deletedConversations.current.has(id)) return;
+      if (revisit) {
+        // Resolve the exact branch before showing it so local/remote hydration cannot jump away
+        // from the card the reader just asked to open.
+        const current = () => !suspended?.current && attempt === detailRequest.current && !deletedConversations.current.has(id);
+        let detail = local;
+        let branchNotice = connected ? undefined : "未联网，暂时无法打开原分支，已显示本机的探索总览。";
+        if (connected) {
+          try {
+            detail = await downloadConversation(id);
+          } catch (error) {
+            if (!local || (error instanceof ApiRequestError && error.status === 404)) throw error;
+            branchNotice = "同步未完成，已显示本机的探索总览。";
+          }
+        }
+        if (!current()) return;
+        if (!detail) throw new Error("这条探索记录尚未保存到本机，联网后可打开。");
+        const result = await resolveRevisit(detail, revisit.target, branchNotice, async (branchId, revision) => {
+          const { conversation } = await accountApi<{ conversation: ConversationDetail }>("/api/conversations",
+            { id, revision, branchId }, "POST");
+          if (!current()) return conversation;
+          await saveLocalConversation(accountId, conversation).catch(() => setLocalError("无法保存到本机，联网后仍可查看。"));
+          void refreshHistory();
+          return conversation;
+        });
+        if (!current()) return;
+        setLoadError("");
+        present(result.detail, result.landing);
+        return;
+      }
       if (local) {
         hasLocal = true;
         setLoadError("");
