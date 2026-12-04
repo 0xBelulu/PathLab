@@ -137,7 +137,7 @@ type ConsultationTurnBodyRow = {
 
 type StateChunk = { id: string; body: string };
 
-function extractDraftPreview(body: string | undefined) {
+function extractDraftContent(body: string | undefined) {
   if (!body) return undefined;
   try {
     const record = JSON.parse(body) as ConsultationRecording;
@@ -145,11 +145,13 @@ function extractDraftPreview(body: string | undefined) {
     for (const { event } of record.frames ?? []) {
       if (event.type === "consultation.draft") draft = event.body;
     }
-    const normalized = draft.replace(/\s+/g, " ").trim();
+    const trimmed = draft.trim();
+    const normalized = trimmed.replace(/\s+/g, " ").trim();
     if (!normalized) return undefined;
-    if (normalized.length <= 140) return normalized;
-    const end = /[\ud800-\udbff]/.test(normalized[139]) ? 139 : 140;
-    return normalized.slice(0, end) + "…";
+    const draftPreview = normalized.length <= 140
+      ? normalized
+      : normalized.slice(0, /[\ud800-\udbff]/.test(normalized[139]) ? 139 : 140) + "…";
+    return { latestDraft: trimmed, draftPreview };
   } catch {
     return undefined;
   }
@@ -236,7 +238,7 @@ export async function listConsultations(db: Database, owner: string): Promise<Co
     const body = headId === null
       ? undefined
       : (headId ? headByTargetOp.get(`${targetKey}\0${headId}`) : undefined) ?? latestByTarget.get(targetKey);
-    const draftPreview = extractDraftPreview(body);
+    const draftContent = extractDraftContent(body);
     return [{
       target: { conversationId: row.conversationId, branchId: row.branchId, cardId: row.cardId },
       exploration: row.title || newExplorationTitle,
@@ -247,7 +249,7 @@ export async function listConsultations(db: Database, owner: string): Promise<Co
       portrait: experienceAvatar(card.source.ref, card.gender),
       turnCount: row.turnCount,
       submittedAt: row.submittedAt,
-      ...(draftPreview && { draftPreview }),
+      ...(draftContent ? { draftPreview: draftContent.draftPreview, latestDraft: draftContent.latestDraft } : {}),
     }];
   });
 }

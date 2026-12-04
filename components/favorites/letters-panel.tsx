@@ -1,13 +1,15 @@
 "use client";
 
-import type { CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Icon } from "@/components/ui/icons";
 import { SyncNotice } from "@/components/ui/sync-notice";
+import { copyText } from "@/lib/client/clipboard";
 import type { ConsultationSummary } from "@/lib/consultation";
+import { revisitPersonTones } from "@/lib/revisit";
 
 const letterDate = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", timeZone: "Asia/Shanghai" });
 
-/** 展示当前账号发起过对话或写过草稿的作者列表，点击直接续写。 */
+/** 展示当前账号发起过对话或写过草稿的作者列表，采用等厚票根并支持直接复制草稿或看原文。 */
 export function LettersPanel({ items, loading, error, connected, onOpen, onSync }: {
   items: ConsultationSummary[];
   loading: boolean;
@@ -16,36 +18,76 @@ export function LettersPanel({ items, loading, error, connected, onOpen, onSync 
   onOpen: (item: ConsultationSummary) => void;
   onSync?: () => void;
 }) {
+  const [doneKey, setDoneKey] = useState("");
+  const [copyNotice, setCopyNotice] = useState("");
+  const doneTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const tones = useMemo(
+    () => revisitPersonTones(items.map(({ target }) => ({ visit: { conversationId: target.conversationId, personKey: target.cardId } }))),
+    [items],
+  );
+
+  useEffect(() => () => clearTimeout(doneTimer.current), []);
+
+  async function copyDraft(key: string, text: string) {
+    if (await copyText(text)) {
+      setCopyNotice("");
+      setDoneKey(key);
+      clearTimeout(doneTimer.current);
+      doneTimer.current = setTimeout(() => {
+        setDoneKey((current) => (current === key ? "" : current));
+      }, 1600);
+    } else {
+      setCopyNotice("未能写入剪贴板，请点开写信窗后使用「复制草稿」。");
+    }
+  }
+
   return <div className="revisit-letters">
-    <div className="revisit-toolbar">
-      {items.length > 0 && <p>{items.length} 位作者</p>}
-    </div>
+    {copyNotice && <p className="favorite-status" role="status">{copyNotice}</p>}
     <div className="favorites-body">
       {items.length === 0 ? <div className="favorites-empty" data-category="letter" role="status">
         <span className="favorite-entry-icon"><Icon name="edit" size={16} /></span>
         <p>{loading ? "正在打开写信记录…" : !connected ? "联网后可查看写过的信。" : "在人物经历页点「写消息给作者」，写过的信会集中留在这里。"}</p>
-      </div> : <ul className="favorites-list" data-category="letter" aria-label="我写过的信">
+      </div> : <ul className="favorites-list is-letters" aria-label="我写过的信">
         {items.map((item, index) => {
           const time = new Date(item.submittedAt);
-          return <li key={JSON.stringify([item.target.conversationId, item.target.branchId, item.target.cardId])}
-            style={{ "--favorite-index": Math.min(index, 5) } as CSSProperties}>
-            <button type="button" className="favorite-entry letter-archive-entry" aria-haspopup="dialog" onClick={() => onOpen(item)}>
-              <span className="favorite-entry-icon">
-                <img src={item.portrait} alt="" width={40} height={40} />
-              </span>
-              <span className="favorite-entry-text">
-                <span className="letter-archive-head">
-                  <span className="favorite-entry-title">{item.personName}</span>
-                  <span className="letter-archive-recipient">致 {item.author}</span>
+          const itemKey = JSON.stringify([item.target.conversationId, item.target.branchId, item.target.cardId]);
+          const tone = tones.get(`${item.target.conversationId}\0${item.target.cardId}`) ?? "mist";
+          const draft = item.latestDraft || item.draftPreview;
+          const isDone = doneKey === itemKey;
+          const recipient = item.author.trim() === item.personName.trim() ? "致作者" : `致 ${item.author}`;
+          const subtitle = [item.exploration, `${item.turnCount} 轮`, item.draftPreview || "暂未生成草稿"].join(" · ");
+          return <li key={itemKey} style={{ "--favorite-index": Math.min(index, 6) } as CSSProperties}>
+            <div className="favorite-ticket paper-tone is-letter" data-paper={tone}>
+              <button type="button" className="favorite-entry-main" aria-haspopup="dialog" onClick={() => onOpen(item)}>
+                <span className="favorite-entry-icon">
+                  <img src={item.portrait} alt="" width={40} height={40} />
                 </span>
-                {item.draftPreview && <span className="letter-archive-draft">{item.draftPreview}</span>}
-                <span className="favorite-entry-source">{item.exploration} · {item.experienceTitle} · {item.turnCount} 轮</span>
-              </span>
+                <span className="favorite-entry-text">
+                  <span className="letter-ticket-title-row">
+                    <span className="favorite-entry-title">{item.personName}</span>
+                    <span className="letter-ticket-recipient">{recipient}</span>
+                  </span>
+                  <span className="favorite-entry-source">{subtitle}</span>
+                </span>
+              </button>
               <span className="favorite-entry-meta">
                 <time dateTime={time.toISOString()}>{letterDate.format(time)}</time>
                 <Icon name="chevron" size={14} className="favorite-entry-chevron" />
               </span>
-            </button>
+              <div className="favorite-entry-dock">
+                {draft ? <button type="button" className="favorite-entry-action"
+                  data-done={isDone || undefined}
+                  aria-label={`复制写给 ${item.author} 的草稿`}
+                  onClick={() => { void copyDraft(itemKey, draft); }}>
+                  <Icon name={isDone ? "check" : "copy"} size={15} />
+                  <span>{isDone ? "已复制" : "复制"}</span>
+                </button> : <a className="favorite-entry-action" href={item.sourceUrl} target="_blank" rel="noreferrer"
+                  aria-label={`查看 ${item.author} 的知乎原文`}>
+                  <Icon name="external" size={15} />
+                  <span>原文</span>
+                </a>}
+              </div>
+            </div>
           </li>;
         })}
       </ul>}

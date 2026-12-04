@@ -557,6 +557,108 @@ test("ViewedPeoplePanel keeps unpinned items stable, toggles pinned section, and
   assert.match(html, /阿17/);
 });
 
+test("LettersPanel copies full draft and ViewedPeoplePanel adapts pinned grid threshold and consult actions", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const flushAsync = () => new Promise(setImmediate);
+  const copied = [];
+  let allowCopy = true;
+  const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: {
+      clipboard: {
+        writeText: async (text) => {
+          if (!allowCopy) throw new Error("denied");
+          copied.push(text);
+        },
+      },
+    },
+  });
+  t.after(() => {
+    if (previousNavigator) Object.defineProperty(globalThis, "navigator", previousNavigator);
+    else delete globalThis.navigator;
+  });
+
+  const lettersHarness = hookHarness("../components/favorites/letters-panel.tsx");
+  t.after(() => lettersHarness.unmount());
+  const renderLetters = () => lettersHarness.render(() => lettersHarness.exports.LettersPanel({
+    items: [{
+      target: { conversationId: "c1", branchId: "original", cardId: "p1" },
+      exploration: "探索一",
+      personName: "小钟",
+      experienceTitle: "长经历标题",
+      author: "钟无艳",
+      sourceUrl: "https://www.zhihu.com/question/1/answer/2",
+      portrait: "/avatars/line-bob.png",
+      turnCount: 3,
+      submittedAt: 1700000000000,
+      draftPreview: "预览截断……",
+      latestDraft: "完整的写信草稿正文。",
+    }],
+    loading: false,
+    error: "",
+    connected: true,
+    onOpen() {},
+  }));
+
+  propsWhere(renderLetters(), ({ props }) => props.className === "favorite-entry-action" && String(props["aria-label"]).includes("草稿"), "copy draft").onClick();
+  await flushAsync();
+  assert.deepEqual(copied, ["完整的写信草稿正文。"]);
+  assert.match(renderToStaticMarkup(renderLetters()), /已复制/);
+  t.mock.timers.tick(1600);
+  assert.doesNotMatch(renderToStaticMarkup(renderLetters()), /data-done="true"/);
+
+  allowCopy = false;
+  propsWhere(renderLetters(), ({ props }) => props.className === "favorite-entry-action" && String(props["aria-label"]).includes("草稿"), "copy draft fail").onClick();
+  await flushAsync();
+  assert.match(renderToStaticMarkup(renderLetters()), /未能写入剪贴板/);
+
+  // ViewedPeoplePanel switches between horizontal pinned tickets (<3) and postcard grid (>=3) and triggers onConsult
+  const peopleHarness = hookHarness("../components/favorites/viewed-people-panel.tsx");
+  t.after(() => peopleHarness.unmount());
+  const makePerson = (index) => ({
+    visit: { conversationId: "exp", personKey: `k-${index}`, cardId: `card-${index}`, viewedAt: 2000 - index },
+    title: "探索主题",
+    branchId: "original",
+    cards: [{
+      role: "general",
+      item: {
+        id: `card-${index}`, groupId: "g", nickname: `阿${index}`, title: `标题 ${index}`, summary: `摘要 ${index}`,
+        sections: [], source: { ref: `src-${index}`, author: `作者${index}`, url: `https://www.zhihu.com/question/1/answer/${index}` },
+      },
+    }],
+  });
+  const people = Array.from({ length: 4 }, (_, index) => makePerson(index));
+  const consulted = [];
+  let savedIds = new Set(["card-0"]);
+  const renderPeople = () => peopleHarness.render(() => peopleHarness.exports.ViewedPeoplePanel({
+    people,
+    layout: "cards",
+    loading: false,
+    error: "",
+    onLayout() {},
+    onRead() {},
+    onOpenExploration() {},
+    onConsult: (target, sourceUrl) => consulted.push([target.cardId, sourceUrl]),
+    isSaved: (_person, item) => savedIds.has(item.id),
+  }));
+
+  let peopleHtml = renderToStaticMarkup(renderPeople());
+  assert.match(peopleHtml, /revisit-pinned-tickets/);
+  propsWhere(renderPeople(), ({ props }) => props.className === "favorite-entry-action", "pinned consult").onClick();
+  propsWhere(renderPeople(), ({ props }) => props.className === "revisit-postcard-consult" && String(props["aria-label"]).includes("阿1"), "card consult").onClick();
+  assert.deepEqual(consulted, [
+    ["card-0", "https://www.zhihu.com/question/1/answer/0"],
+    ["card-1", "https://www.zhihu.com/question/1/answer/1"],
+  ]);
+
+  // 3 pinned items fills a grid row cleanly, switching pinned list back to postcard-grid
+  savedIds = new Set(["card-0", "card-1", "card-2"]);
+  peopleHtml = renderToStaticMarkup(renderPeople());
+  assert.doesNotMatch(peopleHtml, /revisit-pinned-tickets/);
+  assert.equal((peopleHtml.match(/class="[^"]*\bperson-postcard(?:\s|")/g) ?? []).length, 4);
+});
+
 test("FavoritesPanel person reader surfaces consult action and shows unavailable notice gracefully", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const flushAsync = () => new Promise(setImmediate);

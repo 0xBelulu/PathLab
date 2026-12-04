@@ -65,6 +65,7 @@ export type ConsultationSummary = {
   turnCount: number;
   submittedAt: number;
   draftPreview?: string;
+  latestDraft?: string;
 };
 export type ConsultationList = { items: ConsultationSummary[] };
 

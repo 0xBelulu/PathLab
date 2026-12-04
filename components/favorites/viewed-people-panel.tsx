@@ -188,7 +188,8 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
 
   function renderPersonList(items: ViewedPerson[], pinned: boolean, listRef?: RefObject<HTMLUListElement | null>) {
     const ariaLabel = pinned ? "已收藏的人物" : partition.allPinnedCount > 0 ? "最近看过的人物" : "看过的人物";
-    return <ul ref={listRef} className={layout === "cards" ? "postcard-grid revisit-list" : "revisit-list"} aria-label={ariaLabel}>
+    const asPinnedTickets = layout === "cards" && pinned && items.length > 0 && items.length < 3;
+    return <ul ref={listRef} className={asPinnedTickets ? "revisit-pinned-tickets" : layout === "cards" ? "postcard-grid revisit-list" : "revisit-list"} aria-label={ariaLabel}>
       {items.map((target, index) => {
         const key = personVisitKey(target.visit);
         const { item } = recentCard(target);
@@ -197,20 +198,54 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
         const count = target.cards.length > 1 ? `${target.cards.length} 段经历` : "";
         const active = key === activeKey;
         const itemSaved = pinned && target.cards.some(({ item: entry }) => isSaved(target, entry));
-        return <li key={key} className="paper-tone" data-paper={tones.get(target.visit.personKey)} data-revisit-person={key}
+        const consultCard = target.cards.find(({ item: c }) => c.source.author?.trim() && consultationSourceUrl(c.source.url))?.item;
+        const consultSource = consultCard && consultationSourceUrl(consultCard.source.url);
+        const cardConsult = onConsult && consultCard && consultSource
+          ? () => onConsult({ conversationId: target.visit.conversationId, branchId: target.branchId, cardId: consultCard.id }, consultSource)
+          : undefined;
+        const tagsText = item.tags?.slice(0, 2).join(" · ");
+        return <li key={key} className={`paper-tone${layout === "cards" && !asPinnedTickets ? " revisit-postcard-slot" : ""}`}
+          data-paper={tones.get(target.visit.personKey)} data-revisit-person={key}
           data-tutorial-note={!split && tutorialGuide === "person" ? "revisit-person" : undefined}
           style={split ? undefined : { "--revisit-index": index < 6 ? Math.min(index, 3) : 0 } as CSSProperties}>
-          {layout === "cards" ? <PersonCard item={item} idPrefix={listId} onOpen={() => read(target)}
-            footer={{
-              label: [itemSaved ? "已收藏" : "", target.title, date, count].filter(Boolean).join("，"),
-              content: <>
-                <span>{target.title}{count && <small>{count}</small>}</span>
-                <span className="revisit-postcard-date">
-                  {itemSaved && <Icon name="bookmark" size={11} className="revisit-pin-mark" />}
-                  <time dateTime={time.toISOString()}>{date}</time>
+          {asPinnedTickets ? <div className="favorite-ticket paper-tone" data-paper={tones.get(target.visit.personKey)}>
+            <button type="button" className="favorite-entry-main" onClick={() => read(target)}>
+              <span className="favorite-entry-icon"><Portrait item={item} className="" /></span>
+              <span className="favorite-entry-text">
+                <span className="letter-ticket-title-row">
+                  <span className="favorite-entry-title">{experienceName(item)}</span>
+                  {item.summary && <span className="letter-ticket-recipient">{item.summary}</span>}
                 </span>
-              </>,
-            }} /> : <button type="button" className="revisit-row paper-index-item" aria-pressed={active}
+                <span className="favorite-entry-source">{[target.title, count, tagsText].filter(Boolean).join(" · ")}</span>
+              </span>
+            </button>
+            <span className="favorite-entry-meta">
+              <time dateTime={time.toISOString()}>{date}</time>
+              <Icon name="chevron" size={14} className="favorite-entry-chevron" />
+            </span>
+            {cardConsult && <div className="favorite-entry-dock">
+              <button type="button" className="favorite-entry-action" aria-haspopup="dialog"
+                aria-label={`给「${experienceName(item)}」的原探索作者写信`} onClick={cardConsult}>
+                <Icon name="edit" size={15} /><span>写信</span>
+              </button>
+            </div>}
+          </div> : layout === "cards" ? <>
+            <PersonCard item={item} idPrefix={listId} onOpen={() => read(target)}
+              footer={{
+                label: [itemSaved ? "已收藏" : "", target.title, date, count].filter(Boolean).join("，"),
+                content: <>
+                  <span>{target.title}{count && <small> · {count}</small>}</span>
+                  <span className="revisit-postcard-date">
+                    {itemSaved && <Icon name="bookmark" size={11} className="revisit-pin-mark" />}
+                    <time dateTime={time.toISOString()}>{date}</time>
+                  </span>
+                </>,
+              }} />
+            {cardConsult && <button type="button" className="revisit-postcard-consult" aria-haspopup="dialog"
+              aria-label={`给「${experienceName(item)}」的原探索作者写信`} onClick={cardConsult}>
+              <Icon name="edit" size={12} /><span>写信</span>
+            </button>}
+          </> : <button type="button" className="revisit-row paper-index-item" aria-pressed={active}
             aria-controls={readerId} onClick={() => read(target)}>
             <Portrait item={item} className="revisit-avatar" />
             <span className="revisit-row-caption">

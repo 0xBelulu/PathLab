@@ -725,8 +725,8 @@ test("consultation GET without target params lists current-branch consultations 
 
   const list = await (await route.GET(new Request("http://localhost/api/consultation"))).json();
   assert.equal(list.items.length, 2);
-  assert.deepEqual(list.items.map((item) => [item.target.cardId, item.author, item.draftPreview]), [
-    ["card-2", "作者乙", undefined],
-    ["card-1", "作者甲", "你好，想向你请教这段经历。"],
+  assert.deepEqual(list.items.map((item) => [item.target.cardId, item.author, item.draftPreview, item.latestDraft]), [
+    ["card-2", "作者乙", undefined, undefined],
+    ["card-1", "作者甲", "你好，想向你请教这段经历。", "你好，想向你请教这段经历。"],
   ]);
 });

@@ -146,14 +146,71 @@
 .revisit-group-body { display: grid; gap: 6px; min-width: 0; }
 .revisit-list:not(.postcard-grid) { display: grid; align-content: start; gap: 5px; padding: 2px 2px 4px; }
 .revisit-list > li { min-width: 0; }
-.revisit-list .person-postcard { height: 100%; --card-tilt: 0deg; background: var(--card-paper); }
-.revisit-list .person-postcard:is(:hover, :focus-visible) { background: var(--card-paper); }
-.revisit-list .person-postcard-content { min-height: 184px; padding: 18px 14px; }
-.revisit-list .person-postcard-avatar { width: 70px; height: 70px; }
-.revisit-list .postcard-footer { gap: 8px; align-items: start; overflow-wrap: anywhere; }
-.revisit-list .postcard-footer small { display: block; margin-top: 3px; color: var(--ink-faint); }
+.revisit-pinned-tickets { display: grid; gap: 10px; margin: 0; padding: 2px; list-style: none; }
+.revisit-pinned-tickets > li { min-width: 0; }
+.revisit-postcard-slot { position: relative; }
+.revisit-list .person-postcard {
+  height: 100%;
+  --card-tilt: 0deg;
+  --paper-inset-gap: 5px;
+  border-color: var(--card-edge);
+  background:
+    radial-gradient(90% 60% at 50% 0%, color-mix(in srgb, var(--card-paper), transparent 36%), transparent 72%),
+    var(--paper-raised);
+  box-shadow: 0 2px 0 rgb(66 52 28 / .08), 0 10px 22px -18px rgb(66 52 28 / .35);
+}
+.revisit-list .person-postcard:is(:hover, :focus-visible) {
+  background:
+    radial-gradient(90% 60% at 50% 0%, color-mix(in srgb, var(--card-paper), transparent 20%), transparent 72%),
+    var(--paper-raised);
+}
+.revisit-list .person-postcard-content { min-height: 184px; padding: 20px 14px 16px; }
+.revisit-list .person-postcard-avatar {
+  width: 66px;
+  height: 66px;
+  border-color: color-mix(in srgb, var(--card-edge), transparent 20%);
+  background: var(--card-paper);
+}
+.revisit-list .person-postcard-tags > span {
+  border-color: color-mix(in srgb, var(--card-edge), transparent 22%);
+  background: color-mix(in srgb, var(--card-paper), var(--paper-raised) 50%);
+  color: var(--card-ink);
+}
+.revisit-list .person-preview-byline { padding-inline-end: 62px; }
+.revisit-list .postcard-footer { gap: 8px; align-items: center; }
+.revisit-list .postcard-footer > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.revisit-list .postcard-footer small { color: var(--ink-faint); }
 .revisit-list time { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .revisit-postcard-date { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.revisit-postcard-consult {
+  position: absolute;
+  top: 11px;
+  inset-inline-end: 11px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--card-edge), transparent 10%);
+  border-radius: var(--radius-xs);
+  background: var(--paper-raised);
+  color: var(--card-ink);
+  font-size: .74rem;
+  font-weight: 560;
+  line-height: 1;
+  white-space: nowrap;
+}
+.revisit-postcard-consult:hover:not(:disabled) {
+  border-color: var(--card-edge);
+  background: var(--card-paper);
+  color: var(--ink);
+}
 .revisit-pin-mark { color: var(--paper-pencil); fill: currentColor; }
 .revisit-row {
   --paper-index-marker: var(--card-ink);
@@ -477,12 +534,17 @@
   .revisit-list.postcard-grid { --postcard-columns: 1; }
 }
 .revisit-letters { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.favorites-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.favorites-list { display: grid; gap: 10px; margin: 0; padding: 2px; list-style: none; }
 .favorites-page [data-category] { --favorite-ink: var(--postcard-sage-ink); --favorite-tint: var(--postcard-sage-paper); --favorite-edge: var(--postcard-sage-edge); }
 .favorites-page [data-category="person"] { --favorite-ink: var(--postcard-apricot-ink); --favorite-tint: var(--postcard-apricot-paper); --favorite-edge: var(--postcard-apricot-edge); }
 .favorites-page [data-category="note"] { --favorite-ink: var(--postcard-mist-ink); --favorite-tint: var(--postcard-mist-paper); --favorite-edge: var(--postcard-mist-edge); }
 .favorites-page [data-category="quote"] { --favorite-ink: #775b44; --favorite-tint: #f5eee0; --favorite-edge: #e8dac5; }
 .favorites-page [data-category="letter"] { --favorite-ink: var(--postcard-sage-ink); --favorite-tint: #eff3e8; --favorite-edge: var(--sage-line); }
+.favorite-ticket.paper-tone {
+  --favorite-tint: var(--card-paper);
+  --favorite-edge: var(--card-edge);
+  --favorite-ink: var(--card-ink);
+}
 
 .favorite-bundles { display: grid; gap: 18px; padding: 2px; }
 .favorite-bundle { display: grid; min-width: 0; }
@@ -548,7 +610,7 @@ button.favorite-bundle-fold:hover { background: rgb(239 235 226 / .68); color: v
 .favorite-bundle-main:is(:hover, :focus-visible) {
   background: color-mix(in srgb, var(--postcard-sage-paper), transparent 36%);
 }
-:is(.favorite-bundle-fold, .favorite-bundle-main, .favorite-bundle-action, .favorite-entry-main, .favorite-entry-action):focus-visible {
+:is(.favorite-bundle-fold, .favorite-bundle-main, .favorite-bundle-action, .favorite-entry-main, .favorite-entry-action, .revisit-postcard-consult):focus-visible {
   outline: 2px solid var(--ink-forest);
   outline-offset: -2px;
 }
@@ -760,6 +822,7 @@ button.favorite-bundle-fold:hover { background: rgb(239 235 226 / .68); color: v
   font-size: .76rem;
   font-weight: 560;
   line-height: 1;
+  text-decoration: none;
   white-space: nowrap;
 }
 .favorite-entry-action:hover:not(:disabled) {
@@ -796,17 +859,21 @@ button.favorite-bundle-fold:hover { background: rgb(239 235 226 / .68); color: v
 }
 .favorite-entry-source { color: var(--ink-soft); font-size: .8rem; }
 .favorite-entry-meta { display: flex; align-items: center; gap: clamp(8px, 2vw, 16px); }
-.letter-archive-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
-.letter-archive-recipient { color: var(--favorite-ink); font-size: .78rem; font-weight: 560; }
-.letter-archive-draft {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+.letter-ticket-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.letter-ticket-title-row .favorite-entry-title { flex: none; max-width: 65%; }
+.letter-ticket-recipient {
+  min-width: 0;
+  color: var(--favorite-ink);
+  font-size: .76rem;
+  font-weight: 560;
+  white-space: nowrap;
   overflow: hidden;
-  color: var(--ink);
-  font-size: .86rem;
-  line-height: 1.55;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
 }
 .favorite-entry time, .favorite-ticket time, .favorite-bundle-meta time {
   color: var(--ink-faint);
@@ -950,6 +1017,7 @@ button.favorite-bundle-fold:hover { background: rgb(239 235 226 / .68); color: v
 }
 @media (pointer: coarse) {
   .favorite-bundle-fold { width: 44px; }
+  .revisit-postcard-consult { min-height: 36px; padding-inline: 10px; }
   :is(.favorite-bundle-action, .favorite-entry-action) { min-height: 44px; }
 }
 
@@ -967,7 +1035,7 @@ button.favorite-bundle-fold:hover { background: rgb(239 235 226 / .68); color: v
   .favorites-desk[data-revisit-reveal="playing"] .revisit-preview-window {
     animation: var(--paper-detail-reveal);
   }
-  .favorites-desk[data-revisit-reveal="playing"] .revisit-list.postcard-grid > li {
+  .favorites-desk[data-revisit-reveal="playing"] :is(.revisit-list.postcard-grid, .revisit-pinned-tickets) > li {
     animation: var(--paper-card-reveal);
     animation-delay: calc(var(--paper-card-reveal-delay) + var(--revisit-index, 0) * var(--paper-card-reveal-stagger));
   }
@@ -979,9 +1047,9 @@ button.favorite-bundle-fold:hover { background: rgb(239 235 226 / .68); color: v
   .favorite-bundle[data-collapsed="true"] .favorite-child { opacity: 0; transform: translateY(-6px); }
   .favorite-children-wrap { transition: grid-template-rows 240ms var(--ease-page), opacity 200ms var(--ease-out); }
   .favorite-fold-caret { transition: transform var(--dur-2) var(--ease-out); }
-  .favorites-list .favorite-entry { animation: paper-page-in var(--dur-page) var(--ease-page) calc(var(--favorite-index) * 28ms) backwards; }
+  .favorites-list > li { animation: paper-page-in var(--dur-page) var(--ease-page) calc(var(--favorite-index, 0) * 36ms) backwards; }
   .favorites-empty, .favorites-reader, .favorite-notice { animation: paper-page-in var(--dur-2) var(--ease-page) backwards; }
-  .favorite-entry, .favorite-bundle-head, .favorite-bundle-main, .favorite-bundle-action, .favorite-entry-main, .favorite-entry-action {
+  .favorite-entry, .favorite-bundle-head, .favorite-bundle-main, .favorite-bundle-action, .favorite-entry-main, .favorite-entry-action, .revisit-postcard-consult {
     transition: background-color var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out);
   }
   .favorite-entry-chevron { transition: transform var(--dur-2) var(--ease-out); }

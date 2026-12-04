@@ -524,13 +524,17 @@ test("ViewedPeoplePanel renders pinned favorites first and caps initial recent l
     onLayout() {},
     onRead() {},
     onOpenExploration() {},
+    onConsult() {},
     isSaved,
   }));
-  assert.equal((cardsHtml.match(/class="[^"]*\bperson-postcard(?:\s|")/g) ?? []).length, 10);
+  // When < 3 pinned items in cards mode, pinned renders as full-width ticket strip + 9 recent postcards below
+  assert.match(cardsHtml, /class="revisit-pinned-tickets"[\s\S]*?阿19[\s\S]*?写信/);
+  assert.equal((cardsHtml.match(/class="[^"]*\bperson-postcard(?:\s|")/g) ?? []).length, 9);
+  assert.match(cardsHtml, /revisit-postcard-consult[\s\S]*?写信/);
   assert.match(cardsHtml, /加载更多（还有 10 位）/);
 });
 
-test("FavoritesPanel exposes the letters tab and LettersPanel renders draft previews", () => {
+test("FavoritesPanel exposes the letters tab and LettersPanel renders uniform tickets with copy/source docks", () => {
   const lettersHtml = renderToStaticMarkup(React.createElement(LettersPanel, {
     items: [{
       target: { conversationId: "c1", branchId: "original", cardId: "p1" },
@@ -543,14 +547,26 @@ test("FavoritesPanel exposes the letters tab and LettersPanel renders draft prev
       turnCount: 2,
       submittedAt: 1700000000000,
       draftPreview: "你好，看到你提到每周五小时试错……",
+      latestDraft: "你好，看到你提到每周五小时试错，想进一步请教。",
+    }, {
+      target: { conversationId: "c2", branchId: "original", cardId: "p2" },
+      exploration: "一定要找到热爱的事吗",
+      personName: "米春",
+      experienceTitle: "白天种地",
+      author: "米春",
+      sourceUrl: "https://www.zhihu.com/question/3/answer/4",
+      portrait: "/avatars/line-waves.png",
+      turnCount: 1,
+      submittedAt: 1700000000000,
     }],
     loading: false,
     error: "",
     connected: true,
     onOpen() {},
   }));
-  assert.match(lettersHtml, /1 位作者/);
-  assert.match(lettersHtml, /阿砚[\s\S]*?致 撬动人生下半场[\s\S]*?你好，看到你提到每周五小时试错/);
+  assert.doesNotMatch(lettersHtml, /2 位作者/);
+  assert.match(lettersHtml, /favorite-ticket paper-tone is-letter[\s\S]*?阿砚[\s\S]*?致 撬动人生下半场[\s\S]*?2 轮 · 你好，看到你提到每周五小时试错[\s\S]*?复制/);
+  assert.match(lettersHtml, /米春[\s\S]*?致作者[\s\S]*?暂未生成草稿[\s\S]*?href="https:\/\/www\.zhihu\.com\/question\/3\/answer\/4"[\s\S]*?原文/);
 
   const panelHtml = renderToStaticMarkup(React.createElement(FavoritesPanel, {
     entries: [],
