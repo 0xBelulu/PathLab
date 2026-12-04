@@ -204,6 +204,8 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
           ? () => onConsult({ conversationId: target.visit.conversationId, branchId: target.branchId, cardId: consultCard.id }, consultSource)
           : undefined;
         const tagsText = item.tags?.slice(0, 2).join(" · ");
+        const name = experienceName(item);
+        const ticketNote = item.personLabel || (item.title !== name ? item.title : "");
         return <li key={key} className={`paper-tone${layout === "cards" && !asPinnedTickets ? " revisit-postcard-slot" : ""}`}
           data-paper={tones.get(target.visit.personKey)} data-revisit-person={key}
           data-tutorial-note={!split && tutorialGuide === "person" ? "revisit-person" : undefined}
@@ -213,8 +215,8 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
               <span className="favorite-entry-icon"><Portrait item={item} className="" /></span>
               <span className="favorite-entry-text">
                 <span className="letter-ticket-title-row">
-                  <span className="favorite-entry-title">{experienceName(item)}</span>
-                  {item.summary && <span className="letter-ticket-recipient">{item.summary}</span>}
+                  <span className="favorite-entry-title">{name}</span>
+                  {ticketNote && <span className="letter-ticket-recipient">{ticketNote}</span>}
                 </span>
                 <span className="favorite-entry-source">{[target.title, count, tagsText].filter(Boolean).join(" · ")}</span>
               </span>

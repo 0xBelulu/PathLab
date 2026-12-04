@@ -623,7 +623,7 @@ test("LettersPanel copies full draft and ViewedPeoplePanel adapts pinned grid th
     cards: [{
       role: "general",
       item: {
-        id: `card-${index}`, groupId: "g", nickname: `阿${index}`, title: `标题 ${index}`, summary: `摘要 ${index}`,
+        id: `card-${index}`, groupId: "g", nickname: `阿${index}`, personLabel: `短标签 ${index}`, title: `标题 ${index}`, summary: `很长的一段摘要 ${index}`,
         sections: [], source: { ref: `src-${index}`, author: `作者${index}`, url: `https://www.zhihu.com/question/1/answer/${index}` },
       },
     }],
@@ -644,7 +644,8 @@ test("LettersPanel copies full draft and ViewedPeoplePanel adapts pinned grid th
   }));
 
   let peopleHtml = renderToStaticMarkup(renderPeople());
-  assert.match(peopleHtml, /revisit-pinned-tickets/);
+  assert.match(peopleHtml, /revisit-pinned-tickets[\s\S]*?短标签 0/);
+  assert.doesNotMatch(peopleHtml, /很长的一段摘要 0/);
   propsWhere(renderPeople(), ({ props }) => props.className === "favorite-entry-action", "pinned consult").onClick();
   propsWhere(renderPeople(), ({ props }) => props.className === "revisit-postcard-consult" && String(props["aria-label"]).includes("阿1"), "card consult").onClick();
   assert.deepEqual(consulted, [

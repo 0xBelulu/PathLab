@@ -60,8 +60,9 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
   const doneTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const idPrefix = useId();
   const groups = useMemo(() => groupFavoritesByExploration(entries), [entries]);
-  const view = section === "people" ? peopleView : section === "letters" ? (lettersView ?? section) : section;
-  const previousView = useRef(view);
+  const favoritesView = `favorites:${entries.length > 0}`;
+  const view = section === "people" ? peopleView : section === "letters" ? (lettersView ?? section) : favoritesView;
+  const previousView = useRef("");
 
   useEffect(() => () => clearTimeout(doneTimer.current), []);
 
@@ -214,7 +215,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
 
               return <section key={group.conversationId} className="favorite-bundle"
                 data-collapsed={folded || undefined}
-                style={{ "--bundle-index": Math.min(groupIndex, 6) } as CSSProperties}>
+                style={{ "--bundle-index": Math.min(groupIndex, 4) } as CSSProperties}>
                 <div className="favorite-bundle-head" data-saved={Boolean(saved)}>
                   {hasChildren ? <button type="button" className="favorite-bundle-fold"
                     aria-expanded={!folded} aria-controls={childrenId}
@@ -263,7 +264,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
                         const isDone = doneAction?.id === entry.id;
                         const kind = entry.kind as Exclude<FavoriteKind, "exploration">;
                         return <li key={entry.id} className="favorite-child"
-                          style={{ "--favorite-index": Math.min(childIndex, 6) } as CSSProperties}>
+                          style={{ "--favorite-index": Math.min(childIndex, 5) } as CSSProperties}>
                           <div className="favorite-ticket" data-category={entry.kind}>
                             <button type="button" className="favorite-entry-main"
                               onClick={(event) => open(entry, event.currentTarget)}>
