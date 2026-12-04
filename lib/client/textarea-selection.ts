@@ -5,7 +5,11 @@ const textLayoutProperties = [
 ] as const;
 
 export function textareaSelectionRects(input: HTMLTextAreaElement, from: number, to: number): DOMRect[] {
-  if (from < 0 || to <= from || to > input.value.length || !input.clientWidth) return [];
+  return textareaRangesRects(input, [{ from, to }])[0] ?? [];
+}
+
+export function textareaRangesRects(input: HTMLTextAreaElement, ranges: readonly { from: number; to: number }[]): DOMRect[][] {
+  if (!ranges.length || !input.clientWidth) return [];
   // textarea 的原生选区没有 DOM Range，用同样的排版测量选中的各行。
   const mirror = input.ownerDocument.createElement("div");
   const layout = window.getComputedStyle(input);
@@ -20,13 +24,16 @@ export function textareaSelectionRects(input: HTMLTextAreaElement, from: number,
   input.ownerDocument.body.append(mirror);
   try {
     const range = input.ownerDocument.createRange();
-    range.setStart(text, from);
-    range.setEnd(text, to);
     const origin = mirror.getBoundingClientRect();
     const field = input.getBoundingClientRect();
     const dx = field.left + input.clientLeft - origin.left - input.scrollLeft;
     const dy = field.top + input.clientTop - origin.top - input.scrollTop;
-    return Array.from(range.getClientRects(), ({ x, y, width, height }) => new DOMRect(x + dx, y + dy, width, height));
+    return ranges.map(({ from, to }) => {
+      if (from < 0 || to <= from || to > text.length) return [];
+      range.setStart(text, from);
+      range.setEnd(text, to);
+      return Array.from(range.getClientRects(), ({ x, y, width, height }) => new DOMRect(x + dx, y + dy, width, height));
+    });
   } finally {
     mirror.remove();
   }

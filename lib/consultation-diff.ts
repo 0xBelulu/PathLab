@@ -69,10 +69,24 @@ export function consultationDraftDiff(base: string, draft: string) {
 
 function paragraphs(text: string) {
   const pieces = text.split(/(\r?\n(?:[^\S\r\n]*\r?\n)+)/);
+  let offset = 0;
   return {
-    blocks: pieces.flatMap((text, index) => text ? [{ text, paragraph: Math.ceil(index / 2) + 1 }] : []),
+    blocks: pieces.flatMap((text, index) => {
+      const from = offset;
+      offset += text.length;
+      return text ? [{ text, paragraph: Math.ceil(index / 2) + 1, from, to: offset }] : [];
+    }),
     end: text ? Math.ceil(pieces.length / 2) + 1 : 1,
   };
+}
+
+export function consultationUpdatedParagraphs(base: string, draft: string) {
+  // 选区下标对应 textarea 中换行已归一化的正文。
+  const body = (text: string) => paragraphs(text.replace(/\r\n?/g, "\n")).blocks.filter(({ text }) => text.trim());
+  const before = body(base);
+  const after = body(draft);
+  return changes(before.map(({ text }) => text), after.map(({ text }) => text)).flatMap(({ after: start, added }) =>
+    after.slice(start, start + added).map(({ from, to }) => ({ from, to })));
 }
 
 export function consultationParagraphChanges(base: string, draft: string) {

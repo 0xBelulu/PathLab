@@ -46,6 +46,32 @@
 .consultation-diff ins { background: var(--sage-wash); text-underline-offset: .18em; }
 .consultation-review { white-space: nowrap; }
 .consultation-review[aria-expanded="true"] { border-color: var(--line-strong); background: var(--paper-sunken); }
+.consultation-draft-update {
+  --update-duration: calc(var(--dur-5) + var(--dur-4));
+  position: absolute;
+  overflow: clip;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+  animation: consultation-draft-update var(--update-duration) var(--ease-out) both;
+}
+.consultation-draft-update > span {
+  position: absolute;
+  inset-inline: 7px;
+  border-radius: var(--radius-xs);
+  background: var(--draft-update-ink);
+}
+@keyframes consultation-draft-update {
+  from { opacity: .45; }
+  15%, 38% { opacity: 1; }
+  to { opacity: 0; }
+}
+.consultation-draft-update:empty { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  .consultation-draft-update {
+    animation: consultation-draft-update-dismiss var(--dur-1) step-end var(--update-duration) forwards;
+  }
+}
+@keyframes consultation-draft-update-dismiss { to { opacity: 0; } }
 .consultation-draft-marks { position: absolute; inset: 0; pointer-events: none; }
 .consultation-draft-underline { position: absolute; height: 2px; background: var(--sage-line); }
 .consultation-draft-marks button {

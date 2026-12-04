@@ -12,6 +12,7 @@ import { MessageQuoteDisclosure } from "@/components/agent/message-quotes";
 import { messageQuoteCount, messageQuoteLimit } from "@/lib/message-quotes";
 import { DraftQuoteMarks } from "@/components/favorites/draft-quote-marks";
 import { DraftQuoteSelection } from "@/components/favorites/draft-quote-selection";
+import { DraftUpdateHighlight } from "@/components/favorites/draft-update-highlight";
 import { ShareDialog } from "@/components/shares/canvas-preview-dialog";
 import { Icon } from "@/components/ui/icons";
 import { TutorialNote } from "@/components/ui/tutorial-note";
@@ -26,7 +27,7 @@ import { agentQuestionReplyExtra, agentQuestionTextLimit, answerForQuestion, for
 import { consultationDraftLimit, consultationHistoryLimit, consultationMessageLimit, consultationOpeningMessage, consultationPath,
   consultationTimeoutMs, consultationTools, type ConsultationArchive, type ConsultationBranchHead, type ConsultationEvent, type ConsultationQuote,
   type ConsultationRecording, type ConsultationReplayTurn, type ConsultationTarget } from "@/lib/consultation";
-import { consultationDraftDiff } from "@/lib/consultation-diff";
+import { consultationDraftDiff, consultationUpdatedParagraphs } from "@/lib/consultation-diff";
 import { resolveModelSelection, type ModelCatalog, type ModelSelection } from "@/lib/model-options";
 import { turnBranchNavigation } from "@/lib/turn-branches";
 import { playDebugProbe } from "@/lib/client/debug-probe";
@@ -125,6 +126,7 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
   const [moving, setMoving] = useState(false);
   const [moveError, setMoveError] = useState("");
   const [draftPreview, setDraftPreview] = useState<string>();
+  const [draftUpdate, setDraftUpdate] = useState<{ body: string; ranges: ReturnType<typeof consultationUpdatedParagraphs> }>();
   const [reviewing, setReviewing] = useState(false);
   const [draftPulse, setDraftPulse] = useState(0);
   const [copyStatus, setCopyStatus] = useState("");
@@ -153,6 +155,7 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
   const draftBase = drafts.bases?.[drafts.current] ?? draft;
   const diff = useMemo(() => draftBase !== draft ? consultationDraftDiff(draftBase, draft) : undefined, [draftBase, draft]);
   const viewingDiff = reviewing && Boolean(diff);
+  const showingDraftUpdate = draftPreview === undefined && !viewingDiff && drafts.current === drafts.versions.length - 1 && draftUpdate?.body === draft;
   const selection = resolveModelSelection(modelCatalog, modelChoice, defaultSelection);
   const canSend = restored && connected && !moving && Boolean(selection);
   const disabledReason = !connected ? "联网后可以继续请教。" : archiveError ? "暂时无法读取请教记录。"
@@ -317,12 +320,14 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
     let receivedDrafts = [...existingDrafts];
     let matchingDrafts = true;
     let draftCount = 0;
+    let previousAgentDraft = request.draft;
     if (original) {
       setDrafts(draftsBefore);
       setEditTarget(undefined);
     }
     dismissDraftQuote();
     setReviewing(false);
+    setDraftUpdate(undefined);
     follow.current = true;
     followDraft.current = true;
     nextTurn.current = id;
@@ -337,6 +342,7 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
       if (original) {
         setTurns(turns);
         setDrafts(drafts);
+        setDraftUpdate(undefined);
         setEditTarget({ id: original.id, draft: response.text });
         setMoveError(error);
         return;
@@ -351,11 +357,16 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
         return;
       }
       if (event.type === "consultation.draft.preview") {
-        if (editRevision.current === editAtStart) setDraftPreview(event.body);
+        if (editRevision.current === editAtStart) {
+          setDraftUpdate(undefined);
+          setDraftPreview(event.body);
+        }
         return;
       }
       if (event.type === "consultation.draft") {
         setDraftPreview(undefined);
+        const before = previousAgentDraft;
+        previousAgentDraft = event.body;
         const applied = matchingDrafts && existingDrafts[draftCount] === event.body;
         draftCount++;
         if (applied) return;
@@ -367,8 +378,10 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
           const versions = [...previous.versions, event.body];
           return { ...previous, versions, current: keepEdit ? previous.current : versions.length - 1 };
         });
+        const ranges = before.trim() ? consultationUpdatedParagraphs(before, event.body) : [];
+        setDraftUpdate(ranges.length ? { body: event.body, ranges } : undefined);
         setCopyStatus(keepEdit ? "已写好新一版，可切换查看。" : "");
-        if (tutorial) window.requestAnimationFrame(() => { if (draftInput.current) draftInput.current.scrollTop = 0; });
+        if (tutorial && !before.trim()) window.requestAnimationFrame(() => { if (draftInput.current) draftInput.current.scrollTop = 0; });
         return;
       }
       if (event.type === "model.start" || event.type === "run.end" || event.type === "run.error" ||
@@ -427,6 +440,7 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
     setQuoteNotice("");
     setView("conversation");
     setDraftPreview(undefined);
+    setDraftUpdate(undefined);
     setEditTarget(undefined);
     setRevertIndex(undefined);
     setMoveError("");
@@ -476,6 +490,7 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
     setBranchId(id);
     setTurns(branch.turns);
     setDrafts(branch.drafts);
+    setDraftUpdate(undefined);
     setChat("");
     setQuotes([]);
     setQuoteNotice("");
@@ -496,6 +511,7 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
     const retained = turns.slice(0, revertIndex);
     setTurns(retained);
     setDrafts(turn.draftsBefore);
+    setDraftUpdate(undefined);
     setCopyStatus("");
     const questions = questionGroup(retained);
     setChat(turn.response.text);
@@ -511,6 +527,7 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
 
   function edit(text: string) {
     dismissDraftQuote();
+    if (showingDraftUpdate) setDraftUpdate(undefined);
     editRevision.current++;
     setCopyStatus("");
     setDraftPreview(undefined);
@@ -531,6 +548,7 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
 
   function showVersion(change: number) {
     dismissDraftQuote();
+    if (showingDraftUpdate) setDraftUpdate(undefined);
     setReviewing(false);
     editRevision.current++;
     setCopyStatus("");
@@ -541,6 +559,7 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
 
   function toggleDiff() {
     dismissDraftQuote();
+    if (showingDraftUpdate) setDraftUpdate(undefined);
     setReviewing(!viewingDiff);
   }
 
@@ -610,6 +629,8 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
               followDraft.current = scrollHeight - scrollTop - clientHeight <= 12;
             }}
             maxLength={consultationDraftLimit} placeholder="草稿会写在这里，也可以直接编辑。" />
+          {showingDraftUpdate && <DraftUpdateHighlight key={drafts.current} input={draftInput} ranges={draftUpdate.ranges}
+            onEnd={() => setDraftUpdate(undefined)} />}
           {diff && <div id={diffId} className="consultation-diff" role="region" aria-label="草稿改动" tabIndex={0} hidden={!viewingDiff}>
             {viewingDiff && diff.parts.map(({ kind, text }, index) => kind === "same" ? text : kind === "removed"
               ? <del key={index} className="consultation-diff-removed"><span className="visually-hidden">删除：</span>{text}</del>

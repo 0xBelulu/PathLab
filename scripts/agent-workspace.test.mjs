@@ -17,7 +17,7 @@ const { draftBodyPreview } = require("../lib/server/agent/consultation.ts");
 const { formatQuestionResponse, hasQuestionAnswer, nextUnansweredQuestion, normalizeQuestionAnswer } = require("../lib/agent-questions.ts");
 const { readQuestionResponse } = require("../lib/server/agent/ask-user-question.ts");
 const { consultationReplayWindow, restoreRecordedConsultation } = require("../lib/client/consultation-session.ts");
-const { consultationDraftDiff, consultationParagraphChanges } = require("../lib/consultation-diff.ts");
+const { consultationDraftDiff, consultationParagraphChanges, consultationUpdatedParagraphs } = require("../lib/consultation-diff.ts");
 const { readInterviewInput, restoreInterviewTurn, writeInterviewInput } = require("../lib/client/interview-turn.ts");
 
 test("question navigation retains answered items and advances to the next unanswered item", () => {
@@ -85,6 +85,15 @@ test("consultation diffs represent grapheme edits and send only changed paragrap
   assert.deepEqual(consultationParagraphChanges("你好\r\n\r\n谢谢", "你好\n\n谢谢"), [
     { fromParagraph: 2, toParagraph: 2, before: "\r\n\r\n", after: "\n\n" },
   ]);
+});
+
+test("consultation highlights only the updated text area paragraphs after an agent revision", () => {
+  const base = "你好 👋🏻\r\n\r\n原来的长段落\r\n第二行\r\n\r\n保留此段\r\n\r\n最后一句";
+  const draft = "你好 👋🏻\r\n\r\n改过的长段落\r\n第二行\r\n\r\n保留此段\r\n\r\n补充一句\r\n\r\n最后一句";
+  const value = draft.replace(/\r\n/g, "\n");
+  assert.deepEqual(consultationUpdatedParagraphs(base, draft).map(({ from, to }) => value.slice(from, to)), ["改过的长段落\n第二行", "补充一句"]);
+  assert.deepEqual(consultationUpdatedParagraphs(base, base.replace(/\r\n/g, "\n")), []);
+  assert.deepEqual(consultationUpdatedParagraphs(base, "你好 👋🏻\n\n保留此段\n\n最后一句"), []);
 });
 
 test("the composer preview keeps both ends of a long quote and the message keeps its full text", () => {

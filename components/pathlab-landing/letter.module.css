@@ -3,6 +3,11 @@
 
 .annotationAnchor { position: relative; }
 .selectionParagraph { position: relative; isolation: isolate; }
+.revisedText {
+  display: block;
+  border-radius: var(--radius-xs);
+  background-color: var(--draft-update-ink);
+}
 
 .selectionInk, .selectionPointer, .annotation { display: none; pointer-events: none; }
 
@@ -116,6 +121,11 @@
 
 @media (min-width: 1080px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   :global([data-pathlab][data-stage-scroll="on"]) .playback { --p: calc(var(--pl-scene-p, 0) * var(--letter-end)); }
+  :global([data-pathlab][data-stage-scroll="on"]) .revisedText {
+    --ink-in: clamp(0, calc((var(--p) - var(--rewrite-done)) / .012), 1);
+    --ink-out: clamp(0, calc((var(--p) - var(--reply-start)) / (var(--reply-end) - var(--reply-start) + .02)), 1);
+    background-color: color-mix(in srgb, var(--draft-update-ink) calc(var(--ink-in) * (1 - var(--ink-out)) * 100%), transparent);
+  }
   :global([data-pathlab][data-stage-scroll="on"]) :is(.selectionInk, .selectionPointer:not([hidden])) { display: block; }
   :global([data-pathlab][data-stage-scroll="on"]) .annotation { display: grid; }
 }

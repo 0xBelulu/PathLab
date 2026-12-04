@@ -129,7 +129,11 @@ export default function Letter() {
                               </p>
                             </AgentReveal>
                           </div>
-                          <AgentReveal from={rewriteFrom} to={rewriteTo} output><p className={panel.draftParagraph}>{revised}</p></AgentReveal>
+                          <AgentReveal from={rewriteFrom} to={rewriteTo} output>
+                            <p className={panel.draftParagraph}>
+                              <span className={s.revisedText} style={{ '--rewrite-done': rewriteTo, '--reply-start': replyFrom, '--reply-end': replyTo } as CSSProperties}>{revised}</span>
+                            </p>
+                          </AgentReveal>
                           <LetterAnnotation comment={quoteComment} />
                         </div>
                         : <AgentReveal from={from} to={to} output key={paragraph}><p className={panel.draftParagraph}>{paragraph}</p></AgentReveal>;

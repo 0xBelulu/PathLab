@@ -58,6 +58,7 @@
   --sage-wash: #e0e7d8;
   --sage-line: #c2ccb9;
   --sage-paper: linear-gradient(155deg, var(--paper-raised), #f4f6ec);
+  --draft-update-ink: color-mix(in srgb, var(--sage-line) 55%, transparent);
   --error: #9d3828;
   --error-deep: #7c2c1f;
   --error-wash: #f7e7e2;
