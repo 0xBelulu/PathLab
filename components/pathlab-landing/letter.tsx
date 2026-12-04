@@ -82,9 +82,10 @@ export default function Letter() {
       <div className={s.pin}>
         <div className={`${chapter.rail} ${chapter.body} ${s.spread}`}>
           <div className={s.copy}>
-            <p className={s.eyebrow}>读到一个人，想问一句</p>
-            <h2 id="letter-title">想请教，<br />又不知道怎么开口。</h2>
-            <p>小山先对齐你想问哪一段、自己的经历写多少，再把草稿写好。哪一段不满意，划出来让它改。</p>
+            <p className={s.eyebrow}>写信</p>
+            <h2 id="letter-title">读到一个人，<br />把想问的话发出去。</h2>
+            <p>说清你想问哪一段、自己的经历写多少，PathLab 起草成一条私信。哪一段不满意，划出来说一句，它只改那一段。</p>
+            <p className={s.take}><b>发出</b>一条复制就能发给作者的私信</p>
           </div>
 
           <div className={s.stage} data-pl-view>
@@ -100,15 +101,15 @@ export default function Letter() {
                     <h4 className={panel.paperTitle}>{draftTitle}</h4>
                     <span className={panel.version}>
                       <span className={panel.reveal} style={at(0.36)}>第 1 版</span>
-                      <span className={panel.reveal} style={at(0.82, 30)}>第 2 版</span>
+                      <span className={panel.reveal} style={at(0.82, 18)}>第 2 版</span>
                     </span>
                   </header>
-                  <div className={panel.paperBody}>
+                  <div className={`${panel.paperBody} ${s.paperBody}`}>
                     <p className={`${panel.placeholder} ${panel.dismiss}`} style={at(0.3)}>{draftPlaceholder}</p>
                     {draft.map((paragraph, index) => index === 1
                       ? <div className={`${panel.swap} ${panel.reveal}`} style={at(0.4)} key={paragraph}>
-                        <p className={panel.dismiss} style={at(0.8, 30)}>{paragraph}</p>
-                        <p className={panel.reveal} style={at(0.82, 30)}>{revised}</p>
+                        <p className={panel.dismiss} style={at(0.8, 18)}>{paragraph}</p>
+                        <p className={panel.reveal} style={at(0.82, 18)}>{revised}</p>
                       </div>
                       : <p className={panel.reveal} style={at(0.32 + index * 0.07)} key={paragraph}>{paragraph}</p>)}
                   </div>
@@ -125,7 +126,7 @@ export default function Letter() {
                       <span className={panel.segment}>Agent 状态</span>
                     </span>
                   </div>
-                  <div className={panel.thread}>
+                  <div className={`${panel.thread} ${s.thread}`}>
                     <div className={`${panel.context} ${panel.dismiss}`} style={at(0.05)}>
                       <h4>以下内容会被直接参考</h4>
                       <dl>

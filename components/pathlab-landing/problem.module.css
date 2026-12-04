@@ -48,8 +48,8 @@
 .reading {
   display: grid;
   align-items: center;
-  grid-template-columns: minmax(0, .72fr) minmax(0, 1.28fr);
-  gap: clamp(28px, 4.4vw, 64px);
+  grid-template-columns: minmax(0, .84fr) minmax(0, 1.16fr);
+  gap: clamp(28px, 5vw, 76px);
   margin-top: clamp(28px, 4.2vw, 52px);
 }
 
@@ -59,8 +59,6 @@
   font: 500 clamp(1.06rem, 1.5vw, 1.26rem)/1.72 var(--font-serif-cn);
   text-wrap: pretty;
 }
-
-.copy p + p { margin-block-start: .9em; }
 
 .stage {
   min-width: 0;
@@ -85,7 +83,6 @@
   gap: clamp(12px, 1.4vw, 16px);
   width: var(--card-width, 64%);
   min-width: min(100%, 256px);
-  margin-inline-start: var(--push, 0%);
   padding: clamp(15px, 1.85vw, 21px) clamp(19px, 2.4vw, 28px);
   border-radius: 3px;
   background: linear-gradient(155deg, rgb(32 49 39 / .94), rgb(23 36 29 / .98));
@@ -95,7 +92,7 @@
     inset 0 1px 0 rgb(255 255 255 / .05),
     0 20px 38px -22px rgb(0 0 0 / .72);
   rotate: var(--lean, 0deg);
-  transition: translate 240ms var(--ease-out), border-color 240ms var(--ease-out), box-shadow 260ms var(--ease-out), filter 200ms var(--ease-out);
+  transition: translate 240ms var(--ease-out), rotate 240ms var(--ease-out), border-color 240ms var(--ease-out), box-shadow 260ms var(--ease-out), filter 200ms var(--ease-out);
 }
 
 .card::after {
@@ -122,40 +119,39 @@
   color: #f6f0e4;
 }
 
-/* 三张卡都用 --push 标出左边缘的位置：默认错落堆叠，第二拍收拢到左侧一栏。 */
 .cardOne {
   --card-width: 60%;
-  --push: 4%;
   --lean: -1.6deg;
   --card-border: rgb(224 123 107 / .34);
   --card-inset: rgb(224 123 107 / .12);
   --dot-color: #e07b6b;
   --dot-halo: rgb(224 123 107 / .2);
   justify-self: start;
+  margin-inline-start: 4%;
   z-index: 3;
 }
 
 .cardTwo {
   --card-width: 66%;
-  --push: 32%;
   --lean: 1.4deg;
   --card-border: rgb(155 184 155 / .34);
   --card-inset: rgb(155 184 155 / .12);
   --dot-color: #9bb89b;
   --dot-halo: rgb(155 184 155 / .2);
-  justify-self: start;
+  justify-self: end;
+  margin-inline-end: 2%;
   z-index: 2;
 }
 
 .cardThree {
   --card-width: 64%;
-  --push: 10%;
   --lean: -1deg;
   --card-border: rgb(212 169 100 / .36);
   --card-inset: rgb(212 169 100 / .12);
   --dot-color: #d4a964;
   --dot-halo: rgb(212 169 100 / .2);
   justify-self: start;
+  margin-inline-start: 10%;
   z-index: 1;
 }
 
@@ -219,67 +215,7 @@
   text-align: center;
 }
 
-/* 第二拍：三张亮卡接住三张暗卡。暗卡错落，亮卡对齐——从没头绪到有条理。 */
-.answers {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  min-width: 0;
-  display: grid;
-  gap: clamp(12px, 1.6vw, 18px);
-}
-
-.answer {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: clamp(14px, 1.9vw, 24px);
-  align-items: start;
-  padding: clamp(14px, 1.7vw, 19px) clamp(18px, 2.3vw, 27px);
-  border-radius: 3px;
-  border: 1px solid rgb(243 237 224 / .5);
-  background-color: #f6f0e4;
-  background-image: var(--paper-tooth);
-  background-size: 300px 300px;
-  background-blend-mode: multiply;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / .6),
-    0 22px 40px -24px rgb(0 0 0 / .72);
-  color: var(--ink);
-}
-
-.answerName {
-  color: var(--ink-forest);
-  font: 600 clamp(1.08rem, 1.42vw, 1.24rem)/1.5 var(--font-serif-cn);
-  letter-spacing: -.012em;
-  white-space: nowrap;
-}
-
-.answerBody {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-}
-
-.answerPicks {
-  color: var(--ink-faint);
-  font-size: clamp(.78rem, .96vw, .86rem);
-  line-height: 1.5;
-}
-
-.answerPicks b {
-  margin-inline-end: .15em;
-  color: var(--accent-muted);
-  font-weight: 600;
-}
-
-.answerText {
-  color: var(--ink-soft);
-  font-size: clamp(.92rem, 1.12vw, 1rem);
-  line-height: 1.62;
-  text-wrap: pretty;
-}
-
-/* 宽屏加深底色层次，让暗卡和亮卡都站得住。 */
+/* Scrollhacking: Beat 1 keeps the luminous medallion softly glowing behind the cards; Beat 2 brings it forward */
 @media (min-width: 1000px) {
   .problem {
     background-image:
@@ -294,7 +230,7 @@
 @media (min-width: 1000px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   :global([data-pathlab][data-scroll-motion="on"]) .problem.problem {
     display: block;
-    min-block-size: calc(100svh + clamp(420px, 72svh, 760px));
+    min-block-size: calc(100svh + clamp(320px, 48svh, 500px));
   }
 
   :global([data-pathlab][data-scroll-motion="on"]) .spread {
@@ -304,90 +240,48 @@
     display: grid;
     align-content: center;
     --p: var(--pl-scene-p, 1);
-    --gather: clamp(0, calc((var(--p) - .32) * 6), 1);
-    --copy-in: clamp(0, calc((var(--p) - .44) * 6), 1);
+    --cards-t: clamp(0, calc((var(--p) - .3) * 3.2), 1);
+    --cards-out: calc(var(--cards-t) * (2 - var(--cards-t)));
+    --face-in: clamp(0, calc((var(--p) - .34) * 2.6), 1);
+    --face-eased: calc(var(--face-in) * (2 - var(--face-in)));
   }
 
-  /* 左栏三个问题、右栏三个解法，三行用 subgrid 逐行对齐。 */
   :global([data-pathlab][data-scroll-motion="on"]) .stage {
     position: relative;
     min-height: 360px;
-    grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
-    column-gap: clamp(18px, 2.4vw, 30px);
-    row-gap: clamp(12px, 1.6vw, 18px);
-    align-items: stretch;
   }
 
   :global([data-pathlab][data-scroll-motion="on"]) .cards,
-  :global([data-pathlab][data-scroll-motion="on"]) .answers {
-    grid-row: 1 / 4;
-    display: grid;
-    grid-template-rows: subgrid;
-    gap: 0;
-    padding: 0;
+  :global([data-pathlab][data-scroll-motion="on"]) .puzzledStage {
+    grid-area: 1 / 1;
   }
 
   :global([data-pathlab][data-scroll-motion="on"]) .cards {
-    grid-column: 1;
     position: relative;
     z-index: 2;
-  }
-
-  :global([data-pathlab][data-scroll-motion="on"]) .answers {
-    grid-column: 2;
-    position: relative;
-    z-index: 3;
-    pointer-events: none;
-  }
-
-  :global([data-pathlab][data-scroll-motion="on"]) .puzzledStage {
-    grid-column: 1 / -1;
-    grid-row: 1 / 4;
-    position: relative;
-    z-index: 1;
-    opacity: calc(1 - var(--gather));
-    pointer-events: none;
-    will-change: opacity;
-  }
-
-  :global([data-pathlab][data-scroll-motion="on"]) .medallion { opacity: .5; }
-
-  /* 第一拍三张卡错落铺满整栏（宽度与偏移按 2.5 倍从整栏换算到左栏），第二拍收拢对齐。 */
-  :global([data-pathlab][data-scroll-motion="on"]) .card {
-    width: calc(var(--card-width) * 2.5 * (1 - var(--gather)) + 100% * var(--gather));
-    margin-inline-start: calc(var(--push) * 2.5 * (1 - var(--gather)));
-    rotate: calc(var(--lean) * (1 - var(--gather)));
-  }
-
-  :global([data-pathlab][data-scroll-motion="on"]) .answer {
-    --in: clamp(0, calc((var(--p) - var(--at, 0)) * 9), 1);
-    opacity: var(--in);
-    translate: 0 calc((1 - var(--in)) * 18px);
+    opacity: calc(1 - var(--cards-out));
+    translate: 0 calc(var(--cards-out) * -18px);
+    scale: calc(1 - var(--cards-out) * .04);
+    pointer-events: auto;
     will-change: transform, opacity;
   }
 
-  :global([data-pathlab][data-scroll-motion="on"]) .answer:nth-child(1) { --at: .40; }
-  :global([data-pathlab][data-scroll-motion="on"]) .answer:nth-child(2) { --at: .46; }
-  :global([data-pathlab][data-scroll-motion="on"]) .answer:nth-child(3) { --at: .52; }
-
-  :global([data-pathlab][data-scroll-motion="on"]) .copy {
-    display: grid;
-    grid-template-areas: "copy";
+  :global([data-pathlab][data-scroll-motion="on"]) .puzzledStage {
+    position: relative;
+    z-index: 1;
+    translate: calc((1 - var(--face-eased)) * 28px) calc((1 - var(--face-eased)) * 8px);
+    scale: calc(.88 + .12 * var(--face-eased));
+    pointer-events: none;
+    will-change: transform;
   }
 
-  :global([data-pathlab][data-scroll-motion="on"]) .copy p {
-    grid-area: copy;
-    margin-block-start: 0;
+  :global([data-pathlab][data-scroll-motion="on"]) .medallion {
+    opacity: calc(.34 + .66 * var(--face-eased));
+    will-change: opacity;
   }
 
-  :global([data-pathlab][data-scroll-motion="on"]) .copyBeatOne {
-    opacity: calc(1 - var(--gather));
-    translate: 0 calc(var(--gather) * -10px);
-  }
-
-  :global([data-pathlab][data-scroll-motion="on"]) .copyBeatTwo {
-    opacity: var(--copy-in);
-    translate: 0 calc((1 - var(--copy-in)) * 10px);
+  :global([data-pathlab][data-scroll-motion="on"]) .puzzledNote {
+    opacity: var(--face-eased);
   }
 }
 
@@ -425,8 +319,178 @@
     rotate: 0deg;
     padding: 14px 18px;
   }
-  .cardOne { --push: 0; }
-  .cardTwo { --push: 0; }
-  .cardThree { --push: 4%; }
+  .cardOne { margin-inline-start: 0; }
+  .cardTwo { margin-inline-end: 0; }
+  .cardThree { margin-inline-start: 4%; }
   .medallion { width: min(100%, 260px); }
+}
+
+/* ───────── 解法 ───────── */
+
+.solving .label { color: var(--accent); }
+
+/* 纸面配方与探索章一致，两章相接处不会露色差。 */
+.solving {
+  color: var(--ink);
+  background-color: #f3ede0;
+  background-image:
+    radial-gradient(90% 60% at 80% 10%, rgb(255 253 247 / .45), transparent 65%),
+    var(--paper-tooth);
+  background-size: auto, 360px 360px;
+  background-blend-mode: normal, multiply;
+}
+
+.solvingHead {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr);
+  gap: clamp(20px, 3.4vw, 56px);
+  align-items: end;
+}
+.solvingHead .label { grid-column: 1 / -1; }
+
+.solvingHead h2 {
+  margin-block-start: clamp(16px, 1.9vw, 26px);
+  color: var(--ink);
+  font: 600 clamp(2.1rem, 3.4vw, 3.05rem)/1.26 var(--font-serif-cn);
+  letter-spacing: -.024em;
+}
+
+.solvingNote {
+  padding-block-end: .5em;
+  max-width: 27em;
+  color: var(--ink-soft);
+  font: 400 clamp(.98rem, 1.18vw, 1.1rem)/1.78 var(--font-serif-cn);
+  text-wrap: balance;
+}
+
+.plays {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(16px, 1.8vw, 26px);
+  margin-block-start: clamp(36px, 4.6vw, 60px);
+}
+
+/* 上段是「什么时候用」，下段用细线压住「你带走什么」，三张卡的落点线因此对齐。 */
+.play {
+  display: flex;
+  flex-direction: column;
+  min-block-size: clamp(220px, 27svh, 300px);
+  padding: clamp(22px, 2.2vw, 30px) clamp(22px, 2.2vw, 30px) clamp(20px, 2vw, 26px);
+  background-color: #fcf9f0;
+  background-image: var(--paper-tooth);
+  background-size: 340px 340px;
+  background-blend-mode: multiply;
+  border: 1px solid #d2cbb8;
+  border-radius: 4px;
+  box-shadow:
+    1px 3px 0 -1px #c8bead80,
+    0 12px 26px -16px rgb(46 42 30 / .34);
+}
+
+.playIndex {
+  color: var(--ink-ghost);
+  font: 500 .7rem/1 var(--font-mono);
+  letter-spacing: .14em;
+}
+
+.play h3 {
+  margin-block-start: .75em;
+  color: var(--ink);
+  font: 600 clamp(1.5rem, 2.05vw, 1.82rem)/1.2 var(--font-serif-cn);
+  letter-spacing: -.01em;
+}
+
+.playWhen {
+  margin-block-start: .6em;
+  color: var(--ink-soft);
+  font: 400 clamp(.98rem, 1.12vw, 1.08rem)/1.6 var(--font-sans);
+}
+
+.playTake {
+  margin-block-start: auto;
+  padding-block-start: 1.2em;
+  border-block-start: 1px solid var(--line-strong);
+  color: var(--ink);
+  font: 400 clamp(.98rem, 1.12vw, 1.08rem)/1.6 var(--font-sans);
+}
+.playTake b {
+  margin-inline-end: .55em;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.solvingClose {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: clamp(24px, 4vw, 64px);
+  align-items: end;
+  margin-block-start: clamp(34px, 4.2vw, 54px);
+  padding-block-start: clamp(22px, 2.6vw, 32px);
+  border-block-start: 1px solid var(--line-strong);
+}
+
+.solvingWhere {
+  color: var(--ink);
+  font: 400 clamp(1rem, 1.16vw, 1.1rem)/1.78 var(--font-serif-cn);
+  text-wrap: balance;
+}
+.solvingKeep {
+  margin-block-start: .55em;
+  color: var(--ink-soft);
+}
+
+.solvingEnter {
+  color: var(--ink);
+  font: 400 clamp(1rem, 1.16vw, 1.1rem)/1.7 var(--font-sans);
+}
+
+/* 这一章也被 pin 住：三张卡随滚动逐条浮现，最后收尾出现。
+   门控和 sticky 用同一套条件，避免 sticky 生效而进度不动；其余情况直接是最终状态。 */
+@media (min-width: 1000px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :global([data-pathlab][data-scroll-motion="on"]) .solving.solving {
+    display: block;
+    min-block-size: calc(100svh + clamp(480px, 80svh, 820px));
+  }
+
+  :global([data-pathlab][data-scroll-motion="on"]) .solvingSpread {
+    position: sticky;
+    top: 0;
+    min-block-size: 100svh;
+    display: grid;
+    align-content: center;
+    --p: var(--pl-scene-p, 1);
+  }
+
+  :global([data-pathlab][data-scroll-motion="on"]) .play {
+    --t: clamp(0, calc((var(--p) - var(--at, 0)) * 9), 1);
+    --in: calc(var(--t) * (2 - var(--t)));
+    opacity: var(--in);
+    translate: 0 calc((1 - var(--in)) * 16px);
+    will-change: transform, opacity;
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .play:nth-child(1) { --at: .06; }
+  :global([data-pathlab][data-scroll-motion="on"]) .play:nth-child(2) { --at: .22; }
+  :global([data-pathlab][data-scroll-motion="on"]) .play:nth-child(3) { --at: .38; }
+
+  :global([data-pathlab][data-scroll-motion="on"]) .solvingClose {
+    --t: clamp(0, calc((var(--p) - .56) * 5), 1);
+    --in: calc(var(--t) * (2 - var(--t)));
+    opacity: var(--in);
+    translate: 0 calc((1 - var(--in)) * 14px);
+    will-change: transform, opacity;
+  }
+}
+
+@media (max-width: 720px) {
+  .solvingHead,
+  .solvingClose { grid-template-columns: minmax(0, 1fr); }
+  .solvingHead { align-items: start; }
+  .solvingNote { padding-block-end: 0; }
+  .plays { grid-template-columns: minmax(0, 1fr); }
+  .play { min-block-size: auto; }
+  .playTake { margin-block-start: 1.2em; }
+  .solvingClose { align-items: start; }
 }

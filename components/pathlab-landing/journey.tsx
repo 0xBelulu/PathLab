@@ -90,9 +90,10 @@ export default function Journey() {
       <div className={s.journey}>
         <section id="questions" className={`${s.chapter} ${s.askChapter}`} aria-labelledby="questions-title">
           <div className={s.copy}>
-            <p className={s.eyebrow}>从一个问题开始</p>
-            <h2 id="questions-title">有件事想不明白，<br />就从这一句问起。</h2>
-            <p>一条刚看到的消息，或一个想了很久的困惑，都可以先写一句。</p>
+            <p className={s.eyebrow}>探索</p>
+            <h2 id="questions-title">写下一个问题，<br />看相似处境的人<br />怎么走。</h2>
+            <p>PathLab 去知乎找走过相似路的人，把他们当时的处境和后来的做法摊在同一张画布上。你挑一个方向，它再整理成一份能动手的计划。</p>
+            <p className={s.take}><b>带走</b>一份能对照的经历，和一份能动手的计划</p>
           </div>
         </section>
 
@@ -112,9 +113,9 @@ export default function Journey() {
 
         <section id="demo" className={`${s.chapter} ${s.workChapter}`} aria-labelledby="pathlab-demo-title">
           <div className={s.copy}>
-            <p className={s.eyebrow}>和小山一起探索</p>
+            <p className={s.eyebrow}>读别人的经历</p>
             <h2 id="pathlab-demo-title">看看别人怎么走，<br />再选自己的下一步。</h2>
-            <p>小山帮你核对公开进展，找有出处的亲历。选一个方向，再按你的条件把能试的做法留在画布上。</p>
+            <p>它先核对公开进展，再找有出处的亲历。你选一个方向，它按你的条件把能试的做法留在画布上。</p>
             <ProofSources />
           </div>
         </section>
@@ -125,9 +126,9 @@ export default function Journey() {
 
         <section id="takeaway" className={`${s.chapter} ${s.takeawayChapter}`} aria-labelledby="takeaway-title">
           <div className={s.copy}>
-            <p className={s.eyebrow}>带走一份用得上的东西</p>
+            <p className={s.eyebrow}>带走一份计划</p>
             <h2 id="takeaway-title">聊完这一轮，<br />手里有了下一步。</h2>
-            <p>你想在半年内做出一个小结果。小山从你已有的推导、代码和算例里整理出四条可试的路，再排一份六周启动表。把它收藏起来，下次打开就知道从哪儿动手。</p>
+            <p>你想在半年内做出一个小结果。它从你已有的推导、代码和算例里整理出四条可试的路，再排一份六周启动表。收藏起来，下次打开就知道从哪儿动手。</p>
             <a href={researchPlanHref} className={s.referenceLink}>阅读完整研究计划 <Icon name="arrow" size={15} /></a>
           </div>
         </section>
@@ -137,7 +138,7 @@ export default function Journey() {
 
         <section id="continue" className={`${s.chapter} ${s.mapChapter}`} aria-labelledby="continue-title">
           <div className={s.copy}>
-            <p className={s.eyebrow}>留在画布上</p>
+            <p className={s.eyebrow}>回到地图，接着看</p>
             <h2 id="continue-title">这一轮结束了，<br />探索还没结束。</h2>
             <dl className={s.resume}>
               <div><dt>回到探索地图</dt><dd>每张画布都是地图上的一站，点开就能接着看。</dd></div>

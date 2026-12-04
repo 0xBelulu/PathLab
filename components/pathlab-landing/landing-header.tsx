@@ -6,7 +6,6 @@ import styles from './landing.module.css';
 
 const navLinks = [
   { id: 'zhihu', href: '#zhihu', label: '亲历' },
-  { id: 'meet', href: '#meet', label: '搭档' },
   { id: 'questions', href: '#questions', label: '探索' },
   { id: 'letter', href: '#letter', label: '请教' },
   { id: 'next-stop', href: '#next-stop', label: '下一站' },
@@ -16,7 +15,7 @@ const sectionToNav: Record<string, string> = {
   intro: '',
   zhihu: 'zhihu',
   problem: 'zhihu',
-  meet: 'meet',
+  solving: '',
   questions: 'questions',
   demo: 'questions',
   takeaway: 'questions',

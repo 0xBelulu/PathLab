@@ -98,9 +98,10 @@ export default function NextStop() {
       <div className={s.pin}>
         <div className={`${chapter.rail} ${chapter.body} ${s.spread}`}>
           <div className={s.copy}>
-            <p className={s.eyebrow}>不知道从哪开始的时候</p>
-            <h2 id="next-stop-title">没什么具体问题，<br />也可以先聊两句。</h2>
-            <p>小山先问你想试什么，再把下一站收成两张题卡。</p>
+            <p className={s.eyebrow}>下一站</p>
+            <h2 id="next-stop-title">没有具体问题，<br />就先聊两句。</h2>
+            <p>说说你在意什么、想试什么。它问几句，把方向收成两道题。</p>
+            <p className={s.take}><b>出发</b>两道点一下就能开始探索的问题</p>
           </div>
 
           <div className={s.stage} data-pl-view>
@@ -116,7 +117,7 @@ export default function NextStop() {
 
               <div className={panel.panelBody}>
                 <section className={panel.column} aria-label="采访对话">
-                  <div className={panel.thread}>
+                  <div className={`${panel.thread} ${s.thread}`}>
                     {turns.map((turn, index) => {
                       const reveal = turn.at > 0 ? panel.reveal : undefined;
                       const style = turn.at > 0 ? at(turn.at) : undefined;
@@ -125,7 +126,7 @@ export default function NextStop() {
                         {turn.work !== undefined && <span className={`${panel.work} ${reveal ?? ''}`} style={style}>
                           已工作 {turn.work} 秒<Icon name="chevron" size={12} />
                         </span>}
-                        {turn.reply && <div className={`${panel.msg} ${reveal ?? ''}`} style={style}>
+                        {turn.reply && <div className={`${panel.msg} ${s.msg} ${reveal ?? ''}`} style={style}>
                           {turn.reply.map(({ lead, text }) => <p key={text}>{lead && <strong>{lead}</strong>}{text}</p>)}
                         </div>}
                         {turn.options && <div className={`${panel.options} ${reveal ?? ''}`} style={style}>

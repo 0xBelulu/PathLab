@@ -9,7 +9,6 @@ import Hero from './hero';
 import ZhihuSection from './zhihu-section';
 import Problem from './problem';
 import Journey from './journey';
-import MeetKanshan from './meet';
 import Letter from './letter';
 import NextStop from './next-stop';
 import styles from './landing.module.css';
@@ -36,7 +35,6 @@ export default function PathLabLanding({
         <Hero workspaceHref={workspaceHref} />
         <ZhihuSection />
         <Problem />
-        <MeetKanshan />
         <Journey />
         <Letter />
         <NextStop />

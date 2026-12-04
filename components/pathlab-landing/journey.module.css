@@ -42,6 +42,21 @@
   max-width: 26em;
   text-wrap: pretty;
 }
+/* 玩法结尾的落点：动词用印章红，和解法章三张卡的说法一致。 */
+.copy > p.take {
+  margin-block-start: clamp(18px, 2.2vw, 26px);
+  padding-block-start: 14px;
+  border-block-start: 1px solid var(--line-strong);
+  max-width: 26em;
+  color: var(--ink);
+  font-size: clamp(1rem, 1.35vw, 1.09rem);
+  line-height: 1.7;
+}
+.copy > p.take b {
+  margin-inline-end: .55em;
+  color: var(--accent);
+  font-weight: 600;
+}
 .sources {
   max-width: 26rem;
   margin-block-start: 16px;

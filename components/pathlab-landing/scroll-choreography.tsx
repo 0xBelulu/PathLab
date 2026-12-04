@@ -7,7 +7,7 @@ const DESKTOP = '(min-width: 920px) and (min-height: 600px) and (hover: hover) a
 const ATLAS = '(min-width: 851px) and (min-height: 500px) and (prefers-reduced-motion: no-preference)';
 const JOURNEY = '(min-width: 1080px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)';
 /** 原本就 pin 住的章节；新章节在标记上写 data-pl-pin 即可。 */
-const PINNED = new Set(['hero', 'zhihu', 'problem', 'meet', 'journey']);
+const PINNED = new Set(['hero', 'zhihu', 'problem', 'journey']);
 type Scene = { element: HTMLElement; hero: boolean; pinned: boolean; value: number; target: number };
 type JourneyVisual = { element: HTMLElement; from: number; to: number; progress?: number };
 

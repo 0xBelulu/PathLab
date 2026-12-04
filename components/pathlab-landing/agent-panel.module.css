@@ -81,16 +81,19 @@
 .column + .column { border-inline-start: 1px solid var(--line); }
 
 /* 滚动叙事：--p 由 ScrollChoreography 写入，缺省为 1（降级态全部展开）。
-   每个元素用行内 --at 标出自己的出现位置，--k 控制过渡带宽。 */
+   每个元素用行内 --at 标出自己的出现位置，--k 控制过渡带宽。
+   进度先线性夹到 0–1，再走探索章图钉用的那条缓出曲线 t(2-t)：起步快、落点软。 */
 .reveal {
-  --in: clamp(0, calc((var(--p, 1) - var(--at, 0)) * var(--k, 14)), 1);
+  --t: clamp(0, calc((var(--p, 1) - var(--at, 0)) * var(--k, 9)), 1);
+  --in: calc(var(--t) * (2 - var(--t)));
   max-block-size: calc(var(--in) * var(--limit, 44rem));
   opacity: var(--in);
   overflow: hidden;
 }
 
 .dismiss {
-  --out: clamp(0, calc((var(--p, 1) - var(--at, 0)) * var(--k, 14)), 1);
+  --t: clamp(0, calc((var(--p, 1) - var(--at, 0)) * var(--k, 9)), 1);
+  --out: calc(var(--t) * (2 - var(--t)));
   max-block-size: calc((1 - var(--out)) * var(--limit, 44rem));
   opacity: calc(1 - var(--out));
   overflow: hidden;
@@ -104,6 +107,11 @@
   min-block-size: 0;
   padding: 16px 18px;
 }
+
+/* 消息保持自然高度，溢出部分由面板顶部的渐隐遮罩收掉。
+   .reveal / .dismiss 带 overflow: hidden，会把 flex 的自动最小尺寸降到 0；
+   不锁住的话，内容一超出面板高度，所有消息会按比例被压扁并各自截断。 */
+.thread > * { flex: none; }
 
 .threadHead {
   display: flex;
@@ -188,7 +196,8 @@
 }
 
 .option[data-chosen] {
-  --pick: clamp(0, calc((var(--p, 1) - var(--pick-at, 0)) * var(--k, 14)), 1);
+  --t: clamp(0, calc((var(--p, 1) - var(--pick-at, 0)) * var(--k, 9)), 1);
+  --pick: calc(var(--t) * (2 - var(--t)));
   border-color: color-mix(in srgb, var(--accent) calc(var(--pick) * 44%), #e0d8c6);
   background: color-mix(in srgb, var(--accent-wash) calc(var(--pick) * 100%), #f6f2e7);
   color: color-mix(in srgb, var(--ink) calc(var(--pick) * 100%), var(--ink-soft));
