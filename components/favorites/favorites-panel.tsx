@@ -1,22 +1,26 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { FavoriteExplorationPreview } from "@/components/favorites/favorite-exploration-preview";
-import { Icon, type IconName } from "@/components/ui/icons";
+import { Icon } from "@/components/ui/icons";
 import { SafeMarkdown } from "@/components/ui/markdown";
 import { PaperSwitch } from "@/components/ui/paper-switch";
 import { SyncNotice } from "@/components/ui/sync-notice";
 import type { CanvasSharePreview } from "@/lib/canvas-shares";
+import { copyText } from "@/lib/client/clipboard";
+import { downloadTextFile } from "@/lib/client/download";
 import { afterNextPaint } from "@/lib/client/motion";
-import { favoriteKinds, type FavoriteEntry, type FavoriteKind } from "@/lib/favorites";
+import {
+  favoriteChildSubtitle, favoriteNoteFilename, favoriteNoteMarkdown,
+  groupFavoritesByExploration, type FavoriteEntry, type FavoriteKind,
+} from "@/lib/favorites";
 
-const categoryDetails: Record<FavoriteKind, { label: string; icon: IconName; empty: string }> = {
-  exploration: { label: "探索", icon: "compass", empty: "在画布上点「收藏探索」，以后可以从这里打开。" },
-  person: { label: "经历", icon: "user", empty: "读到想再看的经历，可以在人物详情里收藏。" },
-  note: { label: "整理", icon: "document", empty: "收藏一张整理卡，就能在这里翻到它的正文。" },
-  quote: { label: "摘录", icon: "quote", empty: "划选想留住的文字，点「收藏摘录」。" },
+const childIcon: Record<Exclude<FavoriteKind, "exploration">, "user" | "document" | "quote"> = {
+  person: "user",
+  note: "document",
+  quote: "quote",
 };
-const favoriteCategories = favoriteKinds.map((value) => ({ value, label: categoryDetails[value].label }));
+
 const revisitSections = [
   { value: "favorites", label: "已收藏" },
   { value: "people", label: "我看过的人" },
@@ -26,31 +30,40 @@ export type RevisitSection = typeof revisitSections[number]["value"];
 const collectedDate = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", timeZone: "Asia/Shanghai" });
 
 export function FavoritesPanel({ entries, accountId, connected, demoPreview, loading, error, onSync, onRemove, onOpenExploration,
-  onConsultFavorite, headingRef, section, onSection, people, peopleView, letters, lettersView, highlightPeople }: {
+  onConsultFavorite, onShareExploration, isExplorationDeleted, headingRef, section, onSection,
+  people, peopleView, letters, lettersView, highlightPeople }: {
   entries: FavoriteEntry[]; accountId: string; connected: boolean;
   demoPreview?: (id: string) => CanvasSharePreview | undefined;
   loading: boolean; error: string; onSync?: () => void;
   onRemove: (id: string) => Promise<void>;
   onOpenExploration: (id: string, onError: (message: string) => void) => void;
   onConsultFavorite?: (entry: FavoriteEntry) => Promise<string | void> | string | void;
+  onShareExploration?: (conversationId: string) => void;
+  isExplorationDeleted?: (conversationId: string) => boolean;
   headingRef: RefObject<HTMLHeadingElement | null>;
   section: RevisitSection; onSection: (value: RevisitSection) => void;
   people?: ReactNode; peopleView: string; letters?: ReactNode; lettersView?: string; highlightPeople?: boolean;
 }) {
-  const [category, setCategory] = useState<FavoriteKind>("exploration");
   const [opened, setOpened] = useState<FavoriteEntry>();
   const [preview, setPreview] = useState<FavoriteEntry>();
-  const [consultingFavorite, setConsultingFavorite] = useState(false);
+  const [foldedGroups, setFoldedGroups] = useState<Set<string>>(() => new Set());
+  const [consultingId, setConsultingId] = useState("");
   const [consultError, setConsultError] = useState("");
+  const [listNotice, setListNotice] = useState("");
+  const [openingExplorationId, setOpeningExplorationId] = useState("");
+  const [doneAction, setDoneAction] = useState<{ id: string; label: string }>();
   const desk = useRef<HTMLDivElement>(null);
   const readerHeading = useRef<HTMLHeadingElement>(null);
   const listScroll = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const readerStart = useRef(0);
-  const visible = entries.filter((entry) => entry.kind === category);
-  const current = categoryDetails[category];
+  const doneTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const idPrefix = useId();
+  const groups = useMemo(() => groupFavoritesByExploration(entries), [entries]);
   const view = section === "people" ? peopleView : section === "letters" ? (lettersView ?? section) : section;
   const previousView = useRef(view);
+
+  useEffect(() => () => clearTimeout(doneTimer.current), []);
 
   useLayoutEffect(() => {
     if (previousView.current === view) return;
@@ -75,7 +88,16 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
     };
   }, [view]);
 
+  function flashDone(id: string, label: string) {
+    clearTimeout(doneTimer.current);
+    setDoneAction({ id, label });
+    doneTimer.current = setTimeout(() => {
+      setDoneAction((current) => (current?.id === id ? undefined : current));
+    }, 1600);
+  }
+
   function open(entry: FavoriteEntry, button: HTMLButtonElement) {
+    setListNotice("");
     if (entry.kind === "exploration") {
       setPreview(entry);
       return;
@@ -83,7 +105,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
     trigger.current = button;
     readerStart.current = listScroll.current?.scrollTop ?? 0;
     setConsultError("");
-    setConsultingFavorite(false);
+    setConsultingId("");
     setOpened(entry);
     window.requestAnimationFrame(() => readerHeading.current?.focus({ preventScroll: true }));
   }
@@ -91,7 +113,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
   function back(removed = false) {
     setOpened(undefined);
     setConsultError("");
-    setConsultingFavorite(false);
+    setConsultingId("");
     window.requestAnimationFrame(() => {
       if (listScroll.current) listScroll.current.scrollTop = readerStart.current;
       const row = trigger.current;
@@ -100,15 +122,66 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
     });
   }
 
-  async function consultFavorite(entry: FavoriteEntry) {
-    if (!onConsultFavorite || consultingFavorite) return;
-    setConsultingFavorite(true);
-    setConsultError("");
+  function toggleFold(conversationId: string) {
+    setFoldedGroups((previous) => {
+      const next = new Set(previous);
+      if (next.has(conversationId)) next.delete(conversationId);
+      else next.add(conversationId);
+      return next;
+    });
+  }
+
+  function openExplorationHeader(conversationId: string) {
+    if (openingExplorationId) return;
+    if (isExplorationDeleted?.(conversationId)) {
+      setListNotice("原探索已删除，这里仅保留当时收藏的内容。");
+      return;
+    }
+    setListNotice("");
+    setOpeningExplorationId(conversationId);
+    onOpenExploration(conversationId, (message) => {
+      setOpeningExplorationId("");
+      setListNotice(message);
+    });
+  }
+
+  async function consultEntry(entry: FavoriteEntry, source: "list" | "reader") {
+    if (!onConsultFavorite || consultingId) return;
+    setConsultingId(entry.id);
+    if (source === "reader") setConsultError("");
+    else setListNotice("");
     try {
       const problem = await onConsultFavorite(entry);
-      if (problem) setConsultError(problem);
+      if (problem) {
+        if (source === "reader") setConsultError(problem);
+        else setListNotice(problem);
+      }
     } finally {
-      setConsultingFavorite(false);
+      setConsultingId("");
+    }
+  }
+
+  function downloadNote(entry: FavoriteEntry) {
+    if (downloadTextFile(favoriteNoteFilename(entry.title), favoriteNoteMarkdown(entry))) {
+      setListNotice("");
+      setConsultError("");
+      flashDone(entry.id, "已导出");
+    } else {
+      const message = "当前环境暂不支持直接下载，可点开整理正文后复制。";
+      if (opened?.id === entry.id) setConsultError(message);
+      else setListNotice(message);
+    }
+  }
+
+  async function copyQuote(entry: FavoriteEntry) {
+    if (await copyText(entry.text)) {
+      setListNotice("");
+      setConsultError("");
+      flashDone(entry.id, "已复制");
+    } else {
+      const message = "未能写入剪贴板，请点开摘录后手动复制。";
+      if (opened?.id === entry.id) setConsultError(message);
+      else setListNotice(message);
     }
   }
 
@@ -125,43 +198,148 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
           highlight={highlightPeople ? "people" : undefined} />
       </header>
       {section === "people" ? people : section === "letters" ? letters : <>
-        <div className="favorite-categories">
-          <PaperSwitch label="收藏类型" value={category} options={favoriteCategories} onChange={setCategory} />
-        </div>
+        {listNotice && <p className="favorite-status" role="status">{listNotice}</p>}
         <div className="favorites-body" ref={listScroll}>
-          {visible.length === 0 ? <div key={category} className="favorites-empty" data-category={category} role="status">
-            <span className="favorite-entry-icon"><Icon name={current.icon} size={16} /></span>
-            <p>{loading ? "正在打开收藏…" : current.empty}</p>
-          </div> : <ul key={category} className="favorites-list" data-category={category} aria-label={`${current.label}收藏`}>
-            {visible.map((entry, index) => <li key={entry.id} style={{ "--favorite-index": Math.min(index, 5) } as CSSProperties}>
-              <button type="button" className="favorite-entry" aria-haspopup={category === "exploration" ? "dialog" : undefined}
-                onClick={(event) => open(entry, event.currentTarget)}>
-                <span className="favorite-entry-icon">
-                  {category === "person" && entry.portrait ? <img src={entry.portrait} alt="" width={40} height={40} />
-                    : <Icon name={current.icon} size={20} />}
-                </span>
-                <span className="favorite-entry-text">
-                  <span className="favorite-entry-title">{category === "quote" ? entry.text : entry.title}</span>
-                  <span className="favorite-entry-source">{category === "exploration" ? entry.text || "探索画布"
-                    : category === "quote" ? `${entry.exploration} · ${entry.title}` : entry.exploration}</span>
-                </span>
-                <span className="favorite-entry-meta">
-                  <time dateTime={new Date(entry.createdAt).toISOString()}>{collectedDate.format(entry.createdAt)}</time>
-                  <Icon name="chevron" size={14} className="favorite-entry-chevron" />
-                </span>
-              </button>
-            </li>)}
-          </ul>}
+          {groups.length === 0 ? <div className="favorites-empty" data-category="exploration" role="status">
+            <span className="favorite-entry-icon"><Icon name="bookmark" size={16} /></span>
+            <p>{loading ? "正在打开收藏…" : "在画布或回看里点「收藏」，探索与衍生收获会按探索收在这里。"}</p>
+          </div> : <div className="favorite-bundles" aria-label="按探索整理的收藏">
+            {groups.map((group, groupIndex) => {
+              const saved = group.savedExploration;
+              const hasChildren = group.children.length > 0;
+              const folded = hasChildren && foldedGroups.has(group.conversationId);
+              const childrenId = `${idPrefix}-bundle-${groupIndex}`;
+              const deleted = Boolean(isExplorationDeleted?.(group.conversationId));
+              const openingThis = openingExplorationId === group.conversationId;
+
+              return <section key={group.conversationId} className="favorite-bundle"
+                data-collapsed={folded || undefined}
+                style={{ "--bundle-index": Math.min(groupIndex, 6) } as CSSProperties}>
+                <div className="favorite-bundle-head" data-saved={Boolean(saved)}>
+                  {hasChildren ? <button type="button" className="favorite-bundle-fold"
+                    aria-expanded={!folded} aria-controls={childrenId}
+                    aria-label={folded ? `展开「${group.title}」的收藏` : `收起「${group.title}」的收藏`}
+                    onClick={() => toggleFold(group.conversationId)}>
+                    <Icon name="chevron" size={14} className="favorite-fold-caret" />
+                  </button> : <span className="favorite-bundle-fold is-empty" aria-hidden="true">
+                    <span className="favorite-bundle-dot" />
+                  </span>}
+
+                  {saved ? <button type="button" className="favorite-bundle-main" aria-haspopup="dialog"
+                    onClick={(event) => open(saved, event.currentTarget)}>
+                    <span className="favorite-bundle-badge"><Icon name="bookmark" size={16} /></span>
+                    <span className="favorite-bundle-title">{group.title}</span>
+                    {hasChildren && <span className="favorite-bundle-count">{group.children.length}</span>}
+                    <span className="favorite-bundle-meta">
+                      <time dateTime={new Date(saved.createdAt).toISOString()}>{collectedDate.format(saved.createdAt)}</time>
+                      <Icon name="chevron" size={13} className="favorite-entry-chevron" />
+                    </span>
+                  </button> : <button type="button" className="favorite-bundle-main"
+                    disabled={openingThis}
+                    onClick={() => openExplorationHeader(group.conversationId)}>
+                    <span className="favorite-bundle-badge"><Icon name="compass" size={16} /></span>
+                    <span className="favorite-bundle-title">{group.title}</span>
+                    {hasChildren && <span className="favorite-bundle-count">{group.children.length}</span>}
+                    <span className="favorite-bundle-jump-cue">
+                      {openingThis ? "正在打开…" : deleted ? "已删除" : "回探索 ↗"}
+                    </span>
+                  </button>}
+
+                  {saved && onShareExploration && <div className="favorite-bundle-dock">
+                    <button type="button" className="favorite-bundle-action" aria-haspopup="dialog"
+                      disabled={!connected || deleted}
+                      title={deleted ? "原探索已删除，无法分享" : !connected ? "联网后可分享探索" : `分享「${group.title}」`}
+                      onClick={() => onShareExploration(group.conversationId)}>
+                      <Icon name="share" size={15} />
+                      <span>分享</span>
+                    </button>
+                  </div>}
+                </div>
+
+                {hasChildren && <div id={childrenId} className="favorite-children-wrap" data-collapsed={folded || undefined}>
+                  <div className="favorite-children-clip" inert={folded || undefined}>
+                    <ul className="favorite-children" aria-label={`「${group.title}」下的收藏`}>
+                      {group.children.map((entry, childIndex) => {
+                        const isDone = doneAction?.id === entry.id;
+                        const kind = entry.kind as Exclude<FavoriteKind, "exploration">;
+                        return <li key={entry.id} className="favorite-child"
+                          style={{ "--favorite-index": Math.min(childIndex, 6) } as CSSProperties}>
+                          <div className="favorite-ticket" data-category={entry.kind}>
+                            <button type="button" className="favorite-entry-main"
+                              onClick={(event) => open(entry, event.currentTarget)}>
+                              <span className="favorite-entry-icon">
+                                {entry.kind === "person" && entry.portrait
+                                  ? <img src={entry.portrait} alt="" width={40} height={40} />
+                                  : <Icon name={childIcon[kind]} size={19} />}
+                              </span>
+                              <span className="favorite-entry-text">
+                                <span className="favorite-entry-title">{entry.kind === "quote" ? entry.text : entry.title}</span>
+                                <span className="favorite-entry-source">{favoriteChildSubtitle(entry)}</span>
+                              </span>
+                            </button>
+                            <span className="favorite-entry-meta">
+                              <time dateTime={new Date(entry.createdAt).toISOString()}>{collectedDate.format(entry.createdAt)}</time>
+                              <Icon name="chevron" size={14} className="favorite-entry-chevron" />
+                            </span>
+                            {entry.kind === "note" && <div className="favorite-entry-dock">
+                              <button type="button" className="favorite-entry-action"
+                                data-done={isDone || undefined}
+                                aria-label={`下载 ${entry.title} Markdown`}
+                                onClick={() => downloadNote(entry)}>
+                                <Icon name={isDone ? "check" : "download"} size={15} />
+                                <span>{isDone ? doneAction.label : "下载"}</span>
+                              </button>
+                            </div>}
+                            {entry.kind === "quote" && <div className="favorite-entry-dock">
+                              <button type="button" className="favorite-entry-action"
+                                data-done={isDone || undefined}
+                                aria-label="复制这段摘录"
+                                onClick={() => { void copyQuote(entry); }}>
+                                <Icon name={isDone ? "check" : "copy"} size={15} />
+                                <span>{isDone ? doneAction.label : "复制"}</span>
+                              </button>
+                            </div>}
+                            {entry.kind === "person" && onConsultFavorite && <div className="favorite-entry-dock">
+                              <button type="button" className="favorite-entry-action"
+                                aria-haspopup="dialog"
+                                disabled={Boolean(consultingId)}
+                                aria-label={`给「${entry.title}」的原作者写信`}
+                                onClick={() => { void consultEntry(entry, "list"); }}>
+                                <Icon name="edit" size={15} />
+                                <span>{consultingId === entry.id ? "核对中" : "写信"}</span>
+                              </button>
+                            </div>}
+                          </div>
+                        </li>;
+                      })}
+                    </ul>
+                  </div>
+                </div>}
+              </section>;
+            })}
+          </div>}
         </div>
       </>}
     </div>
-    {opened && <div className="favorites-desk favorites-reader" data-category={category} key={opened.id}>
+    {opened && <div className="favorites-desk favorites-reader" data-category={opened.kind} key={opened.id}>
       <div className="favorites-reader-actions">
         <button className="paper-action" type="button" onClick={() => back()}><Icon name="chevron" size={14} />返回收藏</button>
         <div className="favorites-reader-right-actions">
           {opened.kind === "person" && onConsultFavorite && <button type="button" className="paper-action is-primary"
-            aria-haspopup="dialog" disabled={consultingFavorite} onClick={() => { void consultFavorite(opened); }}>
-            <Icon name="edit" size={14} /><span>{consultingFavorite ? "正在核对原文…" : "写消息给作者"}</span>
+            aria-haspopup="dialog" disabled={Boolean(consultingId)} onClick={() => { void consultEntry(opened, "reader"); }}>
+            <Icon name="edit" size={14} /><span>{consultingId === opened.id ? "正在核对原文…" : "写消息给作者"}</span>
+          </button>}
+          {opened.kind === "note" && <button type="button" className="paper-action is-primary"
+            data-done={doneAction?.id === opened.id || undefined}
+            onClick={() => downloadNote(opened)}>
+            <Icon name={doneAction?.id === opened.id ? "check" : "download"} size={14} />
+            <span>{doneAction?.id === opened.id ? doneAction.label : "下载 .md"}</span>
+          </button>}
+          {opened.kind === "quote" && <button type="button" className="paper-action is-primary"
+            data-done={doneAction?.id === opened.id || undefined}
+            onClick={() => { void copyQuote(opened); }}>
+            <Icon name={doneAction?.id === opened.id ? "check" : "copy"} size={14} />
+            <span>{doneAction?.id === opened.id ? doneAction.label : "复制摘录"}</span>
           </button>}
           <button className="text-button" type="button" onClick={() => { void onRemove(opened.id); back(true); }}>取消收藏</button>
         </div>
@@ -169,9 +347,9 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
       {consultError && <p className="favorite-status" role="status">{consultError}</p>}
       <article className="favorite-reader-paper paper-card">
         <p className="favorite-reader-source">{opened.exploration}
-          {category === "quote" && ` · ${opened.title}`}</p>
-        <h1 id="favorite-reader-title" ref={readerHeading} tabIndex={-1}>{category === "quote" ? "摘录" : opened.title}</h1>
-        {category === "quote" ? <blockquote className="favorite-reader-quote">{opened.text}</blockquote>
+          {opened.kind === "quote" && ` · ${opened.title}`}</p>
+        <h1 id="favorite-reader-title" ref={readerHeading} tabIndex={-1}>{opened.kind === "quote" ? "摘录" : opened.title}</h1>
+        {opened.kind === "quote" ? <blockquote className="favorite-reader-quote">{opened.text}</blockquote>
           : <div className="note-markdown favorite-reader-body"><SafeMarkdown text={opened.body ?? ""} tableClass="note-table" /></div>}
         {opened.attribution && <p className="favorite-attribution">{opened.attribution}</p>}
       </article>

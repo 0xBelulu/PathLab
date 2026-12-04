@@ -558,10 +558,36 @@ test("ViewedPeoplePanel keeps unpinned items stable, toggles pinned section, and
 });
 
 test("FavoritesPanel person reader surfaces consult action and shows unavailable notice gracefully", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const flushAsync = () => new Promise(setImmediate);
+  const downloaded = [];
+  const copied = [];
+  const shared = [];
+  const openedExplorations = [];
   const browser = {
     window: { matchMedia: () => ({ matches: true }), requestAnimationFrame() {} },
     matchMedia: () => ({ matches: true }),
     requestAnimationFrame() {},
+    URL: {
+      createObjectURL: (blob) => { downloaded.push(blob); return "blob:test"; },
+      revokeObjectURL() {},
+    },
+    Blob: class FakeBlob {
+      constructor(parts, opts) { this.parts = parts; this.type = opts?.type; }
+    },
+    document: {
+      body: { appendChild() {} },
+      createElement: () => ({
+        style: {},
+        click() { downloaded.push("clicked"); },
+        remove() {},
+      }),
+    },
+    navigator: {
+      clipboard: {
+        writeText: async (text) => { copied.push(text); },
+      },
+    },
   };
   for (const [key, value] of Object.entries(browser)) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, key);
@@ -573,43 +599,111 @@ test("FavoritesPanel person reader surfaces consult action and shows unavailable
   }
   const harness = hookHarness("../components/favorites/favorites-panel.tsx");
   t.after(() => harness.unmount());
-  const entry = {
-    id: "fav-1",
-    kind: "person",
-    conversationId: "conv-1",
-    exploration: "探索一",
-    target: "person:card-1",
-    title: "标题",
-    text: "摘要",
-    body: "正文",
-    attribution: "作者 · 原文",
-    createdAt: 1700000000000,
-  };
+  const entries = [
+    {
+      id: "fav-exp",
+      kind: "exploration",
+      conversationId: "conv-1",
+      exploration: "探索一",
+      target: "exploration:conv-1",
+      title: "探索一",
+      text: "探索问题",
+      createdAt: 1700000003000,
+    },
+    {
+      id: "fav-1",
+      kind: "person",
+      conversationId: "conv-1",
+      exploration: "探索一",
+      target: "person:card-1",
+      title: "经历标题",
+      text: "摘要",
+      body: "正文",
+      attribution: "作者 · 原文",
+      createdAt: 1700000002000,
+    },
+    {
+      id: "fav-note",
+      kind: "note",
+      conversationId: "conv-1",
+      exploration: "探索一",
+      target: "note:note-1",
+      title: "盘点表",
+      text: "摘要",
+      body: "## 表格\n内容",
+      createdAt: 1700000001000,
+    },
+    {
+      id: "fav-quote",
+      kind: "quote",
+      conversationId: "conv-2",
+      exploration: "探索二",
+      target: "reply:r1",
+      title: "Agent 回复",
+      text: "重要的一句话",
+      createdAt: 1700000004000,
+    },
+  ];
   let consulted;
   let consultResult;
   const render = () => harness.render(() => harness.exports.FavoritesPanel({
-    entries: [entry],
+    entries,
     accountId: "acct",
     connected: true,
     loading: false,
     error: "",
     onRemove: async () => {},
-    onOpenExploration() {},
+    onOpenExploration: (id, onError) => {
+      openedExplorations.push(id);
+      if (id === "conv-missing") onError("原探索已删除。");
+    },
     onConsultFavorite: async (target) => { consulted = target.id; return consultResult; },
+    onShareExploration: (id) => shared.push(id),
     headingRef: { current: null },
     section: "favorites",
     onSection() {},
     peopleView: "cards:false",
   }));
 
-  // Switch category to person and open entry
-  propsWhere(render(), ({ props }) => props.label === "收藏类型", "收藏类型").onChange("person");
-  propsWhere(render(), ({ props }) => props.className === "favorite-entry", "favorite entry").onClick({ currentTarget: {} });
+  // Exploration bundle controls: share dock, jump to unsaved exploration, and fold/expand
+  propsWhere(render(), ({ props }) => props.className === "favorite-bundle-action", "share action").onClick();
+  assert.deepEqual(shared, ["conv-1"]);
+
+  propsWhere(render(), ({ props }) => props.className === "favorite-bundle-fold" && String(props["aria-label"]).includes("探索一"), "fold conv-1").onClick();
+  assert.equal(propsWhere(render(), ({ props }) => props.className === "favorite-bundle-fold" && String(props["aria-label"]).includes("探索一"), "folded conv-1")["aria-expanded"], false);
+  propsWhere(render(), ({ props }) => props.className === "favorite-bundle-fold" && String(props["aria-label"]).includes("探索一"), "unfold conv-1").onClick();
+  assert.equal(propsWhere(render(), ({ props }) => props.className === "favorite-bundle-fold" && String(props["aria-label"]).includes("探索一"), "unfolded conv-1")["aria-expanded"], true);
+
+  propsWhere(render(), ({ props }) => props.className === "favorite-bundle-main" && String(renderToStaticMarkup(props.children)).includes("探索二"), "open conv-2").onClick();
+  assert.deepEqual(openedExplorations, ["conv-2"]);
+
+  // Side dock consult on person entry surfaces list notice on error
+  consultResult = "暂未找到原作者链接";
+  propsWhere(render(), ({ props }) => props.className === "favorite-entry-action" && String(props["aria-label"]).includes("原作者写信"), "dock consult person").onClick();
+  await flushAsync();
+  assert.equal(consulted, "fav-1");
+  assert.match(renderToStaticMarkup(render()), /暂未找到原作者链接/);
+
+  // Side dock download on note and copy on quote + timer reset
+  propsWhere(render(), ({ props }) => props.className === "favorite-entry-action" && String(props["aria-label"]).includes("Markdown"), "download note").onClick();
+  assert.equal(downloaded.length, 2);
+  assert.match(renderToStaticMarkup(render()), /已导出/);
+
+  propsWhere(render(), ({ props }) => props.className === "favorite-entry-action" && props["aria-label"] === "复制这段摘录", "copy quote").onClick();
+  await flushAsync();
+  assert.deepEqual(copied, ["重要的一句话"]);
+  assert.match(renderToStaticMarkup(render()), /已复制/);
+  t.mock.timers.tick(1600);
+  assert.doesNotMatch(renderToStaticMarkup(render()), /data-done="true"/);
+
+  // Reader consult error notice on person entry
+  propsWhere(render(), ({ props }) => props.className === "favorite-entry-main" && String(renderToStaticMarkup(props.children)).includes("经历标题"), "open person entry").onClick({ currentTarget: {} });
   let html = renderToStaticMarkup(render());
   assert.match(html, /class="favorites-reader-right-actions"[\s\S]*?写消息给作者/);
 
   consultResult = "原探索已删除";
-  await propsWhere(render(), ({ props }) => typeof props.className === "string" && props.className.includes("is-primary"), "consult favorite").onClick();
+  propsWhere(render(), ({ props }) => typeof props.className === "string" && props.className.includes("is-primary"), "consult favorite").onClick();
+  await flushAsync();
   assert.equal(consulted, "fav-1");
   html = renderToStaticMarkup(render());
   assert.match(html, /原探索已删除/);

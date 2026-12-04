@@ -24,7 +24,7 @@ import { tutorialModel, tutorialReasoningTarget } from "@/lib/client/tutorial-le
 
 export function useWorkspaceFavorites({
   accountId, connected, enabled, conversationId, branchId = "original", experiences, title, question, ephemeral, suspended, deleted,
-  demoPreview, demoConsultation, onOpenExploration, consultation, onQuoteToExploration,
+  demoPreview, demoConsultation, onOpenExploration, onShareExploration, consultation, onQuoteToExploration,
 }: {
   accountId: string; connected: boolean; enabled: boolean; conversationId?: string;
   experiences?: ExperienceCollection; title: string; question?: string;
@@ -33,6 +33,7 @@ export function useWorkspaceFavorites({
   demoConsultation?: { person?: ViewedPerson; onComplete: () => void };
   consultation?: { modelCatalog: ModelCatalog; defaultSelection?: ModelSelection; onModelUse: () => void };
   onQuoteToExploration?: (quote: MessageQuote) => void;
+  onShareExploration?: (id: string) => void;
   onOpenExploration: (id: string, onOpened: () => void, onError: (message: string) => void, target?: RevisitTarget) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -221,6 +222,8 @@ export function useWorkspaceFavorites({
         setReadingDemoPerson(false);
       }}
       onOpenExploration={openOriginal} onConsultFavorite={letterConsultation ? consultFavorite : undefined}
+      onShareExploration={!ephemeral ? onShareExploration : undefined}
+      isExplorationDeleted={(id) => Boolean(deleted?.current.has(id))}
       peopleView={`${layout}:${people.length > 0}`} lettersView={`letters:${consultations.items.length > 0}`}
       highlightPeople={Boolean(demoConsultation && section === "favorites")}
       letters={section === "letters" && <LettersPanel items={consultations.items} loading={consultations.loading}

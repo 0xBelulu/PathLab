@@ -18,6 +18,7 @@ const { ViewedPeoplePanel } = require("../components/favorites/viewed-people-pan
 const { FavoritesPanel } = require("../components/favorites/favorites-panel.tsx");
 const { LettersPanel } = require("../components/favorites/letters-panel.tsx");
 const { partitionViewedPeople, revisitPersonTones } = require("../lib/revisit.ts");
+const { groupFavoritesByExploration, favoriteNoteFilename, favoriteNoteMarkdown } = require("../lib/favorites.ts");
 const { tutorialLessonTargets } = require("../lib/client/tutorial-lesson.ts");
 const { tutorialTurnCanvas } = require("../lib/client/tutorial.ts");
 const sampled = require("../lib/client/tutorial-scripts/passion.json");
@@ -569,4 +570,62 @@ test("FavoritesPanel exposes the letters tab and LettersPanel renders draft prev
   }));
   assert.match(panelHtml, /已收藏[\s\S]*?我看过的人[\s\S]*?我写过的信/);
   assert.match(panelHtml, /写过的信会集中留在这里/);
+
+  // Style 3A exploration grouping + Style C right docks
+  const groupedEntries = [
+    {
+      id: "f-exp", kind: "exploration", conversationId: "c1", exploration: "探索一",
+      target: "exploration:c1", title: "探索一", text: "问题描述", createdAt: 100,
+    },
+    {
+      id: "f-quote", kind: "quote", conversationId: "c1", exploration: "探索一",
+      target: "reply:t1", title: "Agent 回复", text: "一句摘录", createdAt: 200,
+    },
+    {
+      id: "f-person", kind: "person", conversationId: "c1", exploration: "探索一",
+      target: "person:p1", title: "经历标题", text: "摘要", body: "正文", attribution: "作者甲 · 原文", createdAt: 300,
+    },
+    {
+      id: "f-note", kind: "note", conversationId: "c1", exploration: "探索一",
+      target: "note:n1", title: "三列盘点", text: "摘要", body: "## 清单\n- 条目", createdAt: 400,
+    },
+    {
+      id: "f-unsaved-exp-quote", kind: "quote", conversationId: "c2", exploration: "探索二",
+      target: "person:p2", title: "人物二", text: "另一句摘录", createdAt: 500,
+    },
+  ];
+  const groups = groupFavoritesByExploration(groupedEntries);
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0].conversationId, "c2");
+  assert.equal(groups[0].savedExploration, undefined);
+  assert.equal(groups[1].conversationId, "c1");
+  assert.equal(groups[1].savedExploration?.id, "f-exp");
+  assert.deepEqual(groups[1].children.map((item) => item.kind), ["note", "person", "quote"]);
+  assert.equal(favoriteNoteMarkdown({ title: "盘点", body: "## 小节\n正文" }), "# 盘点\n\n## 小节\n正文\n");
+  assert.equal(favoriteNoteMarkdown({ title: "盘点", body: "# 自带标题\n正文" }), "# 自带标题\n正文\n");
+  assert.equal(favoriteNoteFilename("三列/盘点:清单*"), "三列-盘点-清单-.md");
+
+  const groupedHtml = renderToStaticMarkup(React.createElement(FavoritesPanel, {
+    entries: groupedEntries,
+    accountId: "acct",
+    connected: true,
+    loading: false,
+    error: "",
+    onRemove: async () => {},
+    onOpenExploration() {},
+    onConsultFavorite() {},
+    onShareExploration() {},
+    headingRef: { current: null },
+    section: "favorites",
+    onSection() {},
+    peopleView: "cards:false",
+  }));
+  // Unsaved exploration shows slim header with 回探索 ↗ and fold toggle, saved exploration shows 分享 dock without redundant pill
+  assert.match(groupedHtml, /data-saved="false"[\s\S]*?探索二[\s\S]*?回探索 ↗/);
+  assert.match(groupedHtml, /data-saved="true"[\s\S]*?探索一[\s\S]*?分享/);
+  // Style C child docks for note, person (author only), and quote
+  assert.match(groupedHtml, /整理笔记[\s\S]*?下载/);
+  assert.match(groupedHtml, /经历 · 作者甲[\s\S]*?写信/);
+  assert.doesNotMatch(groupedHtml, /经历 · 作者甲 · 原文/);
+  assert.match(groupedHtml, /摘录 · Agent 回复[\s\S]*?复制/);
 });

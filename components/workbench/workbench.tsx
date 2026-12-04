@@ -203,6 +203,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       staging.stageQuote(quote);
       window.requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
     } : undefined,
+    onShareExploration: (id) => setSharePanel({ type: "publish", id }),
     onOpenExploration: (id, onOpened, onError, target) => {
       if (!target) {
         void sync.openConversation(id, "atlas", { onOpened, onError });
