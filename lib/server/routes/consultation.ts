@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { consultationDraftLimit, consultationHistoryLimit, consultationMessage, consultationMessageLimit, consultationReplayBytes,
-  consultationTimeoutMs, type ConsultationBranchHead, type ConsultationEvent, type ConsultationReplayTurn,
+  consultationTimeoutMs, type ConsultationBranchHead, type ConsultationEvent, type ConsultationList, type ConsultationReplayTurn,
   type ConsultationRequest } from "@/lib/consultation";
 import type { ModelMessage, ToolCall } from "@/lib/model-messages";
 import { agentQuestionCount, agentQuestionReplyExtra, agentQuestionTextLimit } from "@/lib/agent-questions";
@@ -8,7 +8,7 @@ import { readQuestionResponse } from "../agent/ask-user-question";
 import { loadConsultationContext } from "../agent/consultation-context";
 import { consultationTrace } from "../agent/consultation-trace";
 import { runConsultation } from "../agent/consultation";
-import { ConsultationStore } from "../consultation-store";
+import { ConsultationStore, listConsultations } from "../consultation-store";
 import { serverEnvironment } from "../environment";
 import { ApiError, asRecord, errorResponse, guard, json, ndjson, readJson, requiredText } from "../http";
 import { limit } from "../rate-limit";
@@ -117,10 +117,13 @@ export function GET(request: Request) {
   return guard(async () => {
     const owner = await requireSession(request);
     const params = new URL(request.url).searchParams;
+    const { DB } = serverEnvironment();
+    if (!params.has("conversationId") && !params.has("branchId") && !params.has("cardId") && !params.has("before")) {
+      return json({ items: await listConsultations(DB, owner) } satisfies ConsultationList);
+    }
     const target = readTarget(Object.fromEntries(params));
     const before = Number(params.get("before") ?? Number.MAX_SAFE_INTEGER);
     if (!Number.isSafeInteger(before) || before < 1) throw new ApiError(400, "invalid_input", "请教记录页码无效。");
-    const { DB } = serverEnvironment();
     await loadConsultationContext(DB, owner, target);
     return json(await new ConsultationStore(DB, owner, target).archive(before));
   });

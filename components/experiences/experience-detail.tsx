@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { consultationSourceUrl } from "@/lib/consultation";
 import { experienceName, type Experience, type ExperienceGroup, type ExperienceRole } from "@/lib/experiences";
 import { safeLink } from "@/lib/client/safe-link";
 import { Icon } from "@/components/ui/icons";
@@ -76,9 +77,9 @@ export function ExperienceAuthorFooter({ item, opening, openError, onOpenExplora
         </a> : <strong className="revisit-author-name">{author}</strong>}
       </div>
       <div className="revisit-reach-actions">
-        {onConsult && <button type="button" className="revisit-reach-action is-toned" aria-haspopup="dialog" onClick={onConsult}
+        {onConsult && <button type="button" className="paper-action is-primary revisit-consult-action" aria-haspopup="dialog" onClick={onConsult}
           data-tutorial-highlight={highlightConsult ? "target" : undefined}>
-          <Icon name="edit" size={15} /><span>写消息给作者</span>
+          <Icon name="edit" size={14} /><span>写消息给作者</span>
         </button>}
         <button type="button" className="revisit-reach-action" disabled={opening} onClick={onOpenExploration}>
           <Icon name="compass" size={15} />
@@ -97,22 +98,29 @@ export function ExperienceAuthorFooter({ item, opening, openError, onOpenExplora
   </footer>;
 }
 
-export function ExperienceDetail({ item, role, pairedPerson, onReadPair, onBack, headingRef, favoritesEnabled, saveAction, backDisabled, highlightBack,
+export function ExperienceDetail({ item, role, pairedPerson, onReadPair, onBack, headingRef, favoritesEnabled, saveAction, onConsult, backDisabled, highlightBack,
   highlightPair }: {
   item: Experience; onBack: () => void; headingRef: React.RefObject<HTMLHeadingElement | null>;
   role?: ExperienceRole; pairedPerson?: Experience; onReadPair?: () => void;
   favoritesEnabled?: boolean;
-  saveAction?: ReactNode; backDisabled?: boolean; highlightBack?: boolean; highlightPair?: boolean;
+  saveAction?: ReactNode; onConsult?: () => void; backDisabled?: boolean; highlightBack?: boolean; highlightPair?: boolean;
 }) {
   // 与搜索预览一致过滤非 http(s)/带凭证的链接；离线本机记录可被改写。
   const sourceHref = safeLink(item.source.url);
+  const canConsult = Boolean(onConsult && item.source.author?.trim() && consultationSourceUrl(item.source.url));
   const pairActionLabel = pairedPerson && (role === "mirror"
     ? `看看 ${experienceName(pairedPerson)} 是怎么走出来的`
     : `回看 ${experienceName(pairedPerson)} 当时的处境`);
   return <article className="experience-letter" data-favorite-quote={favoritesEnabled ? `person:${item.id}` : undefined}>
     <nav className="letter-nav">
       <BackButton onBack={onBack} disabled={backDisabled} highlighted={highlightBack}>返回人物卡片</BackButton>
-      {saveAction}
+      {(canConsult || saveAction) && <div className="letter-nav-actions">
+        {canConsult && <button type="button" className="paper-action is-primary letter-consult-action"
+          aria-haspopup="dialog" onClick={onConsult}>
+          <Icon name="edit" size={14} /><span>写消息给作者</span>
+        </button>}
+        {saveAction}
+      </div>}
     </nav>
     <ExperienceDetailContent item={item} headingRef={headingRef} hasPair={Boolean(pairedPerson)} headingLeading={<>
       <div className="letter-person"><Portrait item={item} className="letter-avatar" />
@@ -135,8 +143,14 @@ export function ExperienceDetail({ item, role, pairedPerson, onReadPair, onBack,
     </ExperienceDetailContent>
     <footer className="letter-source">
       <p>整理自知乎分享，内容以来源实际交代的经历为限。</p>
-      {sourceHref ? <a href={sourceHref} target="_blank" rel="noreferrer">{item.source.title} <Icon name="external" size={13} /></a>
-        : <span>{item.source.title}</span>}
+      <div className="letter-source-actions">
+        {sourceHref ? <a href={sourceHref} target="_blank" rel="noreferrer">{item.source.title} <Icon name="external" size={13} /></a>
+          : <span>{item.source.title}</span>}
+        {canConsult && <button type="button" className="paper-action is-primary letter-consult-action"
+          aria-haspopup="dialog" onClick={onConsult}>
+          <Icon name="edit" size={14} /><span>写消息给作者</span>
+        </button>}
+      </div>
       <details><summary>查看来源摘录</summary><p>{item.source.excerpt}</p></details>
     </footer>
   </article>;

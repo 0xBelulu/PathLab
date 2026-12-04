@@ -46,7 +46,7 @@ Cloudflare Pages Functions 为工作台提供同源 `/api/*` 接口。请求体�
 
 服务端在 `run.end` 前保存已完成轮次。相同操作编号和输入的重试直接读回该轮事件。相同编号还在处理时返回 `409 consultation_running`，已用于其他输入时返回 `409 consultation_operation_changed`。省略操作编号时由服务端生成。写信分支通过 `sessionBranchId` 标识，`previousId` 指向同一人物卡下已提交的上一轮。`currentBranch` 传 `{id,headId}` 校验当前写信分支与最后一轮，空分支的 `headId` 为 `null`。
 
-`GET /api/consultation?conversationId=…&branchId=…&cardId=…` 要求登录，并校验探索归属、当前分支和可请教的经历卡。返回 `{turns,branches?,nextBefore?}`，每页轮次按记录顺序排列，有更多时将 `nextBefore` 作为下页的 `before`。首页的 `branches` 包含 `{id,headId}`，第一项是当前写信分支。每轮记录含提交时间、答题与文字、引用、提交时的工作稿、草稿改动和回放帧 `{atMs,event}`。归档省略原始模型请求，在保留轮次和工具结果的同时节流短时间内的回答片段及草稿预览。
+`GET /api/consultation` 不带目标参数时要求登录并返回当前账号各探索当前分支下已写过的作者请教汇总 `{items}`（含目标引用、探索标题、人物名、经历标题、作者、出处链接、头像、轮次数、最近提交时间与当前草稿预览）。携带 `?conversationId=…&branchId=…&cardId=…` 时校验探索归属、当前分支和可请教的经历卡，返回 `{turns,branches?,nextBefore?}`，每页轮次按记录顺序排列，有更多时将 `nextBefore` 作为下页的 `before`。首页的 `branches` 包含 `{id,headId}`，第一项是当前写信分支。每轮记录含提交时间、答题与文字、引用、提交时的工作稿、草稿改动和回放帧 `{atMs,event}`。归档省略原始模型请求，在保留轮次和工具结果的同时节流短时间内的回答片段及草稿预览。
 
 切换或撤回通过 `POST /api/consultation` 提交同一目标和 `currentBranch`。切换传 `action:"switch_branch"` 及 `targetBranchId`，撤回传 `action:"revert"` 及 `targetTurnId`。返回当前分支的 `{id,headId}`，状态已变化时返回 `409 consultation_context_changed`。
 

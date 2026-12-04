@@ -4,15 +4,20 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { FavoritesPanel, type RevisitSection } from "@/components/favorites/favorites-panel";
 import { FavoriteSelection } from "@/components/favorites/favorite-selection";
 import { ConsultationDialog } from "@/components/favorites/consultation-dialog";
+import { LettersPanel } from "@/components/favorites/letters-panel";
 import { ViewedPeoplePanel, type RevisitLayout } from "@/components/favorites/viewed-people-panel";
+import { useConsultations } from "@/hooks/use-consultations";
 import { useFavorites } from "@/hooks/use-favorites";
 import { useViewedPeople } from "@/hooks/use-viewed-people";
 import type { CanvasSharePreview } from "@/lib/canvas-shares";
-import type { ConsultationQuote, ConsultationTarget } from "@/lib/consultation";
+import { api, ApiRequestError } from "@/lib/client/client-api";
+import { localConversation } from "@/lib/client/local-history";
+import { consultationSourceUrl, type ConsultationQuote, type ConsultationTarget } from "@/lib/consultation";
 import type { MessageQuote } from "@/lib/message-quotes";
 import { experienceAvatar, experiencePersonKey, newExplorationTitle, type Experience, type ExperienceCollection } from "@/lib/experiences";
-import { favoriteBodyLimit, favoriteQuoteLimit, type FavoriteCapture, type FavoriteTarget } from "@/lib/favorites";
+import { favoriteBodyLimit, favoriteQuoteLimit, type FavoriteCapture, type FavoriteEntry, type FavoriteTarget } from "@/lib/favorites";
 import type { ModelCatalog, ModelSelection } from "@/lib/model-options";
+import type { ConversationDetail } from "@/lib/probe-events";
 import type { RevisitTarget } from "@/lib/client/experience-view";
 import { viewedPerson, type ViewedPerson } from "@/lib/revisit";
 import { tutorialModel, tutorialReasoningTarget } from "@/lib/client/tutorial-lesson";
@@ -46,6 +51,9 @@ export function useWorkspaceFavorites({
   ), [favorites.entries]);
   const viewed = useViewedPeople(accountId, connected, open && section === "people", {
     ephemeral, suspended, deleted, favoritePersonTargets,
+  });
+  const consultations = useConsultations(accountId, connected, open && section === "letters", {
+    ephemeral, suspended, deleted,
   });
   const saved = useMemo(() => new Map(favorites.entries.filter((entry) => entry.kind !== "quote" && entry.conversationId === conversationId)
     .map(({ target, id }) => [target, id])), [conversationId, favorites.entries]);
@@ -132,9 +140,63 @@ export function useWorkspaceFavorites({
     setLetter((previous) => ({ key, target: previous?.key === key ? previous.target : target, sourceUrl, open: true, incomingQuote }));
   }
 
+  function consultTargetFor(target: FavoriteTarget) {
+    if (!enabled || !conversationId || !letterConsultation || !target.startsWith("person:")) return undefined;
+    const cardId = target.slice("person:".length);
+    const item = experiences?.items.find(({ id }) => id === cardId);
+    const sourceUrl = item && item.source.author?.trim() ? consultationSourceUrl(item.source.url) : undefined;
+    return item && sourceUrl ? { target: { conversationId, branchId, cardId }, sourceUrl } : undefined;
+  }
+
+  async function consultFavorite(entry: FavoriteEntry): Promise<string | void> {
+    if (entry.kind !== "person" || !letterConsultation || suspended?.current) return;
+    if (deleted?.current.has(entry.conversationId)) return "原探索已删除，这条收藏仅保留当时保存的正文。";
+    const cardId = entry.target.slice("person:".length);
+    const resolveItems = (items: Experience[] | undefined, targetBranch: string) => {
+      const card = items?.find(({ id }) => id === cardId);
+      const sourceUrl = card && card.source.author?.trim() ? consultationSourceUrl(card.source.url) : undefined;
+      return card && sourceUrl ? { target: { conversationId: entry.conversationId, branchId: targetBranch, cardId }, sourceUrl } : undefined;
+    };
+    const fromLive = entry.conversationId === conversationId ? resolveItems(experiences?.items, branchId) : undefined;
+    const immediate = fromLive ?? people
+      .filter((item) => item.visit.conversationId === entry.conversationId)
+      .map((item) => resolveItems(item.cards.map(({ item: card }) => card), item.branchId))
+      .find(Boolean);
+    if (immediate) {
+      openLetter(immediate.target, immediate.sourceUrl);
+      return;
+    }
+    const local = !ephemeral ? await localConversation(accountId, entry.conversationId).catch(() => undefined) : undefined;
+    const resolvedLocal = local && resolveItems(local.experiences?.items, local.branchId ?? "original");
+    if (!connected || ephemeral) {
+      if (resolvedLocal) {
+        openLetter(resolvedLocal.target, resolvedLocal.sourceUrl);
+        return;
+      }
+      return ephemeral ? "当前演示仅支持从「我看过的人」写信。" : "离线时暂无法核对原探索，联网后再试。";
+    }
+    try {
+      const { conversation } = await api<{ conversation: ConversationDetail }>(
+        `/api/conversations?id=${encodeURIComponent(entry.conversationId)}`, undefined, "GET", accountId,
+      );
+      const resolved = resolveItems(conversation.experiences?.items, conversation.branchId ?? "original");
+      if (!resolved) return "原探索当前版本已找不到这段经历，或缺少知乎原文链接。";
+      openLetter(resolved.target, resolved.sourceUrl);
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.status === 404) {
+        return "原探索已删除，这条收藏仅保留当时保存的正文。";
+      }
+      return error instanceof Error ? error.message : "暂时无法打开写信窗口，请稍后重试。";
+    }
+  }
+
   return {
     open, tabRef, close, revisitStep, consultationOpen: Boolean(letter?.open),
     readPerson, forgetDemoVisit: viewed.forgetDemo,
+    consultPerson: enabled && conversationId && letterConsultation ? (item: Experience) => {
+      const sourceUrl = item.source.author?.trim() ? consultationSourceUrl(item.source.url) : undefined;
+      if (sourceUrl) openLetter({ conversationId, branchId, cardId: item.id }, sourceUrl);
+    } : undefined,
     hide: () => { setOpen(false); setReadingDemoPerson(false); },
     toggle: () => {
       if (open) close();
@@ -158,8 +220,13 @@ export function useWorkspaceFavorites({
         setSection(next);
         setReadingDemoPerson(false);
       }}
-      onOpenExploration={openOriginal} peopleView={`${layout}:${people.length > 0}`}
+      onOpenExploration={openOriginal} onConsultFavorite={letterConsultation ? consultFavorite : undefined}
+      peopleView={`${layout}:${people.length > 0}`} lettersView={`letters:${consultations.items.length > 0}`}
       highlightPeople={Boolean(demoConsultation && section === "favorites")}
+      letters={section === "letters" && <LettersPanel items={consultations.items} loading={consultations.loading}
+        error={consultations.error} connected={connected}
+        onOpen={(entry) => openLetter(entry.target, entry.sourceUrl)}
+        onSync={connected && !ephemeral ? () => { void consultations.refresh(); } : undefined} />}
       people={section === "people" && <ViewedPeoplePanel people={people} loading={demoConsultation ? !demoConsultation.person : viewed.loading} error={viewed.error}
         toneSource={demoConsultation ? undefined : viewed.allVisits}
         hasMore={demoConsultation ? false : viewed.hasMore} loadingMore={demoConsultation ? false : viewed.loadingMore}
@@ -179,13 +246,21 @@ export function useWorkspaceFavorites({
         }} />}
       onSync={connected && !ephemeral ? () => { void favorites.refresh(); } : undefined} onRemove={favorites.remove} />,
     feedback: <>
-      {enabled && !open && !letter?.open && (canSave || onQuoteToExploration) && <FavoriteSelection key={JSON.stringify([conversationId, branchId])}
+      {enabled && !open && !letter?.open && (canSave || onQuoteToExploration || letterConsultation) && <FavoriteSelection key={JSON.stringify([conversationId, branchId])}
         onSave={canSave ? (target, text) => { void capture(target, text); } : undefined}
         canQuote={(target) => !target.startsWith("exploration:")}
-        onQuote={onQuoteToExploration && ((source, text, comment) => onQuoteToExploration({ source, text, comment }))} />}
+        onQuote={onQuoteToExploration && ((source, text, comment) => onQuoteToExploration({ source, text, comment }))}
+        canConsult={(target) => Boolean(consultTargetFor(target))}
+        onConsult={(source, text, comment) => {
+          const resolved = consultTargetFor(source);
+          if (resolved) openLetter(resolved.target, resolved.sourceUrl, { source, text, comment });
+        }} />}
       {letter && letterConsultation && <ConsultationDialog key={letter.key} target={letter.target}
         open={letter.open} sourceUrl={letter.sourceUrl} incomingQuote={letter.incomingQuote} {...letterConsultation} accountId={accountId}
-        connected={connected} onClose={() => setLetter((previous) => previous && { ...previous, open: false, incomingQuote: undefined })} />}
+        connected={connected} onClose={() => {
+          setLetter((previous) => previous && { ...previous, open: false, incomingQuote: undefined });
+          if (!ephemeral && open && section === "letters") void consultations.refresh();
+        }} />}
       {notice && <div className="favorite-notice" key={notice.text}>
         <span role="status">{notice.text}</span>
         {notice.added && <button type="button" className="text-button" onClick={() => {

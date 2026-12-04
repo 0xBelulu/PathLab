@@ -557,6 +557,64 @@ test("ViewedPeoplePanel keeps unpinned items stable, toggles pinned section, and
   assert.match(html, /阿17/);
 });
 
+test("FavoritesPanel person reader surfaces consult action and shows unavailable notice gracefully", async (t) => {
+  const browser = {
+    window: { matchMedia: () => ({ matches: true }), requestAnimationFrame() {} },
+    matchMedia: () => ({ matches: true }),
+    requestAnimationFrame() {},
+  };
+  for (const [key, value] of Object.entries(browser)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous);
+      else delete globalThis[key];
+    });
+  }
+  const harness = hookHarness("../components/favorites/favorites-panel.tsx");
+  t.after(() => harness.unmount());
+  const entry = {
+    id: "fav-1",
+    kind: "person",
+    conversationId: "conv-1",
+    exploration: "探索一",
+    target: "person:card-1",
+    title: "标题",
+    text: "摘要",
+    body: "正文",
+    attribution: "作者 · 原文",
+    createdAt: 1700000000000,
+  };
+  let consulted;
+  let consultResult;
+  const render = () => harness.render(() => harness.exports.FavoritesPanel({
+    entries: [entry],
+    accountId: "acct",
+    connected: true,
+    loading: false,
+    error: "",
+    onRemove: async () => {},
+    onOpenExploration() {},
+    onConsultFavorite: async (target) => { consulted = target.id; return consultResult; },
+    headingRef: { current: null },
+    section: "favorites",
+    onSection() {},
+    peopleView: "cards:false",
+  }));
+
+  // Switch category to person and open entry
+  propsWhere(render(), ({ props }) => props.label === "收藏类型", "收藏类型").onChange("person");
+  propsWhere(render(), ({ props }) => props.className === "favorite-entry", "favorite entry").onClick({ currentTarget: {} });
+  let html = renderToStaticMarkup(render());
+  assert.match(html, /class="favorites-reader-right-actions"[\s\S]*?写消息给作者/);
+
+  consultResult = "原探索已删除";
+  await propsWhere(render(), ({ props }) => typeof props.className === "string" && props.className.includes("is-primary"), "consult favorite").onClick();
+  assert.equal(consulted, "fav-1");
+  html = renderToStaticMarkup(render());
+  assert.match(html, /原探索已删除/);
+});
+
 test("the tutorial slider commits clicks and drags on pointerup and supports keyboard steps", () => {
   const harness = hookHarness("../components/agent/model-pickers.tsx", {
     hooks: ["../hooks/use-popover.ts", "../hooks/use-slider-gesture.ts"],
@@ -663,7 +721,8 @@ test("each tutorial waits on its completed map until the user exits to the real 
   }
   const sharedHooks = [
     "../components/workbench/conversation-workspace.tsx", "../components/workbench/workspace-favorites.tsx",
-    "../hooks/use-favorites.ts", "../hooks/use-viewed-people.ts", "../hooks/use-canvas-staging.ts",
+    "../hooks/use-favorites.ts", "../hooks/use-viewed-people.ts", "../hooks/use-consultations.ts",
+    "../hooks/use-canvas-staging.ts",
     ...syncFailureHooks,
   ];
   let savedNotebook = existingNotes;
@@ -1780,4 +1839,152 @@ test("group filing reveals saved portraits when animationend is missing", (t) =>
   assert.equal((final.match(/class="group-card-portrait"/g) ?? []).length, 2);
   assert.doesNotMatch(final, /group-draft-pocket-tab/);
   group.unmount();
+});
+
+test("useConsultations loads, coalesces refreshes, surfaces errors, and filters deleted conversations", async () => {
+  const firstFetch = Promise.withResolvers();
+  const requests = [];
+  let failing = false;
+  let items = [
+    { target: { conversationId: "conv-1", branchId: "original", cardId: "p-1" }, exploration: "探索一", personName: "阿甲", experienceTitle: "经历一", author: "作者甲", turnCount: 1, submittedAt: 200, draftPreview: "草稿一" },
+    { target: { conversationId: "conv-deleted", branchId: "original", cardId: "p-2" }, exploration: "探索二", personName: "阿乙", experienceTitle: "经历二", author: "作者乙", turnCount: 1, submittedAt: 100, draftPreview: "草稿二" },
+  ];
+  const deleted = { current: new Set(["conv-deleted"]) };
+  const suspended = { current: false };
+  const harness = hookHarness("../hooks/use-consultations.ts", {
+    mocks: {
+      "@/lib/client/client-api": {
+        ...clientApi,
+        async api(path, _body, method, account) {
+          requests.push([method, path, account]);
+          if (requests.length === 1) return firstFetch.promise;
+          if (failing) throw new clientApi.ApiRequestError(503, "unavailable", "offline");
+          return { items };
+        },
+      },
+    },
+  });
+  try {
+    const view = (account = "acct-1", connected = true, active = true, ephemeral = false) =>
+      harness.render(() => harness.exports.useConsultations(account, connected, active, { ephemeral, suspended, deleted }));
+
+    // Does not fetch while inactive or ephemeral
+    assert.deepEqual(view("acct-1", true, false, false).items, []);
+    assert.deepEqual(view("acct-1", true, true, true).items, []);
+    assert.equal(requests.length, 0);
+
+    // Becomes active: loads and coalesces an overlapping refresh()
+    view("acct-1", true, true, false);
+    assert.equal(view("acct-1", true, true, false).loading, true);
+    const secondRefresh = view("acct-1", true, true, false).refresh();
+    firstFetch.resolve({ items: [items[0]] });
+    await secondRefresh;
+    assert.equal(requests.length, 2);
+    assert.deepEqual(view().items.map((item) => item.personName), ["阿甲"]);
+    assert.equal(view().error, "");
+
+    // Error sets localized notice
+    failing = true;
+    await view().refresh();
+    assert.match(view().error, /写信记录暂未读取/);
+
+    // Account switch triggers [accountId] effect to clear cached items and error
+    view("acct-2", false, false, false);
+    assert.deepEqual(view("acct-2", false, false, false).items, []);
+    assert.equal(view("acct-2", false, false, false).error, "");
+  } finally {
+    harness.unmount();
+  }
+});
+
+test("FavoriteSelection offers 引用写信 when consultable and forwards quoted excerpt and comment", async (t) => {
+  const listeners = new Map();
+  let pointerTimer;
+  const selectionText = "每周拿出五小时去试完全没用但好奇的事";
+  const range = {
+    getClientRects: () => [{ left: 40, top: 80, right: 240, bottom: 100, width: 200, height: 20 }],
+  };
+  const targetElement = {
+    dataset: { favoriteQuote: "person:card-1" },
+    closest: (selector) => (selector === "[data-favorite-quote]" ? targetElement : null),
+  };
+  const fakeWindow = {
+    innerWidth: 1024,
+    innerHeight: 768,
+    setTimeout(fn) { pointerTimer = fn; return 1; },
+    clearTimeout() {},
+    addEventListener(type, fn) { listeners.set(`w:${type}`, fn); },
+    removeEventListener() {},
+    getSelection: () => ({
+      isCollapsed: false,
+      rangeCount: 1,
+      anchorNode: targetElement,
+      focusNode: targetElement,
+      toString: () => selectionText,
+      getRangeAt: () => range,
+      removeAllRanges() {},
+    }),
+  };
+  const fakeDocument = {
+    activeElement: null,
+    body: {},
+    addEventListener(type, fn) { listeners.set(`d:${type}`, fn); },
+    removeEventListener() {},
+  };
+  const browser = {
+    window: fakeWindow,
+    document: fakeDocument,
+    Element: class FakeElement {},
+    Node: class FakeNode {},
+    HTMLTextAreaElement: class FakeTextArea {},
+    HTMLElement: class FakeHtmlElement {},
+    FormData: class FakeFormData {
+      constructor(form) { this.comment = form.comment; }
+      get() { return this.comment; }
+    },
+  };
+  Object.setPrototypeOf(targetElement, browser.Element.prototype);
+  for (const [key, value] of Object.entries(browser)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous);
+      else delete globalThis[key];
+    });
+  }
+  const harness = hookHarness("../components/favorites/favorite-selection.tsx", {
+    mocks: { "react-dom": { createPortal: (node) => node } },
+  });
+  try {
+    const consulted = [];
+    const render = (canConsult) => harness.render(() => harness.exports.FavoriteSelection({
+      onSave() {},
+      canQuote: () => true,
+      onQuote() {},
+      canConsult: () => canConsult,
+      onConsult: (target, text, comment) => consulted.push({ target, text, comment }),
+    }));
+
+    // Mount effect listeners then simulate selectionchange debounce firing
+    render(true);
+    listeners.get("d:selectionchange")();
+    pointerTimer();
+    const menuHtml = renderToStaticMarkup(render(true));
+    assert.match(menuHtml, /收藏摘录[\s\S]*?引用到对话[\s\S]*?引用写信/);
+
+    // When person has no reachable author, 引用写信 stays hidden
+    assert.doesNotMatch(renderToStaticMarkup(render(false)), /引用写信/);
+
+    // Click 引用写信 -> opens comment form -> submit passes target, excerpt, and trimmed comment
+    propsWhere(render(true), ({ type, props }) => type === "button" && String(renderToStaticMarkup(props.children)).includes("引用写信"), "引用写信").onClick();
+    const form = propsOf(render(true), "QuoteCommentForm");
+    form.onAdd("想请教那周你是怎么坚持下来的");
+    assert.deepEqual(consulted, [{
+      target: "person:card-1",
+      text: selectionText,
+      comment: "想请教那周你是怎么坚持下来的",
+    }]);
+  } finally {
+    harness.unmount();
+  }
 });

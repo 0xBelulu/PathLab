@@ -299,8 +299,14 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
               <p className="letter-nickname" title={experienceName(card.item)}>{experienceName(card.item)}</p>
             </div>
             {phases(person, card)}
-            {onFavorite && <FavoriteButton saved={isSaved(person, card.item)} label="收藏经历"
-              onToggle={() => onFavorite(person, card.item)} />}
+            {(consult || onFavorite) && <div className="revisit-preview-actions">
+              {consult && <button type="button" className="paper-action is-primary revisit-head-consult" aria-haspopup="dialog"
+                onClick={() => consult()}>
+                <Icon name="edit" size={14} /><span>写消息给作者</span>
+              </button>}
+              {onFavorite && <FavoriteButton saved={isSaved(person, card.item)} label="收藏经历"
+                onToggle={() => onFavorite(person, card.item)} />}
+            </div>}
           </header>
           <div className="revisit-preview-scroll" ref={reader} tabIndex={split ? 0 : undefined} aria-label={split ? "预览正文" : undefined}>
             <article className="experience-letter" data-favorite-quote={quoteSource}>

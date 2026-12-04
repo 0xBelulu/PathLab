@@ -54,6 +54,19 @@ export type ConsultationRecording = {
 };
 export type ConsultationBranchHead = { id: string; headId: string | null };
 export type ConsultationArchive = { turns: ConsultationRecording[]; branches?: ConsultationBranchHead[]; nextBefore?: number };
+export type ConsultationSummary = {
+  target: ConsultationTarget;
+  exploration: string;
+  personName: string;
+  experienceTitle: string;
+  author: string;
+  sourceUrl: string;
+  portrait: string;
+  turnCount: number;
+  submittedAt: number;
+  draftPreview?: string;
+};
+export type ConsultationList = { items: ConsultationSummary[] };
 
 export function consultationMessage(action: ConsultationAction, message?: string) {
   return action === "open" ? consultationOpeningMessage : action === "draft" ? "先写一版" : message ?? "";

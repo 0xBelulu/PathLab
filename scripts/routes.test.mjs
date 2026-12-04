@@ -15,6 +15,7 @@ const { searchLimits } = require("../lib/search-types.ts");
 const conversations = require("../lib/server/agent/conversations.ts");
 const experiencesLib = require("../lib/experiences.ts");
 const revisitLib = require("../lib/revisit.ts");
+const consultationLib = require("../lib/consultation.ts");
 const conversationCodec = require("../lib/server/agent/conversation-codec.ts");
 const messageQuotes = require("../lib/message-quotes.ts");
 const readMessageQuotes = require("../lib/server/message-quotes.ts");
@@ -605,4 +606,127 @@ test("revisit route windows recent people while including older favorited people
   const full = await (await revisitRoute.GET(new Request("http://localhost/api/revisit"))).json();
   assert.equal(full.hasMore, false);
   assert.equal(full.people.length, 5);
+});
+
+// --- consultation list route -----------------------------------------------
+
+test("consultation GET without target params lists current-branch consultations with draft previews", async () => {
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec(`
+    CREATE TABLE accounts (id TEXT PRIMARY KEY);
+    CREATE TABLE conversations (
+      id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, updated_at INTEGER NOT NULL,
+      branch_id TEXT NOT NULL DEFAULT 'original'
+    );
+    CREATE TABLE conversation_parts (
+      conversation_id TEXT NOT NULL, section TEXT NOT NULL, ordinal INTEGER NOT NULL, chunk INTEGER NOT NULL, body TEXT NOT NULL,
+      PRIMARY KEY (conversation_id, section, ordinal, chunk)
+    );
+    INSERT INTO accounts (id) VALUES ('acct'), ('other');
+  `);
+  sqlite.exec(readFileSync(new URL("../migrations/0024_consultation_turns.sql", import.meta.url), "utf8"));
+  sqlite.exec(readFileSync(new URL("../migrations/0025_consultation_branches.sql", import.meta.url), "utf8"));
+  const db = {
+    prepare(sql) {
+      const stmt = sqlite.prepare(sql);
+      const wrap = (params) => ({
+        execSync() {
+          if (stmt.columns().length) return { results: stmt.all(...params), meta: { changes: 0 } };
+          return { results: [], meta: { changes: Number(stmt.run(...params).changes) } };
+        },
+        async run() { return this.execSync(); },
+        async first() { return stmt.get(...params) ?? null; },
+        async all() { return { results: stmt.all(...params), meta: { changes: 0 } }; },
+      });
+      return { bind: (...params) => wrap(params), ...wrap([]) };
+    },
+    async batch(statements) {
+      return statements.map((statement) => statement.execSync());
+    },
+  };
+
+  const makeState = (cardId, author, url = "https://www.zhihu.com/question/1/answer/2") => JSON.stringify({
+    experiences: {
+      query: "提问",
+      revision: 1,
+      groups: [{ id: "g1", title: "经历", role: "general" }],
+      items: [{
+        id: cardId, groupId: "g1", nickname: "阿砚", title: "卡片标题", identity: "工程师",
+        summary: "摘要", relevance: "相关", sections: [],
+        source: { ref: "s1", title: "原文", author, url, excerpt: "" },
+      }],
+      order: [],
+    },
+  });
+
+  const insertConv = sqlite.prepare("INSERT INTO conversations (id, owner, title, updated_at, branch_id) VALUES (?, ?, ?, ?, ?)");
+  const insertPart = sqlite.prepare("INSERT INTO conversation_parts (conversation_id, section, ordinal, chunk, body) VALUES (?, 'state', 0, 0, ?)");
+  const insertTurn = sqlite.prepare(`INSERT INTO consultation_turns
+    (conversation_id, branch_id, card_id, operation_id, session_branch_id, previous_id, submitted_at, request_hash, claim_until, body)
+    VALUES (?, ?, ?, ?, 'original', NULL, ?, 'h', 0, ?)`);
+  const insertBranch = sqlite.prepare(`INSERT INTO consultation_branches
+    (conversation_id, branch_id, card_id, session_branch_id, head_id, position) VALUES (?, ?, ?, 'original', ?, 1)`);
+
+  insertConv.run("c1", "acct", "探索一", 100, "original");
+  insertPart.run("c1", makeState("card-1", "作者甲"));
+  insertTurn.run("c1", "original", "card-1", "op-1", 1000, JSON.stringify({
+    id: "op-1", sessionBranchId: "original", previousId: null, submittedAt: 1000,
+    response: { text: "请教" }, draft: "",
+    frames: [{ atMs: 10, event: { type: "consultation.draft", body: "你好，想向你请教这段经历。" } }],
+  }));
+  insertBranch.run("c1", "original", "card-1", "op-1");
+
+  // Reverted active branch on c2 -> head_id is NULL, so draftPreview should be omitted
+  insertConv.run("c2", "acct", "探索二", 200, "original");
+  insertPart.run("c2", makeState("card-2", "作者乙"));
+  insertTurn.run("c2", "original", "card-2", "op-2", 2000, JSON.stringify({
+    id: "op-2", sessionBranchId: "original", previousId: null, submittedAt: 2000,
+    response: { text: "开场" }, draft: "旧草稿", frames: [],
+  }));
+  insertBranch.run("c2", "original", "card-2", null);
+
+  // Switched-away branch on c3 & another user's conversation c4 -> excluded
+  insertConv.run("c3", "acct", "探索三", 300, "fork");
+  insertPart.run("c3", makeState("card-3", "作者丙"));
+  insertTurn.run("c3", "original", "card-3", "op-3", 3000, JSON.stringify({
+    id: "op-3", sessionBranchId: "original", previousId: null, submittedAt: 3000,
+    response: { text: "开场" }, draft: "", frames: [],
+  }));
+  insertConv.run("c4", "other", "别人的探索", 400, "original");
+  insertPart.run("c4", makeState("card-4", "作者丁"));
+  insertTurn.run("c4", "original", "card-4", "op-4", 4000, JSON.stringify({
+    id: "op-4", sessionBranchId: "original", previousId: null, submittedAt: 4000,
+    response: { text: "开场" }, draft: "", frames: [],
+  }));
+
+  const storeMod = loadRoute("../lib/server/consultation-store.ts", {
+    "@/lib/consultation": consultationLib,
+    "@/lib/experiences": experiencesLib,
+    "./agent/conversation-codec": conversationCodec,
+    "./http": http,
+  });
+  const route = loadRoute("../lib/server/routes/consultation.ts", {
+    "@/lib/consultation": consultationLib,
+    "@/lib/agent-questions": require("../lib/agent-questions.ts"),
+    "../agent/ask-user-question": {},
+    "../agent/consultation-context": { loadConsultationContext: async () => { throw new Error("unexpected"); } },
+    "../agent/consultation-trace": {},
+    "../agent/consultation": {},
+    "../consultation-store": storeMod,
+    "../environment": { serverEnvironment: () => ({ DB: db }) },
+    "../http": http,
+    "../rate-limit": {},
+    "../message-quotes": readMessageQuotes,
+    "../session": { requireSession: async () => "acct" },
+  });
+
+  // Partial target param still validates and returns 400
+  assert.equal((await route.GET(new Request("http://localhost/api/consultation?before=1"))).status, 400);
+
+  const list = await (await route.GET(new Request("http://localhost/api/consultation"))).json();
+  assert.equal(list.items.length, 2);
+  assert.deepEqual(list.items.map((item) => [item.target.cardId, item.author, item.draftPreview]), [
+    ["card-2", "作者乙", undefined],
+    ["card-1", "作者甲", "你好，想向你请教这段经历。"],
+  ]);
 });

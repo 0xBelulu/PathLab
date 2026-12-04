@@ -67,7 +67,7 @@ function canvasDrafts(collection: SharedCanvasContent, paths: ExperienceDraftPat
 
 export function ExperienceGallery({
   title, collection, draftPaths, draftFallbacks, draftedTitles, snapshot, paused, activity, finished, failed, canStage, activeInteraction, interactionError, submitting,
-  questionDraft, onQuestionDraft, stagedActionFor, onStage, onUnstage, navigation, shared, overviewAction, favorites, onReadPerson,
+  questionDraft, onQuestionDraft, stagedActionFor, onStage, onUnstage, navigation, shared, overviewAction, favorites, onConsultPerson, onReadPerson,
   thoughtGuide, questionGuide, continuationGuide, tutorialNoteId, tutorialExperimentId, orientSlot, showEmptyHint = true, landing,
 }: {
   title: string; collection: SharedCanvasContent; activity?: string; finished: boolean; failed: boolean; canStage?: boolean;
@@ -93,6 +93,7 @@ export function ExperienceGallery({
     onChange: (view: ExperienceView) => void;
   };
   favorites?: { saved: ReadonlyMap<FavoriteTarget, string>; onSave: (target: `person:${string}` | `note:${string}`) => void };
+  onConsultPerson?: (item: Experience) => void;
   onReadPerson?: (id: string) => void;
 }) {
   const [localView, setLocalView] = useState<ExperienceView>(() => landing?.view ?? {});
@@ -353,7 +354,8 @@ export function ExperienceGallery({
       highlightPair={pairedPerson && navigation?.highlighted === `person:${pairedPerson.id}`}
       backDisabled={navigationDisabled(`path:${person.groupId}`)} highlightBack={navigation?.highlighted === `path:${person.groupId}`}
       saveAction={favorites && <FavoriteButton saved={favorites.saved.has(`person:${person.id}`)} label="收藏经历"
-        onToggle={() => favorites.onSave(`person:${person.id}`)} />} onBack={() => {
+        onToggle={() => favorites.onSave(`person:${person.id}`)} />}
+      onConsult={onConsultPerson ? () => onConsultPerson(person) : undefined} onBack={() => {
       if (navigationDisabled(`path:${person.groupId}`)) return;
       returnFocus.current = "person-" + person.id;
       changeView({ groupId: person.groupId });

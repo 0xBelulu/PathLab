@@ -367,7 +367,9 @@
   box-shadow: var(--paper-shadow-lift);
   animation: paper-page-in var(--dur-page) var(--ease-page);
 }
-.letter-nav { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 42px; }
+.letter-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; margin-bottom: 42px; }
+.letter-nav-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.letter-consult-action { min-height: 30px; }
 .letter-nav .text-button { padding-left: 0; color: var(--ink-faint); font-size: 12px; }
 .back-arrow { display: inline-flex; transform: rotate(180deg); }
 .letter-author { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 27px; color: var(--sage); font-size: 12px; }
@@ -519,7 +521,8 @@
 .letter-body h2 { font: 600 21px/1.5 var(--font-serif-cn); }
 .letter-body p { margin-top: 13px; font-size: 14px; line-height: 2.05; color: var(--ink-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
 .letter-source { margin-top: 42px; padding-top: 20px; border-top: 1px solid var(--line); font-size: 11px; color: var(--ink-faint); }
-.letter-source > a { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; }
+.letter-source-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; margin-top: 8px; }
+.letter-source-actions > a { display: inline-flex; align-items: center; gap: 6px; }
 .letter-source details { margin-top: 20px; }
 .letter-source details summary { text-decoration: underline; text-underline-offset: 3px; }
 .letter-source details p { max-height: 480px; overflow: auto; margin-top: 12px; padding: 16px; background: var(--paper-sunken); font-size: 12px; line-height: 1.9; white-space: pre-wrap; overflow-wrap: anywhere; }

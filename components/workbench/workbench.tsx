@@ -825,7 +825,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
               interactionError={playback.view ? "" : answerError} submitting={playback.view ? Boolean(playback.view.answer) : answerSubmitting}
               questionDraft={staging.questionDraftFor} onQuestionDraft={staging.updateQuestionDraft}
               stagedActionFor={staging.stagedActionFor} onStage={staging.stageCanvasAction} onUnstage={staging.removeStagedItem}
-              favorites={favorites.gallery} onReadPerson={favorites.readPerson}
+              favorites={favorites.gallery} onConsultPerson={favorites.consultPerson} onReadPerson={favorites.readPerson}
               overviewAction={(favorites.exploration || shareableCanvasId) && <>
                 {favorites.exploration && <FavoriteButton {...favorites.exploration} label="收藏探索" />}
                 {shareableCanvasId && <button type="button" className="paper-action canvas-share-button"

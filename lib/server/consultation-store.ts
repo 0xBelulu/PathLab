@@ -1,5 +1,7 @@
-import { consultationTimeoutMs, type ConsultationArchive, type ConsultationBranchHead,
-  type ConsultationRecording, type ConsultationTarget } from "@/lib/consultation";
+import { consultationSourceUrl, consultationTimeoutMs, type ConsultationArchive, type ConsultationBranchHead,
+  type ConsultationRecording, type ConsultationSummary, type ConsultationTarget } from "@/lib/consultation";
+import { experienceAvatar, experienceName, newExplorationTitle, type ExperienceCollection } from "@/lib/experiences";
+import { readConversationState } from "./agent/conversation-codec";
 import type { Database } from "./environment";
 import { ApiError } from "./http";
 
@@ -105,4 +107,147 @@ export class ConsultationStore {
     await this.db.prepare(`DELETE FROM consultation_turns WHERE ${scope} AND operation_id = ? AND claim_until = ? AND body IS NULL`)
       .bind(...this.key, id, claim).run();
   }
+}
+
+type ConsultationTargetRow = {
+  conversationId: string;
+  branchId: string;
+  cardId: string;
+  title: string;
+  submittedAt: number;
+  turnCount: number;
+  latestSeq: number;
+};
+
+type ConsultationBranchRow = {
+  conversationId: string;
+  branchId: string;
+  cardId: string;
+  headId: string | null;
+};
+
+type ConsultationTurnBodyRow = {
+  conversationId: string;
+  branchId: string;
+  cardId: string;
+  operationId: string;
+  seq: number;
+  body: string;
+};
+
+type StateChunk = { id: string; body: string };
+
+function extractDraftPreview(body: string | undefined) {
+  if (!body) return undefined;
+  try {
+    const record = JSON.parse(body) as ConsultationRecording;
+    let draft = record.draft ?? "";
+    for (const { event } of record.frames ?? []) {
+      if (event.type === "consultation.draft") draft = event.body;
+    }
+    const normalized = draft.replace(/\s+/g, " ").trim();
+    if (!normalized) return undefined;
+    if (normalized.length <= 140) return normalized;
+    const end = /[\ud800-\udbff]/.test(normalized[139]) ? 139 : 140;
+    return normalized.slice(0, end) + "…";
+  } catch {
+    return undefined;
+  }
+}
+
+function savedCollection(body: string): ExperienceCollection | undefined {
+  if (!body) return;
+  try {
+    return readConversationState(body).experiences;
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.code !== "conversation_legacy") throw error;
+  }
+}
+
+/** 列出当前账号各探索当前分支下已发起过的作者请教记录。 */
+export async function listConsultations(db: Database, owner: string): Promise<ConsultationSummary[]> {
+  const [targetsResult, branchesResult] = await db.batch([
+    db.prepare(`SELECT t.conversation_id AS conversationId, t.branch_id AS branchId, t.card_id AS cardId,
+        c.title, MAX(t.submitted_at) AS submittedAt, COUNT(*) AS turnCount, MAX(t.seq) AS latestSeq
+      FROM consultation_turns AS t
+      JOIN conversations AS c ON c.id = t.conversation_id
+      WHERE c.owner = ? AND c.branch_id = t.branch_id AND t.body IS NOT NULL
+      GROUP BY t.conversation_id, t.branch_id, t.card_id
+      ORDER BY submittedAt DESC`).bind(owner),
+    db.prepare(`SELECT b.conversation_id AS conversationId, b.branch_id AS branchId, b.card_id AS cardId, b.head_id AS headId
+      FROM consultation_branches AS b
+      JOIN conversations AS c ON c.id = b.conversation_id
+      WHERE c.owner = ? AND c.branch_id = b.branch_id
+      ORDER BY b.position DESC`).bind(owner),
+  ]);
+  const targets = targetsResult.results as ConsultationTargetRow[];
+  if (!targets.length) return [];
+
+  const activeHeads = new Map<string, string | null>();
+  for (const row of branchesResult.results as ConsultationBranchRow[]) {
+    const key = `${row.conversationId}\0${row.branchId}\0${row.cardId}`;
+    if (!activeHeads.has(key)) activeHeads.set(key, row.headId);
+  }
+  const convIds = [...new Set(targets.map(({ conversationId }) => conversationId))];
+  const latestSeqs = targets.map(({ latestSeq }) => latestSeq);
+  const headIds = [...new Set([...activeHeads.values()].filter((value): value is string => Boolean(value)))];
+
+  const [stateRows, latestTurnRows, headTurnRows] = await db.batch([
+    db.prepare(`SELECT c.id, p.body FROM conversations AS c
+      JOIN conversation_parts AS p ON p.conversation_id = c.id AND p.section = 'state' AND p.ordinal = 0
+      WHERE c.owner = ? AND c.id IN (SELECT value FROM json_each(?))
+      ORDER BY c.id, p.chunk`).bind(owner, JSON.stringify(convIds)),
+    db.prepare(`SELECT conversation_id AS conversationId, branch_id AS branchId, card_id AS cardId,
+        operation_id AS operationId, seq, body
+      FROM consultation_turns WHERE seq IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(latestSeqs)),
+    headIds.length
+      ? db.prepare(`SELECT conversation_id AS conversationId, branch_id AS branchId, card_id AS cardId,
+          operation_id AS operationId, seq, body
+        FROM consultation_turns
+        WHERE body IS NOT NULL AND conversation_id IN (SELECT value FROM json_each(?))
+          AND operation_id IN (SELECT value FROM json_each(?))`)
+          .bind(JSON.stringify(convIds), JSON.stringify(headIds))
+      : db.prepare("SELECT 1 WHERE 0"),
+  ]);
+
+  const states = new Map<string, string[]>();
+  for (const { id, body } of stateRows.results as StateChunk[]) {
+    const chunks = states.get(id);
+    if (chunks) chunks.push(body);
+    else states.set(id, [body]);
+  }
+  const collections = new Map([...states].map(([id, chunks]) => [id, savedCollection(chunks.join(""))]));
+  const latestByTarget = new Map<string, string>();
+  for (const row of latestTurnRows.results as ConsultationTurnBodyRow[]) {
+    latestByTarget.set(`${row.conversationId}\0${row.branchId}\0${row.cardId}`, row.body);
+  }
+  const headByTargetOp = new Map<string, string>();
+  for (const row of (headTurnRows.results ?? []) as ConsultationTurnBodyRow[]) {
+    headByTargetOp.set(`${row.conversationId}\0${row.branchId}\0${row.cardId}\0${row.operationId}`, row.body);
+  }
+
+  return targets.flatMap((row) => {
+    const card = collections.get(row.conversationId)?.items.find(({ id }) => id === row.cardId);
+    const author = card?.source.author?.trim();
+    const sourceUrl = card && consultationSourceUrl(card.source.url);
+    if (!card || !author || !sourceUrl) return [];
+    const targetKey = `${row.conversationId}\0${row.branchId}\0${row.cardId}`;
+    const headId = activeHeads.get(targetKey);
+    const body = headId === null
+      ? undefined
+      : (headId ? headByTargetOp.get(`${targetKey}\0${headId}`) : undefined) ?? latestByTarget.get(targetKey);
+    const draftPreview = extractDraftPreview(body);
+    return [{
+      target: { conversationId: row.conversationId, branchId: row.branchId, cardId: row.cardId },
+      exploration: row.title || newExplorationTitle,
+      personName: experienceName(card),
+      experienceTitle: card.title,
+      author,
+      sourceUrl,
+      portrait: experienceAvatar(card.source.ref, card.gender),
+      turnCount: row.turnCount,
+      submittedAt: row.submittedAt,
+      ...(draftPreview && { draftPreview }),
+    }];
+  });
 }

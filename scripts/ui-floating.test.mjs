@@ -15,6 +15,8 @@ const { CanvasThoughtCard } = require("../components/canvas/canvas-thought.tsx")
 const { CanvasContinuationCard, CanvasQuestionCard } = require("../components/canvas/canvas-interactions.tsx");
 const { ExperienceDetail } = require("../components/experiences/experience-detail.tsx");
 const { ViewedPeoplePanel } = require("../components/favorites/viewed-people-panel.tsx");
+const { FavoritesPanel } = require("../components/favorites/favorites-panel.tsx");
+const { LettersPanel } = require("../components/favorites/letters-panel.tsx");
 const { partitionViewedPeople, revisitPersonTones } = require("../lib/revisit.ts");
 const { tutorialLessonTargets } = require("../lib/client/tutorial-lesson.ts");
 const { tutorialTurnCanvas } = require("../lib/client/tutorial.ts");
@@ -354,6 +356,20 @@ test("ViewedPeoplePanel split layout integrates the scrollable preview window wi
   assert.match(cardsHtml, /postcard-grid revisit-list/);
   assert.doesNotMatch(cardsHtml, /revisit-preview-window|revisit-author-foot/);
 
+  const consultHtml = renderToStaticMarkup(React.createElement(ViewedPeoplePanel, {
+    people,
+    loading: false,
+    error: "",
+    layout: "split",
+    onLayout() {},
+    onRead() {},
+    onOpenExploration() {},
+    onConsult() {},
+    isSaved: () => true,
+  }));
+  assert.match(consultHtml, /class="revisit-preview-head"[\s\S]*?revisit-head-consult[\s\S]*?写消息给作者/);
+  assert.match(consultHtml, /class="revisit-author-foot"[\s\S]*?paper-action is-primary revisit-consult-action[\s\S]*?写消息给作者/);
+
   const detailHtml = renderToStaticMarkup(React.createElement(ExperienceDetail, {
     item: cardA,
     onBack() {},
@@ -361,6 +377,24 @@ test("ViewedPeoplePanel split layout integrates the scrollable preview window wi
   }));
   assert.match(detailHtml, /<header class="letter-heading">[\s\S]*?<h1[^>]*>先拆掉「一碰就上瘾」的误区<\/h1>[\s\S]*?<p class="letter-intro">/);
   assert.match(detailHtml, /class="letter-source"/);
+  assert.doesNotMatch(detailHtml, /letter-consult-action/);
+
+  const detailWithConsultHtml = renderToStaticMarkup(React.createElement(ExperienceDetail, {
+    item: cardA,
+    onBack() {},
+    onConsult() {},
+    headingRef: { current: null },
+  }));
+  assert.match(detailWithConsultHtml, /class="letter-nav"[\s\S]*?letter-consult-action[\s\S]*?写消息给作者/);
+  assert.match(detailWithConsultHtml, /class="letter-source"[\s\S]*?letter-consult-action[\s\S]*?写消息给作者/);
+
+  const detailNoAuthorHtml = renderToStaticMarkup(React.createElement(ExperienceDetail, {
+    item: cardB,
+    onBack() {},
+    onConsult() {},
+    headingRef: { current: null },
+  }));
+  assert.doesNotMatch(detailNoAuthorHtml, /letter-consult-action/);
 });
 
 test("partitionViewedPeople pins saved people, keeps recent stream with grace threshold, and preserves sticky items", () => {
@@ -493,4 +527,46 @@ test("ViewedPeoplePanel renders pinned favorites first and caps initial recent l
   }));
   assert.equal((cardsHtml.match(/class="[^"]*\bperson-postcard(?:\s|")/g) ?? []).length, 10);
   assert.match(cardsHtml, /加载更多（还有 10 位）/);
+});
+
+test("FavoritesPanel exposes the letters tab and LettersPanel renders draft previews", () => {
+  const lettersHtml = renderToStaticMarkup(React.createElement(LettersPanel, {
+    items: [{
+      target: { conversationId: "c1", branchId: "original", cardId: "p1" },
+      exploration: "一定要找到热爱的事吗",
+      personName: "阿砚",
+      experienceTitle: "先拆掉「一碰就上瘾」的误区",
+      author: "撬动人生下半场",
+      sourceUrl: "https://www.zhihu.com/question/1/answer/2",
+      portrait: "/avatars/line-bob.png",
+      turnCount: 2,
+      submittedAt: 1700000000000,
+      draftPreview: "你好，看到你提到每周五小时试错……",
+    }],
+    loading: false,
+    error: "",
+    connected: true,
+    onOpen() {},
+  }));
+  assert.match(lettersHtml, /1 位作者/);
+  assert.match(lettersHtml, /阿砚[\s\S]*?致 撬动人生下半场[\s\S]*?你好，看到你提到每周五小时试错/);
+
+  const panelHtml = renderToStaticMarkup(React.createElement(FavoritesPanel, {
+    entries: [],
+    accountId: "acct",
+    connected: true,
+    loading: false,
+    error: "",
+    onRemove: async () => {},
+    onOpenExploration() {},
+    headingRef: { current: null },
+    section: "letters",
+    onSection() {},
+    peopleView: "cards:false",
+    letters: React.createElement(LettersPanel, {
+      items: [], loading: false, error: "", connected: true, onOpen() {},
+    }),
+  }));
+  assert.match(panelHtml, /已收藏[\s\S]*?我看过的人[\s\S]*?我写过的信/);
+  assert.match(panelHtml, /写过的信会集中留在这里/);
 });
