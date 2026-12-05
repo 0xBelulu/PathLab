@@ -12,7 +12,7 @@
 PathLab 是一个围绕**知乎真实亲历**构建的中文探索工作台。  
 问答流按热度排序，但人的困惑往往需要按「自身处境」寻找参考——写下一件卡住你的事，AI 搭档小山会先帮你收束方向，检索**可追溯出处的知乎亲历**，把相似处境与破局走法对照整理到同一张探索画布上，并在需要时陪你起草贴着原文的请教消息，把「刷回答」变成真正能走下去的下一步。
 
-**线上 Demo**：[PathLab｜路径实验室](https://pathlab-9oe.pages.dev/)（点击「进入 PathLab → 免登录看流程」或直达 [免登录教程](https://pathlab-9oe.pages.dev/tutorial) 即可零账号体验完整流程）
+**线上 Demo**：[PathLab｜路径实验室](https://pathlab-9oe.pages.dev/)（支持**知乎 OAuth 一键登录**、账号密码登录，或点击「进入 PathLab → 免登录看流程」/ 直达 [免登录教程](https://pathlab-9oe.pages.dev/tutorial) 零账号体验完整流程）
 
 ![PathLab 首页，左侧是「让一个问题，长出更多可能」，右侧是探索地图](docs/media/pathlab-landing.webp)
 
@@ -49,7 +49,7 @@ PathLab 是一个围绕**知乎真实亲历**构建的中文探索工作台。
 - **知乎是一枚人间探针，不替你编故事**：工作台直连知乎开放平台站内搜索（`zhihu_search`）与全网搜索（`global_search`）。人物卡在服务端强制进行**来源绑定（Source Binding）**：`edit_canvas` 只接受当前会话在知乎检索中登记过的 `sourceRef`（SHA-256 来源指纹），作者署名、原文链接与完整正文摘录由服务端写入并保留，杜绝模型虚构经历与虚假出处。
 - **双层处境对照，还原人的完整路径**：不同于“直接甩结论”，PathLab 支持将同一当事人的经历拆分为 `mirror`（当时卡点）与 `solution`（破局转折与做法）两层并自动配对，支持卡片间互跳对照，原文未交代的后续留白处理。
 - **把阅读转化为有质量的社区连接**：所有经历卡都保留知乎原文直达入口；「写消息给作者」帮助用户结合原文具体段落发起克制、聚焦的请教，形成「检索真实经历 → 结合处境整理 → 回流知乎交流」的社区闭环。
-- **知乎角色陪伴体验**：融入知乎官方刘看山动图与动作切片（通过 [`scripts/kanshan-sprites.mjs`](scripts/kanshan-sprites.mjs) 编译为按帧还原延时的 WebP 雪碧图），在信纸开场、长考等待、探索地图与关于相册中陪伴探索。
+- **知乎 OAuth 授权与角色陪伴体验**：工作台已接入知乎开放平台 OAuth 登录（[`lib/server/routes/zhihu-oauth.ts`](lib/server/routes/zhihu-oauth.ts)），服务端仅持久化基于应用维度摘要的 `zhihu_subject` 指纹，不额外留存多余身份信息；同时融入知乎官方刘看山动图与动作切片（通过 [`scripts/kanshan-sprites.mjs`](scripts/kanshan-sprites.mjs) 编译为按帧还原延时的 WebP 雪碧图），在信纸开场、长考等待、探索地图与关于相册中陪伴探索。
 
 ---
 
@@ -81,7 +81,7 @@ PathLab 采用 **静态导出前端 + Cloudflare 边缘计算与 D1 数据库 + 
 flowchart LR
     Browser["浏览器端<br/>Next.js 16 静态导出 / React 19<br/>IndexedDB + Service Worker"]
     Edge["Cloudflare Pages Functions<br/>/api/* 路由 & AgentRuntime"]
-    D1[("Cloudflare D1<br/>27 份增量 SQL 迁移<br/>会话/断点/录制/额度/分支")]
+    D1[("Cloudflare D1<br/>29 份增量 SQL 迁移<br/>会话/OAuth/断点/额度池/分支")]
     Zhihu["知乎开放平台 API<br/>zhihu_search / global_search"]
     LLM["大模型上游<br/>DeepSeek / OpenAI 兼容多模型"]
 
@@ -102,8 +102,9 @@ flowchart LR
 3. **离线优先同步、多分支版本树与任务回放**
    - 探索记录、地图坐标与文件夹收纳、收藏与浏览足迹遵循 **IndexedDB 先读 + D1 后台同步**；离线编辑与删除请求自动入队（包含防迟到写入覆盖已删记录的去重屏障）。
    - 支持任意轮次的**原位编辑分叉**与**事务级快照撤回**，同一条探索可在多个历史分支间无损切换，并提供按原始时间帧还原推理与写卡过程的「任务回放」。
-4. **生产级账号隔离、每日预算风控与知乎网关保护**
-   - 账号认证采用随机盐 `scrypt` 哈希与 HMAC 签名 Cookie，具备申请审批、防暴力破解递进冷却与 IP 限流；模型调用内置按账号隔离的每日预算原子预留与北京时间高峰/空闲/法定节假日分时结算（[`lib/server/daily-budget.ts`](lib/server/daily-budget.ts)）。
+4. **知乎 OAuth、分级共享额度池与知乎网关保护**
+   - **安全鉴权与 OAuth 防重放**：知乎 OAuth 登录采用高熵随机 `state` + `HttpOnly` `nonce` Cookie 双重指纹落库并一次性消费防重放，安全签发 `pathlab_session`；账号密码登录采用随机盐 `scrypt` 哈希与 HMAC 签名 Cookie，具备申请审批、递进冷却与 IP 限流。
+   - **双层预算池与独立通道隔离**：[`lib/server/daily-budget.ts`](lib/server/daily-budget.ts) 内置账号级每日预算原子预留与北京时间高峰/空闲/法定节假日分时结算。通过 `zhihu_subject` 识别公网知乎 OAuth 账号，在单次 D1 写入中同时核减个人每日限额（默认 ¥3）与全体 OAuth 账号共用的公示体验池（`PUBLIC_DAILY_MODEL_BUDGET_CNY` 默认 ¥20、`PUBLIC_DAILY_ZHIHU_SEARCH_LIMIT` 默认 3,000 次/天）；账号密码体系保留独立计费而不占用公示池。
    - `/admin` 管理后台支持账号审核、用量明细统计与不含对话正文的 `CF-Ray` 断连诊断日志追踪。
    - 知乎搜索（[`lib/server/zhihu.ts`](lib/server/zhihu.ts)）在每个 Isolate 内缓存 5 分钟并合并同查询并发请求，控制发送间隔并自动处理 `429 / 30001` 冷却退避；DeepSeek 流式遇到 DSML 错格式工具输出时自动清理并纠错重试。
 5. **统一视觉系统与无障碍规范**
@@ -131,7 +132,7 @@ PathLab/
 │   ├── client/               # 浏览器对话状态机、NDJSON 客户端、IndexedDB 缓存、录制教程剧本
 │   └── server/               # D1 持久化、scrypt/HMAC 鉴权、知乎网关、多模型适配、每日额度与管理路由
 │       └── agent/            # AgentRuntime、run.handoff 分段接力、流式参数解析、画布工具执行引擎
-├── migrations/               # 27 份增量 Cloudflare D1 SQL 迁移脚本（0001 ~ 0027）
+├── migrations/               # 29 份增量 Cloudflare D1 SQL 迁移脚本（0001 ~ 0029）
 ├── hooks/                    # 公共 React Hooks（回放、离线历史同步队列、表单草稿）
 ├── data/                     # 更新日志（changelog.json）与 Git 提交代码生长统计（code-growth.json）
 ├── public/ & assets/         # 刘看山雪碧图资源、线描头像、纸纹纹理、构建生成的 Service Worker
@@ -160,18 +161,19 @@ PathLab/
 ### 1. 在线体验与免登录教程（推荐）
 
 - **线上访问**：[PathLab｜路径实验室](https://pathlab-9oe.pages.dev/)
-- **免登录体验**：在首页点击「进入 PathLab」后选择右上角「**免登录看流程**」，或直接访问 [在线教程 `/tutorial`](https://pathlab-9oe.pages.dev/tutorial)，即可基于脱敏真实录制案例完整体验三节交互流程（无需账号、零模型消耗）：
+- **知乎 OAuth 登录**：点击「进入 PathLab」后即可使用知乎账号一键授权登录体验（公网 OAuth 账户由公示共享额度池保护，若当日公示额度用尽仍可随时进入免登录教程或查看历史）。
+- **免登录体验**：在登录页点击右上角「**免登录看流程**」，或直接访问 [在线教程 `/tutorial`](https://pathlab-9oe.pages.dev/tutorial)，即可基于脱敏真实录制案例完整体验三节交互流程（无需账号、零模型消耗）：
   - **让小山认识你**：体验地图上的「下一站」四轮采访与出发题卡。
   - **核心篇**：选择「黎曼猜想」「高数复习」或「寻找热爱」，完整走一遍发送探索、思考强度调节、Thought 与双层经历浏览、提问对齐、实验推演与地图文件夹整理。
   - **写消息给作者**：在回看页面打开作者经历，体验局部批注划选与多版本改稿对比。
-- **完整实时探索**：如需登录使用实时知乎检索、自定义提问与云端同步，可使用评委测试账号登录（账号信息随赛事提交材料提供）。
+- **评委独立账号通道**：如需独立配额的完整实时探索体验，可使用赛事提交表单中提供的评委专用账号密码登录（独立计费，不占用公网公示共享池）。
 
 ### 2. 本地启动（Node.js 22+）
 
 ```bash
 npm ci
 cp .env.example .dev.vars
-# 在 .dev.vars 中填写 SESSION_SECRET、ADMIN_ACCESS_KEY、LLM_DEEPSEEK_API_KEY 与 ZHIHU_ACCESS_SECRET
+# 在 .dev.vars 中填写 SESSION_SECRET、ADMIN_ACCESS_KEY、LLM_DEEPSEEK_API_KEY 与 ZHIHU_ACCESS_SECRET（如需启用知乎登录，再选填 ZHIHU_OAUTH_APP_ID 与 ZHIHU_OAUTH_APP_KEY）
 ```
 
 初始化本地 D1、创建测试账号并构建启动（Windows PowerShell 请使用 `npm.cmd`，详见 [本地启动指南](docs/development.md#本地启动)）：
