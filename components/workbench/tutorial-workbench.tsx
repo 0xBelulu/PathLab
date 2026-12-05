@@ -36,7 +36,7 @@ const emptyChat: Chat = { turns: [] };
 const overview: ExperienceView = {};
 const noop = () => {};
 const letterSteps = {
-  revisit: ["去回看", "点顶栏高亮的「回看」。"],
+  revisit: ["打开工作室", "点顶栏高亮的「工作室」。"],
   people: ["找回读过的人", "点「我看过的人」。"],
   loading: ["正在打开经历", "钟无艳的经历加载后，可以从底栏写信。"],
   person: ["打开钟无艳的经历", "点人物列表里的「钟无艳」。"],
@@ -471,7 +471,7 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
       {!historyOpen && interviewChapter && interview.note}
       {!historyOpen && letterChapter && !favorites.consultationOpen && <TutorialNote pageKey={favorites.revisitStep} chapter="写消息给作者"
         title={letterSteps[favorites.revisitStep][0]}
-        targetSelector="[data-tutorial-highlight]:not(:disabled), [data-tutorial-note='revisit-person']"
+        targetSelector="[data-tutorial-highlight]:not(:disabled), [data-tutorial-note='revisit-person'], [data-tutorial-note='studio-directory']"
         actions={letterLoadFailed && <button type="button" className="tutorial-action" onClick={() => setLetterLoadAttempt((value) => value + 1)}>重试</button>}>
         <p>{letterLoadFailed ? "暂时无法打开演示经历。" : letterSteps[favorites.revisitStep][1]}</p>
       </TutorialNote>}

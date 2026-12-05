@@ -47,7 +47,7 @@ export function WorkspaceTabs({
       <button className="toolbar-button" type="button" ref={startRef}
         aria-current={active === "start" ? "page" : undefined} aria-controls="workbench-main"
         onClick={() => { if (active !== "start") onSelect("start"); }}>
-        <Icon name="document" />开始
+        <Icon name="document" />探索
       </button>
       <button className="toolbar-button" type="button"
         aria-current={active === "map" ? "page" : undefined} aria-controls={active === "map" ? "exploration-atlas" : undefined}
@@ -59,7 +59,7 @@ export function WorkspaceTabs({
         aria-current={favorites ? "page" : undefined} aria-controls={favorites ? "favorites-page" : undefined}
         data-tutorial-highlight={highlightFavorites ? "target" : undefined}
         onClick={onFavorites}>
-        <Icon name="bookmark" />回看
+        <Icon name="bookmark" />工作室
       </button>}
       {onAbout && <button className="toolbar-button" type="button" ref={aboutRef}
         aria-current={active === "about" ? "page" : undefined}

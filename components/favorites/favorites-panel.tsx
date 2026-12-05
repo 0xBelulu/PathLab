@@ -4,7 +4,6 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSP
 import { FavoriteExplorationPreview } from "@/components/favorites/favorite-exploration-preview";
 import { Icon } from "@/components/ui/icons";
 import { SafeMarkdown } from "@/components/ui/markdown";
-import { PaperSwitch } from "@/components/ui/paper-switch";
 import { SyncNotice } from "@/components/ui/sync-notice";
 import type { CanvasSharePreview } from "@/lib/canvas-shares";
 import { copyText } from "@/lib/client/clipboard";
@@ -21,12 +20,13 @@ const childIcon: Record<Exclude<FavoriteKind, "exploration">, "user" | "document
   quote: "quote",
 };
 
-const revisitSections = [
+const archiveSections = [
   { value: "favorites", label: "已收藏" },
   { value: "people", label: "我看过的人" },
-  { value: "letters", label: "我写过的信" },
+  { value: "letters", label: "我的信稿" },
 ] as const;
-export type RevisitSection = typeof revisitSections[number]["value"];
+const chatSection = { value: "group-chat", label: "分身群聊" } as const;
+export type RevisitSection = typeof archiveSections[number]["value"] | typeof chatSection.value;
 const collectedDate = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", timeZone: "Asia/Shanghai" });
 
 export function FavoritesPanel({ entries, accountId, connected, demoPreview, loading, error, onSync, onRemove, onOpenExploration,
@@ -44,6 +44,8 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
   section: RevisitSection; onSection: (value: RevisitSection) => void;
   people?: ReactNode; peopleView: string; letters?: ReactNode; lettersView?: string; highlightPeople?: boolean;
 }) {
+  const [directoryOpen, setDirectoryOpen] = useState(false);
+  const directoryToggle = useRef<HTMLButtonElement>(null);
   const [opened, setOpened] = useState<FavoriteEntry>();
   const [preview, setPreview] = useState<FavoriteEntry>();
   const [foldedGroups, setFoldedGroups] = useState<Set<string>>(() => new Set());
@@ -61,7 +63,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
   const idPrefix = useId();
   const groups = useMemo(() => groupFavoritesByExploration(entries), [entries]);
   const favoritesView = `favorites:${entries.length > 0}`;
-  const view = section === "people" ? peopleView : section === "letters" ? (lettersView ?? section) : favoritesView;
+  const view = section === "people" ? peopleView : section === "letters" ? (lettersView ?? section) : section === "group-chat" ? section : favoritesView;
   const previousView = useRef("");
 
   useEffect(() => () => clearTimeout(doneTimer.current), []);
@@ -186,24 +188,61 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
     }
   }
 
+  const directoryExpanded = directoryOpen || highlightPeople === true;
+  const currentSection = section === chatSection.value ? chatSection : (archiveSections.find(({ value }) => value === section) ?? archiveSections[0]);
+  const directoryId = `${idPrefix}-studio-directory`;
+  function renderSection(item: { value: RevisitSection; label: string }) {
+    return <button key={item.value} type="button" className="studio-directory-link"
+      aria-current={section === item.value ? "page" : undefined}
+      data-tutorial-highlight={highlightPeople && item.value === "people" ? "target" : undefined}
+      onClick={() => {
+        setDirectoryOpen(false);
+        onSection(item.value);
+        if (directoryToggle.current?.getClientRects().length) directoryToggle.current.focus();
+      }}>{item.label}</button>;
+  }
+
   return <section id="favorites-page" className="favorites-page paper-desk" aria-labelledby={opened ? "favorite-reader-title" : "favorites-title"}
     onKeyDown={(event) => {
       if (!opened || event.defaultPrevented || event.key !== "Escape") return;
       event.stopPropagation();
       back();
     }}>
-    <div className="favorites-desk" ref={desk} hidden={Boolean(opened)}>
+    <div className="favorites-desk studio-layout" ref={desk} hidden={Boolean(opened)} data-directory-open={directoryExpanded}>
       <header className="favorites-heading">
-        <h1 id="favorites-title" ref={headingRef} tabIndex={-1}>回看</h1>
-        <PaperSwitch label="回看栏目" value={section} options={revisitSections} onChange={onSection}
-          highlight={highlightPeople ? "people" : undefined} />
+        <h1 id="favorites-title" ref={headingRef} tabIndex={-1}>工作室</h1>
+        <button type="button" className="studio-directory-toggle" ref={directoryToggle}
+          aria-label={`工作室栏目：${currentSection.label}`} aria-controls={directoryId} aria-expanded={directoryExpanded}
+          onClick={() => setDirectoryOpen(!directoryOpen)}>
+          {currentSection.label}<Icon name="chevron" size={13} />
+        </button>
       </header>
-      {section === "people" ? people : section === "letters" ? letters : <>
+      <nav id={directoryId} className="studio-directory" aria-label="工作室栏目" data-tutorial-note="studio-directory">
+        <div className="studio-directory-group" role="group" aria-label="档案">
+          <span aria-hidden="true">档案</span>
+          {archiveSections.map(renderSection)}
+        </div>
+        <div className="studio-directory-group" role="group" aria-label="实验">
+          <span aria-hidden="true">实验</span>
+          {renderSection(chatSection)}
+        </div>
+      </nav>
+      <div className="studio-content">
+        {section === "people" ? people : section === "letters" ? letters : section === "group-chat" ? (
+          <div className="favorites-body">
+            <div className="studio-experiment">
+              <p className="studio-experiment-kicker">布局预览</p>
+              <h2>分身群聊</h2>
+              <p>把几位看过的人的 AI 分身拉到一个群里，挑个话题，听听他们怎么聊。你也可以加入。</p>
+              <p>这版只预览入口，不会创建群聊或联系真人。</p>
+            </div>
+          </div>
+        ) : <>
         {listNotice && <p className="favorite-status" role="status">{listNotice}</p>}
         <div className="favorites-body" ref={listScroll}>
           {groups.length === 0 ? <div className="favorites-empty" data-category="exploration" role="status">
             <span className="favorite-entry-icon"><Icon name="bookmark" size={16} /></span>
-            <p>{loading ? "正在打开收藏…" : "在画布或回看里点「收藏」，探索与衍生收获会按探索收在这里。"}</p>
+            <p>{loading ? "正在打开收藏…" : "在画布或工作室里点「收藏」，探索与衍生收获会按探索收在这里。"}</p>
           </div> : <div className="favorite-bundles" aria-label="按探索整理的收藏">
             {groups.map((group, groupIndex) => {
               const saved = group.savedExploration;
@@ -320,7 +359,8 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
             })}
           </div>}
         </div>
-      </>}
+        </>}
+      </div>
     </div>
     {opened && <div className="favorites-desk favorites-reader" data-category={opened.kind} key={opened.id}>
       <div className="favorites-reader-actions">

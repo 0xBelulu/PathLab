@@ -320,7 +320,7 @@ function tutorialCopy(cue: TutorialCue, riemann: boolean): NoteCopy {
         "这轮留了一份参考文档",
         [
           `「${cue.title}」默认是固定高度，可以在卡片里滚动。想摊开对照时，点底部的「展开全部」。`,
-          cue.hasExperiment ? "点右上角「收藏整理」，就能稍后在本次演示的「回看 → 已收藏」里打开这份计划。"
+          cue.hasExperiment ? "点右上角「收藏整理」，就能稍后在本次演示的「工作室 → 已收藏」里打开这份计划。"
             : "卡片下方还有继续探索的邀约。这次示例先走到这里。",
         ],
       ];
@@ -372,7 +372,7 @@ function tutorialAtlasCopy({ progress, place, companion, practice, failed, publi
         "文件夹里还留着两条探索。",
       ]];
     case "complete":
-      return ["核心篇已完成", [publicEntry ? "点击「退出教程」回到入口页。想换个案例，可以再点「免登录看流程」。" : "点击「退出教程」，回到正式工作台的「开始」页。"]];
+      return ["核心篇已完成", [publicEntry ? "点击「退出教程」回到入口页。想换个案例，可以再点「免登录看流程」。" : "点击「退出教程」，回到正式工作台的「探索」页。"]];
   }
 }
 
@@ -423,7 +423,7 @@ export function TutorialInstruction({ chapter, cue, track, error, headingRef, do
   const chapterLabel = ["第一节 · 发送", "第二节 · 探索", "第三节 · 整理地图"][chapter - 1];
   return <TutorialNote title={title} chapter={chapterLabel} headingRef={headingRef} docked={docked}
     scrollTarget={cue.kind !== "examples"}
-    targetSelector={cue.kind === "notes-intro" ? "[data-tutorial-note]" : "[data-tutorial-highlight]:not(:disabled)"}
+    targetSelector={cue.kind === "notes-intro" ? "[data-tutorial-note]" : "[data-tutorial-highlight]:not(:disabled), [data-tutorial-note='studio-directory']"}
     pageKey={cue.kind === "branch" ? cue.branch.id : cue.kind === "card" ? cue.step.action
       : cue.kind === "checkpoint" ? cue.checkpoint
       : cue.kind === "question-choice" ? `${cue.itemId}:${cue.option}`

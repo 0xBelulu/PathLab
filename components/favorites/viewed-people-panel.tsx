@@ -280,7 +280,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
       {!split && card
         ? <div className="revisit-reader-back"><BackButton onBack={back}>返回列表</BackButton></div>
         : displayTotal > 0 && <p>{displayTotal} 位人物</p>}
-      <PaperSwitch label="回看布局" value={layout} options={layouts} onChange={switchLayout} />
+      <PaperSwitch label="人物阅读布局" value={layout} options={layouts} onChange={switchLayout} />
     </div>
     <div className="revisit-content favorites-body" ref={content}>
       {!people.length ? <div className="favorites-empty" role="status">
@@ -327,7 +327,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
             </div>}
           </div>}
         </div>}
-        {person && card && <section className={`revisit-reader paper-inset paper-tone ${split ? "revisit-preview-window" : "revisit-reader-letter"}`}
+        {person && card && <section className={`revisit-reader paper-tone ${split ? "revisit-preview-window" : "revisit-reader-letter"}`}
           id={readerId} aria-label={split ? "人物详情预览" : "人物详情"}
           data-paper={tones.get(person.visit.personKey)}>
           <header className="revisit-preview-head">

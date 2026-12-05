@@ -130,7 +130,7 @@
   100% { opacity: 0; transform: scale(2.2); }
 }
 
-/* 从「开始」页点「让小山帮你找下一站」进来时，用实心绿按钮配黑板报式手绘箭头批注停留 4 秒，随后淡出并显出原提示语。 */
+/* 从「探索」页点「让小山帮你找下一站」进来时，用实心绿按钮配黑板报式手绘箭头批注停留 4 秒，随后淡出并显出原提示语。 */
 @media (prefers-reduced-motion: no-preference) {
   .atlas-launch-callout {
     transition: opacity var(--dur-3) var(--ease-out), transform var(--dur-3) var(--ease-out);

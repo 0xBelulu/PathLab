@@ -47,7 +47,7 @@ export function LettersPanel({ items, loading, error, connected, onOpen, onSync 
       {items.length === 0 ? <div className="favorites-empty" data-category="letter" role="status">
         <span className="favorite-entry-icon"><Icon name="edit" size={16} /></span>
         <p>{loading ? "正在打开写信记录…" : !connected ? "联网后可查看写过的信。" : "在人物经历页点「写消息给作者」，写过的信会集中留在这里。"}</p>
-      </div> : <ul className="favorites-list is-letters" aria-label="我写过的信">
+      </div> : <ul className="favorites-list is-letters" aria-label="我的信稿">
         {items.map((item, index) => {
           const time = new Date(item.submittedAt);
           const itemKey = JSON.stringify([item.target.conversationId, item.target.branchId, item.target.cardId]);

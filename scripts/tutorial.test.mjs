@@ -471,7 +471,7 @@ test("switching from the revisit preview to postcards always shows the card grid
     people, layout, loading: false, error: "", onLayout: (next) => { layout = next; },
     onRead() {}, onOpenExploration() {}, isSaved: () => false,
   }));
-  const switchLayout = (next) => propsWhere(render(), ({ props }) => props.label === "回看布局", "回看布局").onChange(next);
+  const switchLayout = (next) => propsWhere(render(), ({ props }) => props.label === "人物阅读布局", "人物阅读布局").onChange(next);
   const assertGrid = () => {
     const html = renderToStaticMarkup(render());
     assert.match(html, /postcard-grid revisit-list/);
@@ -1179,7 +1179,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
   });
   const renderLetter = () => letter.render(() => letter.exports.TutorialWorkbench(letterEntry.props));
   assert.equal(propsOf(renderLetter(), "WorkspaceTabs").highlightFavorites, true);
-  assert.equal(propsOf(renderLetter(), "TutorialNote").title, "去回看");
+  assert.equal(propsOf(renderLetter(), "TutorialNote").title, "打开工作室");
   await settle();
   propsOf(renderLetter(), "WorkspaceTabs").onFavorites();
   const revisit = propsOf(renderLetter(), "FavoritesPanel");

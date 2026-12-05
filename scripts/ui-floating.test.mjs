@@ -161,7 +161,7 @@ test("tutorial instructions only provide reading acknowledgements", () => {
   assert.doesNotMatch(extract, /<button/);
   const complete = renderGuide({ kind: "atlas", progress: { kind: "complete" } }, 3);
   assert.match(complete, /核心篇已完成/);
-  assert.match(complete, /点击「退出教程」，回到正式工作台的「开始」页/);
+  assert.match(complete, /点击「退出教程」，回到正式工作台的「探索」页/);
   assert.deepEqual([...complete.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((entry) => entry[1]), ["退出教程"]);
   const send = renderToStaticMarkup(React.createElement(ComposerSendButton, { disabled: false, highlightSend: true, title: "发送消息" }));
   assert.match(send, /aria-label="发送消息" data-tutorial-highlight="accent"/);
@@ -577,7 +577,9 @@ test("FavoritesPanel exposes the letters tab and LettersPanel renders uniform ti
       items: [], loading: false, error: "", connected: true, onOpen() {},
     }),
   }));
-  assert.match(panelHtml, /已收藏[\s\S]*?我看过的人[\s\S]*?我写过的信/);
+  assert.match(panelHtml, /工作室栏目"[\s\S]*?档案[\s\S]*?已收藏[\s\S]*?我看过的人[\s\S]*?我的信稿[\s\S]*?实验[\s\S]*?分身群聊/);
+  assert.match(panelHtml, /class="studio-directory-link" aria-current="page">我的信稿/);
+  assert.doesNotMatch(panelHtml, /paper-switch-indicator/);
   assert.match(panelHtml, /写过的信会集中留在这里/);
 
   // Style 3A exploration grouping + Style C right docks

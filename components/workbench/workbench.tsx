@@ -276,7 +276,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   };
   cancelRequestsRef.current = runner.cancelCurrentRequests;
 
-  // 信纸动画不只在首次挂载时播放：每次回到「开始」页都重新触发，
+  // 信纸动画不只在首次挂载时播放：每次回到「探索」页都重新触发，
   // 而不是依赖 workbench 重新挂载。
   const previousSection = useRef<typeof section | undefined>(undefined);
   useLayoutEffect(() => {
