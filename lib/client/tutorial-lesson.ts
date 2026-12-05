@@ -20,7 +20,6 @@ export const tutorialModel: ModelOptions = {
 export type TutorialCheckpoint = "thought" | "context" | "compare" | "questions";
 
 export type TutorialLesson =
-  | { step: "tutorial-entry" }
   | { step: "examples" }
   | { step: "model"; id: TutorialTrackId }
   | { step: "reasoning" | "first-send"; id: TutorialTrackId; level: string }
@@ -30,7 +29,7 @@ export type TutorialLesson =
   | { step: "atlas"; id: TutorialTrackId; progress: TutorialAtlasStep };
 
 type LessonAcknowledgement =
-  | { type: "ack-entry" | "ack-model" | "ack-canvas" | "ack-results" | "ack-notes" | "ack-experiment" }
+  | { type: "ack-model" | "ack-canvas" | "ack-results" | "ack-notes" | "ack-experiment" }
   | { type: "ack-checkpoint"; checkpoint: TutorialCheckpoint };
 
 type LessonAction =
@@ -47,10 +46,8 @@ type LessonAction =
 
 export function reduceTutorialLesson(state: TutorialLesson, action: LessonAction): TutorialLesson {
   switch (action.type) {
-    case "ack-entry":
-      return state.step === "tutorial-entry" ? { step: "examples" } : state;
     case "example":
-      if (state.step === "tutorial-entry" || state.step === "explore" || state.step === "atlas") return state;
+      if (state.step === "explore" || state.step === "atlas") return state;
       return { step: "model", id: action.id };
     case "ack-model":
       return state.step === "model" ? { step: "reasoning", id: state.id, level: "off" } : state;
@@ -204,7 +201,7 @@ export type TutorialSubmissionStep =
   | { kind: "send"; nextTurn: number };
 
 export type TutorialCue =
-  | { kind: "tutorial-entry" | "examples" | "model" | "reasoning-trigger" | "reasoning-slider" | "loading" | "first-send" |
+  | { kind: "examples" | "model" | "reasoning-trigger" | "reasoning-slider" | "loading" | "first-send" |
       "workspace-split" | "canvas-intro" | "riemann-sources" | "results-intro" | "collapse-sidebar" | "expand-sidebar" | "conversation" |
       "return" | "experiment-intro" | "map-entry" }
   | { kind: "watch"; turn: number }
@@ -219,7 +216,6 @@ export function tutorialAcknowledgement(cue: TutorialCue | undefined, track?: Tu
   action: LessonAcknowledgement | { type: "play-first" } | { type: "retry-atlas" } | { type: "exit" };
 } | undefined {
   switch (cue?.kind) {
-    case "tutorial-entry": return { label: "我知道了", action: { type: "ack-entry" } };
     case "model": return { label: "我知道了", action: { type: "ack-model" } };
     case "workspace-split": return { label: "开始探索", action: { type: "play-first" } };
     case "canvas-intro":
@@ -268,8 +264,7 @@ export function resolveTutorialGuide({ lesson, activeId, explorations, section, 
   const onHome = section === "start" && !obscured;
   const canChoose = onHome && !busy && (lesson.step === "examples" || sampleStatus === "failed");
   const canAdjust = onHome && sampleStatus !== "failed" && (lesson.step === "reasoning" || lesson.step === "first-send");
-  const opening = lesson.step === "tutorial-entry";
-  const chapter: 0 | 1 | 2 | 3 = opening ? 0 : explore ? 2 : lesson.step === "atlas" ? 3 : 1;
+  const chapter: 1 | 2 | 3 = explore ? 2 : lesson.step === "atlas" ? 3 : 1;
 
   let cue: TutorialCue | undefined;
   if (lesson.step === "atlas") {
@@ -281,7 +276,6 @@ export function resolveTutorialGuide({ lesson, activeId, explorations, section, 
     } : { kind: "return" };
   } else if (!explore) {
     if (!onHome) cue = { kind: "return" };
-    else if (opening) cue = { kind: "tutorial-entry" };
     else if (canChoose) cue = { kind: "examples" };
     else if (lesson.step === "model") cue = { kind: "model" };
     else if (lesson.step === "reasoning") cue = { kind: reasoningOpen ? "reasoning-slider" : "reasoning-trigger" };

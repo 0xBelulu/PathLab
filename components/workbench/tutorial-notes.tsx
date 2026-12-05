@@ -160,11 +160,6 @@ function passionExplorationCopy(cue: TutorialCue): NoteCopy | undefined {
 
 function tutorialCopy(cue: TutorialCue, riemann: boolean): NoteCopy {
   switch (cue.kind) {
-    case "tutorial-entry":
-      return [
-        "随时可以再打开教程",
-        ["退出演示后，点顶栏的「更多」，再选「新手教程」里的「核心篇」，就能重新打开。"],
-      ];
     case "examples":
       return [
         "选一个示例开始",
@@ -419,13 +414,13 @@ export function TutorialSplitPane({ zone, question }: { zone: "canvas" | "agent"
 }
 
 export function TutorialInstruction({ chapter, cue, track, error, headingRef, docked, onAcknowledge }: {
-  chapter: 0 | 1 | 2 | 3; cue: TutorialCue; track?: TutorialTrackId; error?: string; headingRef?: Ref<HTMLHeadingElement>; docked?: boolean; onAcknowledge: () => void;
+  chapter: 1 | 2 | 3; cue: TutorialCue; track?: TutorialTrackId; error?: string; headingRef?: Ref<HTMLHeadingElement>; docked?: boolean; onAcknowledge: () => void;
 }) {
   const exampleCopy = track === "tutorial-math" ? mathExplorationCopy(cue)
     : track === "tutorial-passion" ? passionExplorationCopy(cue) : undefined;
   const [title, paragraphs] = exampleCopy ?? tutorialCopy(cue, track === tutorialRiemannId);
   const acknowledgement = tutorialAcknowledgement(cue, track);
-  const chapterLabel = ["开场", "第一节 · 发送", "第二节 · 探索", "第三节 · 整理地图"][chapter];
+  const chapterLabel = ["第一节 · 发送", "第二节 · 探索", "第三节 · 整理地图"][chapter - 1];
   return <TutorialNote title={title} chapter={chapterLabel} headingRef={headingRef} docked={docked}
     scrollTarget={cue.kind !== "examples"}
     targetSelector={cue.kind === "notes-intro" ? "[data-tutorial-note]" : "[data-tutorial-highlight]:not(:disabled)"}

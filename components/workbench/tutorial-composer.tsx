@@ -30,7 +30,6 @@ export function TutorialComposer({
 }) {
   const prompt = tutorialTracks.find(({ id }) => id === home?.id)?.prompt ?? "";
   const homeForm = !inResearch && home ? home : undefined;
-  const homePlaceholder = cue === "tutorial-entry" ? "点便签上的「我知道了」后即可选择示例" : "点下方任一张卡片，自动填入示例";
   return <>
     {!inResearch && <div className="empty-intro">
       <h1>从你最近在想的事说起</h1>
@@ -49,7 +48,7 @@ export function TutorialComposer({
         input={<ComposerTextarea readOnly value={inResearch ? "" : prompt}
           placeholder={staged.length ? "内容已暂存（正式探索时还能在这里补充说明）"
             : cue === "workspace-split" ? "认清左右分工后，点教程便签上的「开始探索」"
-            : inResearch ? "先在画布选一个方向…" : guidedEntry ? "按教程便签继续" : homePlaceholder} />}
+            : inResearch ? "先在画布选一个方向…" : guidedEntry ? "按教程便签继续" : "点下方任一张卡片，自动填入示例"} />}
         options={homeForm ? (open, setOpen) => (
           <div className="composer-options">
             {cue === "model"

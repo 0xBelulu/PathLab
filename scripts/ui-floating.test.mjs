@@ -106,10 +106,9 @@ test("math and passion guides carry their opening questions through the recorded
 });
 
 test("tutorial instructions only provide reading acknowledgements", () => {
-  const entry = renderGuide({ kind: "tutorial-entry" }, 0);
-  assert.match(entry, /开场/);
-  assert.match(entry, /顶栏的「更多」，再选「新手教程」/);
-  assert.deepEqual([...entry.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((match) => match[1]), ["我知道了"]);
+  const examples = renderGuide({ kind: "examples" }, 1);
+  assert.match(examples, /第一节 · 发送.*选一个示例开始/);
+  assert.doesNotMatch(examples, /<button/);
   const model = renderGuide({ kind: "model" }, 1);
   assert.match(model, /第一节 · 发送/);
   assert.match(model, /DeepSeek/);
@@ -175,10 +174,9 @@ test("the home composer has real example and reasoning controls alongside the fi
     home: { level: "off", canChoose: cue === "examples", reasoningEnabled: cue.startsWith("reasoning"),
       reasoningOpen: cue === "reasoning-slider", onChoose() {}, onReasoningOpen() {}, onLevel() {}, ...home },
   }));
-  const entry = render("tutorial-entry");
-  assert.match(entry, /点便签上的「我知道了」后即可选择示例/);
-  assert.equal((entry.match(/class="tutorial-track" disabled/g) ?? []).length, 3);
   const examples = render("examples");
+  assert.match(examples, /点下方任一张卡片，自动填入示例/);
+  assert.doesNotMatch(examples, /class="tutorial-track" disabled/);
   assert.match(examples, /aria-label="选择教程示例" data-tutorial-highlight="target".*我花了五年去研究黎曼猜想，结果发现被claude证明了.*高数到底要怎么学？.*人一定要找到自己热爱的事吗？/);
   assert.doesNotMatch(examples, /推荐案例/);
   const model = render("model", { id: "tutorial-passion" });

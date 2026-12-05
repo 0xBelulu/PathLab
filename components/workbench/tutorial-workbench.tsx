@@ -49,8 +49,7 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
 }) {
   const replay = useTutorialPlayback();
   const { activeId, dispatch, explorations, sample } = replay;
-  const [lesson, advance] = useReducer(reduceTutorialLesson,
-    publicEntry ? { step: "examples" } : { step: "tutorial-entry" });
+  const [lesson, advance] = useReducer(reduceTutorialLesson, { step: "examples" });
   const [section, setSection] = useState<"start" | "map" | "canvas">("start");
   const [views, setViews] = useState<Partial<Record<TutorialExplorationId, ExperienceView>>>({});
   const [reasoningOpen, setReasoningOpen] = useState(false);
@@ -384,7 +383,7 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
         <span className="header-divider" aria-hidden="true" />
         <WorkspaceTabs active={favorites.open || inResearch ? undefined : atlasOpen ? "map" : "start"} startRef={startNav}
           favorites={favorites.open} favoritesRef={favorites.tabRef} onFavorites={favorites.toggle} onSelect={selectSection}
-          onTutorial={introChapter ? openTutorial : undefined} highlightTutorialEntry={cue?.kind === "tutorial-entry"}
+          onTutorial={introChapter ? openTutorial : undefined}
           highlightMap={cue?.kind === "map-entry" || (interviewChapter && section === "start" && !favorites.open)}
           highlightFavorites={letterChapter && !favorites.open}
           onOpenHelp={() => setHelpOpen(true)} />

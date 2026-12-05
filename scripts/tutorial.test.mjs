@@ -1273,24 +1273,20 @@ test("each tutorial waits on its completed map until the user exits to the real 
   const sidebar = () => propsOf(renderTutorial(), "ConversationWorkspace");
   const submit = () => composer().onSubmit({ preventDefault: quiet });
   const continueGuide = () => buttonWithText(renderTutorial(), "继续引导").onClick();
+  assert.equal(guide().cue.kind, "examples");
+  assert.equal(guide().chapter, 1);
+  assert.equal(composer().home.canChoose, true);
   propsOf(renderTutorial(), "WorkspaceTabs").onSelect("map");
   root = renderTutorial();
   assert.deepEqual(propsOf(root, "ExplorationAtlas").items, []);
   propsOf(root, "WorkspaceTabs").onFavorites();
   assert.deepEqual(propsOf(renderTutorial(), "FavoritesPanel").entries, []);
   continueGuide();
-  assert.equal(guide().cue.kind, "tutorial-entry");
-  assert.equal(guide().chapter, 0);
-  assert.equal(tabs().highlightTutorialEntry, true);
-  assert.equal(composer().home.canChoose, false);
-  composer().home.onChoose(tutorialTracks[0].id);
-  assert.equal(composer().home.id, undefined);
+  assert.equal(guide().cue.kind, "examples");
   tabs().onSelect("map");
   assert.equal(guide().cue.kind, "return");
   tabs().onTutorial();
-  assert.equal(guide().cue.kind, "tutorial-entry");
-  guide().onAcknowledge();
-  assert.equal(tabs().highlightTutorialEntry, false);
+  assert.equal(guide().cue.kind, "examples");
 
   for (const script of Object.values(scripts)) {
     const math = script.id === "tutorial-math";
@@ -1302,7 +1298,6 @@ test("each tutorial waits on its completed map until the user exits to the real 
       propsOf(renderLive(), "TutorialCatalog").onStart();
       entry = renderLive();
       assert.equal(entry.type.name, "TutorialWorkbench");
-      guide().onAcknowledge();
     }
     const preferenceCount = preferenceWrites.length;
     const alreadyPlayed = playbacks;
