@@ -141,14 +141,6 @@ export function useWorkspaceFavorites({
     setLetter((previous) => ({ key, target: previous?.key === key ? previous.target : target, sourceUrl, open: true, incomingQuote }));
   }
 
-  function consultTargetFor(target: FavoriteTarget) {
-    if (!enabled || !conversationId || !letterConsultation || !target.startsWith("person:")) return undefined;
-    const cardId = target.slice("person:".length);
-    const item = experiences?.items.find(({ id }) => id === cardId);
-    const sourceUrl = item && item.source.author?.trim() ? consultationSourceUrl(item.source.url) : undefined;
-    return item && sourceUrl ? { target: { conversationId, branchId, cardId }, sourceUrl } : undefined;
-  }
-
   async function consultFavorite(entry: FavoriteEntry): Promise<string | void> {
     if (entry.kind !== "person" || !letterConsultation || suspended?.current) return;
     if (deleted?.current.has(entry.conversationId)) return "原探索已删除，这条收藏仅保留当时保存的正文。";
@@ -249,15 +241,10 @@ export function useWorkspaceFavorites({
         }} />}
       onSync={connected && !ephemeral ? () => { void favorites.refresh(); } : undefined} onRemove={favorites.remove} />,
     feedback: <>
-      {enabled && !open && !letter?.open && (canSave || onQuoteToExploration || letterConsultation) && <FavoriteSelection key={JSON.stringify([conversationId, branchId])}
+      {enabled && !open && !letter?.open && (canSave || onQuoteToExploration) && <FavoriteSelection key={JSON.stringify([conversationId, branchId])}
         onSave={canSave ? (target, text) => { void capture(target, text); } : undefined}
         canQuote={(target) => !target.startsWith("exploration:")}
-        onQuote={onQuoteToExploration && ((source, text, comment) => onQuoteToExploration({ source, text, comment }))}
-        canConsult={(target) => Boolean(consultTargetFor(target))}
-        onConsult={(source, text, comment) => {
-          const resolved = consultTargetFor(source);
-          if (resolved) openLetter(resolved.target, resolved.sourceUrl, { source, text, comment });
-        }} />}
+        onQuote={onQuoteToExploration && ((source, text, comment) => onQuoteToExploration({ source, text, comment }))} />}
       {letter && letterConsultation && <ConsultationDialog key={letter.key} target={letter.target}
         open={letter.open} sourceUrl={letter.sourceUrl} incomingQuote={letter.incomingQuote} {...letterConsultation} accountId={accountId}
         connected={connected} onClose={() => {

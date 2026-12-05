@@ -33,15 +33,13 @@ function selectedExcerpt(): Excerpt | undefined {
   if (first && last) return { target: target as FavoriteTarget, text, first, last, bounds: { top, right, bottom, left } };
 }
 
-export function FavoriteSelection({ onSave, canQuote, onQuote, canConsult, onConsult }: {
+export function FavoriteSelection({ onSave, canQuote, onQuote }: {
   onSave?: (target: FavoriteTarget, text: string) => void;
   canQuote?: (target: FavoriteTarget) => boolean;
   onQuote?: (target: FavoriteTarget, text: string, comment?: string) => void;
-  canConsult?: (target: FavoriteTarget) => boolean;
-  onConsult?: (target: FavoriteTarget, text: string, comment?: string) => void;
 }) {
   const [excerpt, setExcerpt] = useState<Excerpt>();
-  const [commenting, setCommenting] = useState<"quote" | "consult">();
+  const [commenting, setCommenting] = useState(false);
   const [position, setPosition] = useState<{ left: number; top: number }>();
   const panel = useRef<HTMLDivElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
@@ -51,7 +49,7 @@ export function FavoriteSelection({ onSave, canQuote, onQuote, canConsult, onCon
   }, [excerpt, commenting]);
 
   function dismiss() {
-    setCommenting(undefined);
+    setCommenting(false);
     setExcerpt(undefined);
   }
 
@@ -112,14 +110,13 @@ export function FavoriteSelection({ onSave, canQuote, onQuote, canConsult, onCon
   }, [commenting]);
 
   const quotable = excerpt && onQuote && canQuote?.(excerpt.target);
-  const consultable = excerpt && onConsult && canConsult?.(excerpt.target);
-  if (!excerpt || (!onSave && !quotable && !consultable)) return null;
+  if (!excerpt || (!onSave && !quotable)) return null;
   const overLimit = excerpt.text.length > messageQuoteLimit;
-  const startComment = (mode: "quote" | "consult") => {
+  const startComment = () => {
     if (!panel.current?.contains(document.activeElement)) {
       previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     }
-    setCommenting(mode);
+    setCommenting(true);
   };
   return createPortal(<div ref={panel} className="favorite-selection" role="group" aria-label="选中文字"
     style={{ ...position, visibility: position ? undefined : "hidden" }}
@@ -127,18 +124,12 @@ export function FavoriteSelection({ onSave, canQuote, onQuote, canConsult, onCon
       if (!commenting && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) dismiss();
     }}>
     {commenting ? <QuoteCommentForm onCancel={cancel}
-      onAdd={(comment) => finish(() => {
-        if (commenting === "consult") onConsult?.(excerpt.target, excerpt.text, comment);
-        else onQuote?.(excerpt.target, excerpt.text, comment);
-      })} /> : <>
+      onAdd={(comment) => finish(() => onQuote?.(excerpt.target, excerpt.text, comment))} /> : <>
       {onSave && <button type="button" onPointerDown={(event) => event.preventDefault()}
         onClick={() => finish(() => onSave(excerpt.target, excerpt.text))}><Icon name="bookmark" size={14} />收藏摘录</button>}
       {quotable && <button type="button" onPointerDown={(event) => event.preventDefault()}
         disabled={overLimit} title={overLimit ? `一次最多引用 ${messageQuoteLimit} 字` : undefined}
-        onClick={() => startComment("quote")}><Icon name="quote" size={14} />引用到对话</button>}
-      {consultable && <button type="button" onPointerDown={(event) => event.preventDefault()}
-        disabled={overLimit} title={overLimit ? `一次最多引用 ${messageQuoteLimit} 字` : undefined}
-        onClick={() => startComment("consult")}><Icon name="edit" size={14} />引用写信</button>}
+        onClick={startComment}><Icon name="quote" size={14} />引用到对话</button>}
     </>}
   </div>, document.body);
 }

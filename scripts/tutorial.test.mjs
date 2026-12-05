@@ -2120,7 +2120,7 @@ test("useConsultations loads, coalesces refreshes, surfaces errors, and filters 
   }
 });
 
-test("FavoriteSelection offers 引用写信 when consultable and forwards quoted excerpt and comment", async (t) => {
+test("FavoriteSelection offers excerpt saving and conversation quoting for a person selection", async (t) => {
   const listeners = new Map();
   let pointerTimer;
   const selectionText = "每周拿出五小时去试完全没用但好奇的事";
@@ -2179,30 +2179,34 @@ test("FavoriteSelection offers 引用写信 when consultable and forwards quoted
     mocks: { "react-dom": { createPortal: (node) => node } },
   });
   try {
-    const consulted = [];
-    const render = (canConsult) => harness.render(() => harness.exports.FavoriteSelection({
-      onSave() {},
+    const saved = [];
+    const quoted = [];
+    const render = () => harness.render(() => harness.exports.FavoriteSelection({
+      onSave: (target, text) => saved.push({ target, text }),
       canQuote: () => true,
-      onQuote() {},
-      canConsult: () => canConsult,
-      onConsult: (target, text, comment) => consulted.push({ target, text, comment }),
+      onQuote: (target, text, comment) => quoted.push({ target, text, comment }),
     }));
 
-    // Mount effect listeners then simulate selectionchange debounce firing
-    render(true);
-    listeners.get("d:selectionchange")();
-    pointerTimer();
-    const menuHtml = renderToStaticMarkup(render(true));
-    assert.match(menuHtml, /收藏摘录[\s\S]*?引用到对话[\s\S]*?引用写信/);
+    const select = () => {
+      listeners.get("d:selectionchange")();
+      pointerTimer();
+    };
+    const button = (label) => propsWhere(render(), ({ type, props }) =>
+      type === "button" && renderToStaticMarkup(props.children).includes(label), label);
+    render();
+    select();
+    const menuHtml = renderToStaticMarkup(render());
+    assert.match(menuHtml, /收藏摘录[\s\S]*?引用到对话/);
+    assert.doesNotMatch(menuHtml, /引用写信/);
 
-    // When person has no reachable author, 引用写信 stays hidden
-    assert.doesNotMatch(renderToStaticMarkup(render(false)), /引用写信/);
+    button("收藏摘录").onClick();
+    assert.deepEqual(saved, [{ target: "person:card-1", text: selectionText }]);
 
-    // Click 引用写信 -> opens comment form -> submit passes target, excerpt, and trimmed comment
-    propsWhere(render(true), ({ type, props }) => type === "button" && String(renderToStaticMarkup(props.children)).includes("引用写信"), "引用写信").onClick();
-    const form = propsOf(render(true), "QuoteCommentForm");
+    select();
+    button("引用到对话").onClick();
+    const form = propsOf(render(), "QuoteCommentForm");
     form.onAdd("想请教那周你是怎么坚持下来的");
-    assert.deepEqual(consulted, [{
+    assert.deepEqual(quoted, [{
       target: "person:card-1",
       text: selectionText,
       comment: "想请教那周你是怎么坚持下来的",
