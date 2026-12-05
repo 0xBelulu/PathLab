@@ -8,6 +8,7 @@ import { usageDashboard } from "../usage";
 
 const fields = `id, username, name, status, created_at AS createdAt, status_changed_at AS changedAt,
   status_changed_by_label AS changedBy`;
+const managed = "(username IS NOT NULL OR zhihu_subject IS NOT NULL)";
 const transitions = {
   approve: { from: "pending", to: "active" },
   reject: { from: "pending", to: "rejected" },
@@ -40,7 +41,7 @@ export const session = {
 export function accounts(request: Request) {
   return guard(async () => {
     requireAdmin(request);
-    const { results } = await serverEnvironment().DB.prepare(`SELECT ${fields} FROM accounts WHERE username IS NOT NULL
+    const { results } = await serverEnvironment().DB.prepare(`SELECT ${fields} FROM accounts WHERE ${managed}
       ORDER BY (status = 'pending') DESC, created_at DESC, username`).all<ManagedAccount>();
     return json({ accounts: results });
   });
@@ -74,7 +75,7 @@ export function review(request: Request) {
     const { from, to } = transitions[action as AccountDecision];
     const result = await DB.prepare(`UPDATE accounts
       SET status = ?, status_changed_at = ?, status_changed_by_label = '后台密钥', session_version = session_version + 1
-      WHERE id = ? AND username IS NOT NULL AND status = ?`)
+      WHERE id = ? AND ${managed} AND status = ?`)
       .bind(to, Date.now(), id, from).run();
     if (!result.meta.changes) throw new ApiError(409, "account_changed", "账号状态已变化，请刷新后重试。");
     return json({ ok: true });

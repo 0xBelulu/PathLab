@@ -4,6 +4,8 @@
 
 Next.js App Router 导出静态站点到 `out/`。Cloudflare Pages Functions 将 `/api/*` 路由到 [`lib/server/routes/`](../lib/server/routes/)，D1 保存账号、探索与运行断点。对话 API 从签名的 `pathlab_session` 取得账号，管理后台使用单独签发、作用域为 `/api/admin` 的 Cookie。
 
+知乎登录在 D1 中短暂保存授权请求的摘要。回调通过浏览器 Cookie 和知乎返回的 `state` 定位一次性记录并删除后，再交换令牌。通过知乎应用编号和资料里的字符串标识 `hash_id` 的摘要关联 `accounts.zhihu_subject`，并复用现有会话签发逻辑。`uid` 是可能超出 JavaScript 安全整数范围的数值。授权令牌只用于服务端读取基础身份，账号数据继续以 PathLab 的 UUID 隔离。
+
 工作台统一走 `experiences` 流程。首次 `/api/probe` 发送 `mode: "experiences"`，后续轮次使用存档中的类型。旧模拟和旧画布会话由 `conversation-store.ts` 从列表滤除（`state` 段必须包含 `"experiences"`），直接读取会返回 404 `conversation_legacy`。
 
 探索引用作为结构化字段并入该轮用户消息的模型上下文，保存后的用户消息随模型历史复用。引用同时保存在 `run.start` 与轮前输入快照，供普通对话、录制回放、分享预览和撤回恢复读取。发送确认按 `operationId` 清理已接受的暂存引用。

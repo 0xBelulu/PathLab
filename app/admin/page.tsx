@@ -142,16 +142,17 @@ function AccountsPanel({ onSessionError }: PanelProps) {
   }, [onSessionError, version]);
 
   async function review(account: ManagedAccount, action: AccountAction) {
+    const label = account.username ?? account.name;
     if (action !== "approve" && !window.confirm(action === "delete"
-      ? `确定删除 ${account.username}？该账号的对话记录和用量数据会一并删除，无法恢复。`
-      : `确定${action === "reject" ? "拒绝" : "停用"} ${account.username}？`)) return;
+      ? `确定删除 ${label}？该账号的对话记录和用量数据会一并删除，无法恢复。`
+      : `确定${action === "reject" ? "拒绝" : "停用"} ${label}？`)) return;
     setHandling(true);
     setNotice("");
     setError("");
     try {
       await api("/api/admin/accounts", { id: account.id, action }, "POST");
       setAccounts(undefined);
-      setNotice(`${account.username} ${actionText[action]}。`);
+      setNotice(`${label} ${actionText[action]}。`);
       refresh();
     } catch (cause) {
       if (!onSessionError(cause)) setError(errorMessage(cause));
@@ -179,7 +180,7 @@ function AccountsPanel({ onSessionError }: PanelProps) {
           </tr></thead>
           <tbody>
             {accounts.map((account) => <tr key={account.id}>
-              <th scope="row"><strong>{account.name}</strong><small>{account.username}</small></th>
+              <th scope="row"><strong>{account.name}</strong><small>{account.username ?? "知乎登录"}</small></th>
               <td><span className={`admin-status ${account.status}`}>{statusText[account.status]}</span></td>
               <td>{dateTime.format(account.createdAt)}</td>
               <td>{account.changedAt ? <>{dateTime.format(account.changedAt)}{account.changedBy && <small>{account.changedBy}</small>}</> : "—"}</td>
@@ -190,7 +191,7 @@ function AccountsPanel({ onSessionError }: PanelProps) {
                 </>}
                 {account.status === "active" &&
                   <button className="secondary" type="button" disabled={handling} onClick={() => void review(account, "disable")}>停用</button>}
-                {account.status === "disabled" &&
+                {account.status === "disabled" && account.username &&
                   <button className="secondary" type="button" disabled={handling} onClick={() => void review(account, "delete")}>删除</button>}
               </div></td>
             </tr>)}

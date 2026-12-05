@@ -76,7 +76,7 @@ for (const alias of modelAliases) required.push(`LLM_${alias.toUpperCase()}_API_
 const optional = [
   ...modelAliases.flatMap((alias) => [`LLM_${alias.toUpperCase()}_NAME`, `LLM_${alias.toUpperCase()}_PROFILE`,
     `LLM_${alias.toUpperCase()}_BASE_URL`, `LLM_${alias.toUpperCase()}_TOKEN_LIMIT_FIELD`, `LLM_${alias.toUpperCase()}_REASONING_LEVELS`]),
-  "DAILY_MODEL_BUDGET_CNY", "ZHIHU_BASE_URL",
+  "DAILY_MODEL_BUDGET_CNY", "ZHIHU_BASE_URL", "ZHIHU_OAUTH_APP_ID", "ZHIHU_OAUTH_APP_KEY",
 ];
 
 const localValues = new Map(devVars?.split(/\r?\n/)

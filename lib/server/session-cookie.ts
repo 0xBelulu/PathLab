@@ -13,7 +13,8 @@ export function cookieValue(request: Request, name: string) {
     .find((part) => part.startsWith(prefix))?.slice(prefix.length) ?? "";
 }
 
-export function sessionCookieHeader(request: Request, name: string, path: string, value: string, maxAge: number) {
+export function sessionCookieHeader(request: Request, name: string, path: string, value: string, maxAge: number,
+  sameSite: "Strict" | "Lax" = "Strict") {
   const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
-  return `${name}=${value}; Max-Age=${maxAge}; Path=${path}; HttpOnly; SameSite=Strict${secure}`;
+  return `${name}=${value}; Max-Age=${maxAge}; Path=${path}; HttpOnly; SameSite=${sameSite}${secure}`;
 }

@@ -5,10 +5,17 @@ import type { SessionView } from "@/lib/account";
 import type { ChangelogEntry } from "@/components/about/about-page";
 import { AccessForm, EntryShowcase, type Login } from "@/components/auth/auth";
 import { api, ApiRequestError } from "@/lib/client/client-api";
-import { activeAccount, activeAccountKey, forgetSession, lockLocalAccount, readSession, rememberSession, signedOut } from "@/lib/client/local-history";
+import { activeAccount, activeAccountKey, clearLocalSignOut, forgetSession, lockLocalAccount, readSession, rememberSession, signedOut } from "@/lib/client/local-history";
 import { Workbench } from "@/components/workbench/workbench";
 
 const offlineNotice = "当前离线，联网后可发送消息。";
+const zhihuLoginMessages = new Map([
+  ["expired", "知乎登录验证未通过，请从本页重新发起。"],
+  ["cancelled", "已取消知乎授权。"],
+  ["unavailable", "暂时无法完成知乎登录，请稍后重试。"],
+  ["disabled", "该账号已停用，请联系管理员。"],
+  ["unverified", "知乎没有返回登录校验参数，暂时无法完成登录。"],
+]);
 
 export default function WorkbenchPage({ changelog }: { changelog: readonly ChangelogEntry[] }) {
   const [session, setSession] = useState<SessionView>();
@@ -152,7 +159,22 @@ export default function WorkbenchPage({ changelog }: { changelog: readonly Chang
     connected={connected} checkingConnection={checkingConnection} connectionError={connectionError}
     onReconnect={() => reconnect.current()} cacheError={cacheError} onLogout={signOut} onTutorialChange={onTutorialChange} />;
 
-  return <WorkbenchEntry booting={booting} sessionExpired={sessionExpired} login={async (credentials) => {
+  async function loginWithZhihu() {
+    loggingIn.current = true;
+    ++generation.current;
+    try {
+      await logout.current;
+      const locked = signedOut();
+      if (locked) await api("/api/session", {}, "DELETE");
+      const { url } = await api<{ url: string }>("/api/auth/zhihu", {}, "POST");
+      if (locked) clearLocalSignOut();
+      window.location.assign(url);
+    } finally {
+      loggingIn.current = false;
+    }
+  }
+
+  return <WorkbenchEntry booting={booting} sessionExpired={sessionExpired} loginWithZhihu={loginWithZhihu} login={async (credentials) => {
     loggingIn.current = true;
     ++generation.current;
     try {
@@ -164,7 +186,41 @@ export default function WorkbenchPage({ changelog }: { changelog: readonly Chang
   }} />;
 }
 
-function WorkbenchEntry({ booting, sessionExpired, login }: { booting: boolean; sessionExpired: boolean; login: Login }) {
+function WorkbenchEntry({ booting, sessionExpired, login, loginWithZhihu }: {
+  booting: boolean; sessionExpired: boolean; login: Login; loginWithZhihu: () => Promise<void>;
+}) {
+  const [checkingLogin, setCheckingLogin] = useState(true);
+  const [zhihuReady, setZhihuReady] = useState(false);
+  const [zhihuMessage, setZhihuMessage] = useState("");
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const result = url.searchParams.get("zhihu_login");
+    if (result) {
+      setZhihuMessage(zhihuLoginMessages.get(result) ?? "");
+      url.searchParams.delete("zhihu_login");
+      window.history.replaceState(null, "", url);
+    }
+    const controller = new AbortController();
+    async function checkLogin() {
+      try {
+        if (navigator.onLine) {
+          const { ready } = await api<{ ready: boolean }>("/api/auth/zhihu", undefined, "GET", undefined,
+            { signal: controller.signal, timeoutMs: 2500 });
+          if (!controller.signal.aborted) setZhihuReady(ready);
+        }
+      } catch { /* Password sign-in is still available. */ }
+      finally {
+        if (!controller.signal.aborted) setCheckingLogin(false);
+      }
+    }
+    void checkLogin();
+    window.addEventListener("online", checkLogin);
+    return () => {
+      controller.abort();
+      window.removeEventListener("online", checkLogin);
+    };
+  }, []);
+
   return (
     <div className="entry-stage paper-desk">
       <div className="entry-shell">
@@ -189,13 +245,14 @@ function WorkbenchEntry({ booting, sessionExpired, login }: { booting: boolean; 
             <p className="entry-intro">
               在这里写下最近在想的事，翻看知乎里的真实亲历，把线索慢慢留到画布和地图上。
             </p>
-            {booting ? (
+            {booting || checkingLogin ? (
               <div className="access-card entry-booting" role="status">
                 <span className="ink-loader" aria-hidden="true" />
                 <span>正在打开工作台…</span>
               </div>
             ) : (
-              <AccessForm login={login} sessionExpired={sessionExpired} />
+              <AccessForm login={login} sessionExpired={sessionExpired} loginWithZhihu={zhihuReady ? loginWithZhihu : undefined}
+                zhihuMessage={zhihuMessage} />
             )}
           </section>
           <EntryShowcase />

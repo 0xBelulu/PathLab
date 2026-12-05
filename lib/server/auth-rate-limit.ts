@@ -21,10 +21,10 @@ async function take(bucket: string, maximum: number, seconds: number) {
   if (!row) throw new ApiError(429, "rate_limited", "请求较多，请稍后再试。", seconds);
 }
 
-export async function limitAuth(request: Request, action: "apply" | "login" | "admin-login") {
+export async function limitAuth(request: Request, action: "apply" | "login" | "admin-login" | "zhihu-oauth") {
   const ip = request.headers.get("CF-Connecting-IP") ?? "local";
   const ipHash = createHash("sha256").update(ip).digest("hex");
-  await take(`${action}:ip:${ipHash}`, action === "login" ? 40 : 10, 600);
+  await take(`${action}:ip:${ipHash}`, action === "login" || action === "zhihu-oauth" ? 40 : 10, 600);
   // Bound growth across unique usernames and IPs without a separate scheduled task.
   if (Math.random() < 0.05) {
     const { DB } = serverEnvironment();

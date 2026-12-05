@@ -19,6 +19,9 @@ const consultationLib = require("../lib/consultation.ts");
 const conversationCodec = require("../lib/server/agent/conversation-codec.ts");
 const messageQuotes = require("../lib/message-quotes.ts");
 const readMessageQuotes = require("../lib/server/message-quotes.ts");
+const { environment } = require("../lib/server/environment.ts");
+const zhihuOAuth = require("../lib/server/routes/zhihu-oauth.ts");
+const { currentSession } = require("../lib/server/session.ts");
 restore();
 
 // Load a route module with its direct imports replaced by test doubles. The
@@ -204,6 +207,116 @@ test("session POST logs in with a cookie and DELETE clears it", async () => {
   const del = await route.DELETE(jsonRequest({}));
   assert.equal(del.status, 200);
   assert.equal(del.headers.get("Set-Cookie"), "session=; Max-Age=0", "DELETE clears the cookie with empty value and zero age");
+});
+
+test("知乎 OAuth 校验回调、复用账号且拒绝重新开通停用账号", async (context) => {
+  const sqlite = new DatabaseSync(":memory:");
+  context.after(() => sqlite.close());
+  for (const migration of ["0001_accounts_and_history", "0002_account_approval_and_usage", "0028_zhihu_oauth"]) {
+    sqlite.exec(readFileSync(new URL(`../migrations/${migration}.sql`, import.meta.url), "utf8"));
+  }
+  sqlite.exec("INSERT INTO accounts (id, username, name, status) VALUES ('old', 'password-user', '同名用户', 'active')");
+  const env = {
+    SESSION_SECRET: "test-session-key-that-is-at-least-32-characters",
+    ZHIHU_OAUTH_APP_ID: "1095",
+    ZHIHU_OAUTH_APP_KEY: "fixture-app-key",
+    DB: {
+      prepare(sql) {
+        const statement = sqlite.prepare(sql);
+        return { bind: (...params) => ({
+          async first() { return statement.get(...params) ?? null; },
+          async run() { return { meta: { changes: Number(statement.run(...params).changes) } }; },
+        }) };
+      },
+      batch: (statements) => Promise.all(statements.map((statement) => statement.run())),
+    },
+  };
+  const origin = "https://pathlab.example";
+  const startUrl = origin + "/api/auth/zhihu";
+  const callbackUrl = startUrl + "/callback";
+  let profile = { hash_id: "fixture-hash-id", fullname: "同名用户" };
+  const calls = context.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url.origin, "https://openapi.zhihu.com");
+    assert.equal(init.redirect, "error");
+    if (url.pathname === "/access_token") {
+      assert.equal(init.method, "POST");
+      assert.deepEqual(Object.fromEntries(init.body), {
+        app_id: "1095", app_key: "fixture-app-key", grant_type: "authorization_code",
+        redirect_uri: callbackUrl, code: "fixture-code",
+      });
+      return Response.json({ access_token: "fixture-token" });
+    }
+    assert.equal(url.pathname, "/user");
+    assert.deepEqual(init.headers, { Authorization: "Bearer fixture-token" });
+    return Response.json({ code: 20000, data: profile });
+  });
+
+  async function start() {
+    const request = new Request(startUrl, {
+      method: "POST", headers: { "Content-Type": "application/json", "Sec-Fetch-Site": "same-origin" }, body: "{}",
+    });
+    const response = await environment.run(env, () => zhihuOAuth.POST(request));
+    assert.equal(response.status, 200);
+    const authorization = new URL((await response.json()).url);
+    assert.equal(authorization.origin + authorization.pathname, "https://openapi.zhihu.com/authorize");
+    assert.equal(authorization.searchParams.get("app_id"), "1095");
+    assert.equal(authorization.searchParams.get("redirect_uri"), callbackUrl);
+    assert.equal(authorization.searchParams.has("app_key"), false);
+    const cookie = response.headers.get("Set-Cookie");
+    assert.match(cookie, /^__Host-pathlab_zhihu_oauth=.*HttpOnly; SameSite=Lax; Secure$/);
+    return { state: authorization.searchParams.get("state"), cookie: cookie.split(";")[0] };
+  }
+
+  function callback({ state, cookie }, query = { authorization_code: "fixture-code", state }) {
+    const request = new Request(callbackUrl + "?" + new URLSearchParams(query), {
+      headers: cookie ? { Cookie: cookie } : undefined,
+    });
+    return environment.run(env, () => zhihuOAuth.callback(request));
+  }
+
+  function loggedIn(response) {
+    assert.equal(response.status, 303);
+    assert.equal(response.headers.get("Location"), "/app");
+    const session = response.headers.getSetCookie().find((value) => value.startsWith("pathlab_session="));
+    assert.match(session, /HttpOnly; SameSite=Strict; Secure$/);
+    const request = new Request(origin + "/api/session", { headers: { Cookie: session.split(";")[0] } });
+    return environment.run(env, () => currentSession(request));
+  }
+
+  const unconfigured = await environment.run({ ...env, ZHIHU_OAUTH_APP_KEY: undefined },
+    () => zhihuOAuth.GET(new Request(startUrl)));
+  assert.deepEqual(await unconfigured.json(), { ready: false });
+  const attempt = await start();
+  assert.equal((await callback(attempt, { authorization_code: "fixture-code" })).headers.get("Location"), "/app?zhihu_login=unverified");
+  assert.equal((await callback({ ...attempt, cookie: undefined })).headers.get("Location"), "/app?zhihu_login=expired");
+  assert.equal((await callback({ ...attempt, state: "A".repeat(43) })).headers.get("Location"), "/app?zhihu_login=expired");
+  assert.equal(calls.mock.callCount(), 0);
+
+  const [accepted, replay] = await Promise.all([callback(attempt), callback(attempt)]);
+  assert.equal(replay.headers.get("Location"), "/app?zhihu_login=expired");
+  const first = await loggedIn(accepted);
+  assert.equal(first.name, "同名用户");
+  assert.notEqual(first.id, "old");
+  assert.equal(calls.mock.callCount(), 2);
+
+  profile = { ...profile, fullname: "改名后" };
+  assert.deepEqual(await loggedIn(await callback(await start())), { id: first.id, name: "改名后" });
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS total FROM accounts").get().total, 2);
+
+  const cancelled = await start();
+  assert.equal((await callback(cancelled, { state: cancelled.state, error: "access_denied" })).headers.get("Location"),
+    "/app?zhihu_login=cancelled");
+  const expired = await start();
+  sqlite.exec("UPDATE zhihu_oauth_attempts SET expires_at = 0");
+  assert.equal((await callback(expired)).headers.get("Location"), "/app?zhihu_login=expired");
+
+  profile = { fullname: "只有昵称", uid: 969570047710216200 };
+  assert.equal((await callback(await start())).headers.get("Location"), "/app?zhihu_login=unavailable");
+  profile = { hash_id: "fixture-hash-id", fullname: "改名后" };
+  sqlite.prepare("UPDATE accounts SET status = 'disabled' WHERE id = ?").run(first.id);
+  assert.equal((await loggedIn(accepted)), undefined);
+  assert.equal((await callback(await start())).headers.get("Location"), "/app?zhihu_login=disabled");
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS total FROM accounts").get().total, 2);
 });
 
 // --- search route ----------------------------------------------------------

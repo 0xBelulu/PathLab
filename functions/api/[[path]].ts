@@ -6,6 +6,7 @@ import * as probe from "@/lib/server/routes/probe";
 import * as quota from "@/lib/server/routes/quota";
 import * as search from "@/lib/server/routes/search";
 import * as session from "@/lib/server/routes/session";
+import * as zhihuOAuth from "@/lib/server/routes/zhihu-oauth";
 import * as applications from "@/lib/server/routes/applications";
 import * as admin from "@/lib/server/routes/admin";
 import * as atlas from "@/lib/server/routes/atlas";
@@ -19,6 +20,8 @@ import * as consultation from "@/lib/server/routes/consultation";
 type Handler = (request: Request, waitUntil?: (task: Promise<void>) => void) => Promise<Response>;
 const routes = new Map<string, Record<string, Handler>>([
   ["/api/session", session], ["/api/conversations", conversations], ["/api/atlas", atlas],
+  ["/api/auth/zhihu", { GET: zhihuOAuth.GET, POST: zhihuOAuth.POST }],
+  ["/api/auth/zhihu/callback", { GET: zhihuOAuth.callback }],
   ["/api/atlas/interview", atlasInterview],
   ["/api/favorites", { GET: favorites.GET, POST: favorites.POST, DELETE: favorites.DELETE }],
   ["/api/revisit", revisit],

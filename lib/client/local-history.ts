@@ -81,6 +81,10 @@ export function lockLocalAccount() {
   try { localStorage.setItem(activeAccountKey, offlineSignOut); } catch { /* the tab still locks its view */ }
 }
 
+export function clearLocalSignOut() {
+  forgetSession(offlineSignOut);
+}
+
 export function forgetSession(accountId: string) {
   try {
     if (localStorage.getItem(activeAccountKey) === accountId) localStorage.removeItem(activeAccountKey);

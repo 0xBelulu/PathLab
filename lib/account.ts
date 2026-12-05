@@ -8,7 +8,7 @@ export type SessionView = { account: AccountSummary; modelCatalog: ModelCatalog;
 
 export type ManagedAccount = {
   id: string;
-  username: string;
+  username: string | null;
   name: string;
   status: AccountStatus;
   createdAt: number;
@@ -29,7 +29,7 @@ export type UsageCounts = {
 export type UsageDashboard = {
   startedAt: number;
   totals: UsageCounts & { activeAccounts: number };
-  accounts: (UsageCounts & { id: string; username: string; name: string })[];
+  accounts: (UsageCounts & { id: string; username: string | null; name: string })[];
 };
 
 export type ProbeDiagnostic = {

@@ -8,9 +8,14 @@ import { useSlidingIndicator } from "@/hooks/use-sliding-indicator";
 
 export type Login = (credentials: { username: string; password: string }) => Promise<void>;
 
-export function AccessForm({ login, sessionExpired = false }: { login: Login; sessionExpired?: boolean }) {
+export function AccessForm({ login, sessionExpired = false, loginWithZhihu, zhihuMessage = "" }: {
+  login: Login; sessionExpired?: boolean; loginWithZhihu?: () => Promise<void>; zhihuMessage?: string;
+}) {
   const [pending, startTransition] = useTransition();
+  const [zhihuPending, startZhihuTransition] = useTransition();
   const [error, setError] = useState("");
+  const [oauthMessage, setOAuthMessage] = useState(zhihuMessage);
+  const waiting = pending || zhihuPending;
   const [visible, setVisible] = useState(false);
   const [applying, setApplying] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -41,6 +46,7 @@ export function AccessForm({ login, sessionExpired = false }: { login: Login; se
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (waiting) return;
     const form = new FormData(event.currentTarget);
     const credentials = { username: String(form.get("username") ?? ""), password: String(form.get("password") ?? "") };
     setUsername(credentials.username);
@@ -55,6 +61,19 @@ export function AccessForm({ login, sessionExpired = false }: { login: Login; se
         }
       } catch (error) {
         setError(error instanceof Error ? error.message : "请求失败，请稍后重试。");
+      }
+    });
+  }
+
+  function startZhihuLogin() {
+    if (!loginWithZhihu || waiting) return;
+    setOAuthMessage("");
+    setError("");
+    startZhihuTransition(async () => {
+      try {
+        await loginWithZhihu();
+      } catch (cause) {
+        setOAuthMessage(cause instanceof Error ? cause.message : "暂时无法打开知乎授权，请稍后重试。");
       }
     });
   }
@@ -82,7 +101,7 @@ export function AccessForm({ login, sessionExpired = false }: { login: Login; se
             role="tab"
             aria-selected={!applying}
             tabIndex={!applying ? 0 : -1}
-            disabled={pending}
+            disabled={waiting}
             onClick={() => switchMode(false)}
           >
             登录
@@ -93,7 +112,7 @@ export function AccessForm({ login, sessionExpired = false }: { login: Login; se
             role="tab"
             aria-selected={applying}
             tabIndex={applying ? 0 : -1}
-            disabled={pending}
+            disabled={waiting}
             onClick={() => switchMode(true)}
           >
             申请访问
@@ -102,8 +121,14 @@ export function AccessForm({ login, sessionExpired = false }: { login: Login; se
         <span className="access-serial" aria-hidden="true">PASS · 01</span>
       </div>
       <p key={applying ? "apply-hint" : "login-hint"} className="access-hint" role={!applying && sessionExpired ? "status" : undefined}>
-        {applying ? "填写称呼与账号信息，审核通过后即可使用。" : sessionExpired ? "登录已失效，请重新登录。" : "用用户名和密码打开你的工作台。"}
+        {applying ? "填写称呼与账号信息，审核通过后即可使用。" : sessionExpired ? "登录已失效，请重新登录。" :
+          loginWithZhihu ? "首次使用知乎登录会自动开通工作台。" : "用用户名和密码打开你的工作台。"}
       </p>
+      {!applying && loginWithZhihu && <button className="paper-action is-primary access-zhihu" type="button"
+        disabled={waiting} onClick={startZhihuLogin}>
+        {zhihuPending ? <><span className="spinner" aria-hidden="true" />正在打开知乎…</> : "使用知乎登录"}
+      </button>}
+      {!applying && oauthMessage && <p className="error access-error" role="status">{oauthMessage}</p>}
 
       {submitted ? (
         <div className="access-receipt" role="status">
@@ -140,7 +165,7 @@ export function AccessForm({ login, sessionExpired = false }: { login: Login; se
                       maxLength={40}
                       tabIndex={applying ? undefined : -1}
                       placeholder="填写管理员认识的名字"
-                      disabled={pending || !applying}
+                      disabled={waiting || !applying}
                     />
                   </div>
                 </div>
@@ -160,7 +185,7 @@ export function AccessForm({ login, sessionExpired = false }: { login: Login; se
                 maxLength={32}
                 value={username}
                 onChange={(event) => setUsername(event.target.value)}
-                disabled={pending}
+                disabled={waiting}
                 placeholder={applying ? "3–32 位字母、数字、短横线或下划线" : "输入用户名"}
               />
             </div>
@@ -177,7 +202,7 @@ export function AccessForm({ login, sessionExpired = false }: { login: Login; se
                 maxLength={passwordMaxLength * 2}
                 minLength={applying ? passwordMinLength : undefined}
                 placeholder={applying ? `至少 ${passwordMinLength} 个字符` : "输入密码"}
-                disabled={pending}
+                disabled={waiting}
               />
               <button
                 className="access-reveal"
@@ -191,12 +216,13 @@ export function AccessForm({ login, sessionExpired = false }: { login: Login; se
             </div>
           </div>
           {error && <p className="error access-error" role="alert">{error}</p>}
-          <button className="primary access-submit" type="submit" disabled={pending}>
+          <button className={`access-submit ${!applying && loginWithZhihu ? "paper-action" : "primary"}`}
+            type="submit" disabled={waiting}>
             {pending ? (
               <><span className="spinner" aria-hidden="true" />提交中…</>
             ) : (
               <span key={applying ? "apply-btn" : "login-btn"} className="access-submit-label">
-                <span>{applying ? "提交申请" : "登录工作台"}</span>
+                <span>{applying ? "提交申请" : loginWithZhihu ? "用密码登录" : "登录工作台"}</span>
                 <Icon name="arrow" size={15} className="arrow-nudge" />
               </span>
             )}

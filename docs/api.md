@@ -7,10 +7,12 @@ Cloudflare Pages Functions 为工作台提供同源 `/api/*` 接口。请求体�
 | 路径 | 调用方式 |
 | --- | --- |
 | `/api/session` | `POST {"username":"…","password":"…"}` 为已开通账号签发 Cookie。冷却时返回 `429`、`login_cooldown` 和 `Retry-After` 秒数。 `GET` 返回当前账号摘要、模型配置和知乎可用状态。 `DELETE {}` 退出。 |
+| `/api/auth/zhihu` | `GET` 返回 `{ready}`，表示当前部署是否配置知乎登录。`POST {}` 建立有效期十分钟的一次性授权请求，设置短期 Cookie 并返回 `{url}`。 |
+| `/api/auth/zhihu/callback` | `GET` 校验知乎返回的 `state` 和发起授权的浏览器，原子消费授权请求，再交换 `authorization_code`（兼容 `code`）。成功时签发同一个 PathLab 会话 Cookie 并重定向到 `/app`。失败时带简短状态返回登录页。 |
 | `/api/quota` | 登录后 `GET` 返回当前账号额度的 `remainingPercent`、北京时间下次零点的 `resetAt`（Unix 毫秒）和 `status`（`available`、`busy` 或 `exhausted`）。 |
 | `/api/applications` | `POST {"username":"…","password":"…","name":"队内称呼"}` 创建待审核申请，返回 `201`。 |
 | `/api/admin/session` | `POST {"key":"…"}` 签发后台 Cookie，`GET` 校验会话，`DELETE {}` 退出后台。 |
-| `/api/admin/accounts` | 管理员 `GET` 获取账号清单，`POST {"id":"…","action":"approve"}` 审核，另支持 `reject`、`disable`，以及删除已停用账号的 `delete`。 |
+| `/api/admin/accounts` | 管理员 `GET` 获取账号清单，知乎登录账号的 `username` 为 `null`。`POST {"id":"…","action":"approve"}` 审核，另支持 `reject`、`disable`，以及删除已停用密码账号的 `delete`。 |
 | `/api/admin/usage` | 管理员 `GET ?range=7d` 获取总计与账号明细。范围可用 `today`、`7d`、`30d`。金额单位为一亿分之一元。 |
 | `/api/admin/diagnostics` | 管理员 `GET` 返回最近 50 条断连与运行异常诊断记录（不含对话内容）。 |
 | `/api/diagnostics` | 登录后 `POST` 上报浏览器端捕获的探索流断连元数据（错误码、状态码、探查请求的 `CF-Ray`、耗时和最后收到的已知事件类型）。 |

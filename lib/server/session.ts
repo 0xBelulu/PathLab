@@ -9,7 +9,7 @@ const sessionCookie = "pathlab_session";
 const sessionSeconds = 8 * 60 * 60;
 
 type AccountRow = {
-  id: string; name: string; password_hash: string | null; session_version: number; status: AccountStatus;
+  id: string; name: string; session_version: number; status: AccountStatus;
 };
 const sessionFields = "id, name, session_version, status";
 
@@ -30,8 +30,12 @@ export async function createSession(username: string | undefined, input: unknown
   const invalid = new ApiError(401, "invalid_credentials", "用户名或密码有误。");
   if (!username || !password) throw invalid;
   const row = await serverEnvironment().DB.prepare(`SELECT ${sessionFields}, password_hash FROM accounts WHERE username = ?`)
-    .bind(username).first<AccountRow>();
+    .bind(username).first<AccountRow & { password_hash: string | null }>();
   if (!await verifyPassword(password, row?.password_hash) || !row) throw invalid;
+  return issueSession(row);
+}
+
+export function issueSession(row: AccountRow) {
   if (row.status === "pending") throw new ApiError(403, "account_pending", "申请正在等待审核。");
   if (row.status === "rejected") throw new ApiError(403, "account_rejected", "申请未通过，请联系管理员。");
   if (row.status !== "active") throw new ApiError(403, "account_disabled", "账号已停用，请联系管理员。");
