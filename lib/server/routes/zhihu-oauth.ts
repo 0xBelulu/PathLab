@@ -75,7 +75,8 @@ async function providerPayload(stage: ProviderStage, init: RequestInit) {
   let response: Response;
   try {
     response = await fetch(new URL(stage === "token" ? "/access_token" : "/user", provider), {
-      ...init, redirect: "error", signal: AbortSignal.timeout(8000),
+      // Pages compatibility dates without fetch_redirect_error reject "error" before sending the request.
+      ...init, redirect: "manual", signal: AbortSignal.timeout(8000),
     });
   } catch {
     throw new ZhihuOAuthError(stage, "request_failed");

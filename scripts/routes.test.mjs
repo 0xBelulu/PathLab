@@ -239,7 +239,7 @@ test("知乎 OAuth 校验回调、复用账号且拒绝重新开通停用账号"
   context.mock.method(console, "warn", () => {});
   const calls = context.mock.method(globalThis, "fetch", async (url, init) => {
     assert.equal(url.origin, "https://openapi.zhihu.com");
-    assert.equal(init.redirect, "error");
+    assert.equal(init.redirect, "manual");
     if (url.pathname === "/access_token") {
       assert.equal(init.method, "POST");
       assert.deepEqual(Object.fromEntries(init.body), {
@@ -247,7 +247,7 @@ test("知乎 OAuth 校验回调、复用账号且拒绝重新开通停用账号"
         redirect_uri: callbackUrl, code: "fixture-code",
       });
       assert.deepEqual(init.headers, { "Content-Type": "application/x-www-form-urlencoded" });
-      return Response.json(tokenPayload);
+      return tokenPayload instanceof Response ? tokenPayload : Response.json(tokenPayload);
     }
     assert.equal(url.pathname, "/user");
     assert.deepEqual(init.headers, { Authorization: "Bearer fixture-token" });
@@ -323,6 +323,10 @@ test("知乎 OAuth 校验回调、复用账号且拒绝重新开通停用账号"
   assert.equal((await callback(await start())).headers.get("Location"), "/app?zhihu_login=disabled");
   tokenPayload = { code: 20001, data: { access_token: "fixture-token" } };
   assert.equal((await callback(await start())).headers.get("Location"), "/app?zhihu_login=token");
+  tokenPayload = new Response(null, { status: 302, headers: { Location: "https://example.invalid/redirect" } });
+  const beforeRedirect = calls.mock.callCount();
+  assert.equal((await callback(await start())).headers.get("Location"), "/app?zhihu_login=token");
+  assert.equal(calls.mock.callCount(), beforeRedirect + 1);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS total FROM accounts").get().total, 2);
 });
 
