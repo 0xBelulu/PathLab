@@ -23,6 +23,58 @@
     repeating-radial-gradient(ellipse at 120% 120%, transparent 0 18px, rgb(90 110 79 / .08) 19px 20px, transparent 21px 40px),
     linear-gradient(145deg, var(--paper), var(--sage-wash));
 }
+.atlas-interview-destination-art { display: none; }
+@media (min-width: 851px) and (min-height: 581px) {
+  .atlas-interview-destinations[data-destination-art] { display: flex; flex-direction: column; gap: 16px; }
+  .atlas-interview-destinations[data-destination-art] > :first-child { flex: none; }
+  .atlas-interview-destination-art {
+    display: block;
+    position: relative;
+    flex: 1 1 0;
+    min-block-size: 0;
+    container-type: size;
+    pointer-events: none;
+  }
+  .atlas-interview-destination-card {
+    --paper-inset-gap: 4px;
+    --paper-inset-line: rgb(164 156 138 / .24);
+    display: none;
+    position: absolute;
+    inset-inline-start: 50%;
+    inset-block-end: clamp(2px, 3cqh, 10px);
+    inline-size: min(100% - 16px, 252px, calc((100cqh - 28px) * 1.5));
+    padding: 8px;
+    border-color: #d4cab7;
+    border-radius: 3px;
+    background: linear-gradient(165deg, #fffdf9, #f7f2e5);
+    transform: translateX(-50%) rotate(-1.6deg);
+  }
+  .atlas-interview-destination-card .about-tape {
+    inset-block-start: -7px;
+    inset-inline-start: 50%;
+    inline-size: 56px;
+    block-size: 13px;
+    translate: -50% 0;
+    transform: rotate(2.6deg);
+  }
+  .atlas-interview-destination-frame {
+    position: relative;
+    z-index: 1;
+    overflow: hidden;
+    border: 1px solid rgb(45 38 28 / .09);
+    border-radius: 2px;
+    background: #faf6eb;
+  }
+  .atlas-interview-destination-frame img {
+    display: block;
+    inline-size: 100%;
+    block-size: auto;
+    mix-blend-mode: multiply;
+  }
+  @container (min-height: 150px) {
+    .atlas-interview-destination-card { display: block; }
+  }
+}
 .atlas-interview-destinations h3 { font: 600 1.3rem/1.3 var(--font-serif-cn); }
 .atlas-interview-destinations p { margin-top: 8px; font-size: .88rem; }
 .atlas-interview-destinations .atlas-topic-list { grid-template-columns: minmax(0, 1fr); }

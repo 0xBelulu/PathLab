@@ -10,7 +10,7 @@ const { atlasOverviewView } = require("../lib/client/atlas-overview.ts");
 const { flushAtlasPending, reconcileAtlasLayout } = require("../hooks/atlas-layout-sync.ts");
 const { ApiRequestError } = require("../lib/client/client-api.ts");
 const { AtlasFolderDetail } = require("../components/atlas/atlas-folder-detail.tsx");
-const { AtlasInterviewTopics } = require("../components/atlas/atlas-interview.tsx");
+const { AtlasInterviewDialog, AtlasInterviewTopics } = require("../components/atlas/atlas-interview.tsx");
 const { AtlasPlaceDetail } = require("../components/atlas/atlas-place-detail.tsx");
 const { ExplorationAtlas } = require("../components/atlas/exploration-atlas.tsx");
 
@@ -336,6 +336,16 @@ test("tutorial atlas does not expose real map-sync feedback", () => {
     ...atlasProps, memoryLayout: { current: layout },
   }));
   assert.doesNotMatch(markup, /sync-notice/);
+});
+
+test("The next-station illustration is decorative and separate from the live recommendation region", () => {
+  const render = (props) => renderToStaticMarkup(React.createElement(AtlasInterviewDialog, {
+    conversation: "对话", destinations: React.createElement("button", null, "开始探索"),
+    onClose() {}, ...props,
+  }));
+  assert.match(render({ showDestinationArt: true }), /data-destination-art="true".*aria-live="polite"><button>开始探索<\/button><\/div><\/div><div class="atlas-interview-destination-art" aria-hidden="true">.*<img src="\/pathlab\/next-station.webp" alt=""/s);
+  assert.doesNotMatch(render({}), /next-station\.webp/);
+  assert.doesNotMatch(render({ tutorial: true, guideToDestinations: true }), /next-station\.webp/);
 });
 
 test("AtlasInterviewTopics shows the chalkboard callout and hides the empty note only while the launch guide is active and enabled", () => {

@@ -65,7 +65,7 @@ export function AtlasInterviewConversation({ completedTurns, pendingQuestionId, 
     }} />;
 }
 
-export function AtlasInterviewDialog({ conversation, destinations, actions, children, closeButton, onClose, tutorial, guideToDestinations }: {
+export function AtlasInterviewDialog({ conversation, destinations, actions, children, closeButton, onClose, tutorial, guideToDestinations, showDestinationArt }: {
   conversation: ReactNode;
   destinations: ReactNode;
   actions?: ReactNode;
@@ -74,6 +74,7 @@ export function AtlasInterviewDialog({ conversation, destinations, actions, chil
   onClose: () => void;
   tutorial?: boolean;
   guideToDestinations?: boolean;
+  showDestinationArt?: boolean;
 }) {
   const title = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -99,11 +100,20 @@ export function AtlasInterviewDialog({ conversation, destinations, actions, chil
     </header>
     <div className="atlas-interview-layout">
       <section className="atlas-interview-conversation" aria-label="采访对话">{conversation}</section>
-      <section className="atlas-interview-destinations" aria-label="下一站">
+      <section className="atlas-interview-destinations" aria-label="下一站" data-destination-art={showDestinationArt || undefined}>
         <div data-tutorial-note={guideToDestinations ? "next-stops" : undefined}>
           <h3>下一站</h3>
           <div aria-live="polite">{destinations}</div>
         </div>
+        {showDestinationArt && <div className="atlas-interview-destination-art" aria-hidden="true">
+          <div className="atlas-interview-destination-card paper-card paper-inset">
+            <span className="about-tape" />
+            <div className="atlas-interview-destination-frame">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/pathlab/next-station.webp" alt="" width={600} height={400} loading="lazy" />
+            </div>
+          </div>
+        </div>}
       </section>
     </div>
     {children}
@@ -240,7 +250,7 @@ function InterviewDialog({ accountId, interview, exploredQuestions, connected, m
 
   const resetExpired = resetRevision !== undefined && snapshot?.revision !== resetRevision;
   const revertExpired = revertTarget !== undefined && snapshot?.revision !== revertTarget.revision;
-  return <AtlasInterviewDialog closeButton={closeButton} onClose={onClose} actions={<>
+  return <AtlasInterviewDialog closeButton={closeButton} onClose={onClose} showDestinationArt={nextStops.length > 0} actions={<>
         {!agentStatusOpen && <TurnBranchMenu branches={snapshot?.otherBranches} disabled={!canRespond}
           onSelect={(id) => { void switchBranch(id); }} />}
         {snapshot && <button type="button" className="toolbar-button"
