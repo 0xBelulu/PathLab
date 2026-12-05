@@ -70,7 +70,7 @@ const album: readonly AlbumPhoto[] = [
     file: "cake.webp",
     title: "分一块蛋糕",
     note: "趁着修完一轮顺手的小毛病，先围在矮凳旁分一块草莓蛋糕歇一歇。",
-    alt: "三只刘看山拿着纸盘围在点着蜡烛的草莓蛋糕旁。",
+    alt: "三只刘看山围着点了蜡烛的草莓蛋糕，中间那只端着纸盘。",
   },
   {
     code: "NO.04",
@@ -367,8 +367,8 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src="/pathlab/about/celebration-selfie.webp"
-                    width={1280}
-                    height={854}
+                    width={627}
+                    height={418}
                     alt="三只刘看山在飞扬的彩纸中举起蓝色手机自拍，中间那只戴着派对帽。"
                   />
                 </div>
@@ -575,8 +575,8 @@ export function AboutPage({ changelog }: { changelog: readonly ChangelogEntry[] 
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={`/pathlab/about/${photo.file}`}
-                    width={900}
-                    height={600}
+                    width={627}
+                    height={418}
                     loading="lazy"
                     decoding="async"
                     alt={photo.alt}
