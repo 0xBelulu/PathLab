@@ -75,7 +75,7 @@ export function ConversationTurns({
       const canvasQuestions = turnCanvasQuestions(turn.entries.filter((entry) => entry.kind === "assistant" || !entry.interrupted));
       const ended = turn.status !== "running";
       return (
-        <AgentTurnView key={turn.id} turn={turn} number={turnNumber} showNumber modelReceipts={false}
+        <AgentTurnView key={turn.id} turn={turn} number={turnNumber} showNumber
           favoriteReplies={favoritesEnabled} activeModel={turn === latest ? activeModel : undefined}
           live={visibleStreaming && turn === latest && !ended} pendingLabel={false}
           renderTool={(call, state) => <InlineCall call={call} {...state} />}

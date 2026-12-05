@@ -267,7 +267,7 @@ test("model rows keep thoughts and errors while the separate draft area describe
   assert.match(failure, /模型请求超时/);
 });
 
-test("shared Agent shows a model call before the first chunk and quick replies above the editor", () => {
+test("shared Agent shows progress before the first chunk and only keeps thoughts and errors as model rows", () => {
   const fixture = transpiledRequire(import.meta.url);
   try {
     const { AgentWorkspace } = fixture.require("../components/agent/agent-workspace.tsx");
@@ -275,12 +275,43 @@ test("shared Agent shows a model call before the first chunk and quick replies a
     const composerProps = { draft: "", onDraftChange() {}, onSubmitText() {}, models: [model],
       selection: { modelId: model.id, reasoningLevel: "high" }, onChangeSelection() {},
       quickReplies: [{ label: "再了解一下", onClick() {} }] };
-    const turn = { id: 1, message: "帮我找候选题", status: "running", entries: [{ kind: "model", id: "m1", name: model.name }] };
-    const markup = renderToStaticMarkup(React.createElement(AgentWorkspace, { turns: [turn], composerProps }));
-    assert.match(markup, /调用模型.*测试模型.*进行中/);
-    assert.doesNotMatch(markup, /conversation-process-toggle/);
-    assert.match(markup, /快捷回答.*再了解一下.*<textarea/);
-    assert.match(markup, /思考强度/);
+    const modelCall = { kind: "model", id: "m1", name: model.name };
+    const turn = { id: 1, message: "帮我找候选题", status: "running", entries: [modelCall] };
+    const render = (updates = {}) => renderToStaticMarkup(React.createElement(AgentWorkspace, {
+      turns: [{ ...turn, ...updates }], composerProps,
+    })).split('class="agent-status-panel"')[0];
+    const waiting = render();
+    assert.match(waiting, /role="status"><span><\/span>正在处理/);
+    assert.doesNotMatch(waiting, /conversation-process-toggle|inline-call-row/);
+    assert.match(waiting, /快捷回答.*再了解一下.*<textarea/);
+    assert.match(waiting, /思考强度/);
+
+    const thought = { ...modelCall, streamedThought: "先比对几条资料。" };
+    const thinking = render({ entries: [thought] });
+    assert.match(thinking, /inline-call-row" aria-expanded="true".*>正在思考<\/span>/);
+    assert.doesNotMatch(thinking, /class="working"/);
+    const preparing = render({ entries: [{ ...thought, streamPhase: "tool_arguments" }] });
+    assert.match(preparing, /inline-call-row" aria-expanded="false".*>思考<\/span>/);
+    assert.match(preparing, /正在准备工具调用/);
+
+    const reply = { kind: "assistant", id: "m2", text: "先从这条路试试。" };
+    const tool = { kind: "tool", id: "t1", modelId: thought.id, name: "ask_user_question", label: "提问", durationMs: 10 };
+    const completed = render({ status: "done", elapsedMs: 3_000, entries: [{ ...thought, durationMs: 2_000, output: {
+      choices: [{ message: { content: "原始输出", tool_calls: [{}] } }],
+    } }, tool, { ...modelCall, id: reply.id, durationMs: 100 }, reply] });
+    assert.match(completed, /conversation-process-toggle" aria-expanded="false"[^>]*>已工作 3 秒/);
+    assert.match(completed, /inline-call-row" aria-expanded="false".*>思考<\/span><span class="inline-call-status">耗时 2 秒/);
+    assert.match(completed, /先比对几条资料。/);
+    assert.match(completed, />提问<\/span>/);
+    assert.equal(completed.match(/先从这条路试试。/g)?.length, 1);
+    assert.doesNotMatch(completed, /调用模型|模型回复|原始输出|模型发起了/);
+    assert.doesNotMatch(render({ status: "done", entries: [{ ...modelCall, id: reply.id, durationMs: 100 }, reply] }),
+      /conversation-process-toggle|inline-call-row/);
+    const failed = render({ status: "error", entries: [{ ...modelCall, durationMs: 200,
+      error: { code: "upstream_timeout", message: "模型请求超时" },
+    }] });
+    assert.match(failed, /conversation-process-toggle" aria-expanded="true"/);
+    assert.match(failed, />模型调用异常<\/span><span class="inline-call-status">超时/);
   } finally { fixture.restore(); }
 });
 

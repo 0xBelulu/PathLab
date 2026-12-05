@@ -8,15 +8,6 @@
 
 .canvas-conversation .conversation-content { padding: 22px 18px 20px; font-size: .93rem; }
 .canvas-conversation .compose-area { padding-inline: 14px; }
-.canvas-conversation .conversation-process-toggle {
-  gap: 7px;
-  padding-bottom: 9px;
-  border-bottom: 1px solid var(--line);
-  color: var(--ink-faint);
-  font-size: .82rem;
-}
-.canvas-conversation .conversation-process-toggle + .disclosure-panel .conversation-process-entries { padding-block-start: 10px; }
-
 .conversation-rail {
   flex: 0 0 42px;
   max-width: 42px;

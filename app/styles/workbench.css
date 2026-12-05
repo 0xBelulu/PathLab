@@ -576,17 +576,18 @@
 .conversation-process-toggle {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   width: fit-content;
-  padding: 3px 0 8px;
+  padding: 3px 0 9px;
   border: 0;
+  border-bottom: 1px solid var(--line);
   border-radius: 0;
   background: transparent;
   color: var(--ink-faint);
-  font-size: .79rem;
+  font-size: .82rem;
 }
 .conversation-process-toggle:hover:not(:disabled) { background: transparent; color: var(--ink); }
-.conversation-process-toggle + .disclosure-panel .conversation-process-entries { padding-block-start: 9px; }
+.conversation-process-toggle + .disclosure-panel .conversation-process-entries { padding-block-start: 10px; }
 .conversation-call { min-width: 0; }
 .conversation-call + .conversation-call { margin-top: -7px; }
 .inline-call-row {

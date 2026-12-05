@@ -82,7 +82,7 @@
 .atlas-interview-conversation > .agent-status-panel { min-height: 0; flex: 1; }
 .atlas-interview-compose > .muted { margin-bottom: 10px; }
 .atlas-interview-log > .turn { display: grid; gap: 13px; min-width: 0; padding: 0; margin: 0; border-top: 0; }
-.atlas-interview-log .response-flow { gap: 8px; }
+.atlas-interview-log > .turn > .response-flow { gap: 8px; }
 .atlas-interview-receipts { display: grid; gap: 7px; padding-inline-start: 1.25em; }
 .atlas-interview-receipts small { display: block; color: var(--ink-faint); }
 .atlas-interview-load { display: grid; justify-items: start; gap: 8px; }
