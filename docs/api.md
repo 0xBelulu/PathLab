@@ -8,7 +8,7 @@ Cloudflare Pages Functions 为工作台提供同源 `/api/*` 接口。请求体�
 | --- | --- |
 | `/api/session` | `POST {"username":"…","password":"…"}` 为已开通账号签发 Cookie。冷却时返回 `429`、`login_cooldown` 和 `Retry-After` 秒数。 `GET` 返回当前账号摘要、模型配置和知乎可用状态。 `DELETE {}` 退出。 |
 | `/api/auth/zhihu` | `GET` 返回 `{ready}`，表示当前部署是否配置知乎登录。`POST {}` 建立有效期十分钟的一次性授权请求，设置短期 Cookie 并返回 `{url}`。 |
-| `/api/auth/zhihu/callback` | `GET` 校验知乎返回的 `state` 和发起授权的浏览器，原子消费授权请求，再交换 `authorization_code`（兼容 `code`）。成功时签发同一个 PathLab 会话 Cookie 并重定向到 `/app`。失败时带简短状态返回登录页。 |
+| `/api/auth/zhihu/callback` | `GET` 校验知乎返回的 `state` 和发起授权的浏览器，原子消费授权请求，再交换 `authorization_code`（兼容 `code`）。成功时签发同一个 PathLab 会话 Cookie 并重定向到 `/app`。失败时带简短状态返回登录页，`token` 表示交换令牌失败，`profile` 表示读取身份失败。 |
 | `/api/quota` | 登录后 `GET` 返回当前账号额度的 `remainingPercent`、北京时间下次零点的 `resetAt`（Unix 毫秒）和 `status`（`available`、`busy` 或 `exhausted`）。 |
 | `/api/applications` | `POST {"username":"…","password":"…","name":"队内称呼"}` 创建待审核申请，返回 `201`。 |
 | `/api/admin/session` | `POST {"key":"…"}` 签发后台 Cookie，`GET` 校验会话，`DELETE {}` 退出后台。 |

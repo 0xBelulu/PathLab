@@ -10,6 +10,14 @@ const callbackPath = "/api/auth/zhihu/callback";
 const maxAge = 600;
 const noncePattern = /^[\w-]{43}$/;
 type OAuthConfig = { appId: string; appKey: string; redirectUri: string };
+type ProviderStage = "token" | "profile";
+
+class ZhihuOAuthError extends Error {
+  constructor(readonly stage: ProviderStage, readonly reason: string, readonly status?: number,
+    readonly providerCode?: number) {
+    super(reason);
+  }
+}
 
 function config(request: Request): OAuthConfig | undefined {
   const env = serverEnvironment();
@@ -63,33 +71,48 @@ export function POST(request: Request) {
   });
 }
 
-async function providerPayload(path: string, init: RequestInit) {
+async function providerPayload(stage: ProviderStage, init: RequestInit) {
+  let response: Response;
   try {
-    const response = await fetch(new URL(path, provider), {
+    response = await fetch(new URL(stage === "token" ? "/access_token" : "/user", provider), {
       ...init, redirect: "error", signal: AbortSignal.timeout(8000),
     });
-    if (!response.ok) return;
-    const payload = asRecord(await response.json());
-    if (payload?.code === undefined || payload.code === 0 || payload.code === 20000) return payload;
-  } catch { /* Provider errors may contain credentials or personal information. */ }
+  } catch {
+    throw new ZhihuOAuthError(stage, "request_failed");
+  }
+  const payload = asRecord(await response.json().catch(() => undefined));
+  const code = payload?.code ?? payload?.Code;
+  const statusCode = typeof code === "string" && /^\d{1,8}$/.test(code) ? Number(code) : code;
+  const providerCode = typeof statusCode === "number" && Number.isSafeInteger(statusCode) ? statusCode : undefined;
+  if (!response.ok || (code !== undefined && providerCode !== 0 && providerCode !== 20000)) {
+    throw new ZhihuOAuthError(stage, "provider_rejected", response.status, providerCode);
+  }
+  if (!payload) throw new ZhihuOAuthError(stage, "invalid_response", response.status);
+  return asRecord(payload.data) ?? asRecord(payload.Data) ?? payload;
 }
 
 async function zhihuAccount(settings: OAuthConfig, code: string) {
-  const token = await providerPayload("/access_token", {
+  const token = await providerPayload("token", {
     method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       app_id: settings.appId, app_key: settings.appKey, grant_type: "authorization_code",
       redirect_uri: settings.redirectUri, code,
     }),
   });
-  const accessToken = token?.access_token;
-  if (typeof accessToken !== "string" || !/^[\x21-\x7e]{1,4096}$/.test(accessToken)) return;
-  const payload = await providerPayload("/user", { headers: { Authorization: `Bearer ${accessToken}` } });
-  const profile = asRecord(payload?.data) ?? payload;
-  const subject = profile?.hash_id;
+  const accessToken = token.access_token;
+  if (typeof accessToken !== "string" || !/^[\x21-\x7e]{1,4096}$/.test(accessToken)) {
+    throw new ZhihuOAuthError("token", "missing_access_token");
+  }
+  const payload = await providerPayload("profile", { headers: { Authorization: `Bearer ${accessToken}` } });
+  const profile = asRecord(payload.user) ?? payload;
+  const subject = profile.hash_id;
   // The API also returns an int64 uid, which normal JSON parsing can round.
-  if (typeof subject !== "string" || !/^[\w-]{1,256}$/.test(subject)) return;
-  const name = typeof profile?.fullname === "string" ? Array.from(profile.fullname.trim()).slice(0, 40).join("") : "";
+  if (typeof subject !== "string" || !/^[\w-]{1,256}$/.test(subject)) {
+    throw new ZhihuOAuthError("profile", Object.hasOwn(profile, "uid") ? "missing_hash_id_with_uid" : "missing_hash_id");
+  }
+  const displayName = profile.fullname ?? profile.Fullname ?? profile.name;
+  const name = typeof displayName === "string" ? Array.from(displayName.trim()).slice(0, 40).join("") : "";
   const account = await serverEnvironment().DB.prepare(`INSERT INTO accounts (id, name, status, created_at, zhihu_subject)
     VALUES (?, ?, 'active', ?, ?) ON CONFLICT(zhihu_subject) DO UPDATE SET name = COALESCE(?, accounts.name)
     WHERE accounts.status = 'active' RETURNING id, name, status, session_version`)
@@ -105,7 +128,7 @@ export async function callback(request: Request) {
     "Referrer-Policy": "no-referrer",
     "Set-Cookie": sessionCookieHeader(request, cookieName(request), "/", "", 0, "Lax"),
   });
-  function finish(result?: "expired" | "cancelled" | "unavailable" | "disabled" | "unverified") {
+  function finish(result?: "expired" | "cancelled" | "unavailable" | "disabled" | "unverified" | ProviderStage) {
     headers.set("Location", result ? `/app?zhihu_login=${result}` : "/app");
     return new Response(null, { status: 303, headers });
   }
@@ -127,11 +150,16 @@ export async function callback(request: Request) {
     if (codes.length === 0 || params.has("error")) return finish("cancelled");
     if (codes.length !== 1 || !codes[0] || codes[0].length > 2048) return finish("unavailable");
     const session = await zhihuAccount(settings, codes[0]);
-    if (!session) return finish("unavailable");
     headers.append("Set-Cookie", sessionHeader(request, session.value, session.maxAge));
     return finish();
   } catch (error) {
     if (error instanceof ApiError && error.code === "account_disabled") return finish("disabled");
+    if (error instanceof ZhihuOAuthError) {
+      console.warn("zhihu oauth provider error", {
+        stage: error.stage, reason: error.reason, status: error.status, providerCode: error.providerCode,
+      });
+      return finish(error.stage);
+    }
     console.error("zhihu oauth callback failed", error instanceof Error ? error.name : "unknown");
     return finish("unavailable");
   }

@@ -235,6 +235,8 @@ test("知乎 OAuth 校验回调、复用账号且拒绝重新开通停用账号"
   const startUrl = origin + "/api/auth/zhihu";
   const callbackUrl = startUrl + "/callback";
   let profile = { hash_id: "fixture-hash-id", fullname: "同名用户" };
+  let tokenPayload = { access_token: "fixture-token" };
+  context.mock.method(console, "warn", () => {});
   const calls = context.mock.method(globalThis, "fetch", async (url, init) => {
     assert.equal(url.origin, "https://openapi.zhihu.com");
     assert.equal(init.redirect, "error");
@@ -244,7 +246,8 @@ test("知乎 OAuth 校验回调、复用账号且拒绝重新开通停用账号"
         app_id: "1095", app_key: "fixture-app-key", grant_type: "authorization_code",
         redirect_uri: callbackUrl, code: "fixture-code",
       });
-      return Response.json({ access_token: "fixture-token" });
+      assert.deepEqual(init.headers, { "Content-Type": "application/x-www-form-urlencoded" });
+      return Response.json(tokenPayload);
     }
     assert.equal(url.pathname, "/user");
     assert.deepEqual(init.headers, { Authorization: "Bearer fixture-token" });
@@ -300,6 +303,7 @@ test("知乎 OAuth 校验回调、复用账号且拒绝重新开通停用账号"
   assert.equal(calls.mock.callCount(), 2);
 
   profile = { ...profile, fullname: "改名后" };
+  tokenPayload = { code: 20000, data: { access_token: "fixture-token" } };
   assert.deepEqual(await loggedIn(await callback(await start())), { id: first.id, name: "改名后" });
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS total FROM accounts").get().total, 2);
 
@@ -311,11 +315,14 @@ test("知乎 OAuth 校验回调、复用账号且拒绝重新开通停用账号"
   assert.equal((await callback(expired)).headers.get("Location"), "/app?zhihu_login=expired");
 
   profile = { fullname: "只有昵称", uid: 969570047710216200 };
-  assert.equal((await callback(await start())).headers.get("Location"), "/app?zhihu_login=unavailable");
+  assert.equal((await callback(await start())).headers.get("Location"), "/app?zhihu_login=profile");
   profile = { hash_id: "fixture-hash-id", fullname: "改名后" };
+  tokenPayload = { Code: "20000", Data: { access_token: "fixture-token" } };
   sqlite.prepare("UPDATE accounts SET status = 'disabled' WHERE id = ?").run(first.id);
   assert.equal((await loggedIn(accepted)), undefined);
   assert.equal((await callback(await start())).headers.get("Location"), "/app?zhihu_login=disabled");
+  tokenPayload = { code: 20001, data: { access_token: "fixture-token" } };
+  assert.equal((await callback(await start())).headers.get("Location"), "/app?zhihu_login=token");
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS total FROM accounts").get().total, 2);
 });
 

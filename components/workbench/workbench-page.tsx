@@ -15,6 +15,8 @@ const zhihuLoginMessages = new Map([
   ["unavailable", "暂时无法完成知乎登录，请稍后重试。"],
   ["disabled", "该账号已停用，请联系管理员。"],
   ["unverified", "知乎没有返回登录校验参数，暂时无法完成登录。"],
+  ["token", "未能换取知乎登录凭证，请重新授权。"],
+  ["profile", "未能读取知乎账号身份，请稍后重试。"],
 ]);
 
 export default function WorkbenchPage({ changelog }: { changelog: readonly ChangelogEntry[] }) {
