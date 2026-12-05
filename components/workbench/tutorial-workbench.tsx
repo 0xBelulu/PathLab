@@ -399,7 +399,7 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
         tabIndex={-1} aria-label="关闭记录管理" onClick={() => setHistoryClosing(true)} />}
       {favorites.panel}
       {atlasOpen && !favorites.open && <ExplorationAtlas items={atlasPreparing ? [] : historyItems} memoryLayout={memoryLayout} accountId={accountId}
-        headingRef={atlasHeading} manageRef={historyNav} managing={historyOpen} loading={atlasPreparing && !atlasError}
+        headingRef={atlasHeading} manageRef={historyNav} managing={historyOpen} loading={atlasPreparing && !atlasError} loaded={!atlasPreparing}
         opening={false} error={atlasError} offline={false}
         guide={atlasGuide} interviewGuide={interviewChapter ? interview.atlasGuide : undefined}
         onTopic={interviewChapter ? interview.startExploration : undefined}

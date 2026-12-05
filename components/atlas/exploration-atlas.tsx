@@ -8,7 +8,6 @@ import { useAtlasLayout } from "@/hooks/use-atlas-layout";
 import { CanvasZoom } from "@/components/ui/canvas-zoom";
 import { AtlasPreview, useAtlasPreview } from "@/components/atlas/atlas-preview";
 import { AtlasDragGhost, AtlasFolderCard, AtlasPlaceCard, type AtlasPlace } from "@/components/atlas/atlas-canvas-cards";
-import { AtlasSurveying } from "@/components/atlas/atlas-surveying";
 import { AtlasTopics, AtlasTutorialTopics, type AtlasInterviewGuide } from "@/components/atlas/atlas-topics";
 import { AtlasInterviewTopics, type Interview } from "@/components/atlas/atlas-interview";
 import { Icon } from "@/components/ui/icons";
@@ -31,7 +30,7 @@ type Renaming =
   | { kind: "folderChild"; folderId: string; id: string; draft: string };
 
 export function ExplorationAtlas({
-  items, accountId, headingRef, manageRef, managing, loading, opening, error, offline, historyReady, memoryLayout, suspended, guide, interview, interviewGuide,
+  items, accountId, headingRef, manageRef, managing, loading, loaded, opening, error, offline, historyReady, memoryLayout, suspended, guide, interview, interviewGuide,
   interviewLaunchFlash, onDismissInterviewLaunchFlash,
   onManage, onLoadDetail, onOpen, onShare, onRename, onDelete, onTopic,
 }: {
@@ -41,6 +40,7 @@ export function ExplorationAtlas({
   manageRef?: Ref<HTMLButtonElement>;
   managing: boolean;
   loading: boolean;
+  loaded: boolean;
   opening: boolean;
   error: string;
   offline: boolean;
@@ -195,7 +195,6 @@ export function ExplorationAtlas({
   const visibleRegions = [...regions].sort(([a], [b]) => a - b);
 
   const hasPlaces = places.length > 0;
-  const surveying = loading && !hasPlaces;
 
   useLayoutEffect(() => {
     if (activeKey === undefined) return;
@@ -390,7 +389,7 @@ export function ExplorationAtlas({
               topicTrigger.current = button;
               topicProps.onSelect(question === pendingTopic ? undefined : question);
             })} /> : <AtlasTopics {...topicProps} />}
-        <section className="atlas-map" aria-label="已走过的地方" aria-busy={opening || loading}>
+        <section className="atlas-map" aria-label="已走过的地方" aria-busy={opening || (loading && !loaded && !hasPlaces)}>
           <div className="atlas-canvas-tools">
             <p id="atlas-canvas-help">拖动空白处平移，滚轮或双指捏合缩放，把便签拖到一起可叠成文件夹。<span className="visually-hidden">
               聚焦画布后可用方向键平移，用加号和减号缩放。聚焦卡片后可按住 Shift 再用方向键移动卡片。
@@ -415,9 +414,8 @@ export function ExplorationAtlas({
                 const narrowHeight = atlasPositions[lastSlot % atlasPositions.length].narrowY + 82;
                 return <div className="atlas-region" key={regionId}
                   style={{ "--atlas-narrow-height": `${narrowHeight}px` } as CSSProperties}>
-                  {index === 0 && !surveying && <span className="atlas-compass" aria-hidden="true"><Icon name="compass" size={46} /></span>}
-                  {index === 0 && surveying && <AtlasSurveying />}
-                  {!hasPlaces && previews.length === 0 && !loading && !error && !interviewGuide && <p className="atlas-empty">
+                  {index === 0 && <span className="atlas-compass" aria-hidden="true"><Icon name="compass" size={46} /></span>}
+                  {loaded && !hasPlaces && previews.length === 0 && !error && !interviewGuide && <p className="atlas-empty">
                     {ephemeral ? "完成一轮演示后，这里会出现一张临时便签。" : "选一个问题，留下你的第一个地点。"}
                   </p>}
                   {region.standalone.map(({ item, anchorSlot, offset }) => {

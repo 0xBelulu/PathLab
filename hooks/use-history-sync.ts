@@ -15,6 +15,7 @@ export type HistorySync = {
   setLocalError: (message: string) => void;
   deletionNotice: string;
   historyLoading: boolean;
+  historyLoaded: boolean;
   historyReady: boolean;
   deletedConversations: MutableRefObject<Set<string>>;
   refreshHistory: () => Promise<void>;
@@ -45,6 +46,8 @@ export function useHistorySync({
   const [localError, setLocalError] = useState("");
   const [deletionNotice, setDeletionNotice] = useState("");
   const [historyLoading, setHistoryLoading] = useState(false);
+  // 地图空态只等首次读取，旧地图位置迁移仍等云端清单就绪。
+  const [historyLoaded, setHistoryLoaded] = useState(false);
   const [historyReady, setHistoryReady] = useState(false);
   const deletedConversations = useRef(new Set<string>());
   const queuedDeletions = useRef(new Set<string>());
@@ -92,7 +95,10 @@ export function useHistorySync({
       for (const id of cached?.removed ?? []) deletedConversations.current.add(id);
       if (cached && request === historyRequest.current) setHistoryItems(cached.conversations.filter(({ id }) => !deletedConversations.current.has(id)));
       if (!connected) {
-        if (request === historyRequest.current) setHistoryReady(false);
+        if (request === historyRequest.current) {
+          setHistoryLoaded(true);
+          setHistoryReady(false);
+        }
         return;
       }
       if (suspended?.current) return;
@@ -105,6 +111,7 @@ export function useHistorySync({
       });
       if (request === historyRequest.current) {
         setHistoryItems(manifest.conversations.filter(({ id }) => !deletedConversations.current.has(id)));
+        setHistoryLoaded(true);
         setHistoryReady(true);
       }
     } catch (error) {
@@ -144,6 +151,6 @@ export function useHistorySync({
 
   useEffect(() => () => { ++historyRequest.current; }, []);
 
-  return { historyItems, historyError, localError, setLocalError, deletionNotice, historyLoading, historyReady, deletedConversations,
+  return { historyItems, historyError, localError, setLocalError, deletionNotice, historyLoading, historyLoaded, historyReady, deletedConversations,
     refreshHistory, renameConversation, deleteConversation, clearHistoryError, invalidateHistory };
 }

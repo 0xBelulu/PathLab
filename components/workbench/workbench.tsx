@@ -135,7 +135,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     onRename: (conversation) => dispatch({ type: "rename", conversation }),
     onClearPendingModel: (id) => clearPendingModel(id),
   });
-  const { historyItems, historyError, localError, setLocalError, deletionNotice, historyLoading, historyReady,
+  const { historyItems, historyError, localError, setLocalError, deletionNotice, historyLoading, historyLoaded, historyReady,
     deletedConversations, refreshHistory, renameConversation, deleteConversation, clearHistoryError,
     invalidateHistory } = history;
   const playback = useReplay({
@@ -806,7 +806,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       <div className="workbench-layout" hidden={aboutOpen}>
         {historyOpen && <button type="button" className={historyClosing ? "drawer-scrim is-closing" : "drawer-scrim"} tabIndex={-1} aria-label="关闭记录管理" onClick={closeHistory} />}
         {favorites.panel}
-        {atlasOpen && !favorites.open && <ExplorationAtlas items={historyView} accountId={accountId} headingRef={atlasHeading} loading={historyLoading} historyReady={historyReady} suspended={suspended}
+        {atlasOpen && !favorites.open && <ExplorationAtlas items={historyView} accountId={accountId} headingRef={atlasHeading}
+          loading={historyLoading} loaded={historyLoaded} historyReady={historyReady} suspended={suspended}
           opening={opening} error={atlasError || historyError} offline={!connected}
           interview={debugMode ? undefined : { interview: atlasInterview, modelCatalog, defaultSelection: browserSelection.current }}
           interviewLaunchFlash={atlasLaunchFlash}

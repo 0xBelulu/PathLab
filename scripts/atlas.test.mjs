@@ -228,6 +228,7 @@ const atlasProps = {
   manageRef: { current: null },
   managing: false,
   loading: false,
+  loaded: true,
   opening: false,
   error: "",
   offline: true,
@@ -238,6 +239,19 @@ const atlasProps = {
   onRename: async () => {},
   onDelete: async () => {},
 };
+
+test("the atlas reads an empty map silently and keeps the confirmed empty state during refresh", () => {
+  const render = (state) => renderToStaticMarkup(React.createElement(ExplorationAtlas, { ...atlasProps, items: [], ...state }));
+  const initial = render({ loading: true, loaded: false });
+  const settled = render({ loading: false, loaded: true });
+  const refreshing = render({ loading: true, loaded: true });
+
+  assert.match(initial, /aria-busy="true"/);
+  assert.match(initial, /class="atlas-compass"/);
+  assert.doesNotMatch(initial, /atlas-survey|正在读取探索地图|class="atlas-empty"/);
+  assert.match(settled, /class="atlas-empty">选一个问题，留下你的第一个地点。/);
+  assert.equal(refreshing, settled);
+});
 
 test("the atlas renders one overview control, read-only tutorial recommendations, and sparse slots", () => {
   const readOnly = renderToStaticMarkup(React.createElement(ExplorationAtlas, atlasProps));
