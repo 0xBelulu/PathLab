@@ -680,6 +680,12 @@ button.atlas-place-label > .atlas-marker::before {
   padding: 0;
   list-style: none;
 }
+[data-tutorial-scope] .atlas-topic-list[data-tutorial-highlight="group"] {
+  gap: 12px;
+  border-radius: var(--radius-sm);
+  outline: 2px solid var(--tutorial-target-ring);
+  outline-offset: 5px;
+}
 .atlas-topic-list button {
   justify-content: space-between;
   width: 100%;

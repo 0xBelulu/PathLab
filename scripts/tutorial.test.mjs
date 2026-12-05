@@ -1156,6 +1156,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
   assert.equal(propsOf(renderInterview(), "ConversationWorkspace").turnProps.turns[0].message, lastStop.question);
   const departureNote = propsOf(renderInterview(), "TutorialNote");
   assert.equal(departureNote.title, "已经从地图出发");
+  assert.match(departureNote.children.props.children, /接下来，你可以在「核心篇」里体验如何展开探索。/);
   assert.equal(requests.length, requestCount);
   assert.equal(storageCalls.length, storageCount);
   buttonWithText(departureNote.actions, "完成教程").onClick();

@@ -3,7 +3,7 @@
 import { useLayoutEffect, type RefObject } from "react";
 
 const scopeSelector = "[data-tutorial-scope]";
-const targetSelector = '[data-tutorial-highlight]:not(:disabled, [data-tutorial-highlight="tick"], .tutorial-tracks, .postcard, .letter-pair, .question-option, .conversation-rail *, .atlas-place-label)';
+const targetSelector = '[data-tutorial-highlight]:not(:disabled, [data-tutorial-highlight="tick"], [data-tutorial-highlight="group"], .tutorial-tracks, .postcard, .letter-pair, .question-option, .conversation-rail *, .atlas-place-label)';
 const hiddenSelector = "[hidden], [inert], [data-detail-exiting] .atlas-place-detail";
 const visibleThreshold = .98;
 

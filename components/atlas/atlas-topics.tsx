@@ -40,10 +40,9 @@ export function AtlasRecommendationList({ recommendations, pendingTopic, activeP
   onSelect?: (question: string, trigger: HTMLButtonElement) => void;
   highlightChoices?: boolean;
 }) {
-  return <ul className="atlas-topic-list">
+  return <ul className="atlas-topic-list" data-tutorial-highlight={highlightChoices && !disabled && onSelect ? "group" : undefined}>
     {recommendations.map(({ question, reason }) => <li key={question}>
       <button type="button" disabled={disabled || !onSelect} aria-expanded={pendingTopic === undefined ? undefined : question === pendingTopic}
-        data-tutorial-highlight={highlightChoices ? "target" : undefined}
         aria-controls={question === pendingTopic && activePreviewKey !== undefined ? atlasPreviewConfirmId(activePreviewKey) : undefined}
         onClick={(event) => onSelect?.(question, event.currentTarget)}>
         <span className="atlas-recommendation-copy"><span>{question}</span><small>{reason}</small></span>

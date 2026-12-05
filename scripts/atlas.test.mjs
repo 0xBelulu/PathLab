@@ -11,8 +11,27 @@ const { flushAtlasPending, reconcileAtlasLayout } = require("../hooks/atlas-layo
 const { ApiRequestError } = require("../lib/client/client-api.ts");
 const { AtlasFolderDetail } = require("../components/atlas/atlas-folder-detail.tsx");
 const { AtlasInterviewDialog, AtlasInterviewTopics } = require("../components/atlas/atlas-interview.tsx");
+const { AtlasTutorialTopics } = require("../components/atlas/atlas-topics.tsx");
 const { AtlasPlaceDetail } = require("../components/atlas/atlas-place-detail.tsx");
 const { ExplorationAtlas } = require("../components/atlas/exploration-atlas.tsx");
+
+test("the map tutorial highlights the recommendation list once, until a topic is selected", () => {
+  const recommendations = [
+    { question: "第一题", reason: "推荐理由一" },
+    { question: "第二题", reason: "推荐理由二" },
+  ];
+  const guide = { recommendations, resuming: true };
+  const render = (props) => renderToStaticMarkup(React.createElement(AtlasTutorialTopics, {
+    revealing: false, interviewGuide: guide, onSelect() {}, ...props,
+  }));
+  const choosing = render();
+  assert.match(choosing, /<ul class="atlas-topic-list" data-tutorial-highlight="group">/);
+  assert.equal(choosing.match(/data-tutorial-highlight=/g)?.length, 1);
+  assert.doesNotMatch(choosing, /<button[^>]+data-tutorial-highlight=/);
+  assert.match(choosing, /第一题.*第二题/);
+  assert.doesNotMatch(render({ pendingTopic: "第二题" }), /data-tutorial-highlight=/);
+  assert.doesNotMatch(render({ interviewGuide: undefined, onSelect: undefined }), /data-tutorial-highlight=/);
+});
 
 const places = [
   { id: "c1", title: "大目标", updatedAt: 100, revision: 1, status: "ready", atlas: { slot: 0, question: "要不要给普通生活找个大目标" } },

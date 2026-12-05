@@ -18,7 +18,7 @@ const nextStops = interviewTutorialTurns.at(-1)?.work?.recommendations ?? [];
 const mapDepartureCopy = {
   choose: ["从「下一站」选一题", "点侧栏高亮的任意一张题卡。"],
   confirm: ["确认这个出发点", "点地图上的「开始探索」。"],
-  departed: ["已经从地图出发", "你选的题目已经送到「探索对话」。"],
+  departed: ["已经从地图出发", "你选的题目已经送到「探索对话」。接下来，你可以在「核心篇」里体验如何展开探索。"],
 } as const;
 type Progress = { completed: number; activeTurn?: AgentTurn; answers: AgentQuestionAnswer[] };
 
