@@ -1006,26 +1006,28 @@ test("each tutorial waits on its completed map until the user exits to the real 
   const catalog = hookHarness("../components/workbench/tutorial-catalog.tsx");
   const renderCatalog = () => catalog.render(() => catalog.exports.TutorialCatalog(propsOf(renderLive(), "TutorialCatalog")));
   const selectChapter = (id) => propsWhere(renderCatalog(), ({ props }) => props["data-chapter"] === id, id)
-    .onClick({ currentTarget: null });
-  const index = renderToStaticMarkup(renderCatalog());
-  assert.deepEqual([...index.matchAll(/<strong>([^<]+)<\/strong>/g)].map(([, title]) => title),
-    ["让小山认识你", "核心篇", "写消息给作者"]);
-  selectChapter("intro");
-  const coreChapter = propsOf(renderCatalog(), "ShareDialog");
-  assert.equal(coreChapter.title, "核心篇");
-  coreChapter.headerStart.props.onClick();
-
-  selectChapter("message");
-  const letterChapter = propsOf(renderCatalog(), "ShareDialog");
-  assert.equal(letterChapter.title, "写消息给作者");
-  assert.match(renderToStaticMarkup(renderCatalog()), /tutorial-catalog-start/);
-  letterChapter.headerStart.props.onClick();
-  assert.equal(propsOf(renderCatalog(), "ShareDialog").title, "新手教程");
-
-  selectChapter("interview");
-  assert.equal(propsOf(renderCatalog(), "ShareDialog").title, "让小山认识你");
+    .onClick();
+  const tabKeyDown = (id, key) => propsWhere(renderCatalog(), ({ props }) => props["data-chapter"] === id, id)
+    .onKeyDown({ key, preventDefault() {} });
   const startChapter = () => propsWhere(renderCatalog(), ({ props }) =>
     props.className === "paper-action tutorial-catalog-start", "开始教程").onClick();
+  const index = renderToStaticMarkup(renderCatalog());
+  assert.deepEqual([...index.matchAll(/<strong class="tutorial-chapter-tab-title">([^<]+)<\/strong>/g)].map(([, title]) => title),
+    ["让小山认识你", "核心篇", "写消息给作者"]);
+  assert.equal(propsOf(renderCatalog(), "ShareDialog").title, "新手教程");
+  assert.match(index, /<h3[^>]*>让小山认识你<\/h3>/);
+
+  selectChapter("intro");
+  const coreHtml = renderToStaticMarkup(renderCatalog());
+  assert.match(coreHtml, /<h3[^>]*>核心篇<\/h3>/);
+  assert.match(coreHtml, /开始 · 画布 · 地图/);
+
+  tabKeyDown("intro", "ArrowDown");
+  assert.match(renderToStaticMarkup(renderCatalog()), /<h3[^>]*>写消息给作者<\/h3>/);
+
+  tabKeyDown("message", "Home");
+  assert.match(renderToStaticMarkup(renderCatalog()), /<h3[^>]*>让小山认识你<\/h3>/);
+  assert.match(renderToStaticMarkup(renderCatalog()), /tutorial-catalog-start/);
   startChapter();
   catalog.unmount();
   let interviewPlayback;

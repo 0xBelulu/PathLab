@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" fill="none">
+  <rect width="240" height="240" fill="#faf6eb"/>
+  <path d="M18 46C64 34 114 58 164 40S208 26 226 38" stroke="#c2ccb9" stroke-width="1.5" stroke-dasharray="3 6"/>
+  <path d="M14 196C72 178 134 206 226 184" stroke="#c2ccb9" stroke-width="1.5" stroke-dasharray="3 6"/>
+  <rect x="14" y="14" width="212" height="212" rx="4" stroke="#d4dac2" stroke-width="1.5" stroke-dasharray="4 5"/>
+  <!-- 尾巴与脚 -->
+  <circle cx="176" cy="167" r="14" fill="#fffdf8" stroke="#2f4230" stroke-width="4.5"/>
+  <path d="M100 186V208M144 186V208" stroke="#2f4230" stroke-width="9.5" stroke-linecap="round"/>
+  <path d="M89 210H104M133 210H148" stroke="#2f4230" stroke-width="8.5" stroke-linecap="round"/>
+  <!-- 身体与双耳 -->
+  <path d="M72 80C72 50 86 38 96 38C105 38 110 54 115 64C122 44 134 34 144 34C156 34 167 52 170 90L174 156C174 182 150 194 121 194C88 194 70 178 70 150V102Z"
+    fill="#fffdf8" stroke="#2f4230" stroke-width="4.8" stroke-linejoin="round"/>
+  <!-- 抬手打招呼 -->
+  <path d="M72 128C54 126 44 114 47 105C50 98 61 101 68 112" fill="#2f4230"/>
+  <!-- 鼻子、眼睛、微笑 -->
+  <ellipse cx="62" cy="89" rx="19" ry="15" fill="#2f4230"/>
+  <circle cx="109" cy="80" r="5.5" fill="#2f4230"/>
+  <path d="M72 103Q86 110 95 99" stroke="#2f4230" stroke-width="4" stroke-linecap="round"/>
+  <!-- 折页小地图 -->
+  <path d="M58 136L91 148L124 134L154 146V183L124 171L91 185L58 173Z" fill="#f7f8eb" stroke="#2f4230" stroke-width="4.2" stroke-linejoin="round"/>
+  <path d="M91 148V185M124 134V171" stroke="#2f4230" stroke-width="3"/>
+  <path d="M70 156Q95 166 110 154T141 163" stroke="#4e604a" stroke-width="3.6" stroke-dasharray="5 5" stroke-linecap="round"/>
+  <circle cx="137" cy="156" r="5.5" fill="#b3222a"/>
+  <path d="M160 135C151 151 138 158 128 153" stroke="#2f4230" stroke-width="9" stroke-linecap="round"/>
+</svg>

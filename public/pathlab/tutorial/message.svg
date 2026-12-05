@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" fill="none">
+  <rect width="240" height="240" fill="#faf6eb"/>
+  <path d="M20 44C80 56 138 34 220 50" stroke="#cbd6e5" stroke-width="1.5" stroke-dasharray="3 6"/>
+  <path d="M18 194C76 184 148 202 222 186" stroke="#cbd6e5" stroke-width="1.5" stroke-dasharray="3 6"/>
+  <rect x="14" y="14" width="212" height="212" rx="4" stroke="#cbd6e5" stroke-width="1.5" stroke-dasharray="4 5"/>
+  <!-- 尾巴与双脚 -->
+  <circle cx="176" cy="168" r="14" fill="#fffdf8" stroke="#2f4230" stroke-width="4.5"/>
+  <path d="M100 186V208M144 186V208" stroke="#2f4230" stroke-width="9.5" stroke-linecap="round"/>
+  <path d="M89 210H104M133 210H148" stroke="#2f4230" stroke-width="8.5" stroke-linecap="round"/>
+  <!-- 身体与双耳 -->
+  <path d="M74 82C74 52 88 40 98 40C107 40 112 56 117 66C124 46 136 36 146 36C158 36 168 54 171 92L175 157C175 182 151 194 122 194C89 194 72 178 72 150V104Z"
+    fill="#fffdf8" stroke="#2f4230" stroke-width="4.8" stroke-linejoin="round"/>
+  <!-- 鼻子、眼睛、微笑 -->
+  <ellipse cx="64" cy="91" rx="19" ry="15" fill="#2f4230"/>
+  <circle cx="111" cy="82" r="5.5" fill="#2f4230"/>
+  <path d="M74 105Q88 112 97 101" stroke="#2f4230" stroke-width="4" stroke-linecap="round"/>
+  <!-- 请教信封与红火漆 -->
+  <rect x="62" y="139" width="92" height="56" rx="5" fill="#fffdf8" stroke="#2f4230" stroke-width="4.2"/>
+  <path d="M64 141L108 171L152 141" stroke="#2f4230" stroke-width="3.8" stroke-linejoin="round"/>
+  <circle cx="108" cy="169" r="7" fill="#b3222a"/>
+  <path d="M74 134C82 147 90 153 96 148M161 136C153 149 144 155 135 150" stroke="#2f4230" stroke-width="8.5" stroke-linecap="round"/>
+</svg>

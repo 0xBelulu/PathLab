@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" fill="none">
+  <rect width="240" height="240" fill="#faf6eb"/>
+  <path d="M18 52C76 38 134 62 222 44" stroke="#e6d2bb" stroke-width="1.5" stroke-dasharray="3 6"/>
+  <path d="M22 192C88 180 152 202 222 186" stroke="#e6d2bb" stroke-width="1.5" stroke-dasharray="3 6"/>
+  <rect x="14" y="14" width="212" height="212" rx="4" stroke="#e6d2bb" stroke-width="1.5" stroke-dasharray="4 5"/>
+  <!-- 尾巴与坐姿 -->
+  <circle cx="177" cy="169" r="14" fill="#fffdf8" stroke="#2f4230" stroke-width="4.5"/>
+  <path d="M98 187V206M145 187V206" stroke="#2f4230" stroke-width="9.5" stroke-linecap="round"/>
+  <path d="M87 208H103M134 208H150" stroke="#2f4230" stroke-width="8.5" stroke-linecap="round"/>
+  <!-- 身体与双耳 -->
+  <path d="M74 82C74 52 88 40 98 40C107 40 112 56 117 66C124 46 136 36 146 36C158 36 168 54 171 92L175 157C175 182 151 194 122 194C89 194 72 178 72 150V104Z"
+    fill="#fffdf8" stroke="#2f4230" stroke-width="4.8" stroke-linejoin="round"/>
+  <!-- 鼻子、眼睛、微笑 -->
+  <ellipse cx="64" cy="91" rx="19" ry="15" fill="#2f4230"/>
+  <circle cx="111" cy="82" r="5.5" fill="#2f4230"/>
+  <path d="M74 105Q88 112 97 101" stroke="#2f4230" stroke-width="4" stroke-linecap="round"/>
+  <!-- 笔记卡片与红印记 -->
+  <rect x="61" y="140" width="96" height="54" rx="5" fill="#fffdf8" stroke="#2f4230" stroke-width="4.2"/>
+  <path d="M76 156H118M76 171H139" stroke="#4e604a" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="136" cy="156" r="5.5" fill="#b3222a"/>
+  <path d="M76 131C84 143 92 148 99 144M160 137C152 151 142 156 133 151" stroke="#2f4230" stroke-width="8.5" stroke-linecap="round"/>
+</svg>

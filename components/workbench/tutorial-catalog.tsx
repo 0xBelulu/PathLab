@@ -1,17 +1,63 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { ShareDialog } from "@/components/shares/canvas-preview-dialog";
-import { Icon, type IconName } from "@/components/ui/icons";
+import { Icon } from "@/components/ui/icons";
 import { TutorialNote } from "@/components/ui/tutorial-note";
 import type { TutorialChapter } from "@/lib/client/tutorial";
 
-type Chapter = { id: TutorialChapter; title: string; summary: string; icon: IconName };
+type PaperTone = "sage" | "apricot" | "mist";
+
+type Chapter = {
+  id: TutorialChapter;
+  code: string;
+  tone: PaperTone;
+  situation: string;
+  title: string;
+  scope: string;
+  summary: string;
+  route: readonly string[];
+  cover: string;
+  trail: { cx: number; cy: number };
+};
 
 const chapters: readonly Chapter[] = [
-  { id: "interview", title: "让小山认识你", summary: "聊聊近况，看看小山推荐的下一站", icon: "comment" },
-  { id: "intro", title: "核心篇", summary: "从一个问题开始，走一遍探索流程", icon: "document" },
-  { id: "message", title: "写消息给作者", summary: "从一篇经历出发，起草一条请教消息", icon: "edit" },
+  {
+    id: "interview",
+    code: "01",
+    tone: "sage",
+    situation: "不知问什么时",
+    title: "让小山认识你",
+    scope: "地图 · 小山采访",
+    summary: "和小山聊几句近况，看看怎么把闲聊收成两道可探索的问题。",
+    route: ["进地图点采访", "聊近况与想试的事", "收下下一站题卡"],
+    cover: "/pathlab/tutorial/interview.webp",
+    trail: { cx: 18, cy: 14 },
+  },
+  {
+    id: "intro",
+    code: "02",
+    tone: "apricot",
+    situation: "带着问题出发",
+    title: "核心篇",
+    scope: "开始 · 画布 · 地图",
+    summary: "从一个问题开始，体验思考档位、画布读经历与整理地图。",
+    route: ["发出示例问题", "画布读真实经历", "整理地图文件夹"],
+    cover: "/pathlab/tutorial/intro.webp",
+    trail: { cx: 100, cy: 11 },
+  },
+  {
+    id: "message",
+    code: "03",
+    tone: "mist",
+    situation: "想向某人请教",
+    title: "写消息给作者",
+    scope: "回看 · 写信",
+    summary: "从回看找回一段经历，划选引用并改出一条请教消息。",
+    route: ["回看找回经历", "对齐细节起草", "引用改第 2 版"],
+    cover: "/pathlab/tutorial/message.webp",
+    trail: { cx: 182, cy: 8 },
+  },
 ];
 
 export function TutorialInvitation({ onOptOut, onClose }: {
@@ -29,63 +75,231 @@ export function TutorialInvitation({ onOptOut, onClose }: {
 export function TutorialCatalog({ onStart, onInterview, onMessage, onClose }: {
   onStart: () => void; onInterview: () => void; onMessage: () => void; onClose: () => void;
 }) {
-  const [chapter, setChapter] = useState<Chapter>();
-  const from = useRef<HTMLButtonElement>(null);
-  const body = useRef<HTMLDivElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const isIntro = chapter?.id === "intro";
-  const isInterview = chapter?.id === "interview";
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [motion, setMotion] = useState<"forward" | "back">();
+  const tabs = useRef<Array<HTMLButtonElement | null>>([]);
+  const panelRef = useRef<HTMLElement>(null);
+  const heightMotion = useRef<{ fromHeight: number; targetId: TutorialChapter } | undefined>(undefined);
+  const heightAnim = useRef<Animation | undefined>(undefined);
+  const active = chapters[activeIndex] ?? chapters[0];
 
-  useLayoutEffect(() => {
-    if (chapter) {
-      if (body.current) body.current.scrollTop = 0;
-      heading.current?.focus({ preventScroll: true });
-    } else {
-      from.current?.focus();
+  function chooseChapter(nextIndex: number, focusTab = false) {
+    if (nextIndex === activeIndex) return;
+    const nextChapter = chapters[nextIndex];
+    if (!nextChapter) return;
+    if (typeof window !== "undefined" && panelRef.current) {
+      heightMotion.current = {
+        fromHeight: panelRef.current.getBoundingClientRect().height,
+        targetId: nextChapter.id,
+      };
     }
-  }, [chapter]);
+    setMotion(nextIndex > activeIndex ? "forward" : "back");
+    setActiveIndex(nextIndex);
+    if (focusTab) {
+      tabs.current[nextIndex]?.focus({ preventScroll: true });
+    }
+  }
 
-  return <ShareDialog className="tutorial-catalog paper-inset" title={chapter?.title ?? "新手教程"}
-    closeLabel="关闭新手教程" onClose={onClose} headerStart={chapter &&
-      <button className="paper-action is-quiet tutorial-catalog-back" type="button" onClick={() => setChapter(undefined)}>
-        <Icon name="arrow" />返回目录
-      </button>}>
-    <div className="tutorial-catalog-body" ref={body}>
-      {/* 保留目录的高度，窄屏换页时纸张和关闭按钮不移动。 */}
-      <div className="tutorial-catalog-index" aria-hidden={chapter ? true : undefined} inert={Boolean(chapter)}>
-        {chapters.map((item) => <button key={item.id} type="button" className="tutorial-chapter-row" data-chapter={item.id}
-          onClick={(event) => { from.current = event.currentTarget; setChapter(item); }}>
-          <span className="tutorial-chapter-icon"><Icon name={item.icon} /></span>
-          <span className="tutorial-chapter-label">
-            <strong>{item.title}</strong>
-            <span>{item.summary}</span>
-          </span>
-          <Icon name="chevron" size={14} />
-        </button>)}
-      </div>
-      {chapter && <div className="tutorial-chapter-page" key={chapter.id}>
-        <div className="tutorial-chapter-cover">
-          <div>
-            <p className="tutorial-chapter-kicker">新手教程</p>
-            <h2 ref={heading} tabIndex={-1}>{chapter.title}</h2>
-            <p className="tutorial-chapter-summary">{isIntro ? "带着一个问题出发，跟小山读经历、找线索。"
-              : isInterview ? "看看小山怎么把一段闲聊变成两个可以探索的问题。" : "从回看找回一段经历，写一条想请教作者的消息。"}</p>
-          </div>
-          <div className="tutorial-chapter-photo paper-card paper-tone paper-inset" data-paper="sage" aria-hidden="true">
-            <span className="about-tape is-hero" />
-            <span className="tutorial-chapter-mascot" />
-          </div>
+  function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    let nextIndex: number | undefined;
+    if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+      nextIndex = (index + 1) % chapters.length;
+    } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+      nextIndex = (index - 1 + chapters.length) % chapters.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = chapters.length - 1;
+    }
+    if (nextIndex === undefined) return;
+    event.preventDefault();
+    chooseChapter(nextIndex, true);
+  }
+
+  // 切换章节时记录旧高度，排版后从旧高度平滑过渡到新高度，避免卡片跳动。
+  useLayoutEffect(() => {
+    if (typeof window === "undefined") return;
+    const pending = heightMotion.current;
+    const panel = panelRef.current;
+    if (!pending || pending.targetId !== active.id || !panel) return;
+    if (
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      typeof panel.animate !== "function"
+    ) {
+      heightMotion.current = undefined;
+      return;
+    }
+
+    heightAnim.current?.cancel();
+    const nextHeight = panel.getBoundingClientRect().height;
+    if (Math.abs(nextHeight - pending.fromHeight) < 1) {
+      heightMotion.current = undefined;
+      return;
+    }
+
+    const style = getComputedStyle(panel);
+    const duration = Number(style.getPropertyValue("--page-resize-ms")) || 340;
+    const easing = style.getPropertyValue("--ease-page").trim() || "cubic-bezier(.22, .86, .34, 1)";
+    panel.style.overflow = "hidden";
+    const animation = panel.animate(
+      [{ height: `${pending.fromHeight}px` }, { height: `${nextHeight}px` }],
+      { duration, easing },
+    );
+    heightAnim.current = animation;
+    let disposed = false;
+    const finish = () => {
+      if (heightAnim.current === animation) {
+        heightAnim.current = undefined;
+        panel.style.overflow = "";
+      }
+      if (!disposed && heightMotion.current === pending) {
+        heightMotion.current = undefined;
+      }
+    };
+    void animation.finished.then(finish, finish);
+
+    return () => {
+      disposed = true;
+      if (heightAnim.current === animation) {
+        heightAnim.current = undefined;
+        animation.cancel();
+        panel.style.overflow = "";
+      }
+    };
+  }, [active.id]);
+
+  function startSelected() {
+    if (active.id === "intro") onStart();
+    else if (active.id === "interview") onInterview();
+    else onMessage();
+  }
+
+  return <ShareDialog className="tutorial-catalog paper-inset" title="新手教程"
+    closeLabel="关闭新手教程" onClose={onClose}>
+    <div className="tutorial-catalog-body">
+      <div className="tutorial-catalog-rail">
+        <div className="tutorial-catalog-tabs" role="tablist" aria-label="教程章节">
+          {chapters.map((item, index) => {
+            const selected = index === activeIndex;
+            return <button
+              key={item.id}
+              ref={(node) => { tabs.current[index] = node; }}
+              type="button"
+              role="tab"
+              id={`tutorial-tab-${item.id}`}
+              aria-selected={selected}
+              aria-controls="tutorial-chapter-panel"
+              tabIndex={selected ? 0 : -1}
+              data-chapter={item.id}
+              data-paper={item.tone}
+              className="tutorial-chapter-tab paper-tone paper-index-item"
+              onClick={() => chooseChapter(index)}
+              onKeyDown={(event) => onTabKeyDown(event, index)}
+            >
+              <span className="tutorial-chapter-tab-meta">
+                <span className="tutorial-chapter-code">
+                  <span className="tutorial-chapter-dot" aria-hidden="true" />
+                  {item.code}
+                </span>
+                <span className="tutorial-chapter-situation">{item.situation}</span>
+              </span>
+              <strong className="tutorial-chapter-tab-title">{item.title}</strong>
+            </button>;
+          })}
         </div>
-          <ul className="tutorial-chapter-route" aria-label="本节内容">
-            {isIntro ? <><li>发出问题</li><li>阅读经历</li><li>回看探索</li></>
-              : isInterview ? <><li>聊聊想试的事</li><li>看看下一站</li></> : <><li>回看经历</li><li>起草消息</li><li>引用改稿</li></>}
-          </ul>
-          <div className="tutorial-chapter-actions">
-            <button className="paper-action tutorial-catalog-start" type="button" onClick={isIntro ? onStart : isInterview ? onInterview : onMessage}>
-              开始教程<Icon name="arrow" />
-            </button>
+
+        <svg className="tutorial-rail-trail" viewBox="0 0 200 22" fill="none" aria-hidden="true">
+          <path
+            className="tutorial-rail-path"
+            d="M18 14C58 6 78 6 100 11C122 16 142 16 182 8"
+            stroke="currentColor"
+            strokeWidth="1.25"
+            strokeDasharray="2 5"
+            strokeLinecap="round"
+          />
+          {chapters.map((item, index) => <circle
+            key={item.id}
+            className="tutorial-rail-stop"
+            data-active={index === activeIndex || undefined}
+            cx={item.trail.cx}
+            cy={item.trail.cy}
+            r={index === activeIndex ? 3 : 2.3}
+          />)}
+          <circle
+            className="tutorial-rail-halo"
+            cx={0}
+            cy={0}
+            r={6.5}
+            style={{ transform: `translate(${active.trail.cx}px, ${active.trail.cy}px)` }}
+          />
+        </svg>
+      </div>
+
+      <section
+        ref={panelRef}
+        id="tutorial-chapter-panel"
+        role="tabpanel"
+        aria-labelledby={`tutorial-tab-${active.id}`}
+        className="tutorial-chapter-preview paper-card paper-tone"
+        data-paper={active.tone}
+      >
+        <div key={active.id} className="tutorial-chapter-stage" data-motion={motion}>
+          <svg className="tutorial-preview-contours" viewBox="0 0 260 130" fill="none" aria-hidden="true">
+            <path
+              className="tutorial-contour-lines"
+              d="M40 14C108 38 162 16 250 40M20 48C96 72 170 42 258 66"
+              stroke="#6e7f67"
+              strokeOpacity=".22"
+              strokeWidth="1"
+            />
+            <path
+              className="tutorial-contour-route"
+              d="M126 60C172 44 206 38 236 42"
+              stroke="var(--accent)"
+              strokeOpacity=".44"
+              strokeWidth="1.25"
+              strokeDasharray="2 5"
+              strokeLinecap="round"
+            />
+            <circle className="tutorial-contour-pin" cx="236" cy="42" r="3" fill="var(--accent)" fillOpacity=".76" />
+            <circle className="tutorial-contour-halo" cx="236" cy="42" r="7" stroke="var(--accent)" strokeOpacity=".24" strokeWidth="1" />
+          </svg>
+
+          <div className="tutorial-chapter-cover">
+            <div className="tutorial-chapter-copy">
+              <span className="tutorial-chapter-scope">{active.scope}</span>
+              <h3>{active.title}</h3>
+              <p className="tutorial-chapter-summary">{active.summary}</p>
+            </div>
+
+            <div className="tutorial-chapter-photo paper-card paper-tone paper-inset" data-paper={active.tone} aria-hidden="true">
+              <span className="about-tape is-hero" />
+              <div className="tutorial-chapter-photo-frame">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={active.cover} alt="" width={240} height={240} />
+              </div>
+            </div>
           </div>
-      </div>}
+
+          <ol className="tutorial-chapter-route" aria-label="本节步骤">
+            {active.route.map((step, index) => <li
+              key={step}
+              style={{ "--step-index": index } as CSSProperties}
+            >
+              <span className="tutorial-route-num">{index + 1}.</span>
+              <span>{step}</span>
+            </li>)}
+          </ol>
+        </div>
+
+        <div className="tutorial-chapter-actions">
+          <p className="tutorial-catalog-footnote">离线演示，不改动账号记录</p>
+          <button className="paper-action tutorial-catalog-start" type="button" onClick={startSelected}>
+            <span>开始教程</span>
+            <Icon name="arrow" className="arrow-nudge" />
+          </button>
+        </div>
+      </section>
     </div>
   </ShareDialog>;
 }
