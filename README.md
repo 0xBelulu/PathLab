@@ -65,7 +65,7 @@ PathLab 是一个围绕**知乎真实亲历**构建的中文探索工作台。
 
 ### Agent 工具调用与状态可观测性
 
-同一轮探索在对话侧栏与「Agent 状态」面板中的完整对应关系——左侧透明呈现思考、多路并发知乎搜索与画布写入过程；右侧公开展示 Token 用量、Cache 命中率（`85.5%`）、按序组装的上下文分段（绿点标出本轮新增）及一键「复制工具诊断」：
+同一轮探索在对话侧栏与「Agent 状态」面板中的完整对应关系——左侧透明呈现思考、多路并发知乎搜索与画布写入过程；右侧公开展示 Token 用量、Cache 命中率、按序组装的上下文分段（绿点标出本轮新增）及一键「复制工具诊断」：
 
 | 探索对话内：多轮思考与并发知乎搜索 / 整理画布流水 | Agent 状态面板：用量汇总、上下文装配与工具诊断 |
 | :---: | :---: |
@@ -104,7 +104,7 @@ flowchart LR
    - 支持任意轮次的**原位编辑分叉**与**事务级快照撤回**，同一条探索可在多个历史分支间无损切换，并提供按原始时间帧还原推理与写卡过程的「任务回放」。
 4. **知乎 OAuth、分级共享额度池与知乎网关保护**
    - **安全鉴权与 OAuth 防重放**：知乎 OAuth 登录采用高熵随机 `state` + `HttpOnly` `nonce` Cookie 双重指纹落库并一次性消费防重放，安全签发 `pathlab_session`；账号密码登录采用随机盐 `scrypt` 哈希与 HMAC 签名 Cookie，具备申请审批、递进冷却与 IP 限流。
-   - **双层预算池与独立通道隔离**：[`lib/server/daily-budget.ts`](lib/server/daily-budget.ts) 内置账号级每日预算原子预留与北京时间高峰/空闲/法定节假日分时结算。通过 `zhihu_subject` 识别公网知乎 OAuth 账号，在单次 D1 写入中同时核减个人每日限额（默认 ¥3）与全体 OAuth 账号共用的公示体验池（`PUBLIC_DAILY_MODEL_BUDGET_CNY` 默认 ¥20、`PUBLIC_DAILY_ZHIHU_SEARCH_LIMIT` 默认 3,000 次/天）；账号密码体系保留独立计费而不占用公示池。
+   - **双层预算池与独立通道隔离**：[`lib/server/daily-budget.ts`](lib/server/daily-budget.ts) 内置账号级每日预算原子预留与北京时间高峰/空闲/法定节假日分时结算。通过 `zhihu_subject` 识别公网知乎 OAuth 账号，在单次 D1 写入中同时核减个人每日限额与全体 OAuth 账号共用的公示体验池（通过环境变量 `DAILY_MODEL_BUDGET_CNY`、`PUBLIC_DAILY_MODEL_BUDGET_CNY` 与 `PUBLIC_DAILY_ZHIHU_SEARCH_LIMIT` 灵活配置）；账号密码体系保留独立计费而不占用公示池。
    - `/admin` 管理后台支持账号审核、用量明细统计与不含对话正文的 `CF-Ray` 断连诊断日志追踪。
    - 知乎搜索（[`lib/server/zhihu.ts`](lib/server/zhihu.ts)）在每个 Isolate 内缓存 5 分钟并合并同查询并发请求，控制发送间隔并自动处理 `429 / 30001` 冷却退避；DeepSeek 流式遇到 DSML 错格式工具输出时自动清理并纠错重试。
 5. **统一视觉系统与无障碍规范**
