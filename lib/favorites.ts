@@ -1,3 +1,5 @@
+import { isKanshanAvatar } from "./person-avatars";
+
 export const favoriteKinds = ["exploration", "person", "note", "quote"] as const;
 export type FavoriteKind = typeof favoriteKinds[number];
 export type FavoriteTarget = `${"exploration" | "person" | "note" | "reply"}:${string}`;
@@ -23,7 +25,11 @@ export type FavoriteChange = { id: string; entry?: FavoriteEntry };
 export const favoriteQuoteLimit = 2400;
 export const favoriteBodyLimit = 80_000;
 export const favoriteTargetPattern = /^(?:exploration|person|note|reply):[\w.:-]{1,100}$/;
-export const favoritePortraitPattern = /^\/avatars\/line-(?:bob\.png|glasses\.png|waves\.png|neutral\.svg)$/;
+const legacyFavoritePortraitPattern = /^\/avatars\/line-(?:bob\.png|glasses\.png|waves\.png|neutral\.svg)$/;
+
+export function isFavoritePortrait(path: string) {
+  return isKanshanAvatar(path) || legacyFavoritePortraitPattern.test(path);
+}
 
 export function favoriteSourceKey({ conversationId, target, kind, text }: FavoriteCapture) {
   return JSON.stringify([conversationId, target, kind, kind === "quote" ? text : ""]);

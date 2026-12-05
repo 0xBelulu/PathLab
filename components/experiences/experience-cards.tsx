@@ -3,17 +3,17 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { experienceAvatar, experienceName, experiencePersonKey, type Experience, type ExperienceDraftPerson,
-  type ExperienceGender, type ExperienceGroup, type ExperienceRole } from "@/lib/experiences";
+  type ExperienceGroup, type ExperienceRole } from "@/lib/experiences";
 import { Icon } from "@/components/ui/icons";
 
 export function Portrait({ item, className }: { item: Experience; className: string }) {
-  return <PortraitImage sourceRef={item.source.ref} gender={item.gender} className={className} />;
+  return <PortraitImage sourceRef={item.source.ref} personRef={item.personRef} className={className} />;
 }
 
-export function PortraitImage({ sourceRef, gender, className, arrived }: {
-  sourceRef: string; gender?: ExperienceGender; className: string; arrived?: boolean;
+function PortraitImage({ sourceRef, personRef, className, arrived }: {
+  sourceRef: string; personRef?: string; className: string; arrived?: boolean;
 }) {
-  return <img className={className} src={experienceAvatar(sourceRef, gender)} alt="" aria-hidden="true"
+  return <img className={className} src={experienceAvatar(sourceRef, personRef)} alt="" aria-hidden="true"
     data-arrived={arrived || undefined}
     loading="lazy" decoding="async" draggable={false} width={128} height={128} />;
 }
@@ -120,7 +120,7 @@ export function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot,
               finishFiling(filingKey);
             }
           }}>
-          <PortraitImage sourceRef={paper.person.sourceRef} gender={paper.person.gender} className="group-draft-portrait" />
+          <PortraitImage sourceRef={paper.person.sourceRef} personRef={paper.person.personRef} className="group-draft-portrait" />
           <span className="group-draft-copy"><strong>{paper.person.nickname}</strong>
             {paper.person.personLabel && <span>{paper.person.personLabel}</span>}</span>
         </span>
@@ -129,9 +129,9 @@ export function GroupCard({ group, items, draftPeople = noDraftPeople, snapshot,
     <span className="group-card-body">
       <span className="group-card-preview-slot">
         <span className="group-card-portraits" aria-hidden="true">
-          {savedPortraits.map(({ id, source, gender }, index) => <PortraitImage key={id} sourceRef={source.ref} gender={gender}
+          {savedPortraits.map(({ id, source, personRef }, index) => <PortraitImage key={id} sourceRef={source.ref} personRef={personRef}
             className="group-card-portrait" arrived={savedArrived > 0 && index >= savedPortraits.length - savedArrived} />)}
-          {draftPortraits.map((person, index) => <PortraitImage key={draftPersonKey(person)} sourceRef={person.sourceRef} gender={person.gender}
+          {draftPortraits.map((person, index) => <PortraitImage key={draftPersonKey(person)} sourceRef={person.sourceRef} personRef={person.personRef}
             className="group-card-portrait" arrived={draftArrived > 0 && index >= draftPortraits.length - draftArrived} />)}
         </span>
         {!!previews.length && <>
@@ -171,7 +171,7 @@ export function PersonCard({ item, role, paired, onOpen, idPrefix = "", favorite
       (item.personLabel ? "，" + item.personLabel : "") + (pairNote ? "，" + pairNote : "") + (footer ? "，" + footer.label : "")} onClick={onOpen}>
     <span className="person-postcard-content">
       <span className="person-postcard-front">
-        <PortraitImage sourceRef={sourceRef} gender={item.gender} className="person-postcard-avatar" />
+        <PortraitImage sourceRef={sourceRef} personRef={item.personRef} className="person-postcard-avatar" />
         <strong className="person-postcard-name">{name}</strong>
         {item.nickname && item.personLabel && <span className="person-postcard-label">{item.personLabel}</span>}
         {!!saved?.tags?.length && <span className="person-postcard-tags">{saved.tags.map((tag) => <span key={tag}>{tag}</span>)}</span>}

@@ -246,7 +246,7 @@ export async function listConsultations(db: Database, owner: string): Promise<Co
       experienceTitle: card.title,
       author,
       sourceUrl,
-      portrait: experienceAvatar(card.source.ref, card.gender),
+      portrait: experienceAvatar(card.source.ref, card.personRef),
       turnCount: row.turnCount,
       submittedAt: row.submittedAt,
       ...(draftContent ? { draftPreview: draftContent.draftPreview, latestDraft: draftContent.latestDraft } : {}),

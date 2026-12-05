@@ -5,6 +5,7 @@ import { Icon } from "@/components/ui/icons";
 import { SyncNotice } from "@/components/ui/sync-notice";
 import { copyText } from "@/lib/client/clipboard";
 import type { ConsultationSummary } from "@/lib/consultation";
+import { personSnapshotAvatar } from "@/lib/person-avatars";
 import { revisitPersonTones } from "@/lib/revisit";
 
 const letterDate = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", timeZone: "Asia/Shanghai" });
@@ -60,7 +61,8 @@ export function LettersPanel({ items, loading, error, connected, onOpen, onSync 
             <div className="favorite-ticket paper-tone is-letter" data-paper={tone}>
               <button type="button" className="favorite-entry-main" aria-haspopup="dialog" onClick={() => onOpen(item)}>
                 <span className="favorite-entry-icon">
-                  <img src={item.portrait} alt="" width={40} height={40} />
+                  <img src={personSnapshotAvatar(item.portrait, item.target.conversationId, item.target.cardId)}
+                    alt="" width={40} height={40} />
                 </span>
                 <span className="favorite-entry-text">
                   <span className="letter-ticket-title-row">

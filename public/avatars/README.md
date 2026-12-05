@@ -1,8 +1,10 @@
 # PathLab line avatars
 
+These are legacy assets. Current experience cards and the group-chat demo use the clay Kanshan illustrations in [`../pathlab/group-chat/avatars`](../pathlab/group-chat/avatars). Stored collections with legacy paths can still be read.
+
 These are fictional decorative illustrations, not portraits of the people whose stories appear in the app. The gallery labels them as illustrations. Source authors are credited separately in the experience detail.
 
-The three transparent PNG assets were generated with the built-in image generation tool and selected during the November 17, 2026 design discussion. A fourth, code-authored SVG provides a neutral fallback. The UI uses the optional saved gender hint, then the registered source ref to select a stable illustration. Reordering or reopening a card does not reassign it; editing the gender hint can change the illustration. All four are included in the public-shell offline cache.
+The three transparent PNG assets were generated with the built-in image generation tool and selected during the November 17, 2026 design discussion. A fourth, code-authored SVG provided a neutral fallback. The original UI used the optional saved gender hint and registered source ref to select an illustration. All four are included in the public-shell offline cache.
 
 - `line-glasses.png`: short hair and round glasses; one male presentation variant.
 - `line-waves.png`: short wavy hair; another male presentation variant.

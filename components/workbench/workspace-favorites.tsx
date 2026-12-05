@@ -112,7 +112,7 @@ export function useWorkspaceFavorites({
     if (entry.kind === "person" && person) {
       entry.body = [person.summary, ...person.sections.map(({ heading, text }) => `## ${heading}\n\n${text}`)].join("\n\n");
       entry.attribution = [person.source.author, person.source.title].filter(Boolean).join(" · ").trim().slice(0, 500) || undefined;
-      entry.portrait = experienceAvatar(person.source.ref, person.gender);
+      entry.portrait = experienceAvatar(person.source.ref, person.personRef);
     }
     if (entry.kind === "note" && note) entry.body = note.content.trim();
     if ((entry.body?.length ?? 0) > favoriteBodyLimit) {
@@ -214,7 +214,7 @@ export function useWorkspaceFavorites({
       saved, onSave: (target: `person:${string}` | `note:${string}`) => { void capture(target); },
     } : undefined,
     turnProps: { favoritesEnabled: canSave },
-    panel: open && <FavoritesPanel accountId={accountId} connected={connected} demoPreview={demoPreview}
+    panel: open && <FavoritesPanel accountId={accountId} connected={connected} demoPreview={demoPreview} ephemeral={ephemeral}
       entries={favorites.entries} loading={favorites.loading} error={favorites.error} headingRef={headingRef}
       section={section} onSection={(next) => {
         if (next === section) return;

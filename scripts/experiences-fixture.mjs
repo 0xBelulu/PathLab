@@ -580,7 +580,7 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
   const favoriteBase = { conversationId: id, exploration: explorationTitle };
   const personFavorite = { ...favoriteBase, id: randomUUID(), target: `person:${person.id}`, kind: "person",
     title: person.title, text: person.summary, createdAt: Date.now(),
-    body: `## 收藏时的正文\n\n${"来自当时的经历。".repeat(650)}`, attribution: "示例作者 · 示例回答", portrait: "/avatars/line-bob.png" };
+    body: `## 收藏时的正文\n\n${"来自当时的经历。".repeat(650)}`, attribution: "示例作者 · 示例回答", portrait: "/pathlab/group-chat/avatars/glasses.webp" };
   const explorationFavorite = { ...favoriteBase, id: randomUUID(), target: `exploration:${id}`, kind: "exploration",
     title: explorationTitle, text: collection.query, createdAt: personFavorite.createdAt + 1 };
   const quoteFavorite = { ...favoriteBase, id: randomUUID(), target: personFavorite.target, kind: "quote",
@@ -595,6 +595,9 @@ export async function verifyExperiences({ origin, cookie, otherCookie, thoughtCo
     assert.equal(response.status, 200, await response.clone().text());
     assert.deepEqual(await response.json(), { ok: true, id: favorites[index].id });
   }
+  const legacyPortrait = await post(origin, favoritesPath, { ...personFavorite, portrait: "/avatars/line-bob.png" }, cookie);
+  assert.equal(legacyPortrait.status, 200, await legacyPortrait.clone().text());
+  assert.deepEqual(await legacyPortrait.json(), { ok: true, id: personFavorite.id });
   const savedFavorites = await favoritesList(cookie);
   assert.deepEqual(savedFavorites.entries, favorites);
   const duplicate = { ...quoteFavorite, id: randomUUID() };

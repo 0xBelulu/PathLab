@@ -280,14 +280,14 @@ test("reading nicknames and optional gender persist across edits, reads and sour
 });
 
 
-test("avatars respect gender hints and unknown or older records use a neutral illustration", () => {
-  assert.equal(experienceAvatar("source-one", "female"), "/avatars/line-bob.png");
-  for (const ref of ["source-one", "source-two", "source-three"]) {
-    assert.match(experienceAvatar(ref, "male"), /line-(glasses|waves)\.png$/);
-    assert.equal(experienceAvatar(ref, "male"), experienceAvatar(ref, "male"));
-    assert.equal(experienceAvatar(ref, "unknown"), "/avatars/line-neutral.svg");
-    assert.equal(experienceAvatar(ref), "/avatars/line-neutral.svg");
-  }
+test("experience avatars are stable clay illustrations keyed by source and person", () => {
+  const source = "source-one";
+  const older = experienceAvatar(source);
+  assert.match(older, /^\/pathlab\/group-chat\/avatars\/\w+\.webp$/);
+  assert.equal(older, experienceAvatar(source, ""));
+  const people = ["同行甲", "同行乙", "同学", "答主"].map((personRef) => experienceAvatar(source, personRef));
+  assert.ok(new Set(people).size > 1);
+  assert.equal(people[0], experienceAvatar(source, "同行甲"));
 });
 
 
@@ -310,7 +310,7 @@ test("category cards include title, count, portraits and at most two person clue
   assert.match(current, /class="disclosure-panel people-query"[^>]* aria-hidden="true"[^>]*>.*<p>问题<\/p>/);
   assert.match(current, /aria-label="去了外地，但每周见面，3 位"/);
   assert.match(current, /class="group-card-count">3 位/);
-  assert.match(current, /class="group-card-portrait" src="\/avatars\/line-bob\.png" alt="" aria-hidden="true"/);
+  assert.ok(current.includes(`class="group-card-portrait" src="${experienceAvatar("saved-source")}" alt="" aria-hidden="true"`));
   assert.equal([...current.matchAll(/class="group-card-portrait"/g)].length, 3);
   assert.equal([...current.matchAll(/class="group-card-preview-row"/g)].length, 2);
   assert.match(current, /class="group-card-preview-row"><strong>小禾<\/strong><span>靠请假凑见面<\/span>/);
@@ -416,7 +416,9 @@ test("role sections pair only the same source person and retain stage-specific d
   assert.match(draft, /data-role="solution"[^>]*data-draft-entry="true"/);
   assert.match(draft, new RegExp(`data-role="mirror".*${divider}.*data-role="solution"`));
   assert.equal(draft.match(/class="group-card-portrait"/g).length, 4);
-  assert.equal(draft.match(/class="group-card-portrait" src="\/avatars\/line-bob\.png"/g).length, 3);
+  const samePersonAvatar = experienceAvatar(sourceRef);
+  const draftAvatars = [...draft.matchAll(/class="group-card-portrait" src="([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(draftAvatars, [samePersonAvatar, samePersonAvatar, experienceAvatar(sourceRef, "同学"), samePersonAvatar]);
   const earlySaved = { ...empty, groups: [early], items: [before], order: [`path:${early.id}`] };
   assert.equal(render({}, earlySaved, tracker.preview).match(/class="group-card-portrait"/g).length, 4);
   assert.match(render({}, earlySaved, tracker.preview), new RegExp(`data-role="mirror".*${divider}.*data-role="solution"`));

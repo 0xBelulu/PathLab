@@ -107,7 +107,6 @@
   --portrait-size: clamp(36px, 4cqw, 46px);
   width: var(--portrait-size);
   height: var(--portrait-size);
-  padding: 2px;
   border: 1px solid var(--card-edge);
   border-radius: 50%;
   background: color-mix(in srgb, var(--card-paper), #fff 35%);

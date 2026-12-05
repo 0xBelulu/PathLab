@@ -16,6 +16,7 @@ import "@/app/styles/shares.css";
 import "@/app/styles/kanshan.css";
 import "@/app/styles/motion.css";
 import "@/app/styles/favorites.css";
+import "@/app/styles/group-chat.css";
 import "@/app/styles/message-quotes.css";
 import "@/app/styles/consultation.css";
 import "@/app/styles/about.css";

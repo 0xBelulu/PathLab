@@ -1,5 +1,5 @@
 import {
-  favoriteBodyLimit, favoritePortraitPattern, favoriteQuoteLimit, favoriteSourceKey, favoriteTargetPattern,
+  favoriteBodyLimit, favoriteQuoteLimit, favoriteSourceKey, favoriteTargetPattern, isFavoritePortrait,
   type FavoriteEntry, type FavoriteSaveResult, type FavoritesReadResult,
 } from "@/lib/favorites";
 import { serverEnvironment } from "../environment";
@@ -50,7 +50,7 @@ export function POST(request: Request) {
     if (typeof createdAt !== "number" || !Number.isSafeInteger(createdAt) || createdAt <= 0 || createdAt > 8_640_000_000_000_000) {
       throw new ApiError(400, "invalid_input", "收藏时间无效。");
     }
-    if (portrait !== undefined && (kind !== "person" || typeof portrait !== "string" || !favoritePortraitPattern.test(portrait))) {
+    if (portrait !== undefined && (kind !== "person" || typeof portrait !== "string" || !isFavoritePortrait(portrait))) {
       throw new ApiError(400, "invalid_input", "收藏头像无效。");
     }
     const entry: FavoriteEntry = {

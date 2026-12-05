@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { passwordMaxLength, passwordMinLength } from "@/lib/password-policy.cjs";
 import { api } from "@/lib/client/client-api";
+import { kanshanAvatarSrc } from "@/lib/person-avatars";
 import { Icon } from "@/components/ui/icons";
 import { useSlidingIndicator } from "@/hooks/use-sliding-indicator";
 
@@ -273,9 +274,9 @@ export function EntryShowcase() {
             <div className="entry-postcard-sample">
               <div className="entry-sample-avatars">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/avatars/line-glasses.png" alt="" width={36} height={36} />
+                <img src={kanshanAvatarSrc("glasses")} alt="" width={36} height={36} />
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/avatars/line-bob.png" alt="" width={36} height={36} />
+                <img src={kanshanAvatarSrc("beret")} alt="" width={36} height={36} />
               </div>
               <div className="entry-sample-copy">
                 <div className="entry-sample-person">

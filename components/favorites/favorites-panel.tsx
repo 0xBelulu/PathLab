@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { FavoriteExplorationPreview } from "@/components/favorites/favorite-exploration-preview";
+import { GroupChatDemo } from "@/components/favorites/group-chat-demo";
 import { Icon } from "@/components/ui/icons";
 import { SafeMarkdown } from "@/components/ui/markdown";
 import { SyncNotice } from "@/components/ui/sync-notice";
@@ -9,6 +10,7 @@ import type { CanvasSharePreview } from "@/lib/canvas-shares";
 import { copyText } from "@/lib/client/clipboard";
 import { downloadTextFile } from "@/lib/client/download";
 import { afterNextPaint } from "@/lib/client/motion";
+import { personSnapshotAvatar } from "@/lib/person-avatars";
 import {
   favoriteChildSubtitle, favoriteNoteFilename, favoriteNoteMarkdown,
   groupFavoritesByExploration, type FavoriteEntry, type FavoriteKind,
@@ -31,7 +33,7 @@ const collectedDate = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "nu
 
 export function FavoritesPanel({ entries, accountId, connected, demoPreview, loading, error, onSync, onRemove, onOpenExploration,
   onConsultFavorite, onShareExploration, isExplorationDeleted, headingRef, section, onSection,
-  people, peopleView, letters, lettersView, highlightPeople }: {
+  people, peopleView, letters, lettersView, highlightPeople, ephemeral }: {
   entries: FavoriteEntry[]; accountId: string; connected: boolean;
   demoPreview?: (id: string) => CanvasSharePreview | undefined;
   loading: boolean; error: string; onSync?: () => void;
@@ -42,7 +44,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
   isExplorationDeleted?: (conversationId: string) => boolean;
   headingRef: RefObject<HTMLHeadingElement | null>;
   section: RevisitSection; onSection: (value: RevisitSection) => void;
-  people?: ReactNode; peopleView: string; letters?: ReactNode; lettersView?: string; highlightPeople?: boolean;
+  people?: ReactNode; peopleView: string; letters?: ReactNode; lettersView?: string; highlightPeople?: boolean; ephemeral?: boolean;
 }) {
   const [directoryOpen, setDirectoryOpen] = useState(false);
   const directoryToggle = useRef<HTMLButtonElement>(null);
@@ -228,16 +230,8 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
         </div>
       </nav>
       <div className="studio-content">
-        {section === "people" ? people : section === "letters" ? letters : section === "group-chat" ? (
-          <div className="favorites-body">
-            <div className="studio-experiment">
-              <p className="studio-experiment-kicker">布局预览</p>
-              <h2>分身群聊</h2>
-              <p>把几位看过的人的 AI 分身拉到一个群里，挑个话题，听听他们怎么聊。你也可以加入。</p>
-              <p>这版只预览入口，不会创建群聊或联系真人。</p>
-            </div>
-          </div>
-        ) : <>
+        {section === "people" ? people : section === "letters" ? letters : section === "group-chat" ?
+          <GroupChatDemo key={accountId} storageScope={`account:${accountId}`} ephemeral={ephemeral} /> : <>
         {listNotice && <p className="favorite-status" role="status">{listNotice}</p>}
         <div className="favorites-body" ref={listScroll}>
           {groups.length === 0 ? <div className="favorites-empty" data-category="exploration" role="status">
@@ -308,8 +302,9 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
                             <button type="button" className="favorite-entry-main"
                               onClick={(event) => open(entry, event.currentTarget)}>
                               <span className="favorite-entry-icon">
-                                {entry.kind === "person" && entry.portrait
-                                  ? <img src={entry.portrait} alt="" width={40} height={40} />
+                                {entry.kind === "person"
+                                  ? <img src={personSnapshotAvatar(entry.portrait, entry.conversationId, entry.target.slice("person:".length))}
+                                    alt="" width={40} height={40} />
                                   : <Icon name={childIcon[kind]} size={19} />}
                               </span>
                               <span className="favorite-entry-text">

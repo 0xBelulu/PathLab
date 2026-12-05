@@ -558,6 +558,7 @@ test("FavoritesPanel exposes the letters tab and LettersPanel renders uniform ti
     onOpen() {},
   }));
   assert.doesNotMatch(lettersHtml, /2 位作者/);
+  assert.equal((lettersHtml.match(/src="\/pathlab\/group-chat\/avatars\/\w+\.webp"/g) ?? []).length, 2);
   assert.match(lettersHtml, /favorite-ticket paper-tone is-letter[\s\S]*?阿砚[\s\S]*?致 撬动人生下半场[\s\S]*?2 轮 · 你好，看到你提到每周五小时试错[\s\S]*?复制/);
   assert.match(lettersHtml, /米春[\s\S]*?致作者[\s\S]*?暂未生成草稿[\s\S]*?href="https:\/\/www\.zhihu\.com\/question\/3\/answer\/4"[\s\S]*?原文/);
 
@@ -637,6 +638,7 @@ test("FavoritesPanel exposes the letters tab and LettersPanel renders uniform ti
   // Style C child docks for note, person (author only), and quote
   assert.match(groupedHtml, /整理笔记[\s\S]*?下载/);
   assert.match(groupedHtml, /经历 · 作者甲[\s\S]*?写信/);
+  assert.match(groupedHtml, /src="\/pathlab\/group-chat\/avatars\/\w+\.webp"/);
   assert.doesNotMatch(groupedHtml, /经历 · 作者甲 · 原文/);
   assert.match(groupedHtml, /摘录 · Agent 回复[\s\S]*?复制/);
 });
