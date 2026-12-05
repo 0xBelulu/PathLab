@@ -3,6 +3,7 @@ import { ApiError, asRecord } from "./http";
 import { invalidUpstream, upstreamStatus } from "./upstream";
 import { configuredProfile } from "./llm-profiles";
 import type { ModelCatalog } from "@/lib/model-options";
+import { isDeepSeekFlash } from "@/lib/model-usage";
 import { serverEnvironment, setting } from "./environment";
 import { requestModel, type ModelExchange } from "./agent/model-call";
 
@@ -68,10 +69,13 @@ function configuredModels() {
   return { models, defaultId, errors, warnings };
 }
 
-export function llmOptions(): ModelCatalog {
+export function llmOptions(publicExperience = false): ModelCatalog {
   try {
     const { models, defaultId, warnings } = configuredModels();
-    return { defaultId, models: models.map(({ id, name, profile }) => ({
+    const enabled = publicExperience ? models.filter(({ model }) => isDeepSeekFlash(model)) : models;
+    if (publicExperience && !enabled.length) return { models: [], error: "公示体验的 DeepSeek Flash 暂不可用。" };
+    const selected = enabled.find(({ id }) => id === defaultId) ?? enabled[0];
+    return { defaultId: selected?.id, models: enabled.map(({ id, name, profile }) => ({
       id, name, reasoningLevels: profile.reasoningLevels, defaultReasoningLevel: profile.defaultReasoningLevel,
     })), ...(warnings?.length && { warnings }), ...(!models.length && warnings?.length && { error: warnings.join(" ") }) };
   } catch (error) {

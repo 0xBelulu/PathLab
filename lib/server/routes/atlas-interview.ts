@@ -9,7 +9,8 @@ import { AtlasInterviewStore, interviewChanged } from "../atlas-interview-store"
 import { serverEnvironment } from "../environment";
 import { ApiError, errorResponse, guard, json, ndjson, readJson, requiredText } from "../http";
 import { limit } from "../rate-limit";
-import { requireSession } from "../session";
+import { requireAccount, requireSession } from "../session";
+import { recordPublicSearch } from "../daily-budget";
 
 function revisionOf(input: Record<string, unknown>) {
   const { revision } = input;
@@ -61,7 +62,7 @@ export function GET(request: Request) {
 
 export function POST(request: Request) {
   return guard(async () => {
-    const owner = await requireSession(request);
+    const { id: owner, publicExperience } = await requireAccount(request);
     const input = await readJson(request, 16 * 1024);
     const revision = revisionOf(input);
     const requestedAction = input.action;
@@ -94,7 +95,8 @@ export function POST(request: Request) {
       try {
         limit(`atlas-interview:${owner}`, 16, 60);
         const rounds = before.rounds + Number(before.phase === "interview");
-        const { reply, work, committed } = await interviewModelTurn(before, rounds, response, owner, signal, input, publish);
+        const { reply, work, committed } = await interviewModelTurn(before, rounds, response, owner, signal, input, publish,
+          publicExperience ? recordPublicSearch : undefined);
         const turn: InterviewTurn = { id, action: "answer", answer, ...(response.answers && { response }), reply, work };
         signal.throwIfAborted();
         const next = await interviews.save(snapshot, token, turn, editIndex);

@@ -211,6 +211,19 @@ test("a disabled composer explains connection failures and exposes reconnect", (
   assert.ok(quotaView.includes("79%"));
   assert.ok(quotaView.includes("测试成员"));
   assert.ok(quotaView.includes("退出登录"));
+  assert.ok(quotaView.includes("额度独立计费，不受共享额度池限制。"));
+  assert.ok(!quotaView.includes("公示共享额度"));
+
+  const publicView = renderToStaticMarkup(React.createElement(QuotaIndicator, {
+    connected: true, accountName: "公示访客",
+    quota: { status: "available", remainingPercent: 79, resetAt: Date.now() + 60_000,
+      shared: { status: "exhausted", remainingPercent: 0, searchExhausted: false } },
+    onOpen() {}, onLogout() {},
+  }));
+  assert.ok(publicView.includes("公示共享额度"));
+  assert.equal(publicView.match(/class="daily-quota-bar"/g).length, 2);
+  assert.ok(publicView.includes('href="/tutorial"'));
+  assert.ok(!publicView.includes("额度独立计费"));
 });
 
 function memoryIndexedDB() {

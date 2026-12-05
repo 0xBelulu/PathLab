@@ -27,7 +27,7 @@ import { ComposerPanel } from "@/components/workbench/composer-panel";
 import { QuotaIndicator } from "@/components/workbench/daily-quota";
 import { useDailyQuota } from "@/hooks/use-daily-quota";
 import { useAtlasInterview } from "@/hooks/use-atlas-interview";
-import { quotaBusy, quotaExhausted } from "@/lib/daily-quota";
+import { quotaNotice as dailyQuotaNotice } from "@/lib/daily-quota";
 import { examples } from "@/lib/client/examples";
 import { replaceActiveConversation } from "@/lib/client/conversation-url";
 import { useCanvasStaging } from "@/hooks/use-canvas-staging";
@@ -57,7 +57,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const tutorialOptedOut = useRef(false);
   const suspended = useRef(false);
   const { quota, refreshQuota } = useDailyQuota(accountId, connected, suspended);
-  const quotaNotice = quota?.status === "exhausted" ? quotaExhausted : quota?.status === "busy" ? quotaBusy : "";
+  const quotaNotice = dailyQuotaNotice(quota);
   const configuredModel = modelCatalog.models.find(({ id }) => id === modelCatalog.defaultId) ?? modelCatalog.models[0];
   const [liveChat, dispatch] = useReducer(reduceChat, { turns: [] });
 

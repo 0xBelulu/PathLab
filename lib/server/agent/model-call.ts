@@ -1,5 +1,5 @@
 import { isDeepSeekFlash, readModelUsage } from "@/lib/model-usage";
-import { holdModelBudget, settleModelBudget, settleModelBudgetStatement } from "../daily-budget";
+import { holdModelBudget, isPublicAccount, settleModelBudget, settleModelBudgetStatement } from "../daily-budget";
 import { environment } from "../environment";
 import { ApiError, asRecord } from "../http";
 import { isEventStream, readChatStream, type ChatStreamDelta } from "../llm-stream";
@@ -35,7 +35,14 @@ export async function requestModel(settings: ModelSettings, input: Record<string
   const { billing } = options;
   callerSignal?.throwIfAborted();
   const requestedAt = Date.now();
-  const hold = billing && isDeepSeekFlash(settings.model);
+  const flash = isDeepSeekFlash(settings.model);
+  const hold = billing && flash;
+  if (billing && !flash && environment.getStore()?.DB) {
+    exchange.d1Queries = (exchange.d1Queries ?? 0) + 1;
+    if (await isPublicAccount(billing.owner)) {
+      throw new ApiError(400, "invalid_model", "公示体验请使用 DeepSeek Flash。");
+    }
+  }
   let held = false;
   if (hold) {
     exchange.d1Queries = (exchange.d1Queries ?? 0) + 1;

@@ -133,6 +133,19 @@
 }
 .daily-quota-note { margin-top: 8px; }
 .daily-quota-heading + .daily-quota-note { margin-top: 4px; }
+.account-quota-section + .account-quota-section {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.daily-quota-tutorial {
+  display: inline-block;
+  margin-top: 6px;
+  color: var(--quota-tone);
+  font-size: .75rem;
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
 .account-quota-actions {
   margin-top: 10px;
   padding-top: 8px;

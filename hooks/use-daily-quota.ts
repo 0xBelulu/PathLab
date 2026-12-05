@@ -43,7 +43,7 @@ export function useDailyQuota(accountId: string, connected: boolean, suspended?:
       setQuota(undefined);
       refreshQuota();
     }, delay + 250);
-    const retry = quota.status === "busy" ? window.setTimeout(refreshQuota, 5_000) : undefined;
+    const retry = quota.status === "busy" || quota.shared?.status === "busy" ? window.setTimeout(refreshQuota, 5_000) : undefined;
     return () => {
       window.clearTimeout(timer);
       window.clearTimeout(retry);

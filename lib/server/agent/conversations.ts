@@ -66,7 +66,7 @@ export function summarize(conversation: Conversation): ConversationSummary {
 const resumableErrors = new Set([
   "run_interrupted", "upstream_timeout", "upstream_unreachable", "upstream_response", "upstream_error",
   "upstream_quota", "rate_limited", "save_failed", "probe_failed",
-  "daily_quota_exhausted", "daily_quota_busy", "quota_unavailable",
+  "daily_quota_exhausted", "daily_quota_busy", "daily_quota_shared_exhausted", "daily_quota_shared_busy", "quota_unavailable",
 ]);
 
 export function resumableRunId(conversation: Conversation) {

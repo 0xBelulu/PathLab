@@ -6,14 +6,15 @@ import { llmOptions } from "../llm";
 import { zhihuConfigured } from "../zhihu";
 import type { AccountSummary } from "@/lib/account";
 
-function bootstrap(account: AccountSummary) {
-  return { account, modelCatalog: llmOptions(), zhihuReady: zhihuConfigured() };
+function bootstrap(account: AccountSummary, publicExperience = false) {
+  return { account, modelCatalog: llmOptions(publicExperience), zhihuReady: zhihuConfigured() };
 }
 
 export function GET(request: Request) {
   return guard(async () => {
     const account = await currentSession(request);
-    return account ? json(bootstrap(account)) : json({ error: { code: "session_required", message: "请先登录。" } }, 401);
+    return account ? json(bootstrap({ id: account.id, name: account.name }, account.publicExperience))
+      : json({ error: { code: "session_required", message: "请先登录。" } }, 401);
   });
 }
 

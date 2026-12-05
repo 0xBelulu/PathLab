@@ -276,7 +276,8 @@ test("currentSession and requireSession reject stale, tampered, expired and swit
   assert.equal(await environment.run(sessionEnv({ status: "disabled" }), () => currentSession(request(`${ACCOUNT_ID}.2.${expires}.${signCookie(`${ACCOUNT_ID}.2.${expires}`)}`))), undefined, "disabled account");
 
   const good = `${ACCOUNT_ID}.2.${expires}.${signCookie(`${ACCOUNT_ID}.2.${expires}`)}`;
-  assert.deepEqual(await environment.run(env, () => currentSession(request(good))), { id: ACCOUNT_ID, name: "测试用户" });
+  assert.deepEqual(await environment.run(env, () => currentSession(request(good))),
+    { id: ACCOUNT_ID, name: "测试用户", publicExperience: false });
   await assert.rejects(environment.run(env, () => requireSession(request(""))),
     (error) => error instanceof ApiError && error.code === "session_required");
   await assert.rejects(environment.run(env, () => requireSession(request(good, { "X-PathLab-Account": "someone-else" }))),

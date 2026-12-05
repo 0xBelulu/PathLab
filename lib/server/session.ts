@@ -50,15 +50,21 @@ export async function currentSession(request: Request) {
   if (!fields) return;
   const [, id, version, expires, mac] = fields;
   if (Number(expires) <= Date.now() / 1000 || !equal(mac, sign(`${id}.${version}.${expires}`))) return;
-  const row = await serverEnvironment().DB.prepare(`SELECT ${sessionFields} FROM accounts WHERE id = ?`)
-    .bind(id).first<AccountRow>();
-  if (row?.status === "active" && row.session_version === Number(version)) return { id, name: row.name };
+  const row = await serverEnvironment().DB.prepare(`SELECT ${sessionFields}, zhihu_subject IS NOT NULL AS public_account
+    FROM accounts WHERE id = ?`).bind(id).first<AccountRow & { public_account: number }>();
+  if (row?.status === "active" && row.session_version === Number(version)) {
+    return { id, name: row.name, publicExperience: Boolean(row.public_account) };
+  }
 }
 
-export async function requireSession(request: Request) {
+export async function requireAccount(request: Request) {
   const session = await currentSession(request);
   if (!session) throw new ApiError(401, "session_required", "请先登录。");
   const expected = request.headers.get("X-PathLab-Account");
   if (expected && expected !== session.id) throw new ApiError(401, "session_changed", "当前账号已切换，请重新打开工作台。");
-  return session.id;
+  return session;
+}
+
+export async function requireSession(request: Request) {
+  return (await requireAccount(request)).id;
 }

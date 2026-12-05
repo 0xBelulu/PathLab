@@ -77,7 +77,8 @@ function searchRateLimited(now: number) {
     Math.ceil(Math.max(0, cooldownUntil - now) / 1_000));
 }
 
-async function requestSearch(url: URL, secret: string, signal: AbortSignal, intervalMs: number, timeoutMs: number) {
+async function requestSearch(url: URL, secret: string, signal: AbortSignal, intervalMs: number, timeoutMs: number,
+  recordDispatch?: () => Promise<void>) {
   let cooldownDeadline: number | undefined;
   for (;;) {
     signal.throwIfAborted();
@@ -95,6 +96,10 @@ async function requestSearch(url: URL, secret: string, signal: AbortSignal, inte
     await delay(waitMs, undefined, { signal });
   }
 
+  if (recordDispatch) {
+    await recordDispatch();
+    signal.throwIfAborted();
+  }
   return readUpstream("知乎", url, {
     method: "GET",
     signal,
@@ -115,14 +120,15 @@ async function requestSearch(url: URL, secret: string, signal: AbortSignal, inte
   }, 429);
 }
 
-async function fetchResults(scope: SearchScope, query: string, count: number, secret: string, signal: AbortSignal) {
+async function fetchResults(scope: SearchScope, query: string, count: number, secret: string, signal: AbortSignal,
+  recordDispatch?: () => Promise<void>) {
   const url = new URL(paths[scope], setting(serverEnvironment(), "ZHIHU_BASE_URL") ?? apiRoot);
   url.searchParams.set("Query", query);
   url.searchParams.set("Count", String(count));
   const intervalMs = durationSetting("ZHIHU_SEARCH_INTERVAL_MS", defaultSearchStartIntervalMs);
   const timeoutMs = durationSetting("ZHIHU_TIMEOUT_MS", defaultTimeoutMs);
   for (let attempt = 1; ; attempt += 1) {
-    const { body, status, retryAfter } = await requestSearch(url, secret, signal, intervalMs, timeoutMs);
+    const { body, status, retryAfter } = await requestSearch(url, secret, signal, intervalMs, timeoutMs, recordDispatch);
     const code = typeof body?.Code === "number" ? body.Code : undefined;
     if (status === 429 || (code !== undefined && code !== 0)) {
       console.warn("zhihu search rejected", { scope, status, code, attempt });
@@ -156,24 +162,25 @@ function parseResults(scope: SearchScope, count: number, payload: unknown) {
   };
 }
 
-function startSearch(scope: SearchScope, query: string, count: number, secret: string, key: string) {
+function startSearch(scope: SearchScope, query: string, count: number, secret: string, cacheKey: string, flightKey: string,
+  recordDispatch?: () => Promise<void>) {
   const controller = new AbortController();
-  const result = fetchResults(scope, query, count, secret, controller.signal).then((result) => {
+  const result = fetchResults(scope, query, count, secret, controller.signal, recordDispatch).then((result) => {
     controller.signal.throwIfAborted();
     const oldest = cache.keys().next().value;
     if (cache.size >= 128 && oldest !== undefined) cache.delete(oldest);
-    cache.set(key, { expiresAt: Date.now() + cacheTtl, result });
+    cache.set(cacheKey, { expiresAt: Date.now() + cacheTtl, result });
     return result;
   }).finally(() => {
-    if (pending.get(key)?.controller === controller) pending.delete(key);
+    if (pending.get(flightKey)?.controller === controller) pending.delete(flightKey);
   });
   const flight = { controller, result, waiters: 0 };
-  pending.set(key, flight);
+  pending.set(flightKey, flight);
   return flight;
 }
 
 export async function search(scope: SearchScope, query: string, count: number,
-  { fresh = false, signal }: { fresh?: boolean; signal?: AbortSignal } = {}) {
+  { fresh = false, signal, recordDispatch }: { fresh?: boolean; signal?: AbortSignal; recordDispatch?: () => Promise<void> } = {}) {
   signal?.throwIfAborted();
   const secret = setting(serverEnvironment(), "ZHIHU_ACCESS_SECRET");
   if (!secret) {
@@ -185,7 +192,9 @@ export async function search(scope: SearchScope, query: string, count: number,
   else if (hit && !fresh) return hit.result;
 
   // fresh（no-cache）既绕过缓存，也不并入旧查询的在途请求，确保拿到新结果。
-  const flight = (fresh ? undefined : pending.get(key)) ?? startSearch(scope, query, count, secret, key);
+  // 公示额度拦截只影响公示请求。已成功的缓存仍可复用。
+  const flightKey = recordDispatch ? "public:" + key : key;
+  const flight = (fresh ? undefined : pending.get(flightKey)) ?? startSearch(scope, query, count, secret, key, flightKey, recordDispatch);
   flight.waiters += 1;
   const canceled = Promise.withResolvers<never>();
   const onAbort = () => canceled.reject(signal?.reason);
@@ -197,7 +206,7 @@ export async function search(scope: SearchScope, query: string, count: number,
     signal?.removeEventListener("abort", onAbort);
     flight.waiters -= 1;
     if (flight.waiters === 0) {
-      if (pending.get(key) === flight) pending.delete(key);
+      if (pending.get(flightKey) === flight) pending.delete(flightKey);
       flight.controller.abort();
     }
   }

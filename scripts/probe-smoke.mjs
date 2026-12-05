@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { hashPassword } from "../lib/server/passwords.cjs";
 import { once } from "node:events";
 import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -257,6 +257,70 @@ async function checkDailyQuota({ origin, owner, cookie, dir, state, calls, admin
   assert.equal((await d1First(state, `SELECT COUNT(*) AS count FROM daily_model_budget_calls WHERE owner = '${id}'`)).count, 0);
   assert.deepEqual(await readQuota(cookie), exhausted);
   console.log("PASS  账号每日额度隔离、同账号并发原子预留、按价结算、两种模型入口拦截、跨日恢复、删除账号清理额度");
+}
+
+async function checkPublicQuota({ origin, dir, state, secret, privateCookie, calls, searches }) {
+  const ids = [randomUUID(), randomUUID()];
+  const publicCookies = ids.map((id) => {
+    const payload = `${id}.1.${Math.floor(Date.now() / 1_000) + 1_800}`;
+    return `pathlab_session=${payload}.${createHmac("sha256", secret).update(payload).digest("base64url")}`;
+  });
+  const readQuota = async (cookie) => {
+    const response = await request(origin, "/api/quota", cookie);
+    assert.equal(response.status, 200, await response.clone().text());
+    return response.json();
+  };
+  const expectExhausted = async (response, kind) => {
+    assert.equal(response.status, 429, await response.clone().text());
+    assert.ok(Number(response.headers.get("Retry-After")) > 0);
+    assert.equal((await response.json()).error.code, `daily_quota_${kind}_exhausted`);
+  };
+  const day = (await readQuota(privateCookie)).resetAt - 86_400_000;
+  await d1(dir, state, `INSERT INTO accounts (id, name, status, zhihu_subject)
+    VALUES ('${ids[0]}', '公示访客一', 'active', 'fixture-public-one'),
+      ('${ids[1]}', '公示访客二', 'active', 'fixture-public-two');
+    INSERT INTO daily_model_budget_calls (id, day_start, units, public_pool) VALUES ('public-quota-fixture', ${day}, 1999000000, 1);
+    INSERT INTO public_search_days (day_start, requests) VALUES (${day}, 2999)`);
+  for (const cookie of publicCookies) {
+    const response = await request(origin, "/api/session", cookie);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).modelCatalog.models.length, 1);
+    assert.deepEqual((await readQuota(cookie)).shared, { remainingPercent: 1, status: "available", searchExhausted: false });
+  }
+  if (multi) {
+    const response = await post(origin, "/api/llm", { prompt: prompts.followUp, modelId: "backup" }, publicCookies[0]);
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error.code, "invalid_model");
+  }
+
+  const beforeCalls = calls.length;
+  const replies = publicCookies.map((cookie) => post(origin, "/api/llm", { prompt: prompts.quotaBill }, cookie));
+  try {
+    const blocked = await Promise.race(replies);
+    assert.equal(blocked.status, 429);
+    assert.equal((await blocked.json()).error.code, "daily_quota_shared_busy");
+    assert.equal((await readQuota(publicCookies[0])).shared.status, "busy");
+    assert.equal((await readQuota(privateCookie)).shared, undefined);
+    assert.equal((await post(origin, "/api/llm", { prompt: prompts.followUp }, privateCookie)).status, 200);
+  } finally {
+    for (const { releaseQuota } of calls.slice(beforeCalls)) releaseQuota?.();
+  }
+  assert.deepEqual((await Promise.all(replies)).map(({ status }) => status).sort(), [200, 429]);
+  assert.equal((await d1First(state, `SELECT units FROM public_model_days WHERE day_start = ${day}`)).units, 2001000000);
+  await expectExhausted(await post(origin, "/api/probe", { message: prompts.success }, publicCookies[0]), "shared");
+
+  const beforeSearches = searches.length;
+  const results = await Promise.all(publicCookies.map((cookie, index) =>
+    post(origin, "/api/search", { scope: "zhihu", query: `公示搜索 ${index}` }, cookie)));
+  assert.deepEqual(results.map(({ status }) => status).sort(), [200, 429]);
+  await expectExhausted(results.find(({ status }) => status === 429), "search");
+  assert.equal(searches.length, beforeSearches + 1);
+  assert.equal((await readQuota(publicCookies[1])).shared.searchExhausted, true);
+  const cachedQuery = `公示搜索 ${results.findIndex(({ status }) => status === 200)}`;
+  assert.equal((await post(origin, "/api/search", { scope: "zhihu", query: cachedQuery }, publicCookies[1])).status, 200);
+  assert.equal(searches.length, beforeSearches + 1);
+  assert.equal((await post(origin, "/api/search", { scope: "zhihu", query: "密码账号搜索" }, privateCookie)).status, 200);
+  console.log("PASS  公示模型与搜索共享额度、跨账号原子拦截、密码账号独立、搜索缓存复用");
 }
 
 function request(origin, path, cookie, method = "GET", body) {
@@ -902,6 +966,7 @@ async function main() {
     await checkDailyQuota({ origin, owner: account.id, cookie: quotaCookie, dir, state, calls,
       adminCookie: quotaAdminCookie,
       conversationId: continued[0].conversationId });
+    await checkPublicQuota({ origin, dir, state, secret: bindings.SESSION_SECRET, privateCookie: otherCookie, calls, searches });
     assert.equal((await request(origin, "/api/admin/diagnostics", quotaCookie)).status, 401);
     assert.equal((await post(origin, "/api/diagnostics", {
       code: "stream_closed", message: "连接已中断", conversationId: continued[0].conversationId,

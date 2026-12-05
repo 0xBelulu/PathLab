@@ -1,5 +1,6 @@
 import type { ProbeEvent } from "@/lib/probe-events";
 import { recordDiagnostic } from "../diagnostics";
+import { recordPublicSearch } from "../daily-budget";
 import { ApiError } from "../http";
 import type { llmSettings } from "../llm";
 import type { ConversationStore } from "./conversation-store";
@@ -23,7 +24,7 @@ function describeSaveError(error: unknown) {
 
 export function createProbeStream({
   store, conversation, run, settings, started, archive, recording, runId, order,
-  stop, signal, requestSignal, streamDetails, live, waitUntil, baseD1Queries = 0, rayId,
+  stop, signal, requestSignal, streamDetails, live, waitUntil, baseD1Queries = 0, publicExperience, rayId,
 }: {
   store: ConversationStore;
   conversation: Conversation;
@@ -41,6 +42,7 @@ export function createProbeStream({
   live: Map<string, AbortController>;
   waitUntil?: (task: Promise<void>) => void;
   baseD1Queries?: number;
+  publicExperience?: boolean;
   rayId?: string;
 }) {
   const encoder = new TextEncoder();
@@ -51,7 +53,11 @@ export function createProbeStream({
   let terminalSent = false;
   let disconnectTimedOut = false;
   let disconnectTimer: ReturnType<typeof setTimeout> | undefined;
-  let modelD1Queries = 0;
+  let upstreamD1Queries = 0;
+  const recordSearch = publicExperience ? () => {
+    upstreamD1Queries += 1;
+    return recordPublicSearch();
+  } : undefined;
   function disconnect() {
     if (closed) return;
     closed = true;
@@ -74,7 +80,7 @@ export function createProbeStream({
         const previousElapsedMs = run.elapsedMs ?? 0;
         const sliceElapsedMs = () => Math.round(performance.now() - startedAt);
         const elapsed = () => previousElapsedMs + sliceElapsedMs();
-        const totalD1Queries = () => baseD1Queries + store.queries + modelD1Queries;
+        const totalD1Queries = () => baseD1Queries + store.queries + upstreamD1Queries;
         const write = (chunk: Uint8Array) => {
           if (closed || requestSignal.aborted) return;
           try {
@@ -154,7 +160,7 @@ export function createProbeStream({
             send({ type: "experiences.update", experiences: conversation.experiences, conversation: summarize(conversation) });
           }
           const outcome = await runProbe(conversation, run, settings, emit, signal,
-            verifyActive, streamDetails ? send : undefined, (count) => { modelD1Queries += count; });
+            verifyActive, streamDetails ? send : undefined, (count) => { upstreamD1Queries += count; }, undefined, recordSearch);
           signal.throwIfAborted();
           if (outcome === "handoff") {
             run.handoffs = (run.handoffs ?? 0) + 1;

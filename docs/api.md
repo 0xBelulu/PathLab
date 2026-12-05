@@ -9,7 +9,7 @@ Cloudflare Pages Functions 为工作台提供同源 `/api/*` 接口。请求体�
 | `/api/session` | `POST {"username":"…","password":"…"}` 为已开通账号签发 Cookie。冷却时返回 `429`、`login_cooldown` 和 `Retry-After` 秒数。 `GET` 返回当前账号摘要、模型配置和知乎可用状态。 `DELETE {}` 退出。 |
 | `/api/auth/zhihu` | `GET` 返回 `{ready}`，表示当前部署是否配置知乎登录。`POST {}` 建立有效期十分钟的一次性授权请求，设置短期 Cookie 并返回 `{url}`。 |
 | `/api/auth/zhihu/callback` | `GET` 校验知乎返回的 `state` 和发起授权的浏览器，原子消费授权请求，再交换 `authorization_code`（兼容 `code`）。成功时签发同一个 PathLab 会话 Cookie 并重定向到 `/app`。失败时带简短状态返回登录页，`token` 表示交换令牌失败，`profile` 表示读取身份失败。 |
-| `/api/quota` | 登录后 `GET` 返回当前账号额度的 `remainingPercent`、北京时间下次零点的 `resetAt`（Unix 毫秒）和 `status`（`available`、`busy` 或 `exhausted`）。 |
+| `/api/quota` | 登录后 `GET` 返回当前账号额度的 `remainingPercent`、北京时间下次零点的 `resetAt`（Unix 毫秒）和 `status`（`available`、`busy` 或 `exhausted`）。知乎账号额外收到 `shared: {remainingPercent,status,searchExhausted}`。 |
 | `/api/applications` | `POST {"username":"…","password":"…","name":"队内称呼"}` 创建待审核申请，返回 `201`。 |
 | `/api/admin/session` | `POST {"key":"…"}` 签发后台 Cookie，`GET` 校验会话，`DELETE {}` 退出后台。 |
 | `/api/admin/accounts` | 管理员 `GET` 获取账号清单，知乎登录账号的 `username` 为 `null`。`POST {"id":"…","action":"approve"}` 审核，另支持 `reject`、`disable`，以及删除已停用密码账号的 `delete`。 |
@@ -76,6 +76,8 @@ Cloudflare Pages Functions 为工作台提供同源 `/api/*` 接口。请求体�
 | `/api/probe` | `DELETE {"conversationId":"…","runId":"…"}` 停止 `run.start` 对应的请求或等待接力的断点。`run.stopped` 可从该请求的流或已保存的历史读取。 |
 
 DeepSeek Flash 请求在开始前遇到当前账号额度用尽或被占满时返回 `429` 和 `Retry-After`，错误码为 `daily_quota_exhausted` 或 `daily_quota_busy`。流已打开后，探索通过 `run.error`、直调通过 `llm.error` 报告相同错误码。
+
+知乎登录账号的公示模型共享额度对应 `daily_quota_shared_exhausted` 和 `daily_quota_shared_busy`。当公示搜索额度用完，新的探索轮次及需要请求知乎上游的搜索返回 `429`，错误码为 `daily_quota_search_exhausted`。
 
 发送请求体时使用 JSON。探索记录、对话、LLM 和搜索都要求登录 Cookie。主对话的 POST 可传 `operationId` 以防同一操作重复执行。启动新对话时，该 ID 也是会话 ID。浏览器的带账号请求还会发送 `X-PathLab-Account`，账号须与 Cookie 一致。
 

@@ -10,7 +10,7 @@ import { requireDailyBudget } from "../daily-budget";
 import { resolveCanvasAction } from "@/lib/server/agent/canvas-interactions";
 import { ApiError, asRecord, guard, json, ndjson, readJson, requiredText } from "@/lib/server/http";
 import { limit } from "@/lib/server/rate-limit";
-import { requireSession } from "@/lib/server/session";
+import { requireAccount, requireSession } from "@/lib/server/session";
 import { llmSettings } from "@/lib/server/llm";
 import { selectedReasoning } from "@/lib/server/llm-profiles";
 import type { ProbeEvent } from "@/lib/probe-events";
@@ -120,7 +120,7 @@ async function prepareResume(store: ConversationStore, payload: Record<string, u
 export function POST(request: Request, waitUntil?: (task: Promise<void>) => void) {
   const requestedAt = Date.now();
   return guard(async () => {
-    const session = await requireSession(request);
+    const { id: session, publicExperience } = await requireAccount(request);
     const payload = await readJson(request, 32_768);
     request.signal.throwIfAborted();
     const operationId = payload.operationId === undefined ? randomUUID() : requiredText(payload.operationId, 64, "操作 ID");
@@ -129,7 +129,7 @@ export function POST(request: Request, waitUntil?: (task: Promise<void>) => void
       ? await prepareRun(session, store, payload, operationId) : await prepareResume(store, payload);
     const { conversation, run, settings, archive, startDetails, snapshotBody, newTurn } = prepared;
     const replacingRun = "replacingRun" in prepared ? prepared.replacingRun : undefined;
-    if (isDeepSeekFlash(settings.model)) await requireDailyBudget(session);
+    if (isDeepSeekFlash(settings.model)) await requireDailyBudget(session, newTurn);
     if (newTurn) limit(`probe:${session}`, 6, 60);
     else limit(`probe-resume:${session}`, 40, 60);
     request.signal.throwIfAborted();
@@ -159,7 +159,7 @@ export function POST(request: Request, waitUntil?: (task: Promise<void>) => void
     return ndjson(createProbeStream({
       store, conversation, run, settings, started, archive, recording, runId, order,
       stop, signal, requestSignal: request.signal, streamDetails: payload.streamDetails === true,
-      live, waitUntil, baseD1Queries, rayId: request.headers.get("cf-ray") ?? undefined,
+      live, waitUntil, baseD1Queries, publicExperience, rayId: request.headers.get("cf-ray") ?? undefined,
     }));
   });
 }

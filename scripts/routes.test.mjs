@@ -91,7 +91,7 @@ test("probe validates resumes before charging their separate rate bucket and cla
     "@/lib/server/agent/canvas-interactions": {},
     "@/lib/server/http": http,
     "@/lib/server/rate-limit": { limit: (...args) => limits.push(args) },
-    "@/lib/server/session": { requireSession: async () => "acct" },
+    "@/lib/server/session": { requireAccount: async () => ({ id: "acct", publicExperience: false }) },
     "@/lib/server/llm": { llmSettings: () => ({ id: "fixture", ...saved.run.resumeModel, endpoint: new URL(saved.run.resumeModel.endpoint) }) },
     "@/lib/server/llm-profiles": { selectedReasoning: () => undefined },
     "@/lib/model-usage": require("../lib/model-usage.ts"),
@@ -144,7 +144,7 @@ test("probe releases the claimed lease via interrupt when its initial save fails
     "@/lib/server/agent/canvas-interactions": {},
     "@/lib/server/http": http,
     "@/lib/server/rate-limit": { limit: () => {} },
-    "@/lib/server/session": { requireSession: async () => "acct" },
+    "@/lib/server/session": { requireAccount: async () => ({ id: "acct", publicExperience: false }) },
     "@/lib/server/llm": { llmSettings: () => ({ id: "fixture", ...saved.run.resumeModel, endpoint: new URL(saved.run.resumeModel.endpoint) }) },
     "@/lib/server/llm-profiles": { selectedReasoning: () => undefined },
     "@/lib/model-usage": { isDeepSeekFlash: () => false },
@@ -304,7 +304,7 @@ test("知乎 OAuth 校验回调、复用账号且拒绝重新开通停用账号"
 
   profile = { ...profile, fullname: "改名后" };
   tokenPayload = { code: 20000, data: { access_token: "fixture-token" } };
-  assert.deepEqual(await loggedIn(await callback(await start())), { id: first.id, name: "改名后" });
+  assert.deepEqual(await loggedIn(await callback(await start())), { id: first.id, name: "改名后", publicExperience: true });
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS total FROM accounts").get().total, 2);
 
   const cancelled = await start();
@@ -332,13 +332,14 @@ test("知乎 OAuth 校验回调、复用账号且拒绝重新开通停用账号"
 
 // --- search route ----------------------------------------------------------
 
-function searchRoute({ requireSession = async () => "acct", search } = {}) {
+function searchRoute({ requireAccount = async () => ({ id: "acct", publicExperience: false }), search } = {}) {
   let lastCall;
   const route = loadRoute("../lib/server/routes/search.ts", {
     "@/lib/search-types": { searchLimits },
     "@/lib/server/http": http,
     "@/lib/server/rate-limit": { limit: () => {} },
-    "@/lib/server/session": { requireSession },
+    "@/lib/server/session": { requireAccount },
+    "@/lib/server/daily-budget": { recordPublicSearch: async () => {} },
     "@/lib/server/zhihu": { search: async (...args) => { lastCall = args; return search ? search(...args) : { scope: args[0], items: [], hasMore: false }; } },
   });
   return { route, calls: () => lastCall };
@@ -369,7 +370,7 @@ test("search route passes freshness and cancellation and surfaces auth failures"
   assert.equal(stale.status, 200);
   assert.deepEqual(calls()[3], { fresh: false, signal: cachedRequest.signal });
 
-  const denied = searchRoute({ requireSession: async () => { throw new ApiError(401, "session_required", "请登录"); } });
+  const denied = searchRoute({ requireAccount: async () => { throw new ApiError(401, "session_required", "请登录"); } });
   const response = await denied.route.POST(jsonRequest({ scope: "zhihu", query: "x" }));
   assert.equal(response.status, 401);
   assert.equal((await response.json()).error.code, "session_required");

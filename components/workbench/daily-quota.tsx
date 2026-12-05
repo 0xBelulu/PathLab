@@ -1,6 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icons";
-import { quotaBusy, quotaExhausted, type DailyQuota } from "@/lib/daily-quota";
+import { publicSearchExhausted, quotaBusy, quotaExhausted, sharedQuotaBusy, sharedQuotaExhausted,
+  type DailyQuota } from "@/lib/daily-quota";
+
+function QuotaMeter({ percent }: { percent: number }) {
+  return <div className="daily-quota-meter">
+    <div className="daily-quota-meter-row">
+      <span>今日剩余</span>
+      <strong>{percent}%</strong>
+    </div>
+    <div className="daily-quota-bar" aria-hidden="true">
+      <span style={{ width: `${percent}%` }} />
+    </div>
+  </div>;
+}
 
 export function QuotaIndicator({ quota, connected, accountName, onOpen, onLogout }: {
   quota?: DailyQuota;
@@ -13,12 +26,17 @@ export function QuotaIndicator({ quota, connected, accountName, onOpen, onLogout
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const percent = quota?.remainingPercent;
-  const low = percent !== undefined && percent <= 15;
+  const shared = quota?.shared;
+  const low = percent !== undefined && (percent <= 15 ||
+    Boolean(shared && (shared.remainingPercent <= 15 || shared.searchExhausted)));
   const note = !connected ? "联网后可查看剩余额度。"
     : !quota ? "暂未取得额度，请稍后再试。"
       : quota.status === "busy" ? quotaBusy
         : quota.status === "exhausted" ? quotaExhausted
           : "每日 00:00（北京时间）恢复。";
+  const sharedNote = shared?.status === "exhausted" ? sharedQuotaExhausted
+    : shared?.searchExhausted ? publicSearchExhausted
+      : shared?.status === "busy" ? sharedQuotaBusy : "知乎登录的访客共用，每日 00:00（北京时间）恢复。";
 
   useEffect(() => {
     if (!open) return;
@@ -62,17 +80,17 @@ export function QuotaIndicator({ quota, connected, accountName, onOpen, onLogout
       </div>}
       <div className="account-quota-section">
         <p className="daily-quota-heading">账号每日额度</p>
-        {percent !== undefined && <div className="daily-quota-meter">
-          <div className="daily-quota-meter-row">
-            <span>今日剩余</span>
-            <strong>{percent}%</strong>
-          </div>
-          <div className="daily-quota-bar" aria-hidden="true">
-            <span style={{ width: `${percent}%` }} />
-          </div>
-        </div>}
+        {percent !== undefined && <QuotaMeter percent={percent} />}
         <p className="daily-quota-note">{note}</p>
+        {quota && !shared && <p className="daily-quota-note">额度独立计费，不受共享额度池限制。</p>}
       </div>
+      {shared && <div className="account-quota-section">
+        <p className="daily-quota-heading">公示共享额度</p>
+        <QuotaMeter percent={shared.remainingPercent} />
+        <p className="daily-quota-note">{sharedNote}</p>
+        {(shared.status === "exhausted" || shared.searchExhausted) &&
+          <a className="daily-quota-tutorial" href="/tutorial">免登录看流程</a>}
+      </div>}
       <div className="account-quota-actions">
         <button type="button" className="account-quota-logout" onClick={() => {
           setOpen(false);

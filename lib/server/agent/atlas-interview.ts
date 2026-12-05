@@ -144,7 +144,8 @@ function sameRecommendations(current: InterviewRecommendation[], proposed: Inter
 }
 
 export async function interviewModelTurn(snapshot: InterviewSnapshot, rounds: number, response: AgentQuestionResponse, owner: string, signal: AbortSignal,
-  { modelId, reasoningLevel }: { modelId?: unknown; reasoningLevel?: unknown }, publish?: (event: InterviewCallEvent) => void):
+  { modelId, reasoningLevel }: { modelId?: unknown; reasoningLevel?: unknown }, publish?: (event: InterviewCallEvent) => void,
+  recordDispatch?: () => Promise<void>):
   Promise<{ reply: InterviewReply; work: InterviewWork; committed: InterviewCallEvent[] }> {
   const settings = llmSettings(modelId);
   const { profile } = settings;
@@ -214,7 +215,7 @@ export async function interviewModelTurn(snapshot: InterviewSnapshot, rounds: nu
       if (searchOutcome) throw new ApiError(400, "interview_search_limit", "本轮已经搜过。请参考搜索结果并用问题卡请用户选方向。");
       const query = requiredText(fields.query, 200, "查询词");
       searchOutcome = "failed";
-      const results = await search("web", query, 6, { signal });
+      const results = await search("web", query, 6, { signal, recordDispatch });
       const items = results.items.filter(({ url }) => url).map(({ title, url, summary }) => ({ title, url, summary: summary.slice(0, 600) }));
       searchOutcome = items.length ? "found" : "empty";
       return { scope: results.scope, items };

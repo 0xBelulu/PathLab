@@ -106,20 +106,21 @@ function searchScope(name: string) {
 }
 
 async function runSearch(scope: NonNullable<ReturnType<typeof searchScope>>, fields: Record<string, unknown>,
-  conversation: Conversation, signal: AbortSignal) {
+  conversation: Conversation, signal: AbortSignal, recordDispatch?: () => Promise<void>) {
   const query = requiredText(fields.query, 200, "查询词");
-  const results = await search(scope, query, 8, { signal });
+  const results = await search(scope, query, 8, { signal, recordDispatch });
   signal.throwIfAborted();
   return registerSources(conversation.sources, results);
 }
 
-function canvasToolRegistry(conversation: Conversation, run: ActiveRun, version: NonNullable<ActiveRun["toolBatch"]>["canvasToolVersion"]) {
+function canvasToolRegistry(conversation: Conversation, run: ActiveRun, version: NonNullable<ActiveRun["toolBatch"]>["canvasToolVersion"],
+  recordDispatch?: () => Promise<void>) {
   return registerAgentTools(experienceTools.map((definition) => {
     const name = definition.function.name;
     const scope = searchScope(name);
     return {
       definition,
-      execute: (fields, { signal }) => scope ? runSearch(scope, fields, conversation, signal)
+      execute: (fields, { signal }) => scope ? runSearch(scope, fields, conversation, signal, recordDispatch)
         : callExperienceTool(name, conversation, fields, run, false, version),
     };
   }), "模型请求了未注册的画布工具。");
@@ -160,8 +161,8 @@ async function runSearchBatch(calls: ToolCall[], batch: NonNullable<ActiveRun["t
 }
 
 async function runToolBatch(calls: ToolCall[], batch: NonNullable<ActiveRun["toolBatch"]>, conversation: Conversation,
-  run: ActiveRun, emit: Emit, signal: AbortSignal) {
-  const registry = canvasToolRegistry(conversation, run, batch.canvasToolVersion);
+  run: ActiveRun, emit: Emit, signal: AbortSignal, recordDispatch?: () => Promise<void>) {
+  const registry = canvasToolRegistry(conversation, run, batch.canvasToolVersion, recordDispatch);
   const completed = new Set(batch.results.map((result) => result.tool_call_id));
   for (let index = 0; index < calls.length;) {
     const call = calls[index++];
@@ -214,7 +215,7 @@ function modelOutputChars(message: AssistantMessage) {
 
 export async function runProbe(conversation: Conversation, run: ActiveRun, settings: ReturnType<typeof llmSettings>,
   emit: Emit, signal: AbortSignal, active: () => Promise<void>, publishStream?: PublishModelStream,
-  onD1Queries?: (count: number) => void, limits = sliceLimits): Promise<"handoff" | void> {
+  onD1Queries?: (count: number) => void, limits = sliceLimits, recordDispatch?: () => Promise<void>): Promise<"handoff" | void> {
   const archive = conversation.history.at(-1)!;
   let previous: ModelMessage[] | undefined;
   let modelCalls = 0;
@@ -230,7 +231,7 @@ export async function runProbe(conversation: Conversation, run: ActiveRun, setti
   const outcome = await runAgentSteps<NonNullable<ActiveRun["toolBatch"]>, "handoff">(run, signal, {
     beforeStep: active,
     async toolStep(latest, batch) {
-      await runToolBatch(latest.tool_calls, batch, conversation, run, emit, signal);
+      await runToolBatch(latest.tool_calls, batch, conversation, run, emit, signal, recordDispatch);
       return undefined;
     },
     afterTools(latest, batch) {
