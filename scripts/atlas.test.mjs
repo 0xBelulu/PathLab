@@ -345,7 +345,7 @@ test("The next-station illustration is decorative and separate from the live rec
   }));
   assert.match(render({ showDestinationArt: true }), /data-destination-art="true".*aria-live="polite"><button>开始探索<\/button><\/div><\/div><div class="atlas-interview-destination-art" aria-hidden="true">.*<img src="\/pathlab\/next-station.webp" alt=""/s);
   assert.doesNotMatch(render({}), /next-station\.webp/);
-  assert.doesNotMatch(render({ tutorial: true, guideToDestinations: true }), /next-station\.webp/);
+  assert.match(render({ tutorial: true, guideToDestinations: true, showDestinationArt: true }), /data-tutorial-note="next-stops".*next-station\.webp/s);
 });
 
 test("AtlasInterviewTopics shows the chalkboard callout and hides the empty note only while the launch guide is active and enabled", () => {

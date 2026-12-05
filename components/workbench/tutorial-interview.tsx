@@ -95,7 +95,7 @@ export function useInterviewTutorial({ section, returnFocus, onDepart, onComplet
         {section === "map" ? <p>{hasStarted ? "点高亮的「继续和小山聊」。" : "点高亮的「让小山认识你」。"}</p>
           : <p>点顶栏高亮的「地图」。</p>}
       </TutorialNote>);
-  const dialog = interviewOpen && <AtlasInterviewDialog tutorial onClose={closeInterview} guideToDestinations={finished}
+  const dialog = interviewOpen && <AtlasInterviewDialog tutorial onClose={closeInterview} guideToDestinations={finished} showDestinationArt
       conversation={<AtlasInterviewConversation turns={turns} completedTurns={interviewTutorialTurns} pendingQuestionId={questions?.id} follow={follow}
         opening={turns.length > 0 && <AssistantMessage text={interviewOpeningText()} />}
         composer={!finished && <div className="atlas-interview-compose">

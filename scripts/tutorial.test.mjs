@@ -1054,6 +1054,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
   const openInterview = () => propsOf(renderInterview(), "ExplorationAtlas").interviewGuide.onOpen();
   openInterview();
   assert.equal(propsOf(renderInterview(), "TutorialNote").title, "选一件想聊的事");
+  assert.equal(interviewView().showDestinationArt, true, "shows the shared illustration even before recommendations arrive");
 
   const recordedAnswers = ["我接下来想试的事", "去接触一批平时碰不到的人", "先试兴趣活动，去一次现场", "认识一两个能再联系的人"];
   for (const [round, answer] of recordedAnswers.entries()) {
