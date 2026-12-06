@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Icon } from "@/components/ui/icons";
+import { startPaperReveal } from "@/lib/client/motion";
 import {
   groupChatIdentityForPrompt, groupChatName, groupChatMemberLimit, groupChatMentionAt, groupChatMinimumMembers,
   groupChatMessageLimit as messageLimit, groupChatSpeechLimit, groupChatStages,
@@ -39,12 +40,30 @@ function LongChatMessage({ text }: { text: string }) {
   </>;
 }
 
+function useCollectionReveal(ref: RefObject<HTMLElement | null>, ready: boolean) {
+  const initial = useRef(ready);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!ready) {
+      initial.current = false;
+      delete element?.dataset.deferred;
+      return;
+    }
+    if (initial.current) return;
+    initial.current = true;
+    if (element) element.dataset.deferred = "true";
+    return startPaperReveal(element);
+  }, [ready, ref]);
+}
+
 export function GroupChatSurface({ showDescription, actions, children }: {
   showDescription?: boolean; actions?: ReactNode; children: ReactNode;
 }) {
   const headingId = useId();
+  const headingRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => startPaperReveal(headingRef.current), []);
   return <section className="group-chat" aria-labelledby={headingId}>
-    <header className="group-chat-heading">
+    <header className="group-chat-heading" ref={headingRef}>
       <div><h2 id={headingId}>分身群聊</h2>
         {showDescription && <p>从看过的经历里选几位分身，坐下来聊几句。</p>}
       </div>
@@ -73,12 +92,21 @@ export function GroupChatPicker({ rooms, candidates, selected, caption, location
   onDelete: (id: string) => void;
 }) {
   const [deleting, setDeleting] = useState<string>();
+  const [toggled, setToggled] = useState(false);
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const candidatesRef = useRef<HTMLDivElement>(null);
+  const savedRef = useRef<HTMLElement>(null);
   const peopleHeading = useRef<HTMLHeadingElement>(null);
   const savedHeading = useRef<HTMLHeadingElement>(null);
   const focusAfterDelete = useRef(false);
   const atLimit = selected.length >= groupChatMemberLimit;
   const pendingRoom = rooms.find(({ id }) => id === deleting);
   const seated = selected.flatMap((id) => candidates.find((candidate) => candidate.id === id) ?? []);
+  const canStart = canCreate && seated.filter(({ available }) => available).length >= groupChatMinimumMembers;
+
+  useLayoutEffect(() => startPaperReveal(pickerRef.current), []);
+  useCollectionReveal(candidatesRef, candidates.length > 0);
+  useCollectionReveal(savedRef, rooms.length > 0);
 
   useEffect(() => {
     if (!focusAfterDelete.current) return;
@@ -87,7 +115,12 @@ export function GroupChatPicker({ rooms, candidates, selected, caption, location
     heading?.focus();
   }, [rooms]);
 
-  return <div className="group-chat-picker group-chat-scroll">
+  function toggleCandidate(id: string) {
+    if (!toggled) setToggled(true);
+    onToggle(id);
+  }
+
+  return <div className="group-chat-picker group-chat-scroll" ref={pickerRef} data-seat-active={toggled || undefined}>
     <div className="group-chat-picker-layout">
       <div>
         <div className="group-chat-section-heading">
@@ -95,7 +128,7 @@ export function GroupChatPicker({ rooms, candidates, selected, caption, location
           {caption && <span>{caption}</span>}
         </div>
         {!candidates.length && empty}
-        <div className="group-chat-candidates" aria-label={guidedPeople ? "选择示例里的三位成员" : "选择 2 至 4 位成员"} role="group">
+        <div className="group-chat-candidates" ref={candidatesRef} aria-label={guidedPeople ? "选择示例里的三位成员" : "选择 2 至 4 位成员"} role="group">
           {candidates.map((person, index) => {
             const { id } = person;
             const checked = selected.includes(id);
@@ -103,8 +136,9 @@ export function GroupChatPicker({ rooms, candidates, selected, caption, location
             return <button key={id} className="group-chat-person paper-card paper-tone" type="button"
               data-paper={person.paper ?? ["sage", "apricot", "mist", "clay"][index % 4]} aria-pressed={checked}
               data-tutorial-highlight={guided && !checked ? "target" : undefined}
+              style={{ "--group-chat-index": index < 8 ? Math.min(index, 5) : 0 } as CSSProperties}
               disabled={busy || !person.available || guided === false || atLimit && !checked}
-              onClick={() => onToggle(id)}>
+              onClick={() => toggleCandidate(id)}>
               <Avatar src={person.avatar} />
               <span className="group-chat-person-copy"><strong>{person.name}</strong>
                 <span>{person.available ? person.title : "缺少原文材料"}</span></span>
@@ -114,34 +148,41 @@ export function GroupChatPicker({ rooms, candidates, selected, caption, location
         </div>
         {more}
       </div>
-      <aside className="group-chat-selection paper-card" aria-label="组群进度">
+      <aside className="group-chat-selection paper-card" aria-label="组群进度" data-ready={canStart || undefined}>
         <div className="group-chat-section-heading">
           <h3>这张桌子</h3>
-          <span aria-live="polite">{selected.length} / {groupChatMemberLimit} 位</span>
+          <span aria-live="polite">
+            <span key={toggled ? selected.length : "initial"} className={toggled ? "group-chat-seat-count is-bumping" : "group-chat-seat-count"}>
+              {selected.length}
+            </span>
+            {" / "}{groupChatMemberLimit} 位
+          </span>
         </div>
         <div className="group-chat-seats" aria-hidden="true">
           {Array.from({ length: groupChatMemberLimit }, (_, index) => {
             const member = seated[index];
-            return member ? <Avatar key={member.id} src={member.avatar} /> : <span key={index}><Icon name="user" size={17} /></span>;
+            return member ? <Avatar key={member.id} src={member.avatar} />
+              : <span key={index} style={{ "--seat-index": index } as CSSProperties}><Icon name="user" size={17} /></span>;
           })}
         </div>
         <p className="group-chat-seat-notice" role="status">{
           seated.length ? seated.map(({ name }) => name).join("、") : guidedPeople ? "先选绿框里的三位分身。" : "先选 2–4 位你想一起聊的分身。"}</p>
         <button ref={confirmButton} type="button" className="paper-action group-chat-primary"
-          disabled={busy || !canCreate || seated.filter(({ available }) => available).length < groupChatMinimumMembers}
+          disabled={busy || !canStart}
           data-tutorial-highlight={guidedPeople && canCreate ? "target" : undefined}
-          onClick={onCreate}>确认建群<Icon name="arrow" size={16} /></button>
+          onClick={onCreate}>确认建群<Icon name="arrow" size={16} className="arrow-nudge" /></button>
       </aside>
     </div>
-    {!!rooms.length && <section className="group-chat-saved" aria-label="我的群聊">
+    {!!rooms.length && <section className="group-chat-saved" ref={savedRef} aria-label="我的群聊">
       <div className="group-chat-section-heading"><h3 ref={savedHeading} tabIndex={-1}>我的群聊</h3><span>{location}</span></div>
       <ul>
-        {rooms.map((room) => <li key={room.id} className="group-chat-saved-row paper-card">
+        {rooms.map((room, index) => <li key={room.id} className="group-chat-saved-row paper-card"
+          style={{ "--group-chat-room-index": Math.min(index, 5) } as CSSProperties}>
           <button type="button" className="group-chat-saved-room" disabled={busy} onClick={() => onOpen(room.id)}>
             <span className="group-chat-avatar-stack" aria-hidden="true">{room.members.map(({ id, avatar }) => <Avatar key={id} src={avatar} />)}</span>
             <strong>{groupChatName(room)}</strong>
             <span>{room.count ? `${room.count} 条消息` : room.ready ? "还没开聊" : "设定待完成"}</span>
-            <Icon name="chevron" size={14} />
+            <Icon name="chevron" size={14} className="group-chat-saved-chevron" />
           </button>
           <button type="button" className="paper-action is-quiet group-chat-saved-delete" aria-haspopup="dialog"
             aria-label={`删除「${groupChatName(room)}」`} title="删除群聊" disabled={busy} onClick={() => setDeleting(room.id)}>
@@ -216,6 +257,7 @@ export function GroupChatRoomView({ room, speaking, activeSpeech, loadSpeechThou
   const composing = useRef(false);
   const dismissedMention = useRef<GroupChatMention | undefined>(undefined);
   const heading = useRef<HTMLHeadingElement>(null);
+  const roomRef = useRef<HTMLDivElement>(null);
   const wasStarted = useRef(room.started);
   const transcript = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -235,6 +277,7 @@ export function GroupChatRoomView({ room, speaking, activeSpeech, loadSpeechThou
   const onTargetChange = guide?.onTargetChange;
   useLayoutEffect(() => { onTargetChange?.(guideTarget); }, [guideTarget, onTargetChange]);
   useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
+  useLayoutEffect(() => startPaperReveal(roomRef.current), []);
   useLayoutEffect(() => {
     if (room.started && !wasStarted.current) composer.current?.focus({ preventScroll: true });
     wasStarted.current = room.started;
@@ -384,7 +427,7 @@ export function GroupChatRoomView({ room, speaking, activeSpeech, loadSpeechThou
   const traceButton = <button type="button" className="paper-action is-quiet" aria-haspopup="dialog" onClick={() => setDetail("trace")}>
     <Icon name="trace" size={14} />执行记录
   </button>;
-  return <div className="group-chat-room paper-card">
+  return <div className="group-chat-room paper-card" ref={roomRef}>
     <header className="group-chat-room-header">
       <div className="group-chat-room-name">
         <button className="paper-action is-quiet group-chat-back" type="button" onClick={onBack}
@@ -452,7 +495,7 @@ export function GroupChatRoomView({ room, speaking, activeSpeech, loadSpeechThou
           if (transcript.current) transcript.current.scrollTop = 0;
           follow.current = true;
           onStart();
-        }}>开始聊天<Icon name="arrow" size={16} /></button>}
+        }}>开始聊天<Icon name="arrow" size={16} className="arrow-nudge" /></button>}
     </footer> : <footer className="group-chat-dock">
       <div className="group-chat-chat-controls">
         {speechError ? <p className="group-chat-feedback group-chat-speech-error" role="alert">

@@ -9,7 +9,7 @@ import { SyncNotice } from "@/components/ui/sync-notice";
 import type { CanvasSharePreview } from "@/lib/canvas-shares";
 import { copyText } from "@/lib/client/clipboard";
 import { downloadTextFile } from "@/lib/client/download";
-import { afterNextPaint } from "@/lib/client/motion";
+import { startPaperReveal } from "@/lib/client/motion";
 import { personSnapshotAvatar } from "@/lib/person-avatars";
 import {
   favoriteChildSubtitle, favoriteNoteFilename, favoriteNoteMarkdown,
@@ -74,24 +74,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
   useLayoutEffect(() => {
     if (previousView.current === view) return;
     previousView.current = view;
-    const panel = desk.current;
-    if (!panel?.getAnimations || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-
-    let cancelled = false;
-    panel.dataset.revisitReveal = "pending";
-    const cancelFrame = afterNextPaint(() => {
-      panel.dataset.revisitReveal = "playing";
-      const animations = panel.getAnimations({ subtree: true }).filter(({ effect }) =>
-        effect && Number.isFinite(effect.getComputedTiming().endTime));
-      void Promise.allSettled(animations.map(({ finished }) => finished)).then(() => {
-        if (!cancelled) delete panel.dataset.revisitReveal;
-      });
-    });
-    return () => {
-      cancelled = true;
-      cancelFrame();
-      delete panel.dataset.revisitReveal;
-    };
+    return startPaperReveal(desk.current, "revisitReveal");
   }, [view]);
 
   function flashDone(id: string, label: string) {

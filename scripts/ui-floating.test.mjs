@@ -17,6 +17,8 @@ const { ExperienceDetail } = require("../components/experiences/experience-detai
 const { ViewedPeoplePanel } = require("../components/favorites/viewed-people-panel.tsx");
 const { FavoritesPanel } = require("../components/favorites/favorites-panel.tsx");
 const { LettersPanel } = require("../components/favorites/letters-panel.tsx");
+const { GroupChatPicker, GroupChatSurface } = require("../components/favorites/group-chat-view.tsx");
+const { startPaperReveal } = require("../lib/client/motion.ts");
 const { partitionViewedPeople, revisitPersonTones } = require("../lib/revisit.ts");
 const { groupFavoritesByExploration, favoriteNoteFilename, favoriteNoteMarkdown } = require("../lib/favorites.ts");
 const { tutorialLessonTargets } = require("../lib/client/tutorial-lesson.ts");
@@ -641,4 +643,107 @@ test("FavoritesPanel exposes the letters tab and LettersPanel renders uniform ti
   assert.match(groupedHtml, /src="\/pathlab\/group-chat\/avatars\/\w+\.webp"/);
   assert.doesNotMatch(groupedHtml, /经历 · 作者甲 · 原文/);
   assert.match(groupedHtml, /摘录 · Agent 回复[\s\S]*?复制/);
+});
+
+test("GroupChatPicker marks stagger indices, seat readiness, and arrow cues for motion", () => {
+  const candidates = ["a", "b", "c"].map((id, index) => ({
+    id,
+    name: `分身${index + 1}`,
+    title: `经历 ${index + 1}`,
+    avatar: "/pathlab/group-chat/avatars/glasses.webp",
+    available: true,
+    paper: ["sage", "apricot", "mist"][index],
+  }));
+  const rooms = [{
+    id: "room-1",
+    members: candidates.slice(0, 2).map(({ id, name, avatar }) => ({ id, name, avatar })),
+    ready: true,
+    count: 3,
+  }];
+
+  const emptyPickHtml = renderToStaticMarkup(React.createElement(GroupChatSurface, {
+    showDescription: true,
+    children: React.createElement(GroupChatPicker, {
+      rooms,
+      candidates,
+      selected: [],
+      location: "账号内可见",
+      confirmButton: { current: null },
+      onToggle() {},
+      onOpen() {},
+      onCreate() {},
+      onDelete() {},
+    }),
+  }));
+  assert.match(emptyPickHtml, /--group-chat-index:0/);
+  assert.match(emptyPickHtml, /--group-chat-index:2/);
+  assert.match(emptyPickHtml, /--seat-index:0[\s\S]*?--seat-index:3/);
+  assert.match(emptyPickHtml, /--group-chat-room-index:0/);
+  assert.match(emptyPickHtml, /class="[^"]*\barrow-nudge\b/);
+  assert.match(emptyPickHtml, /class="[^"]*\bgroup-chat-saved-chevron\b/);
+  assert.doesNotMatch(emptyPickHtml, /group-chat-selection[^>]*data-ready="true"/);
+
+  const readyPickHtml = renderToStaticMarkup(React.createElement(GroupChatPicker, {
+    rooms,
+    candidates,
+    selected: ["a", "b"],
+    location: "账号内可见",
+    confirmButton: { current: null },
+    onToggle() {},
+    onOpen() {},
+    onCreate() {},
+    onDelete() {},
+  }));
+  assert.match(readyPickHtml, /group-chat-selection paper-card" aria-label="组群进度" data-ready="true"/);
+});
+
+test("startPaperReveal transitions pending to playing after two frames and respects reduced motion", async () => {
+  const previousWindow = globalThis.window;
+  let reduced = false;
+  const frames = new Map();
+  let nextFrameId = 0;
+  let resolveAnimation;
+  const animationFinished = new Promise((resolve) => { resolveAnimation = resolve; });
+  globalThis.window = {
+    matchMedia: () => ({ matches: reduced }),
+    requestAnimationFrame: (callback) => {
+      const id = ++nextFrameId;
+      frames.set(id, callback);
+      return id;
+    },
+    cancelAnimationFrame: (id) => { frames.delete(id); },
+  };
+  try {
+    const element = {
+      dataset: {},
+      getAnimations: () => [{
+        effect: { getComputedTiming: () => ({ endTime: 400 }) },
+        finished: animationFinished,
+      }],
+    };
+    const cleanup = startPaperReveal(element);
+    assert.equal(element.dataset.reveal, "pending");
+    assert.equal(frames.size, 1);
+    const [outerId, outerCb] = [...frames.entries()][0];
+    frames.delete(outerId);
+    outerCb(0);
+    assert.equal(element.dataset.reveal, "pending");
+    assert.equal(frames.size, 1);
+    const [innerId, innerCb] = [...frames.entries()][0];
+    frames.delete(innerId);
+    innerCb(16);
+    assert.equal(element.dataset.reveal, "playing");
+    resolveAnimation();
+    await animationFinished;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(element.dataset.reveal, undefined);
+    cleanup?.();
+
+    reduced = true;
+    const reducedElement = { dataset: {}, getAnimations: () => [] };
+    assert.equal(startPaperReveal(reducedElement), undefined);
+    assert.equal(reducedElement.dataset.reveal, undefined);
+  } finally {
+    globalThis.window = previousWindow;
+  }
 });
