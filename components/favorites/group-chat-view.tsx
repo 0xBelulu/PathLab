@@ -734,8 +734,8 @@ function SpeechProcessDetails({ message, active, loadThought }: {
 }
 
 function WorkCorrection({ correction, live }: { correction: GroupChatCorrection; live: boolean }) {
-  return <div className="group-chat-work-correction">
-    <h5><Icon name="trace" size={14} />提交出错 <span>{live ? "已返回给分身，正在重试" : "已返回给分身重试"}</span></h5>
+  return <div className="group-chat-work-tool group-chat-work-correction">
+    <h5><Icon name="info" size={14} />有提示 <span>{live ? "分身正在重试" : "已交给分身重试"}</span></h5>
     <p>{correction.message}</p>
   </div>;
 }

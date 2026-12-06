@@ -325,9 +325,8 @@
 .group-chat-thought p { white-space: pre-wrap; }
 .group-chat-work-tool { padding: 8px 10px; border-radius: var(--radius-xs); background: var(--paper-sheet); }
 .group-chat-work-tool h5:last-child { margin-bottom: 0; }
-.group-chat-work-correction { padding: 8px 10px; border-radius: var(--radius-xs); background: var(--error-wash); }
-.group-chat-work-correction h5, .group-chat-speech-error { color: var(--error-deep); }
-.group-chat-work-correction h5 { flex-wrap: wrap; }
+.group-chat-work-correction h5 { flex-wrap: wrap; color: var(--ink-soft); }
+.group-chat-speech-error { color: var(--error-deep); }
 .group-chat-setup-dock {
   display: flex;
   flex-wrap: wrap;
