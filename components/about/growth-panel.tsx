@@ -1,12 +1,23 @@
 "use client";
 
 import { useRef, useState, type CSSProperties, type PointerEvent } from "react";
-import type { CodeGrowth } from "@/lib/code-growth";
+import {
+  foldCodeGrowthDays,
+  growthBarHeight,
+  type CodeGrowth,
+  type CodeGrowthColumn,
+} from "@/lib/code-growth";
 
 const numberFormat = new Intl.NumberFormat("zh-CN");
 
 function shortDate(date: string) {
   return date.slice(5).replace("-", "/");
+}
+
+function columnDateLabel(column: CodeGrowthColumn) {
+  return column.merged
+    ? `${shortDate(column.firstDate)}–${shortDate(column.lastDate)}`
+    : shortDate(column.lastDate);
 }
 
 export function GrowthPanel({ growth }: { growth: CodeGrowth }) {
@@ -16,16 +27,20 @@ export function GrowthPanel({ growth }: { growth: CodeGrowth }) {
 
   if (days.length < 2) return null;
 
+  const columns = foldCodeGrowthDays(days);
+  if (columns.length < 2) return null;
+
   const first = days[0];
   const last = days[days.length - 1];
-  const maxAdded = Math.max(...days.map((day) => day.added), 1);
-  const maxDeleted = Math.max(...days.map((day) => day.deleted), 1);
-  const lineMin = Math.min(...days.map((day) => day.lines));
-  const lineMax = Math.max(...days.map((day) => day.lines));
-  const netChanges = days.slice(1).map((day, index) => ({
-    day,
+  const hasMerged = columns.some((column) => column.merged);
+  const maxAdded = Math.max(...columns.map((column) => column.added), 1);
+  const maxDeleted = Math.max(...columns.map((column) => column.deleted), 1);
+  const lineMin = Math.min(...columns.map((column) => column.lines));
+  const lineMax = Math.max(...columns.map((column) => column.lines));
+  const netChanges = columns.slice(1).map((column, index) => ({
+    column,
     index: index + 1,
-    delta: day.lines - days[index].lines,
+    delta: column.lines - columns[index].lines,
   }));
   const maxRise = netChanges.reduce((best, item) => (item.delta > best.delta ? item : best), netChanges[0]);
   const maxFall = netChanges.reduce((best, item) => (item.delta < best.delta ? item : best), netChanges[0]);
@@ -38,12 +53,12 @@ export function GrowthPanel({ growth }: { growth: CodeGrowth }) {
   const plotTop = 30;
   const plotBottom = 176;
   const zeroY = 122;
-  const step = (chartW - padX * 2) / (days.length - 1);
+  const step = (chartW - padX * 2) / (columns.length - 1);
   const x = (index: number) => padX + index * step;
   const lineY = (lines: number) => lineMax === lineMin
     ? (plotTop + plotBottom) / 2
     : plotBottom - ((lines - lineMin) / (lineMax - lineMin)) * (plotBottom - plotTop);
-  const linePoints = days.map((day, index) => ({ x: x(index), y: lineY(day.lines) }));
+  const linePoints = columns.map((column, index) => ({ x: x(index), y: lineY(column.lines) }));
   const linePath = `M ${linePoints.map((point) => `${point.x} ${point.y}`).join(" L ")}`;
   const areaPath = `${linePath} L ${linePoints.at(-1)!.x} ${plotBottom} L ${linePoints[0].x} ${plotBottom} Z`;
   // 折线按路径长度匀速绘制，点和批注在线经过时出现。
@@ -53,10 +68,12 @@ export function GrowthPanel({ growth }: { growth: CodeGrowth }) {
     if (previous) lineLength += Math.hypot(point.x - previous.x, point.y - previous.y);
     return lineLength;
   });
-  const progressStyle = (index: number) => ({ "--growth-progress": distanceAtPoint[index] / lineLength }) as CSSProperties;
+  const progressStyle = (index: number) => ({
+    "--growth-progress": lineLength > 0 ? distanceAtPoint[index] / lineLength : index / (columns.length - 1),
+  }) as CSSProperties;
   const barWidth = Math.max(4, step * 0.5);
 
-  const hoverDay = hover === undefined ? undefined : days[hover];
+  const hoverColumn = hover === undefined ? undefined : columns[hover];
   const hoverLeft = hover === undefined ? 50 : Math.min(88, Math.max(12, (x(hover) / chartW) * 100));
 
   function handlePointerMove(event: PointerEvent<HTMLDivElement>) {
@@ -64,8 +81,8 @@ export function GrowthPanel({ growth }: { growth: CodeGrowth }) {
     const rect = chartRef.current?.getBoundingClientRect();
     if (!rect) return;
     const ratio = (event.clientX - rect.left) / rect.width;
-    const index = Math.round(ratio * (days.length - 1));
-    setHover(Math.max(0, Math.min(days.length - 1, index)));
+    const index = Math.round(ratio * (columns.length - 1));
+    setHover(Math.max(0, Math.min(columns.length - 1, index)));
   }
 
   return (
@@ -105,7 +122,7 @@ export function GrowthPanel({ growth }: { growth: CodeGrowth }) {
           <svg
             viewBox={`0 0 ${chartW} ${chartH}`}
             role="img"
-            aria-label={`源码行数从 ${numberFormat.format(first.lines)} 行增长到 ${numberFormat.format(last.lines)} 行；柱形为每日写入与删除，折线为累计行数。`}
+            aria-label={`源码行数从 ${numberFormat.format(first.lines)} 行增长到 ${numberFormat.format(last.lines)} 行；柱形为${hasMerged ? "每日或合并区间" : "每日"}写入与删除，折线为累计行数。`}
           >
             <defs>
               <linearGradient
@@ -141,13 +158,13 @@ export function GrowthPanel({ growth }: { growth: CodeGrowth }) {
 
             <path className="about-growth-total-area" d={areaPath} />
 
-            {days.map((day, index) => {
-              const addedHeight = (day.added / maxAdded) * (zeroY - plotTop - 8);
-              const deletedHeight = (day.deleted / maxDeleted) * (plotBottom - zeroY - 8);
+            {columns.map((column, index) => {
+              const addedHeight = growthBarHeight(column.added, maxAdded, zeroY - plotTop - 8);
+              const deletedHeight = growthBarHeight(column.deleted, maxDeleted, plotBottom - zeroY - 8);
               return (
-                <g key={day.date}>
+                <g key={`${column.firstDate}:${column.lastDate}`}>
                   <rect
-                    className={`about-growth-add${day.added === maxAdded ? " is-peak" : ""}`}
+                    className={`about-growth-add${column.added > 0 && column.added === maxAdded ? " is-peak" : ""}${column.merged ? " is-merged" : ""}`}
                     x={x(index) - barWidth / 2}
                     y={zeroY - addedHeight}
                     width={barWidth}
@@ -156,7 +173,7 @@ export function GrowthPanel({ growth }: { growth: CodeGrowth }) {
                     style={{ "--bar-index": index } as CSSProperties}
                   />
                   <rect
-                    className={`about-growth-del${day.deleted === maxDeleted ? " is-peak" : ""}`}
+                    className={`about-growth-del${column.deleted > 0 && column.deleted === maxDeleted ? " is-peak" : ""}${column.merged ? " is-merged" : ""}`}
                     x={x(index) - barWidth / 2}
                     y={zeroY}
                     width={barWidth}
@@ -183,16 +200,19 @@ export function GrowthPanel({ growth }: { growth: CodeGrowth }) {
             <path className="about-growth-total-halo" d={linePath} pathLength={1} />
             <path className="about-growth-total-line" d={linePath} pathLength={1} />
 
-            {days.map((day, index) => (
-              <circle
-                key={day.date}
-                className={`about-growth-total-dot${index === days.length - 1 ? " is-last" : ""}`}
-                cx={linePoints[index].x}
-                cy={linePoints[index].y}
-                r={index === days.length - 1 ? 3.6 : 2.4}
-                style={progressStyle(index)}
-              />
-            ))}
+            {columns.map((column, index) => {
+              const isLast = index === columns.length - 1;
+              return (
+                <circle
+                  key={`${column.firstDate}:${column.lastDate}`}
+                  className={`about-growth-total-dot${isLast ? " is-last" : ""}${column.merged && !isLast ? " is-merged" : ""}`}
+                  cx={linePoints[index].x}
+                  cy={linePoints[index].y}
+                  r={isLast ? 3.6 : 2.4}
+                  style={progressStyle(index)}
+                />
+              );
+            })}
 
             {annotations.map(({ index }) => (
               <circle
@@ -217,38 +237,46 @@ export function GrowthPanel({ growth }: { growth: CodeGrowth }) {
                 <circle
                   className="about-growth-hover"
                   cx={x(hover)}
-                  cy={lineY(days[hover].lines)}
+                  cy={lineY(columns[hover].lines)}
                   r={4}
                 />
               </g>
             ) : null}
           </svg>
 
-          {annotations.map(({ day, index, delta }) => (
+          {annotations.map(({ column, index, delta }) => (
             <span
               key={index}
               className={`about-growth-annotation ${delta > 0 ? "is-up" : "is-down"}`}
               style={{ ...progressStyle(index), left: `${(linePoints[index].x / chartW) * 100}%` }}
               aria-hidden="true"
             >
-              <em>{shortDate(day.date)}</em>
+              <em>{columnDateLabel(column)}</em>
               <b>{delta > 0 ? "+" : "−"}{numberFormat.format(Math.abs(delta))}</b>
             </span>
           ))}
 
-          {hoverDay ? (
+          {hoverColumn ? (
             <div
               className="about-growth-tooltip"
-              style={{ left: `clamp(60px, ${hoverLeft}%, calc(100% - 60px))` }}
+              style={{ left: `clamp(84px, ${hoverLeft}%, calc(100% - 84px))` }}
               aria-hidden="true"
             >
-              <span>{shortDate(hoverDay.date)}</span>
+              <span>
+                {columnDateLabel(hoverColumn)}
+                {hoverColumn.merged ? ` · ${hoverColumn.spanDays} 天` : ""}
+              </span>
               <strong className="about-growth-tooltip-delta">
-                <i data-tone="add">+{numberFormat.format(hoverDay.added)}</i>
-                <i data-tone="del">−{numberFormat.format(hoverDay.deleted)}</i>
+                <i data-tone="add">+{numberFormat.format(hoverColumn.added)}</i>
+                <i data-tone="del">−{numberFormat.format(hoverColumn.deleted)}</i>
               </strong>
               <span>
-                累计 {numberFormat.format(hoverDay.lines)} 行 · {hoverDay.commits} 次提交
+                累计 {numberFormat.format(hoverColumn.lines)} 行 ·{" "}
+                {hoverColumn.merged
+                  ? hoverColumn.commits > 0
+                    ? `${hoverColumn.activeDays} 天 ${numberFormat.format(hoverColumn.commits)} 次提交`
+                    : "无提交"
+                  : `${numberFormat.format(hoverColumn.commits)} 次提交`}
               </span>
             </div>
           ) : null}
@@ -256,7 +284,7 @@ export function GrowthPanel({ growth }: { growth: CodeGrowth }) {
 
         <div className="about-growth-axis" aria-hidden="true">
           <span>{shortDate(first.date)}</span>
-          <span>{shortDate(days[Math.floor(days.length / 2)].date)}</span>
+          <span>{shortDate(columns[Math.floor(columns.length / 2)].lastDate)}</span>
           <span>{shortDate(last.date)}</span>
         </div>
       </figure>

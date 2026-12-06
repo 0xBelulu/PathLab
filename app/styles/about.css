@@ -599,6 +599,7 @@
   display: grid;
   gap: 2px;
   min-inline-size: 108px;
+  max-inline-size: calc(100% - 16px);
   padding: 7px 10px;
   border: 1px solid var(--line-strong);
   border-radius: 3px;
@@ -607,6 +608,7 @@
   color: var(--ink-soft);
   font-size: .74rem;
   line-height: 1.45;
+  white-space: nowrap;
   pointer-events: none;
   transform: translate(-50%, 0);
 }
@@ -801,12 +803,22 @@
 .about-growth-add.is-peak {
   opacity: .55;
 }
+.about-growth-add.is-merged {
+  opacity: .24;
+  stroke-dasharray: 2 2;
+}
 .about-growth-del {
   fill: url(#aboutGrowthHatch);
 }
 .about-growth-del.is-peak {
   stroke: color-mix(in srgb, var(--accent) 45%, transparent);
   stroke-width: .8;
+}
+.about-growth-del.is-merged {
+  opacity: .8;
+  stroke: color-mix(in srgb, var(--accent) 42%, transparent);
+  stroke-width: .8;
+  stroke-dasharray: 2 2;
 }
 .about-growth-total-halo {
   fill: none;
@@ -833,8 +845,15 @@
   transform-box: fill-box;
   transform-origin: center;
 }
+.about-growth-total-dot.is-merged {
+  fill: var(--paper-raised);
+  stroke: var(--ink-forest);
+  stroke-width: 1.4;
+}
 .about-growth-total-dot.is-last {
   fill: var(--accent);
+  stroke: var(--paper-raised);
+  stroke-width: 1;
 }
 .about-growth-annotation-line {
   stroke: color-mix(in srgb, var(--accent) 45%, transparent);

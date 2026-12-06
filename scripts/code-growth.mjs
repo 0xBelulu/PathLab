@@ -1,4 +1,4 @@
-// 按天统计源码体量：只取已经结束的北京时间日期，默认从当天往前退一天。
+// 按天统计源码体量：只取已经结束的北京时间日期，并停在最后一次有提交的完整日。
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -144,6 +144,7 @@ for (const line of numstat.split("\n")) {
 
 const dates = [...byDate.keys()].sort();
 const firstDate = dates[0];
+const lastActiveDate = dates[dates.length - 1];
 const snapshotCache = new Map();
 
 function snapshotFor(commit) {
@@ -194,7 +195,7 @@ function snapshotFor(commit) {
 
 const days = [];
 let lastKnownCommit;
-for (const date of enumerateDates(firstDate, lastCompleteDate)) {
+for (const date of enumerateDates(firstDate, lastActiveDate)) {
   const entry = byDate.get(date);
   if (entry) lastKnownCommit = entry.lastCommit;
   const snapshot = snapshotFor(lastKnownCommit);

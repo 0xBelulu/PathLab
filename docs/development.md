@@ -151,7 +151,7 @@ npm.cmd run smoke
 
 ## 资源维护
 
-- `npm.cmd run build` 先运行 [`scripts/code-growth.mjs`](../scripts/code-growth.mjs)，从 Git 历史统计已结束的北京时间日期中的 `ts`、`tsx`、`css`、`mjs` 和 `sql` 行数，写入 `data/code-growth.json`。浅克隆沿用已提交的快照。需要刷新快照的 CI 任务用 `fetch-depth: 0`，也可手动运行 `npm.cmd run code-growth`。
+- `npm.cmd run build` 先运行 [`scripts/code-growth.mjs`](../scripts/code-growth.mjs)，从 Git 历史统计截至最后一次有提交的已结束北京时间日期中的 `ts`、`tsx`、`css`、`mjs` 和 `sql` 行数，写入 `data/code-growth.json`。浅克隆沿用已提交的快照。需要刷新快照的 CI 任务用 `fetch-depth: 0`，也可手动运行 `npm.cmd run code-growth`。
 - 替换 [`assets/kanshan/`](../assets/kanshan/) 的源 GIF 后，运行 `node scripts/kanshan-sprites.mjs`。脚本按片段生成 WebP 雪碧图、`lib/kanshan-clips.ts` 和 `app/styles/kanshan-sprites.css`，保留 GIF 原始帧延时。运行时只加载雪碧图，通过 `steps(1)` 变换播放。
 
 ## Cloudflare Pages 部署
