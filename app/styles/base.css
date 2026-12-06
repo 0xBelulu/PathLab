@@ -78,6 +78,46 @@
   transform: scaleY(1);
 }
 
+.conversation-process-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  padding: 3px 0 9px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink-faint);
+  font-size: .82rem;
+}
+.conversation-process-toggle:hover:not(:disabled) { background: transparent; color: var(--ink); }
+.expand-icon { display: inline-flex; flex: none; align-items: center; color: var(--ink-ghost); transition: transform var(--dur-2) var(--ease-out); }
+.disclosure-toggle, .disclosure-panel {
+  --disclosure-duration: var(--dur-page);
+  --disclosure-ease: cubic-bezier(.25, .65, .35, 1);
+}
+.disclosure-toggle > .expand-icon { transition: transform var(--disclosure-duration) var(--disclosure-ease); }
+details[open] > summary > .expand-icon,
+.disclosure-toggle[aria-expanded="true"] > .expand-icon { transform: rotate(90deg); }
+.disclosure-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--disclosure-duration) var(--disclosure-ease),
+    opacity var(--disclosure-duration) var(--disclosure-ease);
+}
+.disclosure-panel[data-open="true"] { grid-template-rows: 1fr; opacity: 1; }
+.disclosure-clip {
+  position: relative; /* 把绝对定位的标记留在裁剪区域内。 */
+  min-height: 0;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .disclosure-toggle, .disclosure-panel { --disclosure-duration: 0ms; }
+}
+
 @keyframes paper-page-in {
   from { opacity: 0; transform: translate(var(--page-enter-x, 0px), var(--page-enter-y, 0px)); }
   to { opacity: 1; transform: translate(0, 0); }

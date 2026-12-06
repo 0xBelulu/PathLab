@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import {
   groupChatCallTimeoutMs, groupChatMemberLimit, groupChatMessageLimit, groupChatMinimumMembers, groupChatSpeaker, groupChatStages,
-  groupChatTargets, type GroupChatEvent, type GroupChatSettings, type GroupChatSource, type GroupChatStage,
+  groupChatTargets, groupChatThoughtPreview, type GroupChatEvent, type GroupChatIdentityProcess, type GroupChatSettings,
+  type GroupChatSource, type GroupChatStage,
 } from "@/lib/group-chat";
 import { isDeepSeekFlash, readModelUsage } from "@/lib/model-usage";
-import { organizeGroupChatIdentity, suggestGroupChatOpeners, writeGroupChatSpeech, type GroupChatRun } from "../agent/group-chat";
+import { organizeGroupChatIdentity, writeGroupChatSpeech, type GroupChatRun } from "../agent/group-chat";
 import { serverEnvironment } from "../environment";
 import {
   GroupChatStore, groupChatChanged, groupChatTrace, interruptGroupChat, publicGroupChat, type ChatLease, type ChatMessage, type SavedGroupChat,
@@ -27,6 +28,10 @@ function sequence(value: unknown) {
     throw new ApiError(400, "invalid_input", "消息编号无效。");
   }
   return value;
+}
+
+function sumKnown(before?: number, current?: number) {
+  return before === undefined && current === undefined ? undefined : (before ?? 0) + (current ?? 0);
 }
 
 function groupChatCatalog() {
@@ -61,7 +66,10 @@ export function GET(request: Request) {
   return guard(async () => {
     const account = await requireAccount(request);
     const store = new GroupChatStore(serverEnvironment().DB, account.id);
-    const id = new URL(request.url).searchParams.get("id");
+    const params = new URL(request.url).searchParams;
+    const id = params.get("id");
+    const seq = params.get("message");
+    if (seq !== null) return json(await store.speechThought(operationId(id), sequence(Number(seq))));
     if (id) return json(publicGroupChat(await store.read(operationId(id))));
     return json({ rooms: await store.list(), catalog: groupChatCatalog() });
   });
@@ -110,9 +118,6 @@ async function runStage(store: GroupChatStore, id: string, stage: GroupChatStage
       member = state.members.find(({ history }) => !history.length)?.id;
       if (!member || member !== input.member) return;
       reason = "按选人顺序整理";
-    } else if (stage === "warmup") {
-      if (!state.started || state.openers || saved.messages.length) return;
-      reason = "你点了开始聊天";
     } else {
       const { round } = state;
       if (!round || round.id !== input.round || round.tried.length !== input.step) return;
@@ -120,7 +125,7 @@ async function runStage(store: GroupChatStore, id: string, stage: GroupChatStage
       if (!next) return { state: { ...state, round: undefined } };
       ({ id: member, reason } = next);
     }
-    if (state.lease && state.lease.expiresAt > Date.now()) throw groupChatChanged();
+    if (state.lease && state.lease.stage !== "warmup" && state.lease.expiresAt > Date.now()) throw groupChatChanged();
     signal.throwIfAborted();
     const settings = groupChatModel(state.settings.modelId);
     const reasoning = selectedReasoning(settings.profile, state.settings.levels[stage] ?? undefined);
@@ -133,39 +138,66 @@ async function runStage(store: GroupChatStore, id: string, stage: GroupChatStage
   const lease = room.state.lease;
   if (lease?.id !== token) return room;
   const trace = { ...lease.trace };
+  const process: GroupChatIdentityProcess = {};
+  if (stage === "identity") trace.process = process;
   try {
-    emit({ type: "group-chat.running", writing: { stage, member: lease.member, level: lease.trace.level } });
+    emit({ type: "group-chat.running", writing: {
+      stage, member: lease.member, level: trace.level, id: token, reason: trace.reason,
+    } });
     limit("group-chat:" + owner, 90, 60);
     const settings = groupChatModel(room.state.settings.modelId);
     const reasoning = selectedReasoning(settings.profile, room.state.settings.levels[stage] ?? undefined);
-    const run: GroupChatRun = { settings, reasoning, signal, owner, preview: emit,
+    let separateThought = false;
+    const run: GroupChatRun = { settings, reasoning, signal, owner,
+      publish(event) {
+        if (event.type === "group-chat.identity-write") process.write = event.write;
+        if (event.type === "group-chat.correction") process.correction = event.correction;
+        emit(event);
+      },
+      publishStream({ update }) {
+        if (update.kind !== "reasoning" || process.thoughtTruncated) return;
+        const before = process.thought ?? "";
+        const preview = groupChatThoughtPreview(before + (separateThought ? "\n\n" : "") + update.text);
+        separateThought = false;
+        Object.assign(process, preview);
+        emit({ type: "group-chat.thought", text: preview.thought.slice(before.length), truncated: preview.thoughtTruncated });
+      },
       emit(event) {
+        if (event.type === "model.start") {
+          trace.modelCalls = (trace.modelCalls ?? 0) + 1;
+          separateThought = Boolean(process.thought);
+        }
         if (event.type === "model.finish") {
-          trace.durationMs = event.durationMs;
-          trace.usage = readModelUsage(event.output, event.cache);
-          trace.costUnits = event.cost?.units;
+          trace.durationMs = sumKnown(trace.durationMs, event.durationMs);
+          const usage = readModelUsage(event.output, event.cache);
+          if (usage) trace.usage = {
+            input: sumKnown(trace.usage?.input, usage.input), output: sumKnown(trace.usage?.output, usage.output),
+            hit: sumKnown(trace.usage?.hit, usage.hit), miss: sumKnown(trace.usage?.miss, usage.miss),
+          };
+          trace.costUnits = sumKnown(trace.costUnits, event.cost?.units);
+        }
+        if (stage === "speech" && event.type === "tool.start" && event.name === "send_message") {
+          emit({ type: "group-chat.speech-sending" });
         }
       },
     };
     if (stage === "identity") {
       const member = room.state.members.find(({ id: memberId }) => memberId === lease.member)!;
       const { item } = await store.source(member.source);
-      const identity = await organizeGroupChatIdentity(run, item, member.name);
-      return await store.change(id, ({ state }) => {
-        if (state.lease?.id !== token) return;
-        signal.throwIfAborted();
-        return { state: { ...state, lease: undefined, attempts: groupChatTrace(state, { ...trace, outcome: "已写入" }),
+      let committed = room;
+      await organizeGroupChatIdentity(run, item, member.name, async (experience, voice) => {
+        const identity = `原文经历\n${experience}\n\nAI 演绎\n${voice}`;
+        const write = { status: "saved", experience, voice } as const;
+        committed = await store.change(id, ({ state }) => {
+          if (state.lease?.id !== token) throw groupChatChanged();
+          signal.throwIfAborted();
+          return { state: { ...state, lease: undefined, attempts: groupChatTrace(state,
+            { ...trace, process: { ...process, write }, outcome: "已写入" }),
           members: state.members.map((entry) => entry.id === member.id ? { ...entry, history: [identity] } : entry) } };
+        });
+        run.publish({ type: "group-chat.identity-write", write });
       });
-    }
-    if (stage === "warmup") {
-      const { question, options } = await suggestGroupChatOpeners(run, room);
-      return await store.change(id, ({ state }) => {
-        if (state.lease?.id !== token) return;
-        signal.throwIfAborted();
-        return { state: { ...state, lease: undefined, openers: options, openerQuestion: question,
-          attempts: groupChatTrace(state, { ...trace, outcome: "已写入" }) } };
-      });
+      return committed;
     }
     const member = lease.member!;
     const { message, replay } = await writeGroupChatSpeech(run, room, member, await store.replay(room, member));
@@ -174,17 +206,21 @@ async function runStage(store: GroupChatStore, id: string, stage: GroupChatStage
       if (state.lease?.id !== token || !state.round) return;
       signal.throwIfAborted();
       const published = { ...message, id: state.nextSeq, speaker: member,
+        work: { id: token, reason: trace.reason, durationMs: trace.durationMs, correction: process.correction,
+          thinkingEnabled: reasoning && reasoning.id !== "off" },
         identityVersion: state.members.find(({ id }) => id === member)?.history.length };
       const round = { ...state.round, tried: [...state.round.tried, member] };
       const next = groupChatSpeaker(publicGroupChat({ ...saved, messages: [...saved.messages, published] }), round);
       return { append: { message: published, replay }, state: { ...state, lease: undefined,
         nextSeq: state.nextSeq + 1, round: next ? round : undefined,
-        attempts: groupChatTrace(state, { ...trace, outcome: "发了一条" }) } };
+        attempts: groupChatTrace(state, { ...trace, outcome: "发了一条",
+          ...(process.correction && { process: { correction: process.correction } }) }) } };
     });
   } catch (error) {
     try {
       await store.change(id, ({ state }) => state.lease?.id === token ? { state: { ...state, lease: undefined,
         attempts: groupChatTrace(state, { ...trace, outcome: signal.aborted ? "已中断" : "生成失败",
+          process,
           error: !signal.aborted && error instanceof ApiError ? error.message : undefined }) } } : undefined);
     } catch (cleanup) {
       if (!(cleanup instanceof ApiError) || cleanup.code !== "group_chat_missing") console.error("group chat cleanup failed", cleanup);
@@ -211,7 +247,7 @@ export function POST(request: Request) {
       });
       return json(publicGroupChat(await store.create(id, sources, roomSettings(input.settings))));
     }
-    if (action === "identity" || action === "warmup" || action === "speech") {
+    if (action === "identity" || action === "speech") {
       return streamRun(request, (signal, preview) => runStage(store, id, action, input, account.id, signal, preview));
     }
     const result = await store.change(id, (room) => {
@@ -220,14 +256,14 @@ export function POST(request: Request) {
         case "start":
           if (state.started) return;
           if (state.members.some(({ history }) => !history.length)) throw groupChatChanged();
-          return { state: { ...state, started: true } };
+          return { state: { ...state, started: true, round: { id: randomUUID(), introducing: true, tried: [] } } };
         case "settings":
           return { state: { ...state, settings: roomSettings(input.settings, state.settings.modelId) } };
         case "pause":
           return state.round || state.lease ? { state: interruptGroupChat(state) } : undefined;
         case "continue":
-          if (!state.started || !messages.length || state.round) return;
-          return { state: { ...state, round: { id: operationId(input.operation), tried: [] } } };
+          if (!state.started || state.round) return;
+          return { state: { ...state, round: { id: operationId(input.operation), introducing: !messages.length || undefined, tried: [] } } };
         case "send": {
           if (!state.started) throw groupChatChanged();
           const operation = operationId(input.operation);

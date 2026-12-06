@@ -62,13 +62,13 @@ Cloudflare Pages Functions 为工作台提供同源 `/api/*` 接口。请求体�
 
 ## 分身群聊
 
-`GET /api/group-chat` 要求登录，返回账号下的 `{rooms,catalog}`，模型目录只列可计费的 DeepSeek Flash。带 `?id=…` 返回该群的成员、当前及历史设定、设置、会话状态、执行记录和已提交消息。
+`GET /api/group-chat` 要求登录，返回账号下的 `{rooms,catalog}`，模型目录只列可计费的 DeepSeek Flash。带 `?id=…` 返回该群的成员、当前及历史设定、设置、会话状态、执行记录和已提交消息。新分身消息的 `work` 包含调用编号、唤醒原因与耗时。查询 `?id=…&message=…` 时按消息序号从本账号的工具回放读取该条分身发言的 `{thought,thoughtTruncated?}`，也支持未保存 `work` 的旧发言。回看不会触发模型调用。
 
-`POST /api/group-chat` 传群 ID（UUID）及 `action`。新建用 `create`，附上按选择顺序排列的 `people:[{conversationId,personKey}]` 和 `settings:{modelId,levels:{identity,warmup,speech}}`。服务端核对该账号的浏览记录和原文，以同一群 ID 重试时返回已创建的群。用 `identity` 加 `member` 写下一位，用 `start` 标记开聊，再用 `warmup` 写建议。并发写入当前角色时返回 `409 group_chat_changed`，已完成步骤可安全重查。
+`POST /api/group-chat` 传群 ID（UUID）及 `action`。新建用 `create`，附上按选择顺序排列的 `people:[{conversationId,personKey}]` 和 `settings:{modelId,levels:{identity,speech}}`。服务端核对该账号的浏览记录和原文，以同一群 ID 重试时返回已创建的群。用 `identity` 加 `member` 写下一位，用 `start` 开始对话并建立按入群顺序发言的 `introducing` 轮次，重复开始返回当前群快照。并发写入当前角色时返回 `409 group_chat_changed`，已完成步骤可安全重查。
 
-`send` 附上 UUID `operation`、`text` 及可选 `replyTo`，提交用户消息并替换旧的待发轮次。`continue` 附上 UUID `operation` 排一段自动发言。每次用 `speech` 传 `round` 和零基 `step` 唤醒一位。用 `pause` 中断，`settings` 更新各环节档位，`edit` 附 `member,version,text` 修改设定，`rollback` 附用户消息的 `seq` 撤回。删除用 `delete`。消息序号按群递增，撤回后不复用。
+`send` 附上 UUID `operation`、`text` 及可选 `replyTo`，提交用户消息并替换旧的待发轮次。`continue` 附上 UUID `operation` 排一段自动发言，空群时排入群招呼。每次用 `speech` 传 `round` 和零基 `step` 唤醒一位。用 `pause` 中断，`settings` 更新各环节档位，`edit` 附 `member,version,text` 修改设定，`rollback` 附用户消息的 `seq` 撤回。删除用 `delete`。消息序号按群递增，撤回后不复用。
 
-`identity`、`warmup`、`speech` 使用 NDJSON。`group-chat.running` 给出当前环节及实际档位，`group-chat.preview` 推送设定或建议的可显示正文，`group-chat.end {room}` 返回已持久化的快照，失败返回 `group-chat.error {status,error}`。三类模型调用统一记入账号用量和 DeepSeek Flash 额度。
+`identity`、`speech` 使用 NDJSON。`group-chat.running` 给出当前环节、调用编号、唤醒原因及实际档位。`group-chat.thought` 推送模型的思考增量，界面最多展示前 4,000 个 UTF-16 代码单元。整理设定时，`group-chat.identity-write` 推送写入工具的可显示参数与状态。发言时，`group-chat.speech-sending` 表示发送工具开始执行，提交结果以 `group-chat.end {room}` 的持久化消息为准。可修正的提交错误用 `group-chat.correction {correction:{code,message}}` 显示，并在本轮最多修正一次。最终失败返回 `group-chat.error {status,error}`。新发言记录思考开关和发生过的修正，执行记录汇总模型调用次数、用量与费用。实际模型调用统一计入账号用量和 DeepSeek Flash 额度。
 
 ## Probe 探索请求
 

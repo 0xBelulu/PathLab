@@ -573,20 +573,6 @@
 
 .conversation-process { min-width: 0; }
 .conversation-process:has(.conversation-process-entries:empty) { display: none; }
-.conversation-process-toggle {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: fit-content;
-  padding: 3px 0 9px;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  background: transparent;
-  color: var(--ink-faint);
-  font-size: .82rem;
-}
-.conversation-process-toggle:hover:not(:disabled) { background: transparent; color: var(--ink); }
 .conversation-process-toggle + .disclosure-panel .conversation-process-entries { padding-block-start: 10px; }
 .conversation-call { min-width: 0; }
 .conversation-call + .conversation-call { margin-top: -7px; }
@@ -649,15 +635,6 @@
 .conversation-call[data-state="failed"] .inline-call-status::before { background: var(--error); }
 .conversation-call[data-state="muted"] .inline-call-status::before { background: var(--ink-ghost); }
 .duration { color: var(--ink-ghost); font: .68rem var(--font-mono); }
-.expand-icon { display: inline-flex; flex: none; align-items: center; color: var(--ink-ghost); transition: transform var(--dur-2) var(--ease-out); }
-.disclosure-toggle, .disclosure-panel {
-  --disclosure-duration: 300ms;
-  --disclosure-ease: cubic-bezier(.25, .65, .35, 1);
-}
-.disclosure-toggle > .expand-icon { transition: transform var(--disclosure-duration) var(--disclosure-ease); }
-details[open] > summary > .expand-icon,
-.disclosure-toggle[aria-expanded="true"] > .expand-icon { transform: rotate(90deg); }
-
 .call-content {
   margin: 4px 0 4px 19px;
   padding: 7px 0 7px 14px;
@@ -700,23 +677,9 @@ details[open] > summary > .expand-icon,
   font-family: var(--font-mono);
   font-size: .76rem;
 }
-.disclosure-panel {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition:
-    grid-template-rows var(--disclosure-duration) var(--disclosure-ease),
-    opacity var(--disclosure-duration) var(--disclosure-ease);
-}
-.disclosure-panel[data-open="true"] { grid-template-rows: 1fr; opacity: 1; }
 @starting-style {
   .conversation-call > .disclosure-panel[data-open="true"],
   .card-draft-reveal[data-open="true"] { grid-template-rows: 0fr; opacity: 0; }
-}
-.disclosure-clip {
-  position: relative; /* Keep absolutely positioned labels inside the clipping boundary. */
-  min-height: 0;
-  overflow: hidden;
 }
 .thinking-preview {
   color: var(--ink-soft);

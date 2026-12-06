@@ -676,7 +676,7 @@ button.tutorial-model:hover:not(:disabled) {
   scroll-margin: 12px;
 }
 .consultation-tutorial .agent-composer-question-panes { --question-shift: 0px; }
-.tutorial-workbench :is(button, input, textarea, select, .research-question, .conversation-question .cq-fieldset):disabled {
+.tutorial-workbench:not([data-tutorial-chapter="group-chat"]) :is(button, input, textarea, select, .research-question, .conversation-question .cq-fieldset):disabled {
   opacity: 1;
 }
 .tutorial-workbench[data-tutorial-card-step] .person-postcard:disabled:not([data-tutorial-highlight]) {

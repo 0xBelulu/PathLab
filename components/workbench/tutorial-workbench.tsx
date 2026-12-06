@@ -44,7 +44,7 @@ const letterSteps = {
 } as const;
 
 export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntry = false, onExit }: {
-  chapter?: TutorialChapter; publicEntry?: boolean;
+  chapter?: Exclude<TutorialChapter, "group-chat">; publicEntry?: boolean;
   onExit: (outcome: "completed" | "exited") => void;
 }) {
   const replay = useTutorialPlayback();

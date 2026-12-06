@@ -993,6 +993,8 @@ async function main() {
         await d1(dir, state, fixture.command);
         return fixture.people;
       },
+      clearSpeechWork: (roomId, seq) => d1(dir, state, `UPDATE group_chat_messages SET body = json_remove(body, '$.work')
+        WHERE owner = '${branching.id}' AND room_id = '${roomId}' AND seq = ${seq}`),
       billing: () => d1First(state, `SELECT COUNT(*) AS count, COALESCE(SUM(m.cost_units), 0) AS cost,
         COALESCE(SUM(CASE WHEN q.pending_until = 0 THEN 1 ELSE 0 END), 0) AS settled
         FROM model_usage_calls m LEFT JOIN daily_model_budget_calls q ON q.id = m.id AND q.owner = m.owner

@@ -9,12 +9,12 @@ export const groupChatMemberLimit = 4;
 export const groupChatMessageLimit = 1000;
 export const groupChatSpeechLimit = 90;
 export const groupChatCallTimeoutMs = 125_000;
+const groupChatThoughtLimit = 4_000;
 
-export type GroupChatStage = "identity" | "warmup" | "speech";
+export type GroupChatStage = "identity" | "speech";
 export type GroupChatSettings = { modelId: string; levels: Record<GroupChatStage, string | null> };
 export const groupChatStages = [
   { id: "identity", label: "整理设定" },
-  { id: "warmup", label: "开场建议" },
   { id: "speech", label: "群聊发言" },
 ] as const;
 
@@ -22,30 +22,48 @@ export type GroupChatSource = { conversationId: string; personKey: string };
 export type GroupChatPerson = { id: string; name: string; title: string; avatar: string; sourceUrl?: string; excerpt?: string };
 export type GroupChatCandidate = GroupChatPerson & { source: GroupChatSource; available: boolean };
 export type GroupChatMember = GroupChatPerson & { identity: string; version?: number };
+export type GroupChatCorrection = { code: string; message: string };
+export type GroupChatSpeechWork = {
+  id: string; reason: string; durationMs?: number; thinkingEnabled?: boolean; correction?: GroupChatCorrection;
+};
 export type GroupChatMessage = {
-  id: number; speaker: string; text: string; replyTo?: number; identityVersion?: number;
+  id: number; speaker: string; text: string; replyTo?: number; identityVersion?: number; work?: GroupChatSpeechWork;
 };
 export type GroupChatMention = { start: number; end: number; query: string };
-export type GroupChatTrace = {
-  id: string; stage: GroupChatStage; member?: string; reason: string; outcome: string;
-  model: string; level?: string; durationMs?: number; usage?: ModelUsage; costUnits?: number; error?: string;
+export type GroupChatIdentityWrite = {
+  status: "draft" | "writing" | "saved" | "failed"; experience?: string; voice?: string;
 };
-export type GroupChatRound = { id: string; targets?: string[]; preferred?: string; tried: string[] };
+export type GroupChatThought = { thought?: string; thoughtTruncated?: boolean };
+export type GroupChatIdentityProcess = GroupChatThought & { write?: GroupChatIdentityWrite; correction?: GroupChatCorrection };
+export type GroupChatTrace = {
+  id: string; stage: GroupChatStage | "warmup"; member?: string; reason: string; outcome: string;
+  model: string; level?: string; durationMs?: number; modelCalls?: number; usage?: ModelUsage; costUnits?: number; error?: string;
+  process?: GroupChatIdentityProcess;
+};
+export type GroupChatRound = { id: string; introducing?: boolean; targets?: string[]; preferred?: string; tried: string[] };
 export type GroupChatListItem = { id: string; members: GroupChatPerson[]; count: number; ready: boolean };
 export type GroupChatRoom = {
-  id: string; members: GroupChatMember[]; started: boolean; openers?: string[]; openerQuestion?: string;
+  id: string; members: GroupChatMember[]; started: boolean;
   messages: GroupChatMessage[]; attempts: GroupChatTrace[];
 };
 export type LiveGroupChatRoom = GroupChatRoom & {
   revision: number; settings: GroupChatSettings; round?: GroupChatRound;
-  writing?: { stage: GroupChatStage; member?: string; level?: string };
+  writing?: { stage: GroupChatStage; member?: string; level?: string; id?: string; reason?: string };
   versions: Record<string, Record<number, string>>;
 };
 export type GroupChatEvent =
   | { type: "group-chat.running"; writing: NonNullable<LiveGroupChatRoom["writing"]> }
-  | { type: "group-chat.preview"; stage: "identity" | "warmup"; text: string; options?: string[] }
+  | { type: "group-chat.thought"; text: string; truncated?: boolean }
+  | { type: "group-chat.identity-write"; write: GroupChatIdentityWrite }
+  | { type: "group-chat.speech-sending" }
+  | { type: "group-chat.correction"; correction: GroupChatCorrection }
   | { type: "group-chat.end"; room: LiveGroupChatRoom }
   | { type: "group-chat.error"; status: number; error: { code: string; message: string } };
+
+export function groupChatThoughtPreview(text: string) {
+  if (text.length <= groupChatThoughtLimit) return { thought: text };
+  return { thought: text.slice(0, groupChatThoughtLimit).replace(/[\uD800-\uDBFF]$/u, ""), thoughtTruncated: true };
+}
 
 export function groupChatIdentityForPrompt(identity: string) {
   // 兼容旧版生成的设定，完整原文仍可从人物的来源链接查看。
@@ -57,7 +75,13 @@ export function groupChatName({ members }: { members: Pick<GroupChatPerson, "nam
   return members.length === 2 ? `${first.name}和${second.name}的小桌` : `${first.name}、${second.name}等人的小桌`;
 }
 
-export function groupChatSpeaker(room: GroupChatRoom, round: GroupChatRound) {
+export function groupChatSpeaker(room: {
+  members: Pick<GroupChatMember, "id">[]; messages: Pick<GroupChatMessage, "speaker">[];
+}, round: GroupChatRound) {
+  if (round.introducing) {
+    const next = room.members.find(({ id }) => !round.tried.includes(id));
+    return next && { id: next.id, reason: "按入群顺序打招呼" };
+  }
   const target = round.targets?.find((id) => !round.tried.includes(id));
   if (round.targets) return target ? { id: target, reason: "被你点名" } : undefined;
   if (round.tried.length >= 3) return;
@@ -70,7 +94,7 @@ export function groupChatSpeaker(room: GroupChatRoom, round: GroupChatRound) {
   return next && { id: next.id, reason: next.last < 0 ? "还没发过言，按入群顺序" : "距离上次发言最久" };
 }
 
-export function groupChatTargets(room: Pick<GroupChatRoom, "members">, text: string) {
+export function groupChatTargets(room: { members: Pick<GroupChatMember, "id" | "name">[] }, text: string) {
   const names = new Map(room.members.map(({ id, name }) => [name, id]));
   const targets = [...text.matchAll(/[@＠]([\p{L}\p{N}_]+)/gu)]
     .flatMap(([, name]) => names.has(name) ? [names.get(name)!] : []);

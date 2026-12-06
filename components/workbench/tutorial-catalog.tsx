@@ -5,8 +5,9 @@ import { ShareDialog } from "@/components/shares/canvas-preview-dialog";
 import { Icon } from "@/components/ui/icons";
 import { TutorialNote } from "@/components/ui/tutorial-note";
 import type { TutorialChapter } from "@/lib/client/tutorial";
+import { kanshanAvatarSrc } from "@/lib/person-avatars";
 
-type PaperTone = "sage" | "apricot" | "mist";
+type PaperTone = "sage" | "apricot" | "mist" | "clay";
 
 type Chapter = {
   id: TutorialChapter;
@@ -44,7 +45,7 @@ const chapters: readonly Chapter[] = [
     summary: "从一个问题开始，体验思考档位、画布读经历与整理地图。",
     route: ["发出示例问题", "画布读真实经历", "整理地图文件夹"],
     cover: "/pathlab/tutorial/intro.webp",
-    trail: { cx: 100, cy: 11 },
+    trail: { cx: 72, cy: 10 },
   },
   {
     id: "message",
@@ -56,6 +57,18 @@ const chapters: readonly Chapter[] = [
     summary: "在工作室找回一段经历，划选引用并改出一条请教消息。",
     route: ["找回看过的经历", "对齐细节起草", "引用改第 2 版"],
     cover: "/pathlab/tutorial/message.webp",
+    trail: { cx: 128, cy: 12 },
+  },
+  {
+    id: "group-chat",
+    code: "04",
+    tone: "clay",
+    situation: "想和几个人一起聊",
+    title: "分身群聊",
+    scope: "工作室 · 分身群聊",
+    summary: "选几位看过的人，等分身设定写好，再加入他们的聊天。",
+    route: ["选人建群", "看分身写入设定", "点名接话"],
+    cover: kanshanAvatarSrc("glasses"),
     trail: { cx: 182, cy: 8 },
   },
 ];
@@ -72,8 +85,8 @@ export function TutorialInvitation({ onOptOut, onClose }: {
   </TutorialNote>;
 }
 
-export function TutorialCatalog({ onStart, onInterview, onMessage, onClose }: {
-  onStart: () => void; onInterview: () => void; onMessage: () => void; onClose: () => void;
+export function TutorialCatalog({ onStart, onInterview, onMessage, onGroupChat, onClose }: {
+  onStart: () => void; onInterview: () => void; onMessage: () => void; onGroupChat: () => void; onClose: () => void;
 }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [motion, setMotion] = useState<"forward" | "back">();
@@ -96,7 +109,9 @@ export function TutorialCatalog({ onStart, onInterview, onMessage, onClose }: {
     setMotion(nextIndex > activeIndex ? "forward" : "back");
     setActiveIndex(nextIndex);
     if (focusTab) {
-      tabs.current[nextIndex]?.focus({ preventScroll: true });
+      const tab = tabs.current[nextIndex];
+      tab?.focus({ preventScroll: true });
+      tab?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
     }
   }
 
@@ -169,9 +184,7 @@ export function TutorialCatalog({ onStart, onInterview, onMessage, onClose }: {
   }, [active.id]);
 
   function startSelected() {
-    if (active.id === "intro") onStart();
-    else if (active.id === "interview") onInterview();
-    else onMessage();
+    ({ intro: onStart, interview: onInterview, message: onMessage, "group-chat": onGroupChat })[active.id]();
   }
 
   return <ShareDialog className="tutorial-catalog paper-inset" title="新手教程"
@@ -211,7 +224,7 @@ export function TutorialCatalog({ onStart, onInterview, onMessage, onClose }: {
         <svg className="tutorial-rail-trail" viewBox="0 0 200 22" fill="none" aria-hidden="true">
           <path
             className="tutorial-rail-path"
-            d="M18 14C58 6 78 6 100 11C122 16 142 16 182 8"
+            d="M18 14Q46 6 72 10T128 12T182 8"
             stroke="currentColor"
             strokeWidth="1.25"
             strokeDasharray="2 5"

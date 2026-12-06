@@ -6,7 +6,7 @@ import type { DebugFrame } from "@/lib/client/debug-probe";
 
 export const tutorialRiemannId = "tutorial-riemann";
 export const tutorialAccountId = "pathlab-tutorial";
-export type TutorialChapter = "intro" | "interview" | "message";
+export type TutorialChapter = "intro" | "interview" | "message" | "group-chat";
 export const tutorialTracks = [
   {
     id: tutorialRiemannId,

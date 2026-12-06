@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
-  groupChatCandidate, type GroupChatListItem, type GroupChatMember, type GroupChatMessage, type GroupChatRound, type GroupChatSettings,
-  type GroupChatSource, type GroupChatStage, type GroupChatTrace, type LiveGroupChatRoom,
+  groupChatCandidate, groupChatThoughtPreview, type GroupChatListItem, type GroupChatMember, type GroupChatMessage, type GroupChatRound, type GroupChatSettings,
+  type GroupChatSource, type GroupChatTrace, type LiveGroupChatRoom,
 } from "@/lib/group-chat";
 import type { ModelMessage } from "@/lib/model-messages";
 import { recentCard, viewedPerson } from "@/lib/revisit";
@@ -15,10 +15,10 @@ type Member = Omit<GroupChatMember, "identity" | "version"> & {
 };
 export type ChatMessage = GroupChatMessage & { operation?: string; versions?: Record<string, number> };
 export type ChatLease = {
-  id: string; stage: GroupChatStage; member?: string; expiresAt: number; trace: GroupChatTrace;
+  id: string; stage: GroupChatTrace["stage"]; member?: string; expiresAt: number; trace: GroupChatTrace;
 };
 export type ChatState = {
-  members: Member[]; settings: GroupChatSettings; started: boolean; openers?: string[]; openerQuestion?: string;
+  members: Member[]; settings: GroupChatSettings; started: boolean;
   round?: GroupChatRound; lease?: ChatLease; nextSeq: number; attempts: GroupChatTrace[];
 };
 type StateRow = { id: string; revision: number; state: string };
@@ -40,15 +40,18 @@ export function groupChatChanged() {
 
 export function publicGroupChat(room: SavedGroupChat): LiveGroupChatRoom {
   const { id, revision, state, messages } = room;
-  const { members, settings, started, openers, openerQuestion, attempts, round, lease } = state;
+  const { members, settings, started, attempts, round, lease } = state;
   return {
-    id, revision, settings, started, openers, openerQuestion, attempts, round,
+    id, revision, settings: { modelId: settings.modelId, levels: {
+      identity: settings.levels.identity, speech: settings.levels.speech,
+    } }, started, attempts, round,
     members: members.map(({ source: _, history, ...member }) => ({
       ...member, identity: history.at(-1) ?? "", version: history.length || undefined,
     })),
     versions: Object.fromEntries(members.map(({ id: member, history }) => [member,
       Object.fromEntries(history.map((identity, index) => [index + 1, identity]))])),
-    ...(lease && lease.expiresAt > Date.now() && { writing: { stage: lease.stage, member: lease.member, level: lease.trace.level } }),
+    ...(lease && lease.stage !== "warmup" && lease.expiresAt > Date.now() &&
+      { writing: { stage: lease.stage, member: lease.member, level: lease.trace.level, id: lease.id, reason: lease.trace.reason } }),
     messages: messages.map(({ versions: _, operation: _operation, ...message }) => message),
   };
 }
@@ -145,6 +148,18 @@ export class GroupChatStore {
       WHERE owner = ? AND room_id = ? AND speaker = ? AND seq < ? ORDER BY seq DESC LIMIT 32`)
       .bind(this.owner, room.id, member, room.state.nextSeq).all<{ seq: number; replay: string }>();
     return new Map(results.map(({ seq, replay }) => [seq, JSON.parse(replay) as ModelMessage[]]));
+  }
+
+  async speechThought(id: string, seq: number) {
+    const row = await this.db.prepare(`SELECT m.replay FROM group_chat_messages m
+      JOIN group_chat_rooms r ON r.owner = m.owner AND r.id = m.room_id AND r.state IS NOT NULL
+      WHERE m.owner = ? AND m.room_id = ? AND m.seq = ? AND m.speaker <> 'user'`)
+      .bind(this.owner, id, seq).first<{ replay: string | null }>();
+    if (!row) throw new ApiError(404, "group_chat_message_missing", "找不到这条分身发言。");
+    const turns = row.replay ? JSON.parse(row.replay) as ModelMessage[] : [];
+    const thought = turns.flatMap((turn) => turn.role === "assistant" && turn.reasoning_content?.trim()
+      ? [turn.reasoning_content] : []).join("\n\n");
+    return groupChatThoughtPreview(thought);
   }
 
   async change(id: string, change: (room: SavedGroupChat) => Change | undefined) {

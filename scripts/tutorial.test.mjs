@@ -1013,7 +1013,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
     props.className === "paper-action tutorial-catalog-start", "开始教程").onClick();
   const index = renderToStaticMarkup(renderCatalog());
   assert.deepEqual([...index.matchAll(/<strong class="tutorial-chapter-tab-title">([^<]+)<\/strong>/g)].map(([, title]) => title),
-    ["让小山认识你", "核心篇", "写消息给作者"]);
+    ["让小山认识你", "核心篇", "写消息给作者", "分身群聊"]);
   assert.equal(propsOf(renderCatalog(), "ShareDialog").title, "新手教程");
   assert.match(index, /<h3[^>]*>让小山认识你<\/h3>/);
 
@@ -1025,7 +1025,10 @@ test("each tutorial waits on its completed map until the user exits to the real 
   tabKeyDown("intro", "ArrowDown");
   assert.match(renderToStaticMarkup(renderCatalog()), /<h3[^>]*>写消息给作者<\/h3>/);
 
-  tabKeyDown("message", "Home");
+  tabKeyDown("message", "ArrowRight");
+  assert.match(renderToStaticMarkup(renderCatalog()), /<h3[^>]*>分身群聊<\/h3>/);
+
+  tabKeyDown("group-chat", "Home");
   assert.match(renderToStaticMarkup(renderCatalog()), /<h3[^>]*>让小山认识你<\/h3>/);
   assert.match(renderToStaticMarkup(renderCatalog()), /tutorial-catalog-start/);
   startChapter();
@@ -1217,6 +1220,28 @@ test("each tutorial waits on its completed map until the user exits to the real 
   assert.equal(storageCalls.length, storageCount);
   letterEntry.props.onExit("exited");
   letter.unmount();
+  assert.equal(propsOf(renderLive(), "WorkspaceTabs").active, "map");
+  await settle();
+  requestCount = requests.length;
+  storageCount = storageCalls.length;
+
+  propsOf(renderLive(), "WorkspaceTabs").onTutorial();
+  selectChapter("group-chat");
+  startChapter();
+  const groupEntry = renderLive();
+  assert.equal(groupEntry.type.name, "GroupChatTutorial");
+  const group = hookHarness("../components/workbench/tutorial-group-chat.tsx");
+  const groupRoot = group.render(() => group.exports.GroupChatTutorial(groupEntry.props));
+  assert.equal(propsOf(groupRoot, "WorkspaceTabs").favorites, true);
+  const groupStudio = propsOf(groupRoot, "FavoritesPanel");
+  assert.equal(groupStudio.section, "group-chat");
+  assert.equal(propsOf(groupStudio.groupChat, "TutorialNote").title, "选三位分身");
+  assert.deepEqual(propsOf(groupStudio.groupChat, "GroupChatPicker").selected, []);
+  assert.equal(propsOf(groupStudio.groupChat, "GroupChatPicker").guidedPeople.length, 3);
+  assert.equal(requests.length, requestCount);
+  assert.equal(storageCalls.length, storageCount);
+  groupEntry.props.onExit();
+  group.unmount();
   assert.equal(propsOf(renderLive(), "WorkspaceTabs").active, "map");
   await settle();
   requestCount = requests.length;

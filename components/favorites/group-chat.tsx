@@ -2,24 +2,25 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ReasoningPicker } from "@/components/agent/model-pickers";
-import { DetailDialog, GroupChatPicker, GroupChatRoomView } from "@/components/favorites/group-chat-view";
+import { DetailDialog, GroupChatPicker, GroupChatRoomView, GroupChatSurface } from "@/components/favorites/group-chat-view";
 import { Icon } from "@/components/ui/icons";
 import { api, ApiRequestError, readAgentTurnResult } from "@/lib/client/client-api";
 import {
   groupChatCallTimeoutMs, groupChatCandidate, groupChatMemberLimit, groupChatPath, groupChatSpeaker, groupChatStages,
-  type GroupChatEvent, type GroupChatListItem, type GroupChatSettings, type GroupChatStage, type LiveGroupChatRoom,
+  type GroupChatEvent, type GroupChatIdentityProcess, type GroupChatListItem, type GroupChatSettings,
+  type GroupChatStage, type GroupChatThought, type LiveGroupChatRoom,
 } from "@/lib/group-chat";
 import { defaultReasoning, type ModelCatalog, type ModelOptions } from "@/lib/model-options";
 import type { ViewedPerson } from "@/lib/revisit";
 
 type Index = { rooms: GroupChatListItem[]; catalog: ModelCatalog };
 type Work = { key: string; stage: GroupChatStage; member?: string; round?: string; step?: number };
-type Preview = { text: string; options?: string[] };
 type Writing = NonNullable<LiveGroupChatRoom["writing"]>;
+type TurnProcess = GroupChatIdentityProcess & { sending?: boolean };
 
 function defaultSettings(model: ModelOptions): GroupChatSettings {
   const level = (id: string) => model.reasoningLevels.find((entry) => entry.id === id)?.id ?? defaultReasoning(model)?.id ?? null;
-  return { modelId: model.id, levels: { identity: level("high"), warmup: level("low"), speech: level("low") } };
+  return { modelId: model.id, levels: { identity: level("high"), speech: level("low") } };
 }
 
 function errorMessage(error: unknown) {
@@ -29,7 +30,6 @@ function errorMessage(error: unknown) {
 function nextWork(room: LiveGroupChatRoom, runningRound?: string): Work | undefined {
   const pending = room.members.find(({ identity }) => !identity);
   if (pending) return { key: `identity:${pending.id}`, stage: "identity", member: pending.id };
-  if (room.started && !room.messages.length && !room.openers) return { key: "warmup", stage: "warmup" };
   const { round } = room;
   if (!round || round.id !== runningRound) return;
   const next = groupChatSpeaker(room, round);
@@ -49,7 +49,7 @@ export function GroupChat({ accountId, connected, people, loadingPeople, peopleE
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [runningRound, setRunningRound] = useState<string>();
   const [writing, setWriting] = useState<Writing>();
-  const [preview, setPreview] = useState<Preview>();
+  const [turnProcess, setTurnProcess] = useState<TurnProcess>();
   const [error, setError] = useState("");
   const [blocked, setBlocked] = useState<{ key: string; message: string }>();
   const [busy, setBusy] = useState(false);
@@ -69,7 +69,7 @@ export function GroupChat({ accountId, connected, people, loadingPeople, peopleE
   const identityError = task?.stage === "identity" ? stageError : undefined;
   const writingNow = writing ?? room?.writing;
   const visibleWriting = writingNow?.stage;
-  const stage = task?.stage ?? (room?.started ? room.messages.length ? "speech" : "warmup" : "identity");
+  const stage = task?.stage ?? (room?.started ? "speech" : "identity");
   const stageLabel = groupChatStages.find(({ id }) => id === stage)?.label;
   const level = model?.reasoningLevels.find(({ id }) => id === settings?.levels[stage])?.label;
 
@@ -114,7 +114,7 @@ export function GroupChat({ accountId, connected, people, loadingPeople, peopleE
     activeCall.current = undefined;
     controller?.abort();
     setWriting(undefined);
-    setPreview(undefined);
+    setTurnProcess(undefined);
   }
 
   function requestRoom(id: string, signal?: AbortSignal) {
@@ -127,16 +127,28 @@ export function GroupChat({ accountId, connected, people, loadingPeople, peopleE
     activeCall.current = controller;
     setError("");
     setWriting({ stage: work.stage, member: work.member, level });
-    setPreview(undefined);
+    setTurnProcess(undefined);
     try {
       const updated = await readAgentTurnResult<GroupChatEvent, LiveGroupChatRoom>(
         groupChatPath, { id, action: work.stage, member: work.member, round: work.round, step: work.step }, accountId, {
           timeoutMs: groupChatCallTimeoutMs, errorPrefix: "group_chat", signal: controller.signal,
           onEvent(event) {
+            if (controller.signal.aborted) return;
             if (event.type === "group-chat.end") return event.room;
             if (event.type === "group-chat.error") throw new ApiRequestError(event.status, event.error.code, event.error.message);
             if (event.type === "group-chat.running") setWriting(event.writing);
-            if (event.type === "group-chat.preview") setPreview({ text: event.text, options: event.options });
+            if (event.type === "group-chat.thought") setTurnProcess((current) => ({
+              ...current, thought: (current?.thought ?? "") + event.text, thoughtTruncated: event.truncated,
+            }));
+            if (event.type === "group-chat.identity-write") {
+              setTurnProcess((current) => ({ ...current, write: event.write }));
+            }
+            if (event.type === "group-chat.speech-sending") {
+              setTurnProcess((current) => ({ ...current, sending: true }));
+            }
+            if (event.type === "group-chat.correction") {
+              setTurnProcess((current) => ({ ...current, sending: false, correction: event.correction }));
+            }
           },
         },
       );
@@ -154,7 +166,7 @@ export function GroupChat({ accountId, connected, people, loadingPeople, peopleE
       if (activeCall.current === controller) {
         activeCall.current = undefined;
         setWriting(undefined);
-        setPreview(undefined);
+        setTurnProcess(undefined);
       }
       onModelUse?.();
     }
@@ -275,17 +287,12 @@ export function GroupChat({ accountId, connected, people, loadingPeople, peopleE
     return true;
   }
 
-  const notice = error || (!identityError && stageError) || (!room && (peopleError || catalog?.error));
-  return <section className="group-chat" aria-labelledby="group-chat-title">
-    <header className="group-chat-heading">
-      <div><h2 id="group-chat-title">分身群聊</h2>
-        {!room && <p>从看过的经历里选几位分身，坐下来聊几句。</p>}
-      </div>
-      {connected && settings && catalog && <button type="button" className="paper-action group-chat-effort" aria-haspopup="dialog"
-        onClick={() => setSettingsOpen(true)} aria-label={`思考强度 · ${stageLabel}${level ? " · " + level : ""}`}>
-        <Icon name="thinking" size={16} /><span>{stageLabel}{level && ` · ${level}`}</span>
-      </button>}
-    </header>
+  const notice = error || (!room && (peopleError || catalog?.error));
+  return <GroupChatSurface showDescription={!room} actions={connected && settings && catalog &&
+    <button type="button" className="paper-action group-chat-effort" aria-haspopup="dialog"
+      onClick={() => setSettingsOpen(true)} aria-label={`思考强度 · ${stageLabel}${level ? " · " + level : ""}`}>
+      <Icon name="thinking" size={16} /><span>{stageLabel}{level && ` · ${level}`}</span>
+    </button>}>
     {!connected ? <p className="group-chat-feedback" role="status">联网后可以打开你的群聊。</p> : <>
       {notice && <div className="group-chat-notice" role="alert">
         <span>{notice}</span>
@@ -296,10 +303,17 @@ export function GroupChat({ accountId, connected, people, loadingPeople, peopleE
       </div>}
       {room ? <GroupChatRoomView key={room.id} room={room} versions={room.versions} busy={busy} error={error}
         speaking={visibleWriting === "speech" ? writingNow?.member : !stageError && task?.stage === "speech" ? task.member : undefined}
+        speechError={stageError && task?.stage === "speech" ? { member: task.member, message: stageError } : undefined}
         writingLevel={writingNow?.level ?? level}
-        identityPreview={visibleWriting === "identity" ? preview?.text ?? "" : undefined}
+        identityWriting={visibleWriting === "identity"}
+        identityProcess={visibleWriting === "identity" ? turnProcess : undefined}
+        activeSpeech={writingNow?.stage === "speech" && writingNow.id && writingNow.member ? {
+          ...turnProcess, id: writingNow.id, speaker: writingNow.member, reason: writingNow.reason,
+        } : undefined}
+        loadSpeechThought={(seq, signal) => api<GroupChatThought>(
+          `${groupChatPath}?id=${encodeURIComponent(room.id)}&message=${seq}`, undefined, "GET", accountId, { signal },
+        )}
         identityError={identityError} onRetryIdentity={() => setBlocked(undefined)}
-        openerPreview={visibleWriting === "warmup" ? preview?.text ?? "" : undefined} previewOptions={preview?.options}
         onBack={() => { void leaveRoom(); }} onCancel={() => { void remove(room.id); }}
         onStart={() => { void changeRoom("start"); }} onSend={send}
         onContinue={() => {
@@ -318,7 +332,7 @@ export function GroupChat({ accountId, connected, people, loadingPeople, peopleE
     </>}
     {settingsOpen && settings && catalog && <SettingsDialog initial={settings} catalog={catalog} busy={busy} error={error}
       locked={Boolean(room)} onClose={() => setSettingsOpen(false)} onSave={saveSettings} />}
-  </section>;
+  </GroupChatSurface>;
 }
 
 function SettingsDialog({ initial, catalog, busy, locked, error, onClose, onSave }: {

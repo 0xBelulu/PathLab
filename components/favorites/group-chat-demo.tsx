@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { GroupChatPicker, GroupChatRoomView } from "@/components/favorites/group-chat-view";
+import { GroupChatPicker, GroupChatRoomView, GroupChatSurface } from "@/components/favorites/group-chat-view";
 import { Icon } from "@/components/ui/icons";
 import { kanshanAvatarSrc } from "@/lib/person-avatars";
 import { groupChatMemberLimit } from "@/lib/group-chat";
 import {
-  activeDemoRoom, demoPeople, demoPersonIds, demoRoomOpeners,
-  interruptDemoRound, nextDemoOpener, nextDemoSpeaker, readDemoArchive, replaceDemoRoom, sendDemoMessage, stepDemoRound,
-  writeDemoIdentity, writeDemoOpener, type DemoPersonId, type DemoRoom, type DemoState,
+  activeDemoRoom, demoPeople, demoPersonIds,
+  interruptDemoRound, nextDemoSpeaker, readDemoArchive, replaceDemoRoom, sendDemoMessage, stepDemoRound,
+  writeDemoIdentity, type DemoPersonId, type DemoRoom, type DemoState,
 } from "@/lib/client/group-chat-demo";
 
 const demoCandidates = demoPersonIds.map((id) => {
@@ -29,9 +29,7 @@ export function GroupChatDemo({ storageScope = "guest", ephemeral }: { storageSc
   const round = state?.round;
   const preparation = state?.preparation;
   const room = preparation?.room ?? (state && activeDemoRoom(state));
-  const pendingOpenerRoomId = room && nextDemoOpener(room) ? room.id : undefined;
-  const openerIndex = room?.openers?.length;
-  const visibleOpenerLength = state?.visibleOpenerLength ?? 0;
+  const pendingIdentity = preparation?.room.members.find(({ identity }) => !identity);
 
   useEffect(() => { setState(ephemeral ? { rooms: [] } : readDemoArchive(storageKey)); }, [ephemeral, storageKey]);
   useEffect(() => {
@@ -52,20 +50,12 @@ export function GroupChatDemo({ storageScope = "guest", ephemeral }: { storageSc
       animate ? 110 : 650);
     return () => window.clearTimeout(timer);
   }, [preparation]);
-  useEffect(() => {
-    if (!pendingOpenerRoomId || openerIndex === undefined) return;
-    const animate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const delay = animate && visibleOpenerLength ? 95 : 480;
-    const timer = window.setTimeout(() => setState((current) => current &&
-      writeDemoOpener(current, pendingOpenerRoomId, openerIndex, animate)), delay);
-    return () => window.clearTimeout(timer);
-  }, [openerIndex, pendingOpenerRoomId, visibleOpenerLength]);
 
   function showRoom(id?: string) {
     if (preparation) window.requestAnimationFrame(() => confirmButton.current?.focus({ preventScroll: true }));
     else setSelected([]);
     setState((current) => current && {
-      ...interruptDemoRound(current, "离开本群，已中断"), activeId: id, preparation: undefined, visibleOpenerLength: undefined,
+      ...interruptDemoRound(current, "离开本群，已中断"), activeId: id, preparation: undefined,
     });
   }
 
@@ -90,9 +80,11 @@ export function GroupChatDemo({ storageScope = "guest", ephemeral }: { storageSc
   }
 
   function startChat() {
+    const id = String(++nextId.current);
     setState((current) => {
       const active = current && activeDemoRoom(current);
-      return current && active && !active.started ? replaceDemoRoom(current, { ...active, started: true, openers: [] }) : current;
+      if (!current || !active || active.started) return current;
+      return { ...replaceDemoRoom(current, { ...active, started: true }), round: { id, introducing: true, tried: [] } };
     });
   }
 
@@ -103,31 +95,26 @@ export function GroupChatDemo({ storageScope = "guest", ephemeral }: { storageSc
 
   function continueChat() {
     const id = String(++nextId.current);
-    setState((current) => current && !current.round ? { ...current, round: { id, tried: [] } } : current);
+    setState((current) => current && !current.round && room
+      ? { ...current, round: { id, introducing: !room.messages.length || undefined, tried: [] } } : current);
   }
 
-  const speaking = room && round ? nextDemoSpeaker(room, round)?.id : undefined;
+  const nextSpeaker = room && round ? nextDemoSpeaker(room, round) : undefined;
 
-  return <section className="group-chat" aria-labelledby="group-chat-title">
-    <header className="group-chat-heading">
-      <div>
-        <h2 id="group-chat-title">分身群聊</h2>
-        {!room && <p>从看过的经历里选几位分身，坐下来聊几句。</p>}
-      </div>
-      <span className="group-chat-local"><Icon name="lock" size={13} />本地小样</span>
-    </header>
+  return <GroupChatSurface showDescription={!room} actions={<span className="group-chat-local"><Icon name="lock" size={13} />本地小样</span>}>
     {!state ? <p className="group-chat-feedback" role="status">正在打开…</p> : room ?
       <GroupChatRoomView key={room.id} room={{ ...room, members: demoMembers(room),
-        openers: room.started ? room.openers ?? demoRoomOpeners(room) : undefined,
         attempts: room.attempts.map((entry, index) => ({ ...entry, id: String(index), stage: "speech", model: "" })),
-      }} speaking={speaking} identityPreview={preparation
-        ? demoPeople[room.members.find(({ identity }) => !identity)!.id].identity.slice(0, preparation.visibleLength) : undefined}
-        openerPreview={room && nextDemoOpener(room)?.slice(0, visibleOpenerLength)} onBack={() => showRoom()}
+      }} speaking={nextSpeaker?.id} activeSpeech={nextSpeaker ? {
+        id: `demo:${room.messages.length + 1}`, speaker: nextSpeaker.id, reason: nextSpeaker.reason,
+      } : undefined} identityWriting={Boolean(preparation)} identityProcess={preparation && pendingIdentity ? {
+        write: { status: "draft", experience: demoPeople[pendingIdentity.id].identity.slice(0, preparation.visibleLength) },
+      } : undefined} onBack={() => showRoom()}
         onStart={startChat} onSend={send} onContinue={continueChat}
         onPause={() => setState((current) => current && interruptDemoRound(current, "你暂停了这段对话"))} /> :
       <GroupChatPicker rooms={state.rooms.map((room) => ({ id: room.id, members: demoMembers(room),
         ready: true, count: room.messages.length }))} candidates={demoCandidates} selected={selected}
         caption="示例经历" location={ephemeral ? "本次演示" : "保存在本浏览器"} confirmButton={confirmButton}
         onToggle={(id) => toggleMember(id as DemoPersonId)} onOpen={showRoom} onCreate={createRoom} onDelete={deleteRoom} />}
-  </section>;
+  </GroupChatSurface>;
 }

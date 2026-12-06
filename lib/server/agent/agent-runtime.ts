@@ -302,7 +302,8 @@ function retryTransientModelError(error: ApiError) {
 }
 
 export async function runAgentTurn({ role, settings, messages, owner, reasoning, signal, emit, publishStream,
-  stream = Boolean(publishStream), timeoutMs, requestOptions, maxModelCalls = 3, retryModel, onDelta, onTurnMessages, streamReply = true }: {
+  stream = Boolean(publishStream), timeoutMs, requestOptions, maxModelCalls = 3, retryModel, preserveRejectedReply,
+  onDelta, onTurnMessages, streamReply = true }: {
   role: AgentRole;
   settings: Settings;
   messages: readonly ModelMessage[];
@@ -316,6 +317,7 @@ export async function runAgentTurn({ role, settings, messages, owner, reasoning,
   requestOptions?: Record<string, unknown>;
   maxModelCalls?: number;
   retryModel?: (error: ApiError, failedAttempt: number) => string | boolean | undefined;
+  preserveRejectedReply?: boolean;
   onDelta?: (id: string, delta: ChatStreamDelta) => void;
   onTurnMessages?: (messages: readonly ModelMessage[]) => void;
   streamReply?: boolean;
@@ -331,6 +333,7 @@ export async function runAgentTurn({ role, settings, messages, owner, reasoning,
       attempt += 1;
       const input = agentModelInput(settings, [...state.messages], { stream, reasoning, requestOptions,
         tools: tools.definitions, toolChoice: role.toolChoice });
+      let rejectedReply: AssistantMessage | undefined;
       try {
         await executeAgentModel(settings, input, emit, signal, {
           owner, reasoning, publishStream, timeoutMs, onDelta, streamReply,
@@ -340,7 +343,13 @@ export async function runAgentTurn({ role, settings, messages, owner, reasoning,
             if (role.maxToolCalls !== undefined && calls > role.maxToolCalls) {
               throw new ApiError(502, "tool_batch_limit", `本轮最多同时调用 ${role.maxToolCalls} 个工具。请按要求重新生成。`);
             }
-            if (!calls) role.validateReply?.(message);
+            if (!calls && role.validateReply) {
+              try { role.validateReply(message); }
+              catch (error) {
+                if (preserveRejectedReply) rejectedReply = message;
+                throw error;
+              }
+            }
           },
           onComplete(modelId, message) {
             state.messages.push(message);
@@ -352,7 +361,10 @@ export async function runAgentTurn({ role, settings, messages, owner, reasoning,
           ? retryModel?.(error, attempt) ?? (!retriedModel ? retryTransientModelError(error) : undefined) : undefined;
         if (!correction) throw error;
         retriedModel = true;
-        if (typeof correction === "string") state.messages.push({ role: "user", content: correction });
+        if (typeof correction === "string") {
+          if (rejectedReply) state.messages.push(rejectedReply);
+          state.messages.push({ role: "user", content: correction });
+        }
       }
       return undefined;
     },
