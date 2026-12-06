@@ -36,11 +36,45 @@ const emptyChat: Chat = { turns: [] };
 const overview: ExperienceView = {};
 const noop = () => {};
 const letterSteps = {
-  revisit: ["打开工作室", "点顶栏高亮的「工作室」。"],
-  people: ["找回读过的人", "点「我看过的人」。"],
-  loading: ["正在打开经历", "钟无艳的经历加载后，可以从底栏写信。"],
-  person: ["打开钟无艳的经历", "点人物列表里的「钟无艳」。"],
-  author: ["从经历开始写信", "点底栏的「写消息给作者」。"],
+  revisit: {
+    chapter: "第 1 步 · 找回经历",
+    title: "先去「工作室」找回看过的人",
+    paragraphs: [
+      "在探索里读到某位答主的经历很受触动、想继续请教时，不用自己从零写消息——小山可以贴着原文帮你起草。",
+      "点顶栏高亮的「工作室」，去看看读过的人留在了哪里。",
+    ],
+  },
+  people: {
+    chapter: "第 1 步 · 找回经历",
+    title: "打开「我看过的人」",
+    paragraphs: [
+      "「工作室」收着你攒下的线索：收藏、看过的人和起草过的信稿都在这里。只要在画布点开过的经历，都会自动留在「我看过的人」里。",
+      "点目录里高亮的「我看过的人」。",
+    ],
+  },
+  loading: {
+    chapter: "第 1 步 · 找回经历",
+    title: "正在读出她的经历",
+    paragraphs: [
+      "正在载入「黎曼猜想」探索里读过的那位作者——钟无艳的经历，稍等片刻就能看到全文。",
+    ],
+  },
+  person: {
+    chapter: "第 1 步 · 找回经历",
+    title: "打开钟无艳的那段经历",
+    paragraphs: [
+      "列表里收着钟无艳的经历：她的研究课题也曾被同行抢先发表，正好撞在最动摇的时候。",
+      "点高亮的「钟无艳」，展开原文后就能向她发起写信。",
+    ],
+  },
+  author: {
+    chapter: "第 1 步 · 发起请教",
+    title: "从钟无艳的经历开始写信",
+    paragraphs: [
+      "你在探索里读过钟无艳：课题被抢发、正怀疑该不该继续读博时，她却只写了一句「做到这份上，往下做呗」。",
+      "想知道她当时究竟怎么决定继续的，点底栏高亮的「写消息给作者」，让小山贴着原文帮你起草。",
+    ],
+  },
 } as const;
 
 export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntry = false, onExit }: {
@@ -469,11 +503,15 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
         cue={cue} track={guidedId} headingRef={guideHeading} docked={tutorialAtlasOpen && cue.kind === "atlas"} onAcknowledge={acknowledge}
         error={homeSample?.status === "failed" ? replay.error : undefined} />}
       {!historyOpen && interviewChapter && interview.note}
-      {!historyOpen && letterChapter && !favorites.consultationOpen && <TutorialNote pageKey={favorites.revisitStep} chapter="写消息给作者"
-        title={letterSteps[favorites.revisitStep][0]}
+      {!historyOpen && letterChapter && !favorites.consultationOpen && <TutorialNote
+        pageKey={favorites.revisitStep}
+        chapter={letterSteps[favorites.revisitStep].chapter}
+        title={letterSteps[favorites.revisitStep].title}
         targetSelector="[data-tutorial-highlight]:not(:disabled), [data-tutorial-note='revisit-person'], [data-tutorial-note='studio-directory']"
         actions={letterLoadFailed && <button type="button" className="tutorial-action" onClick={() => setLetterLoadAttempt((value) => value + 1)}>重试</button>}>
-        <p>{letterLoadFailed ? "暂时无法打开演示经历。" : letterSteps[favorites.revisitStep][1]}</p>
+        {letterLoadFailed
+          ? <p>暂时无法打开演示经历。</p>
+          : letterSteps[favorites.revisitStep].paragraphs.map((text, index) => <p key={index}>{text}</p>)}
       </TutorialNote>}
       {historyOpen && <HistoryPanel items={historyItems} activeId={activeId} loading={false} error="" disabled={false} readOnly={false}
         notice="本次演示的临时探索"

@@ -15,10 +15,57 @@ import { interviewTutorialFrames, interviewTutorialTurns } from "@/lib/client/tu
 
 const history = interviewTutorialTurns.map((turn, index) => restoreInterviewTurn(turn, index + 1));
 const nextStops = interviewTutorialTurns.at(-1)?.work?.recommendations ?? [];
+const mapEntryCopy = {
+  start: {
+    chapter: "第 1 步 · 找入口",
+    title: "先去地图找小山聊聊",
+    paragraphs: [
+      "心里只有一团近况、还没想好具体问什么时，可以先去地图找小山聊几句，把模糊的想法收成能探索的题。",
+      "点顶栏高亮的「地图」，看看入口在哪里。",
+    ],
+  },
+  open: {
+    chapter: "第 2 步 · 打开采访",
+    title: "从「下一站」打开采访",
+    paragraphs: [
+      "右侧这栏是「下一站」。等会儿聊清你想试的方向，小山会把推荐的出发题卡落在这里。",
+      "点高亮的「让小山认识你」，试着从近况里聊出一个切入点。",
+    ],
+  },
+  resume: {
+    chapter: "第 2 步 · 继续采访",
+    title: "回到刚才的小山采访",
+    paragraphs: [
+      "刚才聊到一半的对话和进度都还留着，不用重头说起。",
+      "点高亮的「继续和小山聊」，接着往下答。",
+    ],
+  },
+} as const;
 const mapDepartureCopy = {
-  choose: ["从「下一站」选一题", "点侧栏高亮的任意一张题卡。"],
-  confirm: ["确认这个出发点", "点地图上的「开始探索」。"],
-  departed: ["已经从地图出发", "你选的题目已经送到「探索对话」。接下来，你可以在「核心篇」里体验如何展开探索。"],
+  choose: {
+    chapter: "第 3 步 · 选一题出发",
+    title: "从「下一站」挑一题落到地图",
+    paragraphs: [
+      "刚收出的两张题卡已经挂在右侧「下一站」里，对应去现场前后两步，选哪张都能直接出发。",
+      "点侧栏高亮的任意一张题卡，先在地图上看看位置。",
+    ],
+  },
+  confirm: {
+    chapter: "第 3 步 · 确认出发",
+    title: "确认这个出发点",
+    paragraphs: [
+      "题卡先落成一张临时地点便签。点「开始探索」后，新探索只带着这一道题出发，不会把采访里的闲聊一并带过去。",
+      "点卡片上的「开始探索」（点地图空白处可以换另一题）。",
+    ],
+  },
+  departed: {
+    chapter: "第 4 步 · 已送到探索页",
+    title: "已经从地图出发",
+    paragraphs: [
+      "你选的题目已经送到新的「探索对话」里。正式使用时，Agent 会接着顺着这道题去知乎找相似经历。",
+      "接下来，你可以在「核心篇」里体验如何展开探索。",
+    ],
+  },
 } as const;
 type Progress = { completed: number; activeTurn?: AgentTurn; answers: AgentQuestionAnswer[] };
 
@@ -85,16 +132,17 @@ export function useInterviewTutorial({ section, returnFocus, onDepart, onComplet
 
   const atlasGuide: AtlasInterviewGuide = { launchRef: launch, onOpen: () => setInterviewOpen(true), resuming: hasStarted,
     recommendations: finished ? nextStops : [], previewTopic, onPreviewChange: setPreviewTopic };
-  const note = !interviewOpen && (section !== "start" && finished ? <TutorialNote pageKey={mapStep} chapter="下一站"
-        title={mapDepartureCopy[mapStep][0]} targetSelector="[data-tutorial-highlight]:not(:disabled)"
-        actions={departureTopic && <button className="tutorial-action" type="button" onClick={onComplete}>完成教程</button>}>
-        <p>{mapDepartureCopy[mapStep][1]}</p>
-      </TutorialNote> : <TutorialNote pageKey={section} chapter="让小山认识你"
-        title={section === "map" ? "从地图打开采访" : "先去地图"}
-        targetSelector="[data-tutorial-highlight]:not(:disabled)">
-        {section === "map" ? <p>{hasStarted ? "点高亮的「继续和小山聊」。" : "点高亮的「让小山认识你」。"}</p>
-          : <p>点顶栏高亮的「地图」。</p>}
-      </TutorialNote>);
+  const entryCopy = section === "map" ? (hasStarted ? mapEntryCopy.resume : mapEntryCopy.open) : mapEntryCopy.start;
+  const mapNoteCopy = section !== "start" && finished ? mapDepartureCopy[mapStep] : entryCopy;
+  const turnGuide = current?.guide[noteStep === "reply" ? "reply" : noteStep === "send" ? "send" : "choose"];
+  const note = !interviewOpen && <TutorialNote
+    pageKey={section !== "start" && finished ? mapStep : `${section}:${hasStarted}`}
+    chapter={mapNoteCopy.chapter}
+    title={mapNoteCopy.title}
+    targetSelector="[data-tutorial-highlight]:not(:disabled)"
+    actions={departureTopic && <button className="tutorial-action" type="button" onClick={onComplete}>完成教程</button>}>
+    {mapNoteCopy.paragraphs.map((text, index) => <p key={index}>{text}</p>)}
+  </TutorialNote>;
   const dialog = interviewOpen && <AtlasInterviewDialog tutorial onClose={closeInterview} guideToDestinations={finished} showDestinationArt
       conversation={<AtlasInterviewConversation turns={turns} completedTurns={interviewTutorialTurns} pendingQuestionId={questions?.id} follow={follow}
         opening={turns.length > 0 && <AssistantMessage text={interviewOpeningText()} />}
@@ -111,16 +159,15 @@ export function useInterviewTutorial({ section, returnFocus, onDepart, onComplet
       destinations={finished ? <AtlasRecommendationList recommendations={nextStops} />
         : <p className="muted">聊清想探索的方向后，小山会把推荐放在这里。</p>}
     >
-      <TutorialNote pageKey={`${completed}:${noteStep}`} chapter={finished ? "下一站" : `第 ${completed + 1} 轮 / 共 ${history.length} 轮`}
-        title={finished ? "这两张题卡从哪里来" : replying ? "看看小山怎么回答" : readyToSend ? "发送这条回答" : current.guide.choose}
+      <TutorialNote pageKey={`${completed}:${noteStep}`} chapter={finished ? "下一站 · 已收出题卡" : `第 ${completed + 1} 轮 / 共 ${history.length} 轮`}
+        title={finished ? "这两张题卡是怎么收出来的" : turnGuide.title}
         targetSelector="[data-tutorial-highlight]:not(:disabled), [data-tutorial-note='next-stops']"
         actions={finished && <button className="tutorial-action" type="button" onClick={closeInterview}>回到地图</button>}>
         {finished ? <>
-          <p><strong>第一次去兴趣活动</strong> → 现场怎么开口搭话。</p>
-          <p><strong>想认识能再联系的人</strong> → 活动后怎么再约。</p>
-        </> : replying ? <p>{completed === 0 && "留意对话里的「正在思考」。"}{current.guide.reply}</p>
-          : readyToSend ? <p>点输入框旁高亮的「发送回答」。</p>
-            : <p>{completed === 0 && "跟着录制示例，"}点高亮的「{current.answer}」。</p>}
+          <p>顺着第 2–4 轮聊出的场景和期待，小山没有直接给大道理，而是收出两道能去知乎找真实经历的题：</p>
+          <p><strong>第一次去兴趣活动</strong> → 怎么开口搭话，先迈过现场破冰这一步。</p>
+          <p><strong>想认识能再联系的人</strong> → 活动上加的人之后怎么再约，点「回到地图」就能选一题出发。</p>
+        </> : turnGuide.paragraphs.map((text, index) => <p key={index}>{text}</p>)}
       </TutorialNote>
     </AtlasInterviewDialog>;
 

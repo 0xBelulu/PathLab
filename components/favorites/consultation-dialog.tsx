@@ -31,7 +31,7 @@ import { consultationDraftDiff, consultationUpdatedParagraphs } from "@/lib/cons
 import { resolveModelSelection, type ModelCatalog, type ModelSelection } from "@/lib/model-options";
 import { turnBranchNavigation } from "@/lib/turn-branches";
 import { playDebugProbe } from "@/lib/client/debug-probe";
-import { consultationTutorialQuote, consultationTutorialRounds, matchesConsultationQuote,
+import { consultationTutorialNote, consultationTutorialQuote, consultationTutorialRounds, matchesConsultationQuote,
   matchesConsultationTutorialRound } from "@/lib/client/tutorial-consultation";
 
 function followup(entry: AgentTurn["entries"][number]): AgentQuestion[] | undefined {
@@ -87,19 +87,6 @@ function stillShowingReceivedDraft(drafts: ConsultationDrafts, turn: Consultatio
   const versions = [...turn.draftsBefore.versions, ...turn.receivedDrafts];
   return drafts.versions.length === versions.length && drafts.versions.every((version, index) => version === versions[index]);
 }
-
-const tutorialGuideCopy = {
-  send: ["亲手发送这一轮", "点输入框旁高亮的发送按钮。"],
-  reply: ["看看小山这轮怎么回应", "可以展开「正在思考」。这一轮结束后，便签会告诉你下一步。"],
-  question: ["选好想请教的方向", "按录制示例，点题栏里高亮的选项。"],
-  select: ["只改称呼下面的第一段", "划选第一段，也可以点便签上的「选中第一段」。"],
-  quote: ["把选区带到对话", "点选区旁的「引用到对话」。"],
-  comment: ["告诉小山怎么改", "核对这句评论，点「保存」。"],
-  earlier: ["看看改稿前是什么样", "点「上一版草稿」，看看第一段原来的写法。"],
-  latest: ["回到修改后的草稿", "点「下一版草稿」，对照刚才选中的那一段。"],
-  copy: ["把写好的消息带走", "点「复制草稿」。"],
-  complete: ["草稿已复制", "你可以在查看知乎原文后，自己决定要不要联系作者。"],
-} as const;
 
 export function ConsultationDialog({ target, sourceUrl, open, connected, accountId, modelCatalog, defaultSelection, incomingQuote, onClose, onModelUse, tutorial }: {
   target: ConsultationTarget; sourceUrl: string; open: boolean; connected: boolean; accountId: string;
@@ -578,6 +565,14 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
   const guideStep = busy ? "reply" : copiedLesson ? "complete" : lessonCanSend ? "send"
     : guidedAnswer ? "question" : drafts.versions.length === 2 ? !compared ? "earlier" : drafts.current === 0 ? "latest" : "copy"
       : commentOpen ? "comment" : draftSelection ? "quote" : "select";
+  const guidedQuestionIndex = guidedAnswer && recordedRound?.response.answers
+    ? recordedRound.response.answers.indexOf(guidedAnswer) : undefined;
+  const guideNote = tutorial ? consultationTutorialNote({
+    step: guideStep,
+    turnsCount: turns.length,
+    questionIndex: guidedQuestionIndex,
+    hasQuotes: quotes.length > 0,
+  }) : undefined;
   const editingQuoteIndex = editingQuote ? quotes.indexOf(editingQuote.quote) : -1;
   return <ShareDialog title="写消息给作者" size="wide" className={`consultation-dialog${tutorial ? " consultation-tutorial" : ""}`}
     closeLabel="关闭窗口" closeOnBackdrop={false} onClose={close} tutorialScope={Boolean(tutorial)}>
@@ -743,12 +738,11 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
             onChange: (answers) => setQuestionDraft({ group: pending.id, answers }) },
         }} />
     </div>
-    {tutorial && <TutorialNote chapter="写消息给作者" pageKey={`${turns.length}:${guideStep}:${guidedAnswer?.question ?? ""}`}
-      title={tutorialGuideCopy[guideStep][0]} targetSelector="[data-tutorial-highlight]:not(:disabled)" scrollTarget
+    {tutorial && guideNote && <TutorialNote chapter={guideNote.chapter} pageKey={`${turns.length}:${guideStep}:${guidedAnswer?.question ?? ""}`}
+      title={guideNote.title} targetSelector="[data-tutorial-highlight]:not(:disabled)" scrollTarget
       actions={guideStep === "select" ? <button className="tutorial-action" type="button" onClick={selectTutorialParagraph}>选中第一段</button>
         : guideStep === "complete" && <button className="tutorial-action" type="button" onClick={tutorial}>完成教程</button>}>
-      <p>{tutorialGuideCopy[guideStep][1]}</p>
-      {guideStep === "comment" && <p>{consultationTutorialQuote.comment}</p>}
+      {guideNote.paragraphs.map((text, index) => <p key={index}>{text}</p>)}
     </TutorialNote>}
     {revertIndex !== undefined && <RevertDialog turnIndex={revertIndex} laterTurns={turns.length - revertIndex - 1}
       submitting={moving} error={connected ? moveError : "联网后可撤回。"}

@@ -3,16 +3,46 @@ import type { AgentActivityEvent } from "@/lib/client/agent-turn";
 import { responseMessage, thinkingText } from "@/lib/client/call-utils";
 import type { DebugFrame } from "@/lib/client/debug-probe";
 
+export type TutorialNoteCopy = {
+  title: string;
+  paragraphs: readonly string[];
+};
+
 type InterviewTutorialTurn = InterviewTurn & {
   work: InterviewWork & { events: InterviewCallEvent[] };
-  guide: { choose: string; reply: string };
+  guide: {
+    choose: TutorialNoteCopy;
+    send: TutorialNoteCopy;
+    reply: TutorialNoteCopy;
+  };
 };
 
 // 思考正文和工具回执来自 D1 的采访录制，调用标识换成教程标识。
 export const interviewTutorialTurns: readonly InterviewTutorialTurn[] = [
   {
     id: "tutorial-interview-1", action: "answer", answer: "我接下来想试的事",
-    guide: { choose: "选一件想聊的事", reply: "看看小山怎么把「想试的事」问得更具体。" },
+    guide: {
+      choose: {
+        title: "先定一个聊天的切口",
+        paragraphs: [
+          "刚开场不用硬憋问题，小山在输入框上方放了四个聊天切口（正式使用时也能直接自己写近况）。",
+          "跟着示例，点高亮的「我接下来想试的事」。",
+        ],
+      },
+      send: {
+        title: "把这个切口发给小山",
+        paragraphs: [
+          "选中后不会立刻发送，平时还能在下方补充几句。",
+          "点输入框旁高亮的「发送回答」，看小山怎么顺着「想试的事」继续追问。",
+        ],
+      },
+      reply: {
+        title: "小山先帮「想试的事」缩范围",
+        paragraphs: [
+          "可以留意对话里的「正在思考」。「想试的事」还太宽，小山会先把它收成几个离日常更近的小切口。",
+        ],
+      },
+    },
     reply: {
       text: "「想试的事」范围挺大，先挑一个离你最近的切入面。\n\n有没有哪件事你已经想过几次，最近想先试上一小步？",
       options: ["一项想了很久还没学的手艺", "把囤着的想法做成一个小作品", "先动手改善作息或身体状态", "去接触一批平时碰不到的人"],
@@ -27,7 +57,28 @@ export const interviewTutorialTurns: readonly InterviewTutorialTurn[] = [
   },
   {
     id: "tutorial-interview-2", action: "answer", answer: "去接触一批平时碰不到的人",
-    guide: { choose: "说清你想试什么", reply: "小山会给出几种认识新朋友的办法。看看哪种适合先试一次。" },
+    guide: {
+      choose: {
+        title: "从生活切片里挑一件具体的",
+        paragraphs: [
+          "上一句还偏宽，小山顺着它问「最近想先试上一小步的事」，列出了四个更具体的切片。",
+          "点高亮的「去接触一批平时碰不到的人」，看看只有一个大方向时小山会怎么做。",
+        ],
+      },
+      send: {
+        title: "发出方向，看小山先搜一轮",
+        paragraphs: [
+          "你想接触平时碰不到的人，但还没想好去哪儿、怎么试。遇到这种情况，小山会先上网搜一遍可上手的做法。",
+          "点高亮的「发送回答」。",
+        ],
+      },
+      reply: {
+        title: "小山正带着这个问题去搜做法",
+        paragraphs: [
+          "留意过程里的「搜索可尝试的方向」：小山搜完会整理出三种不同门槛的办法，每种都附带一件能先试的小事。",
+        ],
+      },
+    },
     reply: {
       text: [
         "「接触平时碰不到的人」可以落成几种不太一样的做法，各自花的时间也不多：",
@@ -53,7 +104,28 @@ export const interviewTutorialTurns: readonly InterviewTutorialTurn[] = [
   },
   {
     id: "tutorial-interview-3", action: "answer", answer: "先试兴趣活动，去一次现场",
-    guide: { choose: "挑一个想先试的办法", reply: "你选了兴趣活动。小山接下来会问你希望这次去现场有什么收获。" },
+    guide: {
+      choose: {
+        title: "对照刚搜出的三种起步方式",
+        paragraphs: [
+          "小山刚搜完资料（展开「已工作」能看搜索来源），拆出兴趣现场、熟人局、读书会三种走法，还标出了哪种最容易开口。",
+          "这次先选门槛最低的第一种：点高亮的「先试兴趣活动，去一次现场」。",
+        ],
+      },
+      send: {
+        title: "定下做法，再对齐现实条件",
+        paragraphs: [
+          "具体试法选好了，不过去现场图什么、想要什么结果会决定后面怎么提问。",
+          "点高亮的「发送回答」，小山还会确认一次你的实际期待。",
+        ],
+      },
+      reply: {
+        title: "小山在确认你最想带走什么",
+        paragraphs: [
+          "方向已经够具体了。小山通常至少聊满三轮、摸清你在意的结果，才会按这些条件拿出「下一站」。",
+        ],
+      },
+    },
     reply: {
       text: "去现场这一步有了。再问一句，好把下一站定得更准。\n\n第一次去这种兴趣活动，你更希望带走什么？",
       options: ["先熟悉气氛，不勉强说话", "认识一两个能再联系的人", "找到愿意长期混的圈子"],
@@ -68,7 +140,27 @@ export const interviewTutorialTurns: readonly InterviewTutorialTurn[] = [
   },
   {
     id: "tutorial-interview-4", action: "answer", answer: "认识一两个能再联系的人",
-    guide: { choose: "说说这次想有什么收获", reply: "小山会根据你选的活动和目标，给出两张「下一站」题卡。" },
+    guide: {
+      choose: {
+        title: "补上这次去现场的期待",
+        paragraphs: [
+          "只想先逛逛气氛，还是想认识一两个能再联系的人，接下来要找的经验完全不同。",
+          "点高亮的「认识一两个能再联系的人」，把最后这个条件告诉小山。",
+        ],
+      },
+      send: {
+        title: "条件对齐了，收出两张「下一站」",
+        paragraphs: [
+          "方向和期待都已经够清楚。点高亮的「发送回答」，看小山把这四轮聊天落成两道出发题卡。",
+        ],
+      },
+      reply: {
+        title: "正在把近况拆成两道出发题",
+        paragraphs: [
+          "小山正在调用「推荐下一站」，把你的场景和期待拆成两道能直接交给探索 Agent 找知乎亲历的问题。",
+        ],
+      },
+    },
     reply: { text: "我把适合你的「下一站」放到右边了。", options: [] },
     work: {
       elapsedMs: 2764,
