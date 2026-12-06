@@ -38,30 +38,6 @@
   line-height: 1.8;
   text-wrap: pretty;
 }
-.marginNote {
-  color: var(--ink);
-  font-size: clamp(.94rem, 1.3vw, 1.08rem);
-  line-height: 1.65;
-  margin-block-start: 11px;
-  font-weight: 550;
-}
-.stages {
-  display: flex;
-  flex-wrap: wrap;
-  margin: 15px 0 0;
-  padding: 0;
-  list-style: none;
-  color: var(--ink-faint);
-  font-family: var(--font-sans);
-  font-size: clamp(.82rem, 1.05vw, .92rem);
-  line-height: 1.5;
-  letter-spacing: .02em;
-}
-.stages li + li::before {
-  content: "·";
-  margin-inline: 9px;
-  color: var(--ink-ghost);
-}
 .openingEnter {
   display: inline-flex;
   align-items: center;
@@ -249,7 +225,6 @@
   background: var(--paper-pencil);
   vertical-align: 1.5px;
 }
-.mapIndex { white-space: nowrap; color: var(--paper-pencil); font-weight: 550; }
 
 /* 桌面端开场先把入口放在标题下方，随后随左侧文案一起交接给正文按钮。 */
 @media (min-width: 851px) {

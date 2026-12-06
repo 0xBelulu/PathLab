@@ -760,7 +760,11 @@ test("PathLabLanding integrates 04 group chat across nav, overview, and pinned s
     const { default: PathLabLanding } = landingRequire("../components/pathlab-landing/index.tsx");
     const html = renderToStaticMarkup(React.createElement(PathLabLanding, { workspaceHref: "/app" }));
     assert.match(html, /href="#group-chat"[^>]*>群聊</);
-    assert.match(html, /想和几个人一起聊/);
+    const hero = html.match(/<section[^>]*data-pl-stage="hero"[\s\S]*?<\/section>/)?.[0] ?? "";
+    assert.match(hero, /从知乎上的真实经历出发，<br\/>继续追问、比较，或和 AI 试试新的想法。/);
+    assert.match(hero, /href="\/app"[^>]*>(?:<span>)?进入 PathLab/);
+    assert.match(hero, /想换条路[\s\S]*?喜欢，但不擅长[\s\S]*?没有大目标/);
+    assert.doesNotMatch(hero, /先不急着找答案|PathLab 帮你处理的四种处境|每个标记，都是一个问题/);
     assert.match(html, /01<\/span><h3>探索<\/h3>[\s\S]*?获得<\/b>一份有出处的参考文档/);
     assert.match(html, /04<\/span><h3>分身群聊<\/h3>[\s\S]*?获得<\/b>一番多处境撞出来的判断/);
     assert.match(html, /<section id="group-chat"[\s\S]*?data-pl-stage="group-chat"[^>]*data-pl-pin="true"[^>]*data-pl-dialogue="true"/);

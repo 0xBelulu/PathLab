@@ -11,9 +11,7 @@ const starts = [
 ] as const;
 
 const title = ['让一个问题，', '长出更多可能。'] as const;
-const intro = '让 AI 搭档去知乎找真实亲历，把线索摊上探索画布。';
-// 四段索引，顺序与页面一致：探索、写信、下一站、分身群聊。
-const stages = ['有一个放不下的问题', '读到一个人想请教', '不知道从哪开始', '想和几个人一起聊'] as const;
+const intro = ['从知乎上的真实经历出发，', '继续追问、比较，或和 AI 试试新的想法。'] as const;
 
 function TopoMap() {
   return (
@@ -30,7 +28,6 @@ function TopoMap() {
       </div>
       <figcaption className={`${styles.caption} ${motion.mapCaption}`}>
         <span><i aria-hidden="true" /> 探索起点</span>
-        <span className={styles.mapIndex}>每个标记，都是一个问题。</span>
       </figcaption>
     </figure>
   );
@@ -46,7 +43,7 @@ export default function Hero({ workspaceHref }: { workspaceHref?: string }) {
         <div className={motion.opening}>
           <span className={motion.openingTitle} aria-hidden="true"><span>{title[0]}</span><span>{title[1]}</span></span>
           <span className={motion.openingDescription}>
-            <span aria-hidden="true">{intro}</span>
+            <span aria-hidden="true">{intro.join('')}</span>
             <a className={styles.openingEnter} href={entryHref} data-hero-entry>
               {entryLabel}
               <ArrowIcon size={12} className="arrow-nudge" />
@@ -57,11 +54,7 @@ export default function Hero({ workspaceHref }: { workspaceHref?: string }) {
           <div className={motion.copyText}>
             <div className={styles.eyebrow}><span />路径实验室 · AI 探索工作台</div>
             <h1 id="pathlab-hero-title" className={styles.title}><span>{title[0]}</span><span>{title[1]}</span></h1>
-            <p className={styles.intro}>{intro}</p>
-            <p className={styles.marginNote}>先不急着找答案。</p>
-            <ul className={styles.stages} aria-label="PathLab 帮你处理的四种处境">
-              {stages.map((stage) => <li key={stage}>{stage}</li>)}
-            </ul>
+            <p className={styles.intro}>{intro[0]}<br />{intro[1]}</p>
             <a className={styles.enter} href={entryHref} data-hero-entry>
               <span>{entryLabel}</span>
               <ArrowIcon size={15} className="arrow-nudge" />
