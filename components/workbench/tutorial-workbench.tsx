@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useReducer, useRef, useState, type FormEvent } from "react";
+import { AboutPage, type ChangelogEntry } from "@/components/about/about-page";
 import { ExplorationAtlas } from "@/components/atlas/exploration-atlas";
 import { ExperienceGallery } from "@/components/experiences/experience-gallery";
 import { FavoriteButton } from "@/components/favorites/favorite-button";
@@ -14,7 +15,7 @@ import { TutorialInstruction, TutorialSplitPane } from "@/components/workbench/t
 import { useInterviewTutorial } from "@/components/workbench/tutorial-interview";
 import { TutorialNote } from "@/components/ui/tutorial-note";
 import { useWorkspaceFavorites } from "@/components/workbench/workspace-favorites";
-import { WorkspaceTabs } from "@/components/workbench/workspace-tabs";
+import { WorkspaceHeader, WorkspaceTabs } from "@/components/workbench/workspace-tabs";
 import { useCanvasStaging } from "@/hooks/use-canvas-staging";
 import type { SidebarView } from "@/hooks/use-replay";
 import { useTutorialPlayback } from "@/hooks/use-tutorial-playback";
@@ -78,8 +79,9 @@ const letterSteps = {
   },
 } as const;
 
-export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntry = false, onExit }: {
+export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntry = false, changelog, onExit }: {
   chapter?: TutorialChapter; publicEntry?: boolean;
+  changelog: readonly ChangelogEntry[];
   onExit: (outcome: "completed" | "exited") => void;
 }) {
   const replay = useTutorialPlayback();
@@ -95,12 +97,14 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
   const [historyClosing, setHistoryClosing] = useState(false);
   const [reverting, setReverting] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [letterPerson, setLetterPerson] = useState<ViewedPerson>();
   const [letterLoadFailed, setLetterLoadFailed] = useState(false);
   const [letterLoadAttempt, setLetterLoadAttempt] = useState(0);
   const follow = useRef(true);
   const memoryLayout = useRef(emptyAtlasLayout);
   const startNav = useRef<HTMLButtonElement>(null);
+  const aboutNav = useRef<HTMLButtonElement>(null);
   const historyNav = useRef<HTMLButtonElement>(null);
   const atlasHeading = useRef<HTMLHeadingElement>(null);
   const workspaceMain = useRef<HTMLElement>(null);
@@ -246,6 +250,11 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
   }
 
   function resume() {
+    setAboutOpen(false);
+    if (aboutOpen && cue?.kind !== "return") {
+      aboutNav.current?.focus({ preventScroll: true });
+      return;
+    }
     if (lesson.step === "atlas") {
       selectSection("map");
       return;
@@ -266,7 +275,7 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
   }
 
   function openTutorial() {
-    if (cue?.kind === "return") resume();
+    if (aboutOpen || cue?.kind === "return") resume();
     else if (!cue) selectSection("start");
     window.requestAnimationFrame(() => guideHeading.current?.focus({ preventScroll: true }));
   }
@@ -363,6 +372,7 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
   }
 
   function selectSection(next: "start" | "map") {
+    setAboutOpen(false);
     favorites.hide();
     if (interviewChapter) interview.clearPreview();
     setHistoryOpen(false);
@@ -410,29 +420,31 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
     onKeyDown={(event) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       if (historyOpen) setHistoryClosing(true);
-      else if (favorites.open) favorites.close();
+      else if (aboutOpen) {
+        setAboutOpen(false);
+        aboutNav.current?.focus({ preventScroll: true });
+      } else if (favorites.open) favorites.close();
       else if (atlasOpen) selectSection("start");
       else if (inResearch && sidebarOpen) collapseSidebar();
     }}>
-    <header className="workbench-header" inert={historyOpen}>
-      <div className="workspace-nav">
-        <a className="wordmark" href="/" aria-label="PathLab 首页">PathLab<span>.</span></a>
-        <span className="wordmark-cn">路径实验室</span>
-        <span className="header-divider" aria-hidden="true" />
-        <WorkspaceTabs active={favorites.open || inResearch ? undefined : atlasOpen ? "map" : "start"} startRef={startNav}
-          favorites={favorites.open} favoritesRef={favorites.tabRef} onFavorites={favorites.toggle} onSelect={selectSection}
-          onTutorial={introChapter ? openTutorial : undefined}
-          highlightMap={cue?.kind === "map-entry" || (interviewChapter && section === "start" && !favorites.open)}
-          highlightFavorites={(letterChapter || groupChatChapter) && !favorites.open}
-          onOpenHelp={() => setHelpOpen(true)} />
-      </div>
-      <div className="tutorial-header-actions">
-        {cue?.kind === "return" && <button type="button" className="toolbar-button" onClick={resume}
-          data-tutorial-highlight="target">继续引导</button>}
-        {!atlasFinished && <button type="button" className="toolbar-button" onClick={() => exit()}>退出演示</button>}
-      </div>
-    </header>
-    <div className="workbench-layout">
+    <WorkspaceHeader inert={historyOpen} actions={<>
+      {(aboutOpen || cue?.kind === "return") && <button type="button" className="toolbar-button" onClick={resume}
+        data-tutorial-highlight={aboutOpen ? undefined : "target"}>继续引导</button>}
+      {!atlasFinished && <button type="button" className="toolbar-button" onClick={() => exit()}>退出演示</button>}
+    </>}>
+      <WorkspaceTabs active={aboutOpen ? "about" : favorites.open || inResearch ? undefined : atlasOpen ? "map" : "start"} startRef={startNav}
+        aboutRef={aboutNav} onAbout={() => setAboutOpen(true)}
+        favorites={!aboutOpen && favorites.open} favoritesRef={favorites.tabRef}
+        onFavorites={() => {
+          setAboutOpen(false);
+          if (!aboutOpen || !favorites.open) favorites.toggle();
+        }} onSelect={selectSection}
+        onTutorial={introChapter ? openTutorial : undefined}
+        highlightMap={!aboutOpen && (cue?.kind === "map-entry" || (interviewChapter && section === "start" && !favorites.open))}
+        highlightFavorites={!aboutOpen && (letterChapter || groupChatChapter) && !favorites.open}
+        onOpenHelp={() => setHelpOpen(true)} />
+    </WorkspaceHeader>
+    <div className="workbench-layout" hidden={aboutOpen}>
       {historyOpen && <button type="button" className={historyClosing ? "drawer-scrim is-closing" : "drawer-scrim"}
         tabIndex={-1} aria-label="关闭记录管理" onClick={() => setHistoryClosing(true)} />}
       {favorites.panel}
@@ -526,7 +538,8 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
           window.requestAnimationFrame(() => historyNav.current?.focus());
         }} onOpen={openExploration} onRename={rename} onDelete={remove} />}
     </div>
-    {favorites.feedback}
+    {aboutOpen && <AboutPage changelog={changelog} />}
+    {!aboutOpen && favorites.feedback}
     {interviewChapter && interview.dialog}
     {helpOpen && <QaDialog onClose={() => setHelpOpen(false)} />}
     {reverting && <RevertDialog turnIndex={turn - 1} laterTurns={0} submitting={false} error=""

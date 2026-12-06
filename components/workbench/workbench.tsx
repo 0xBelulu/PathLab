@@ -12,7 +12,7 @@ import { Icon } from "@/components/ui/icons";
 import { revisitLanding, type RevisitLanding } from "@/lib/client/experience-view";
 import { ExperienceGallery } from "@/components/experiences/experience-gallery";
 import { ExplorationAtlas } from "@/components/atlas/exploration-atlas";
-import { WorkspaceTabs } from "@/components/workbench/workspace-tabs";
+import { WorkspaceHeader, WorkspaceTabs } from "@/components/workbench/workspace-tabs";
 import { CanvasShareDialog, CanvasShareManager } from "@/components/shares/share-dialog";
 import { QaDialog } from "@/components/workbench/help-dialog";
 import { useReplay, type SidebarView } from "@/hooks/use-replay";
@@ -749,48 +749,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     error={playback.error} onOpen={() => { void playback.open(); }} onExit={() => playback.exit()} />;
   const shareableCanvasId = section === "canvas" && !readOnly && !debugConversation && liveChat.turns.length > 0
     ? liveChat.conversationId : undefined;
-  if (tutorialEntry) return <TutorialWorkbench chapter={tutorialEntry} onExit={finishTutorial} />;
-
-  const header = <header className="workbench-header workbench-header-with-about" inert={historyOpen}>
-        <div className="workspace-nav">
-          <a className="wordmark" href="/" aria-label="PathLab 首页">PathLab<span>.</span></a>
-          <span className="wordmark-cn">路径实验室</span>
-          <span className="header-divider" aria-hidden="true" />
-          <WorkspaceTabs
-            active={aboutOpen ? "about" : favorites.open ? undefined : activeTab}
-            startRef={startNav}
-            aboutRef={aboutNav} onAbout={() => setAboutOpen(true)}
-            favorites={!aboutOpen && favorites.open} favoritesRef={favorites.tabRef}
-            onFavorites={() => {
-              setAboutOpen(false);
-              if (!aboutOpen || !favorites.open) favorites.toggle();
-            }}
-            onSelect={(next) => {
-              setAboutOpen(false);
-              favorites.hide();
-              if (next === "start") showStart(); else showAtlas();
-            }}
-            onManageShares={() => setSharePanel({ type: "manage" })}
-            onOpenHelp={() => setHelpOpen(true)} tutorialDialog moreTriggerRef={moreTriggerRef}
-            highlightTutorialEntry={tutorialInvitationVisible}
-            onTutorial={() => setTutorialDialog("catalog")} />
-        </div>
-        <div className="top-actions">
-          {(inResearch || atlasOpen) && <button className="toolbar-button new-chat" type="button" onClick={() => {
-            setAboutOpen(false);
-            closeAtlas(false);
-            startOver();
-            setHomeDraft("");
-            window.requestAnimationFrame(() => inputRef.current?.focus());
-          }}
-            aria-label="新建探索" title="新建探索">
-            <Icon name="new" size={15} /> <span>新建探索</span>
-          </button>}
-          {!connected && <span className="offline-label" role="status">{checkingConnection ? "正在连接" : "连接未确认"}</span>}
-          <QuotaIndicator quota={quota} connected={connected} accountName={accountName}
-            onOpen={() => refreshQuota()} onLogout={() => { playback.exit(false); onLogout(); }} />
-        </div>
-      </header>;
+  if (tutorialEntry) return <TutorialWorkbench chapter={tutorialEntry} changelog={changelog} onExit={finishTutorial} />;
 
   return (
     <div className={`workbench paper-desk${inResearch ? " canvas-workbench experience-workbench" : ""}`}
@@ -805,7 +764,37 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       else if (agentStatusOpen || (sidebarOpen && inResearch)) collapseSidebar();
       else if (readOnly) playback.exit();
     }}>
-      {header}
+      <WorkspaceHeader inert={historyOpen} actions={<>
+        {(inResearch || atlasOpen) && <button className="toolbar-button new-chat" type="button" onClick={() => {
+          setAboutOpen(false);
+          closeAtlas(false);
+          startOver();
+          setHomeDraft("");
+          window.requestAnimationFrame(() => inputRef.current?.focus());
+        }} aria-label="新建探索" title="新建探索">
+          <Icon name="new" size={15} /> <span>新建探索</span>
+        </button>}
+        {!connected && <span className="offline-label" role="status">{checkingConnection ? "正在连接" : "连接未确认"}</span>}
+        <QuotaIndicator quota={quota} connected={connected} accountName={accountName}
+          onOpen={() => refreshQuota()} onLogout={() => { playback.exit(false); onLogout(); }} />
+      </>}>
+        <WorkspaceTabs active={aboutOpen ? "about" : favorites.open ? undefined : activeTab} startRef={startNav}
+          aboutRef={aboutNav} onAbout={() => setAboutOpen(true)}
+          favorites={!aboutOpen && favorites.open} favoritesRef={favorites.tabRef}
+          onFavorites={() => {
+            setAboutOpen(false);
+            if (!aboutOpen || !favorites.open) favorites.toggle();
+          }}
+          onSelect={(next) => {
+            setAboutOpen(false);
+            favorites.hide();
+            if (next === "start") showStart(); else showAtlas();
+          }}
+          onManageShares={() => setSharePanel({ type: "manage" })}
+          onOpenHelp={() => setHelpOpen(true)} tutorialDialog moreTriggerRef={moreTriggerRef}
+          highlightTutorialEntry={tutorialInvitationVisible}
+          onTutorial={() => setTutorialDialog("catalog")} />
+      </WorkspaceHeader>
       <div className="workbench-layout" hidden={aboutOpen}>
         {historyOpen && <button type="button" className={historyClosing ? "drawer-scrim is-closing" : "drawer-scrim"} tabIndex={-1} aria-label="关闭记录管理" onClick={closeHistory} />}
         {favorites.panel}

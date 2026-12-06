@@ -1,8 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState, type Ref, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { Icon } from "@/components/ui/icons";
 import { useSlidingIndicator } from "@/hooks/use-sliding-indicator";
+
+export function WorkspaceHeader({ inert, children, actions }: { inert: boolean; children: ReactNode; actions: ReactNode }) {
+  return <header className="workbench-header" inert={inert}>
+    <div className="workspace-nav">
+      <a className="wordmark" href="/" aria-label="PathLab 首页">PathLab<span>.</span></a>
+      <span className="wordmark-cn">路径实验室</span>
+      <span className="header-divider" aria-hidden="true" />
+      {children}
+    </div>
+    <div className="top-actions">{actions}</div>
+  </header>;
+}
 
 export function WorkspaceTabs({
   active, startRef, favorites, favoritesRef, onFavorites, onSelect, aboutRef, onAbout,
@@ -10,10 +22,10 @@ export function WorkspaceTabs({
 }: {
   active?: "start" | "map" | "about";
   startRef: Ref<HTMLButtonElement>;
-  favorites?: boolean; favoritesRef?: Ref<HTMLButtonElement>; onFavorites?: () => void;
+  favorites?: boolean; favoritesRef?: Ref<HTMLButtonElement>; onFavorites: () => void;
   onSelect: (section: "start" | "map") => void;
   aboutRef?: Ref<HTMLButtonElement>;
-  onAbout?: () => void;
+  onAbout: () => void;
   onTutorial?: () => void;
   tutorialDialog?: boolean;
   highlightTutorialEntry?: boolean;
@@ -55,17 +67,17 @@ export function WorkspaceTabs({
         onClick={() => { if (active !== "map") onSelect("map"); }}>
         <Icon name="map" />地图
       </button>
-      {onFavorites && <button className="toolbar-button" type="button" ref={favoritesRef}
+      <button className="toolbar-button" type="button" ref={favoritesRef}
         aria-current={favorites ? "page" : undefined} aria-controls={favorites ? "favorites-page" : undefined}
         data-tutorial-highlight={highlightFavorites ? "target" : undefined}
         onClick={onFavorites}>
         <Icon name="bookmark" />工作室
-      </button>}
-      {onAbout && <button className="toolbar-button" type="button" ref={aboutRef}
+      </button>
+      <button className="toolbar-button" type="button" ref={aboutRef}
         aria-current={active === "about" ? "page" : undefined}
         aria-controls={active === "about" ? "workbench-about" : undefined} onClick={onAbout}>
         <Icon name="info" />关于
-      </button>}
+      </button>
       {(onManageShares || onTutorial || onOpenHelp) && <div className="workspace-more" ref={moreRef} onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setMoreOpen(false);
       }} onKeyDown={(event) => {

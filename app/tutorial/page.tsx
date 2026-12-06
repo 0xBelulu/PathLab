@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "@/app/styles/workbench-entry";
 import { PublicTutorial } from "@/components/workbench/public-tutorial";
+import { userChangelog } from "@/data/user-changelog";
 
 export const metadata: Metadata = {
   title: "免登录了解流程｜PathLab",
@@ -8,5 +9,5 @@ export const metadata: Metadata = {
 };
 
 export default function TutorialPage() {
-  return <PublicTutorial />;
+  return <PublicTutorial changelog={userChangelog} />;
 }

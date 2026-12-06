@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import type { ChangelogEntry } from "@/components/about/about-page";
 import { ViewportNotice } from "@/components/ui/viewport-notice";
 import { TutorialWorkbench } from "@/components/workbench/tutorial-workbench";
 
@@ -8,7 +9,7 @@ function returnToSignIn() {
   window.location.replace("/app");
 }
 
-export function PublicTutorial() {
+export function PublicTutorial({ changelog }: { changelog: readonly ChangelogEntry[] }) {
   const [started, setStarted] = useState(false);
   const heading = useId();
   const description = useId();
@@ -24,7 +25,7 @@ export function PublicTutorial() {
   }, [started]);
 
   if (started) return <>
-    <TutorialWorkbench publicEntry onExit={returnToSignIn} />
+    <TutorialWorkbench publicEntry changelog={changelog} onExit={returnToSignIn} />
     <ViewportNotice />
   </>;
 

@@ -419,13 +419,6 @@
   outline-offset: -7px;
 }
 
-.tutorial-header-actions {
-  display: flex;
-  gap: 8px;
-  margin-inline-start: auto;
-}
-.tutorial-header-actions > :last-child { border-color: var(--line); }
-
 .tutorial-card {
   --note-tilt: -.55deg;
   position: absolute;
@@ -864,10 +857,6 @@ button.tutorial-model:hover:not(:disabled) {
     width: clamp(265px, calc((100vw - 940px) / 2 + 8px), 340px);
     margin: 0;
   }
-}
-
-@media (max-width: 620px) {
-  .tutorial-workbench .workbench-header { flex-wrap: wrap; gap: 4px 8px; }
 }
 
 @media (max-width: 520px) {

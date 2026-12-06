@@ -33,7 +33,7 @@ restore();
 
 test("the public tutorial explains account access before opening any of its three sample tracks", () => {
   const tutorial = hookHarness("../components/workbench/public-tutorial.tsx");
-  const render = () => tutorial.render(tutorial.exports.PublicTutorial);
+  const render = () => tutorial.render(() => tutorial.exports.PublicTutorial({ changelog: [] }));
   const entry = render();
   const welcome = renderToStaticMarkup(entry);
   assert.match(welcome, /<dialog[^>]*aria-labelledby="[^"]+" aria-describedby="[^"]+"/);
@@ -48,6 +48,7 @@ test("the public tutorial explains account access before opening any of its thre
   const html = renderToStaticMarkup(render());
   assert.match(html, /选一个示例开始/);
   assert.match(html, /退出演示/);
+  assert.match(html, /关于<\/button>/);
   assert.equal((html.match(/class="tutorial-track"/g) ?? []).length, 3);
   assert.doesNotMatch(html, /<dialog|申请访问|type="password"|class="tutorial-track"[^>]*disabled/);
   tutorial.unmount();
@@ -955,7 +956,8 @@ test("each tutorial waits on its completed map until the user exits to the real 
   });
   const existingModel = { id: "existing-model", name: "已有模型", reasoningLevels: [{ id: "low", label: "低" }] };
   const account = { accountId: "existing", connected: true, modelCatalog: { models: [existingModel] }, zhihuReady: true,
-    checkingConnection: false, connectionError: "", cacheError: "", onReconnect: quiet, onLogout: quiet };
+    checkingConnection: false, connectionError: "", cacheError: "", onReconnect: quiet, onLogout: quiet,
+    changelog: [{ date: "2026-09-01", title: "更新记录", items: [] }] };
   const renderLive = () => live.render(() => live.exports.Workbench(account));
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   const invitation = () => TutorialInvitation(propsOf(renderLive(), "TutorialInvitation"));
@@ -1061,6 +1063,14 @@ test("each tutorial waits on its completed map until the user exits to the real 
   assert.equal(propsOf(renderInterview(), "WorkspaceTabs").highlightMap, true);
   assert.equal(findProps(renderInterview(), (node) => node.type?.name === "AtlasInterviewDialog"), undefined);
   propsOf(renderInterview(), "WorkspaceTabs").onSelect("map");
+  assert.equal(propsOf(renderInterview(), "TutorialNote").title, "从「下一站」打开采访");
+  propsOf(renderInterview(), "WorkspaceTabs").onAbout();
+  const interviewAbout = renderInterview();
+  assert.equal(propsOf(interviewAbout, "WorkspaceTabs").active, "about");
+  assert.equal(propsOf(interviewAbout, "AboutPage").changelog, account.changelog);
+  assert.equal(findProps(interviewAbout, ({ props }) => props.className === "workbench-layout").hidden, true);
+  interviewAbout.props.onKeyDown({ key: "Escape" });
+  assert.equal(propsOf(renderInterview(), "WorkspaceTabs").active, "map");
   assert.equal(propsOf(renderInterview(), "TutorialNote").title, "从「下一站」打开采访");
   const openInterview = () => propsOf(renderInterview(), "ExplorationAtlas").interviewGuide.onOpen();
   openInterview();
@@ -1374,7 +1384,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
   const atlas = () => propsOf(renderTutorial(), "ExplorationAtlas");
   const sidebar = () => propsOf(renderTutorial(), "ConversationWorkspace");
   const submit = () => composer().onSubmit({ preventDefault: quiet });
-  const continueGuide = () => buttonWithText(renderTutorial(), "继续引导").onClick();
+  const continueGuide = () => buttonWithText(propsOf(renderTutorial(), "WorkspaceHeader").actions, "继续引导").onClick();
   assert.equal(guide().cue.kind, "examples");
   assert.equal(guide().chapter, 1);
   assert.equal(composer().home.canChoose, true);

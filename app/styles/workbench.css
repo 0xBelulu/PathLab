@@ -900,22 +900,21 @@
   .user-message { max-width: 88%; }
 }
 @media (max-width: 700px) {
-  .workbench-header-with-about {
+  .workbench-header {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     row-gap: 3px;
     padding-block: 6px;
   }
-  .workbench-header-with-about .workspace-nav { display: contents; }
-  .workbench-header-with-about .workspace-nav .wordmark { grid-area: 1 / 1; justify-self: start; }
-  .workbench-header-with-about .top-actions { grid-area: 1 / 2; }
-  .workbench-header-with-about .workspace-sections { grid-area: 2 / 1 / 3 / -1; }
+  .workspace-nav { display: contents; }
+  .workspace-nav .wordmark { grid-area: 1 / 1; justify-self: start; }
+  .workbench-header .top-actions { grid-area: 1 / 2; }
+  .workspace-sections { grid-area: 2 / 1 / 3 / -1; }
   .home-shortcuts { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 }
 @media (max-width: 620px) {
   .new-chat span { display: none; }
   .new-chat { width: 34px; padding: 0; }
-  .workspace-nav { flex: none; }
   .workspace-nav .wordmark { font-size: 1.34rem; }
   .workspace-sections .toolbar-button { min-width: 44px; }
   .workspace-sections svg { display: none; }
@@ -927,6 +926,5 @@
   .history-panel { width: min(340px, calc(100% - 20px)); }
 }
 @media (max-width: 430px) {
-  .workspace-nav { gap: 6px; }
   .workspace-nav .wordmark { font-size: 1.22rem; }
 }
