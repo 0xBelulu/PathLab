@@ -6,6 +6,7 @@ import { ExperienceAuthorFooter, ExperienceDetailContent } from "@/components/ex
 import { BackButton, PersonCard, Portrait } from "@/components/experiences/experience-cards";
 import { FavoriteButton } from "@/components/favorites/favorite-button";
 import { FavoriteSelection } from "@/components/favorites/favorite-selection";
+import { StudioSectionHeader } from "@/components/favorites/studio-section-header";
 import { Icon } from "@/components/ui/icons";
 import { PaperSwitch } from "@/components/ui/paper-switch";
 import { SyncNotice } from "@/components/ui/sync-notice";
@@ -276,12 +277,13 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
       event.stopPropagation();
       back();
     }}>
-    <div className="revisit-toolbar">
-      {!split && card
-        ? <div className="revisit-reader-back"><BackButton onBack={back}>返回列表</BackButton></div>
-        : displayTotal > 0 && <p>{displayTotal} 位人物</p>}
+    <StudioSectionHeader
+      kicker="02 · 档案"
+      title="我看过的人"
+      subtitle={displayTotal > 0 ? `在画布里读过的经历记录 · ${displayTotal} 位人物` : "在探索里打开过的人物，会出现在这里"}
+    >
       <PaperSwitch label="人物阅读布局" value={layout} options={layouts} onChange={switchLayout} />
-    </div>
+    </StudioSectionHeader>
     <div className="revisit-content favorites-body" ref={content}>
       {!people.length ? <div className="favorites-empty" role="status">
         <span className="favorite-entry-icon"><Icon name="user" size={16} /></span>
@@ -326,6 +328,9 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
               </button>
             </div>}
           </div>}
+        </div>}
+        {person && card && !split && <div className="revisit-reader-bar">
+          <div className="revisit-reader-back"><BackButton onBack={back}>返回列表</BackButton></div>
         </div>}
         {person && card && <section className={`revisit-reader paper-tone ${split ? "revisit-preview-window" : "revisit-reader-letter"}`}
           id={readerId} aria-label={split ? "人物详情预览" : "人物详情"}

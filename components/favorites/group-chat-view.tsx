@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
+import { StudioSectionHeader, useStudioSection } from "@/components/favorites/studio-section-header";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Icon } from "@/components/ui/icons";
 import { startPaperReveal } from "@/lib/client/motion";
@@ -59,9 +60,26 @@ function useCollectionReveal(ref: RefObject<HTMLElement | null>, ready: boolean)
 export function GroupChatSurface({ showDescription, actions, children }: {
   showDescription?: boolean; actions?: ReactNode; children: ReactNode;
 }) {
+  const studio = useStudioSection();
   const headingId = useId();
   const headingRef = useRef<HTMLElement>(null);
-  useLayoutEffect(() => startPaperReveal(headingRef.current), []);
+  useLayoutEffect(() => {
+    if (studio) return;
+    return startPaperReveal(headingRef.current);
+  }, [studio]);
+  if (studio) {
+    return <section className="group-chat is-studio" aria-labelledby={studio.titleId}>
+      <StudioSectionHeader
+        kicker="01 · 实验"
+        title="分身群聊"
+        subtitle={showDescription ? "从看过的经历里选几位分身，坐下来聊几句。" : undefined}
+        compact={!showDescription}
+      >
+        {actions}
+      </StudioSectionHeader>
+      {children}
+    </section>;
+  }
   return <section className="group-chat" aria-labelledby={headingId}>
     <header className="group-chat-heading" ref={headingRef}>
       <div><h2 id={headingId}>分身群聊</h2>
@@ -91,6 +109,8 @@ export function GroupChatPicker({ rooms, candidates, selected, caption, location
   onCreate: () => void;
   onDelete: (id: string) => void;
 }) {
+  const studio = useStudioSection();
+  const SectionHeading = studio ? "h2" : "h3";
   const [deleting, setDeleting] = useState<string>();
   const [toggled, setToggled] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
@@ -124,7 +144,7 @@ export function GroupChatPicker({ rooms, candidates, selected, caption, location
     <div className="group-chat-picker-layout">
       <div>
         <div className="group-chat-section-heading">
-          <h3 ref={peopleHeading} tabIndex={-1}>我看过的人</h3>
+          <SectionHeading ref={peopleHeading} tabIndex={-1}>我看过的人</SectionHeading>
           {caption && <span>{caption}</span>}
         </div>
         {!candidates.length && empty}
@@ -150,7 +170,7 @@ export function GroupChatPicker({ rooms, candidates, selected, caption, location
       </div>
       <aside className="group-chat-selection paper-card" aria-label="组群进度" data-ready={canStart || undefined}>
         <div className="group-chat-section-heading">
-          <h3>这张桌子</h3>
+          <SectionHeading>这张桌子</SectionHeading>
           <span aria-live="polite">
             <span key={toggled ? selected.length : "initial"} className={toggled ? "group-chat-seat-count is-bumping" : "group-chat-seat-count"}>
               {selected.length}
@@ -174,7 +194,7 @@ export function GroupChatPicker({ rooms, candidates, selected, caption, location
       </aside>
     </div>
     {!!rooms.length && <section className="group-chat-saved" ref={savedRef} aria-label="我的群聊">
-      <div className="group-chat-section-heading"><h3 ref={savedHeading} tabIndex={-1}>我的群聊</h3><span>{location}</span></div>
+      <div className="group-chat-section-heading"><SectionHeading ref={savedHeading} tabIndex={-1}>我的群聊</SectionHeading><span>{location}</span></div>
       <ul>
         {rooms.map((room, index) => <li key={room.id} className="group-chat-saved-row paper-card"
           style={{ "--group-chat-room-index": Math.min(index, 5) } as CSSProperties}>

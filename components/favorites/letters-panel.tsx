@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { StudioSectionHeader } from "@/components/favorites/studio-section-header";
 import { Icon } from "@/components/ui/icons";
 import { SyncNotice } from "@/components/ui/sync-notice";
 import { copyText } from "@/lib/client/clipboard";
@@ -42,7 +43,14 @@ export function LettersPanel({ items, loading, error, connected, onOpen, onSync 
     }
   }
 
+  const lettersSubtitle = loading && items.length === 0
+    ? "正在打开写信记录…"
+    : items.length > 0
+      ? `向作者请教的对话与草稿 · ${items.length} 封信稿`
+      : "从人物经历页向作者请教后，对话与草稿会留在这里";
+
   return <div className="revisit-letters">
+    <StudioSectionHeader kicker="03 · 档案" title="我的信稿" subtitle={lettersSubtitle} />
     {copyNotice && <p className="favorite-status" role="status">{copyNotice}</p>}
     <div className="favorites-body">
       {items.length === 0 ? <div className="favorites-empty" data-category="letter" role="status">

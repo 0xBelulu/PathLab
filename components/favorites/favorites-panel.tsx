@@ -3,6 +3,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { FavoriteExplorationPreview } from "@/components/favorites/favorite-exploration-preview";
 import { GroupChatDemo } from "@/components/favorites/group-chat-demo";
+import { StudioSectionHeader, StudioSectionProvider } from "@/components/favorites/studio-section-header";
 import { Icon } from "@/components/ui/icons";
 import { SafeMarkdown } from "@/components/ui/markdown";
 import { SyncNotice } from "@/components/ui/sync-notice";
@@ -190,6 +191,13 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
       }}>{item.label}</button>;
   }
 
+  const studioSection = useMemo(() => ({ headingRef, titleId: "favorites-title" }), [headingRef]);
+  const favoritesSubtitle = loading && groups.length === 0
+    ? "正在打开收藏…"
+    : groups.length > 0
+      ? `共 ${groups.length} 组探索 · ${entries.length} 条收藏`
+      : "在画布或工作室里收藏的内容，会按所属探索收在这里";
+
   return <section id="favorites-page" className="favorites-page paper-desk" aria-labelledby={opened ? "favorite-reader-title" : "favorites-title"}
     onKeyDown={(event) => {
       if (!opened || event.defaultPrevented || event.key !== "Escape") return;
@@ -197,8 +205,8 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
       back();
     }}>
     <div className="favorites-desk studio-layout" ref={desk} hidden={Boolean(opened)} data-directory-open={directoryExpanded}>
-      <header className="favorites-heading">
-        <h1 id="favorites-title" ref={headingRef} tabIndex={-1}>工作室</h1>
+      <header className="studio-mobile-bar">
+        <span className="studio-mobile-brand">工作室</span>
         <button type="button" className="studio-directory-toggle" ref={directoryToggle}
           aria-label={`工作室栏目：${currentSection.label}`} aria-controls={directoryId} aria-expanded={directoryExpanded}
           onClick={() => setDirectoryOpen(!directoryOpen)}>
@@ -206,6 +214,10 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
         </button>
       </header>
       <nav id={directoryId} className="studio-directory" aria-label="工作室栏目" data-tutorial-note="studio-directory">
+        <div className="studio-directory-brand" aria-hidden="true">
+          <span className="studio-directory-rule" />
+          <p className="studio-directory-title">工作室</p>
+        </div>
         <div className="studio-directory-group" role="group" aria-label="档案">
           <span aria-hidden="true">档案</span>
           {archiveSections.map(renderSection)}
@@ -215,10 +227,12 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
           {renderSection(chatSection)}
         </div>
       </nav>
-      <div className="studio-content">
-        {section === "people" ? people : section === "letters" ? letters : section === "group-chat" ?
-          (groupChat ?? <GroupChatDemo key={accountId} storageScope={`account:${accountId}`} ephemeral={ephemeral} />) : <>
-        {listNotice && <p className="favorite-status" role="status">{listNotice}</p>}
+      <StudioSectionProvider value={studioSection}>
+        <div className="studio-content">
+          {section === "people" ? people : section === "letters" ? letters : section === "group-chat" ?
+            (groupChat ?? <GroupChatDemo key={accountId} storageScope={`account:${accountId}`} ephemeral={ephemeral} />) : <>
+          <StudioSectionHeader kicker="01 · 档案" title="已收藏" subtitle={favoritesSubtitle} />
+          {listNotice && <p className="favorite-status" role="status">{listNotice}</p>}
         <div className="favorites-body" ref={listScroll}>
           {groups.length === 0 ? <div className="favorites-empty" data-category="exploration" role="status">
             <span className="favorite-entry-icon"><Icon name="bookmark" size={16} /></span>
@@ -341,7 +355,8 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
           </div>}
         </div>
         </>}
-      </div>
+        </div>
+      </StudioSectionProvider>
     </div>
     {opened && <div className="favorites-desk favorites-reader" data-category={opened.kind} key={opened.id}>
       <div className="favorites-reader-actions">

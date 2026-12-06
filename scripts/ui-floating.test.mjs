@@ -596,10 +596,31 @@ test("FavoritesPanel exposes the letters tab and LettersPanel renders uniform ti
       items: [], loading: false, error: "", connected: true, onOpen() {},
     }),
   }));
+  assert.match(panelHtml, /studio-directory-title">工作室/);
   assert.match(panelHtml, /工作室栏目"[\s\S]*?档案[\s\S]*?已收藏[\s\S]*?我看过的人[\s\S]*?我的信稿[\s\S]*?实验[\s\S]*?分身群聊/);
   assert.match(panelHtml, /class="studio-directory-link" aria-current="page">我的信稿/);
+  assert.match(panelHtml, /studio-section-kicker[\s\S]*?03 · 档案[\s\S]*?<h1 id="favorites-title"[^>]*>我的信稿<\/h1>/);
   assert.doesNotMatch(panelHtml, /paper-switch-indicator/);
   assert.match(panelHtml, /写过的信会集中留在这里/);
+
+  const studioGroupChatHtml = renderToStaticMarkup(React.createElement(FavoritesPanel, {
+    entries: [],
+    accountId: "acct",
+    connected: true,
+    loading: false,
+    error: "",
+    onRemove: async () => {},
+    onOpenExploration() {},
+    headingRef: { current: null },
+    section: "group-chat",
+    onSection() {},
+    peopleView: "cards:false",
+    groupChat: React.createElement(GroupChatSurface, {
+      showDescription: true,
+    }, React.createElement("div", null, "room-body")),
+  }));
+  assert.match(studioGroupChatHtml, /studio-section-kicker[\s\S]*?01 · 实验[\s\S]*?<h1 id="favorites-title"[^>]*>分身群聊<\/h1>/);
+  assert.doesNotMatch(studioGroupChatHtml, /class="group-chat-heading"/);
 
   // Style 3A exploration grouping + Style C right docks
   const groupedEntries = [
@@ -690,6 +711,7 @@ test("GroupChatPicker marks stagger indices, seat readiness, and arrow cues for 
     onCreate() {},
     onDelete() {},
   })));
+  assert.match(emptyPickHtml, /class="group-chat-heading"[\s\S]*?分身群聊/);
   assert.match(emptyPickHtml, /--group-chat-index:0/);
   assert.match(emptyPickHtml, /--group-chat-index:2/);
   assert.match(emptyPickHtml, /--seat-index:0[\s\S]*?--seat-index:3/);
