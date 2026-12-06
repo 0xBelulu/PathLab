@@ -33,7 +33,7 @@ const collectedDate = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "nu
 
 export function FavoritesPanel({ entries, accountId, connected, demoPreview, loading, error, onSync, onRemove, onOpenExploration,
   onConsultFavorite, onShareExploration, isExplorationDeleted, headingRef, section, onSection,
-  people, peopleView, letters, lettersView, groupChat, highlightPeople, ephemeral, lockSection }: {
+  people, peopleView, letters, lettersView, groupChat, highlightPeople, highlightGroupChat, ephemeral, lockSection }: {
   entries: FavoriteEntry[]; accountId: string; connected: boolean;
   demoPreview?: (id: string) => CanvasSharePreview | undefined;
   loading: boolean; error: string; onSync?: () => void;
@@ -44,7 +44,8 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
   isExplorationDeleted?: (conversationId: string) => boolean;
   headingRef: RefObject<HTMLHeadingElement | null>;
   section: RevisitSection; onSection: (value: RevisitSection) => void;
-  people?: ReactNode; peopleView: string; letters?: ReactNode; lettersView?: string; groupChat?: ReactNode; highlightPeople?: boolean; ephemeral?: boolean;
+  people?: ReactNode; peopleView: string; letters?: ReactNode; lettersView?: string; groupChat?: ReactNode;
+  highlightPeople?: boolean; highlightGroupChat?: boolean; ephemeral?: boolean;
   lockSection?: boolean;
 }) {
   const [directoryOpen, setDirectoryOpen] = useState(false);
@@ -174,14 +175,14 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
     }
   }
 
-  const directoryExpanded = directoryOpen || highlightPeople === true;
+  const directoryExpanded = directoryOpen || highlightPeople === true || highlightGroupChat === true;
   const currentSection = section === chatSection.value ? chatSection : (archiveSections.find(({ value }) => value === section) ?? archiveSections[0]);
   const directoryId = `${idPrefix}-studio-directory`;
   function renderSection(item: { value: RevisitSection; label: string }) {
     return <button key={item.value} type="button" className="studio-directory-link"
       aria-current={section === item.value ? "page" : undefined}
       disabled={lockSection && section !== item.value}
-      data-tutorial-highlight={highlightPeople && item.value === "people" ? "target" : undefined}
+      data-tutorial-highlight={(highlightPeople && item.value === "people") || (highlightGroupChat && item.value === "group-chat") ? "target" : undefined}
       onClick={() => {
         setDirectoryOpen(false);
         onSection(item.value);

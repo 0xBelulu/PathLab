@@ -1035,7 +1035,8 @@ test("each tutorial waits on its completed map until the user exits to the real 
   startChapter();
   catalog.unmount();
   let interviewPlayback;
-  const interviewHooks = [...sharedHooks, "../hooks/use-tutorial-playback.ts", "../components/workbench/tutorial-interview.tsx"];
+  const interviewHooks = [...sharedHooks, "../hooks/use-tutorial-playback.ts", "../components/workbench/tutorial-interview.tsx",
+    "../components/workbench/tutorial-group-chat.tsx"];
   const interview = hookHarness("../components/workbench/tutorial-workbench.tsx", {
     hooks: interviewHooks,
     mocks: { "@/lib/client/debug-probe": { playDebugProbe: (frames, signal, onEvent, options) => new Promise((resolve) => {
@@ -1247,9 +1248,12 @@ test("each tutorial waits on its completed map until the user exits to the real 
   selectChapter("group-chat");
   startChapter();
   const groupEntry = renderLive();
-  assert.equal(groupEntry.type.name, "GroupChatTutorial");
-  const group = hookHarness("../components/workbench/tutorial-group-chat.tsx", {
+  assert.equal(groupEntry.type.name, "TutorialWorkbench");
+  assert.equal(groupEntry.props.chapter, "group-chat");
+  const group = hookHarness("../components/workbench/tutorial-workbench.tsx", {
+    hooks: interviewHooks,
     mocks: {
+      ...mocks,
       "@/lib/client/debug-probe": {
         playDebugProbe: async (frames, signal, onEvent) => {
           if (signal.aborted) return "aborted";
@@ -1259,37 +1263,48 @@ test("each tutorial waits on its completed map until the user exits to the real 
       },
     },
   });
-  const renderGroup = () => group.render(() => group.exports.GroupChatTutorial(groupEntry.props));
-  const groupRoot = renderGroup();
-  assert.equal(propsOf(groupRoot, "WorkspaceTabs").favorites, true);
-  const groupStudio = propsOf(groupRoot, "FavoritesPanel");
+  const renderGroup = () => group.render(() => group.exports.TutorialWorkbench(groupEntry.props));
+  assert.equal(propsOf(renderGroup(), "WorkspaceTabs").active, "start");
+  assert.equal(propsOf(renderGroup(), "WorkspaceTabs").highlightFavorites, true);
+  assert.equal(propsOf(renderGroup(), "TutorialNote").title, "先去「工作室」进入分身群聊");
+  propsOf(renderGroup(), "WorkspaceTabs").onFavorites();
+  const groupFavorites = propsOf(renderGroup(), "FavoritesPanel");
+  assert.equal(propsOf(renderGroup(), "WorkspaceTabs").favorites, true);
+  assert.equal(propsOf(renderGroup(), "WorkspaceTabs").highlightFavorites, false);
+  assert.equal(groupFavorites.section, "favorites");
+  assert.equal(groupFavorites.highlightGroupChat, true);
+  assert.equal(propsOf(renderGroup(), "TutorialNote").title, "打开「实验」下的分身群聊");
+  groupFavorites.onSection("group-chat");
+  const groupStudio = propsOf(renderGroup(), "FavoritesPanel");
   assert.equal(groupStudio.section, "group-chat");
-  assert.equal(propsOf(groupStudio.groupChat, "TutorialNote").title, "挑三位不同处境的人坐一桌");
+  assert.equal(groupStudio.highlightGroupChat, false);
+  assert.equal(propsOf(renderGroup(), "TutorialNote").title, "挑三位不同处境的人坐一桌");
   const picker = () => propsOf(propsOf(renderGroup(), "FavoritesPanel").groupChat, "GroupChatPicker");
   assert.deepEqual(picker().selected, []);
   assert.equal(picker().guidedPeople.length, 3);
   for (const id of picker().guidedPeople) picker().onToggle(id);
-  assert.equal(propsOf(propsOf(renderGroup(), "FavoritesPanel").groupChat, "TutorialNote").title, "三位都入座了，确认建群");
+  assert.equal(propsOf(renderGroup(), "TutorialNote").title, "三位都入座了，确认建群");
   picker().onCreate();
   await settle();
   const room = () => propsOf(propsOf(renderGroup(), "FavoritesPanel").groupChat, "GroupChatRoomView");
-  assert.equal(propsOf(propsOf(renderGroup(), "FavoritesPanel").groupChat, "TutorialNote").title, "三位设定已写好，准备开聊");
+  assert.equal(propsOf(renderGroup(), "TutorialNote").title, "三位设定已写好，准备开聊");
   room().onStart();
   await settle();
-  assert.equal(propsOf(propsOf(renderGroup(), "FavoritesPanel").groupChat, "TutorialNote").title, "招呼打完了，用 @ 只叫一位接着问");
+  assert.equal(propsOf(renderGroup(), "TutorialNote").title, "招呼打完了，用 @ 只叫一位接着问");
   room().guide.onTargetChange("mention");
-  assert.equal(propsOf(propsOf(renderGroup(), "FavoritesPanel").groupChat, "TutorialNote").title, "从名单里点名米春");
+  assert.equal(propsOf(renderGroup(), "TutorialNote").title, "从名单里点名米春");
   room().guide.onMention();
   room().guide.onTargetChange("input");
-  assert.equal(propsOf(propsOf(renderGroup(), "FavoritesPanel").groupChat, "TutorialNote").title, "顺着她的话追问一个细节");
+  assert.equal(propsOf(renderGroup(), "TutorialNote").title, "顺着她的话追问一个细节");
   room().guide.onTargetChange("send");
-  assert.equal(propsOf(propsOf(renderGroup(), "FavoritesPanel").groupChat, "TutorialNote").title, "把这句追问发到群里");
+  assert.equal(propsOf(renderGroup(), "TutorialNote").title, "把这句追问发到群里");
   room().onSend("@米春 那天要是没拍照片，你还会想把摘豆角这件事写下来吗？");
   await settle();
-  assert.equal(propsOf(propsOf(renderGroup(), "FavoritesPanel").groupChat, "TutorialNote").title, "一桌不同处境的对话先聊到这里");
+  const groupComplete = propsOf(renderGroup(), "TutorialNote");
+  assert.equal(groupComplete.title, "一桌不同处境的对话先聊到这里");
   assert.equal(requests.length, requestCount);
   assert.equal(storageCalls.length, storageCount);
-  groupEntry.props.onExit();
+  buttonWithText(groupComplete.actions, "完成教程").onClick();
   group.unmount();
   assert.equal(propsOf(renderLive(), "WorkspaceTabs").active, "map");
   await settle();

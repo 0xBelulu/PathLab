@@ -779,3 +779,155 @@ test("PathLabLanding integrates 04 group chat across nav, overview, and pinned s
     restore();
   }
 });
+
+test("useTutorialHighlight syncs highlight visibility, opacity, and settling state with paper reveal", () => {
+  class FakeElement {
+    constructor(tag = "div") {
+      this.tagName = tag;
+      this.dataset = {};
+      this.style = {};
+      this.attributes = new Map();
+      this.children = [];
+      this.parentElement = null;
+      this.hidden = false;
+      this.className = "";
+      this.classList = { contains: () => false };
+    }
+    setAttribute(name, value) { this.attributes.set(name, String(value)); }
+    hasAttribute(name) { return this.attributes.has(name); }
+    toggleAttribute(name, force) {
+      const next = force === undefined ? !this.attributes.has(name) : Boolean(force);
+      if (next) this.attributes.set(name, "");
+      else this.attributes.delete(name);
+      return next;
+    }
+    append(child) { child.parentElement = this; this.children.push(child); }
+    contains(node) { return node === this || this.children.some((child) => child.contains?.(node)); }
+    remove() {
+      if (!this.parentElement) return;
+      this.parentElement.children = this.parentElement.children.filter((child) => child !== this);
+      this.parentElement = null;
+    }
+    addEventListener() {}
+    removeEventListener() {}
+    matches() { return false; }
+    getAnimations() { return []; }
+    getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 600 }; }
+  }
+  class FakeHtmlElement extends FakeElement {}
+
+  const scope = new FakeHtmlElement("div");
+  const picker = new FakeHtmlElement("div");
+  picker.dataset.reveal = "pending";
+  picker.opacity = "0";
+  const card = new FakeHtmlElement("button");
+  card.opacity = "1";
+  card.rect = { left: 40, top: 94, width: 200, height: 100 };
+  card.getBoundingClientRect = () => card.rect;
+  card.animations = [];
+  card.getAnimations = () => card.animations;
+  const note = new FakeHtmlElement("aside");
+
+  scope.append(picker);
+  picker.append(card);
+  scope.append(note);
+  note.closest = (selector) => (selector === "[data-tutorial-scope]" ? scope : null);
+  card.closest = (selector) => (selector === "[data-tutorial-scope]" ? scope : null);
+  scope.querySelectorAll = () => [card];
+
+  let onIntersect;
+  let frameId = 0;
+  const frames = new Map();
+  let cleanup;
+  const globals = {
+    Element: FakeElement,
+    HTMLElement: FakeHtmlElement,
+    document: { createElement: (tag) => new FakeHtmlElement(tag) },
+    window: { addEventListener() {}, removeEventListener() {} },
+    performance: { now: () => 0 },
+    requestAnimationFrame: (cb) => { const id = ++frameId; frames.set(id, cb); return id; },
+    cancelAnimationFrame: (id) => { frames.delete(id); },
+    getComputedStyle: (el) => ({ opacity: el.opacity ?? "1", outlineStyle: "none", borderRadius: "4px" }),
+    ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+    IntersectionObserver: class {
+      constructor(cb) { onIntersect = cb; }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+    MutationObserver: class { observe() {} disconnect() {} },
+  };
+  const previous = new Map();
+  for (const [key, value] of Object.entries(globals)) {
+    previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+  }
+  const flushFrames = (time) => {
+    const batch = [...frames.entries()];
+    frames.clear();
+    for (const [, cb] of batch) cb(time);
+  };
+  const { require: hookRequire, restore } = transpiledRequire(import.meta.url);
+  try {
+    const load = Module._load;
+    let hookModule;
+    try {
+      Module._load = function (id, parent, ...args) {
+        if (id === "react") {
+          return {
+            useLayoutEffect: (effect) => { cleanup = effect(); },
+          };
+        }
+        return load.call(this, id, parent, ...args);
+      };
+      const resolved = hookRequire.resolve("../hooks/use-tutorial-highlight.ts");
+      delete hookRequire.cache[resolved];
+      hookModule = hookRequire("../hooks/use-tutorial-highlight.ts");
+    } finally {
+      Module._load = load;
+    }
+
+    hookModule.useTutorialHighlight({ current: note });
+    const layer = scope.children.find((child) => child.className === "tutorial-highlight-layer");
+    const ring = layer.children[0];
+    onIntersect([{ target: card, isIntersecting: true, intersectionRatio: 1 }]);
+
+    // While container has data-reveal="pending" (opacity: 0), ring stays hidden and keeps polling.
+    flushFrames(16);
+    assert.equal(ring.hidden, true);
+    assert.equal(frames.size, 1);
+
+    // Mid-reveal: card opacity and animated rect are mirrored on the ring with data-settling.
+    picker.dataset.reveal = "playing";
+    picker.opacity = "1";
+    card.opacity = "0.5";
+    card.rect = { left: 40, top: 84, width: 200, height: 100 };
+    card.animations = [{ playState: "running", effect: { getComputedTiming: () => ({ endTime: 700 }) } }];
+    flushFrames(500);
+    assert.equal(ring.hidden, false);
+    assert.equal(ring.style.opacity, "0.500");
+    assert.equal(ring.hasAttribute("data-settling"), true);
+    assert.equal(ring.style.top, `${84 / 600 * 100}%`);
+    assert.equal(frames.size, 1);
+
+    // Settled: data-reveal cleared and animations finished -> full opacity, pulse enabled, RAF stops.
+    delete picker.dataset.reveal;
+    card.opacity = "1";
+    card.rect = { left: 40, top: 80, width: 200, height: 100 };
+    card.animations = [];
+    flushFrames(800);
+    assert.equal(ring.hidden, false);
+    assert.equal(ring.style.opacity, "");
+    assert.equal(ring.hasAttribute("data-settling"), false);
+    assert.equal(ring.style.top, `${80 / 600 * 100}%`);
+    assert.equal(frames.size, 0);
+
+    cleanup?.();
+  } finally {
+    restore();
+    for (const [key, desc] of previous) {
+      if (desc) Object.defineProperty(globalThis, key, desc);
+      else delete globalThis[key];
+    }
+  }
+});

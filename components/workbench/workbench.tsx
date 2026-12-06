@@ -41,7 +41,6 @@ import { FavoriteButton } from "@/components/favorites/favorite-button";
 import { rememberTutorialOptOut, shouldInviteToTutorial } from "@/lib/client/tutorial-preferences";
 import { TutorialCatalog, TutorialInvitation } from "@/components/workbench/tutorial-catalog";
 import { TutorialWorkbench } from "@/components/workbench/tutorial-workbench";
-import { GroupChatTutorial } from "@/components/workbench/tutorial-group-chat";
 import type { TutorialChapter } from "@/lib/client/tutorial";
 import { AboutPage, type ChangelogEntry } from "@/components/about/about-page";
 
@@ -750,42 +749,34 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     error={playback.error} onOpen={() => { void playback.open(); }} onExit={() => playback.exit()} />;
   const shareableCanvasId = section === "canvas" && !readOnly && !debugConversation && liveChat.turns.length > 0
     ? liveChat.conversationId : undefined;
-  const groupTutorial = tutorialEntry === "group-chat";
-  if (tutorialEntry && !groupTutorial) return <TutorialWorkbench chapter={tutorialEntry} onExit={finishTutorial} />;
+  if (tutorialEntry) return <TutorialWorkbench chapter={tutorialEntry} onExit={finishTutorial} />;
 
-  function leaveGroupTutorial() {
-    if (groupTutorial) finishTutorial("exited");
-  }
-
-  const header = <header className="workbench-header workbench-header-with-about" inert={!groupTutorial && historyOpen}>
+  const header = <header className="workbench-header workbench-header-with-about" inert={historyOpen}>
         <div className="workspace-nav">
           <a className="wordmark" href="/" aria-label="PathLab 首页">PathLab<span>.</span></a>
           <span className="wordmark-cn">路径实验室</span>
           <span className="header-divider" aria-hidden="true" />
           <WorkspaceTabs
-            active={groupTutorial ? undefined : aboutOpen ? "about" : favorites.open ? undefined : activeTab}
+            active={aboutOpen ? "about" : favorites.open ? undefined : activeTab}
             startRef={startNav}
-            aboutRef={aboutNav} onAbout={() => { leaveGroupTutorial(); setAboutOpen(true); }}
-            favorites={groupTutorial || !aboutOpen && favorites.open} favoritesRef={favorites.tabRef}
+            aboutRef={aboutNav} onAbout={() => setAboutOpen(true)}
+            favorites={!aboutOpen && favorites.open} favoritesRef={favorites.tabRef}
             onFavorites={() => {
-              if (groupTutorial) { leaveGroupTutorial(); return; }
               setAboutOpen(false);
               if (!aboutOpen || !favorites.open) favorites.toggle();
             }}
             onSelect={(next) => {
-              leaveGroupTutorial();
               setAboutOpen(false);
               favorites.hide();
               if (next === "start") showStart(); else showAtlas();
             }}
-            onManageShares={() => { leaveGroupTutorial(); setSharePanel({ type: "manage" }); }}
-            onOpenHelp={() => { leaveGroupTutorial(); setHelpOpen(true); }} tutorialDialog moreTriggerRef={moreTriggerRef}
-            highlightTutorialEntry={!groupTutorial && tutorialInvitationVisible}
-            onTutorial={() => { leaveGroupTutorial(); setTutorialDialog("catalog"); }} />
+            onManageShares={() => setSharePanel({ type: "manage" })}
+            onOpenHelp={() => setHelpOpen(true)} tutorialDialog moreTriggerRef={moreTriggerRef}
+            highlightTutorialEntry={tutorialInvitationVisible}
+            onTutorial={() => setTutorialDialog("catalog")} />
         </div>
         <div className="top-actions">
-          {groupTutorial ? <button className="toolbar-button" type="button" onClick={leaveGroupTutorial}>退出演示</button> :
-          (inResearch || atlasOpen) && <button className="toolbar-button new-chat" type="button" onClick={() => {
+          {(inResearch || atlasOpen) && <button className="toolbar-button new-chat" type="button" onClick={() => {
             setAboutOpen(false);
             closeAtlas(false);
             startOver();
@@ -797,11 +788,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
           </button>}
           {!connected && <span className="offline-label" role="status">{checkingConnection ? "正在连接" : "连接未确认"}</span>}
           <QuotaIndicator quota={quota} connected={connected} accountName={accountName}
-            onOpen={() => { if (!groupTutorial) refreshQuota(); }} onLogout={() => { playback.exit(false); onLogout(); }} />
+            onOpen={() => refreshQuota()} onLogout={() => { playback.exit(false); onLogout(); }} />
         </div>
       </header>;
-
-  if (groupTutorial) return <GroupChatTutorial header={header} onExit={() => finishTutorial("completed")} />;
 
   return (
     <div className={`workbench paper-desk${inResearch ? " canvas-workbench experience-workbench" : ""}`}

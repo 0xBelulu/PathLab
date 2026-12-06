@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { FavoritesPanel, type RevisitSection } from "@/components/favorites/favorites-panel";
 import { FavoriteSelection } from "@/components/favorites/favorite-selection";
 import { ConsultationDialog } from "@/components/favorites/consultation-dialog";
@@ -25,13 +25,14 @@ import { tutorialModel, tutorialReasoningTarget } from "@/lib/client/tutorial-le
 
 export function useWorkspaceFavorites({
   accountId, connected, enabled, conversationId, branchId = "original", experiences, title, question, ephemeral, suspended, deleted,
-  demoPreview, demoConsultation, onOpenExploration, onShareExploration, consultation, onQuoteToExploration,
+  demoPreview, demoConsultation, demoGroupChat, onOpenExploration, onShareExploration, consultation, onQuoteToExploration,
 }: {
   accountId: string; connected: boolean; enabled: boolean; conversationId?: string;
   experiences?: ExperienceCollection; title: string; question?: string;
   branchId?: string; ephemeral?: boolean; suspended?: RefObject<boolean>; deleted?: RefObject<ReadonlySet<string>>;
   demoPreview?: (id: string) => CanvasSharePreview | undefined;
   demoConsultation?: { person?: ViewedPerson; onComplete: () => void };
+  demoGroupChat?: ReactNode;
   consultation?: { modelCatalog: ModelCatalog; defaultSelection?: ModelSelection; onModelUse: () => void };
   onQuoteToExploration?: (quote: MessageQuote) => void;
   onShareExploration?: (id: string) => void;
@@ -185,7 +186,7 @@ export function useWorkspaceFavorites({
   }
 
   return {
-    open, tabRef, close, revisitStep, consultationOpen: Boolean(letter?.open),
+    open, section, tabRef, close, revisitStep, consultationOpen: Boolean(letter?.open),
     readPerson, forgetDemoVisit: viewed.forgetDemo,
     consultPerson: enabled && conversationId && letterConsultation ? (item: Experience) => {
       const sourceUrl = item.source.author?.trim() ? consultationSourceUrl(item.source.url) : undefined;
@@ -218,11 +219,12 @@ export function useWorkspaceFavorites({
       onShareExploration={!ephemeral ? onShareExploration : undefined}
       isExplorationDeleted={(id) => Boolean(deleted?.current.has(id))}
       peopleView={`${layout}:${people.length > 0}`} lettersView={`letters:${consultations.items.length > 0}`}
-      highlightPeople={Boolean(demoConsultation && section === "favorites")}
-      groupChat={section === "group-chat" && !ephemeral ? <GroupChat key={accountId} accountId={accountId} connected={connected}
+      highlightPeople={Boolean(demoConsultation && section !== "people")}
+      highlightGroupChat={Boolean(demoGroupChat && section !== "group-chat")}
+      groupChat={section === "group-chat" ? (demoGroupChat ?? (!ephemeral ? <GroupChat key={accountId} accountId={accountId} connected={connected}
         people={viewed.people} loadingPeople={viewed.loading} peopleError={viewed.error}
         onRefreshPeople={viewed.refresh} onLoadMore={viewed.hasMore ? viewed.loadMore : undefined} loadingMore={viewed.loadingMore}
-        preferredModelId={consultation?.defaultSelection?.modelId} onModelUse={consultation?.onModelUse} /> : undefined}
+        preferredModelId={consultation?.defaultSelection?.modelId} onModelUse={consultation?.onModelUse} /> : undefined)) : undefined}
       letters={section === "letters" && <LettersPanel items={consultations.items} loading={consultations.loading}
         error={consultations.error} connected={connected}
         onOpen={(entry) => openLetter(entry.target, entry.sourceUrl)}

@@ -9,6 +9,7 @@ import { QaDialog } from "@/components/workbench/help-dialog";
 import { HistoryPanel } from "@/components/workbench/history-panel";
 import { RevertDialog } from "@/components/agent/turn-revert-dialog";
 import { TutorialComposer } from "@/components/workbench/tutorial-composer";
+import { useGroupChatTutorial } from "@/components/workbench/tutorial-group-chat";
 import { TutorialInstruction, TutorialSplitPane } from "@/components/workbench/tutorial-notes";
 import { useInterviewTutorial } from "@/components/workbench/tutorial-interview";
 import { TutorialNote } from "@/components/ui/tutorial-note";
@@ -78,7 +79,7 @@ const letterSteps = {
 } as const;
 
 export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntry = false, onExit }: {
-  chapter?: Exclude<TutorialChapter, "group-chat">; publicEntry?: boolean;
+  chapter?: TutorialChapter; publicEntry?: boolean;
   onExit: (outcome: "completed" | "exited") => void;
 }) {
   const replay = useTutorialPlayback();
@@ -110,6 +111,7 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
   const introChapter = activeChapter === "intro";
   const interviewChapter = activeChapter === "interview";
   const letterChapter = activeChapter === "message";
+  const groupChatChapter = activeChapter === "group-chat";
   const interview = useInterviewTutorial({ section, returnFocus: () => atlasHeading.current?.focus({ preventScroll: true }),
     onDepart: () => {
       setSection("canvas");
@@ -117,6 +119,7 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
       setSidebarView("conversation");
       window.requestAnimationFrame(() => workspaceMain.current?.focus({ preventScroll: true }));
     }, onComplete: () => exit("completed") });
+  const groupChat = useGroupChatTutorial({ onComplete: () => exit("completed") });
   const departure = interviewChapter ? interview.departureTopic : undefined;
 
   useEffect(() => {
@@ -166,6 +169,7 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
     accountId, connected: true, ephemeral: true, enabled: inResearch && Boolean(chat.conversationId),
     conversationId: chat.conversationId, experiences, title, question: script?.starterPrompt,
     demoConsultation: letterChapter ? { person: letterPerson, onComplete: () => exit("completed") } : undefined,
+    demoGroupChat: groupChatChapter ? groupChat.surface : undefined,
     demoPreview: (id) => {
       const target = explorations[id as TutorialExplorationId];
       if (!target?.summary) return;
@@ -419,7 +423,7 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
           favorites={favorites.open} favoritesRef={favorites.tabRef} onFavorites={favorites.toggle} onSelect={selectSection}
           onTutorial={introChapter ? openTutorial : undefined}
           highlightMap={cue?.kind === "map-entry" || (interviewChapter && section === "start" && !favorites.open)}
-          highlightFavorites={letterChapter && !favorites.open}
+          highlightFavorites={(letterChapter || groupChatChapter) && !favorites.open}
           onOpenHelp={() => setHelpOpen(true)} />
       </div>
       <div className="tutorial-header-actions">
@@ -513,6 +517,7 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
           ? <p>暂时无法打开演示经历。</p>
           : letterSteps[favorites.revisitStep].paragraphs.map((text, index) => <p key={index}>{text}</p>)}
       </TutorialNote>}
+      {!historyOpen && groupChatChapter && groupChat.renderNote({ open: favorites.open, section: favorites.section })}
       {historyOpen && <HistoryPanel items={historyItems} activeId={activeId} loading={false} error="" disabled={false} readOnly={false}
         notice="本次演示的临时探索"
         closing={historyClosing} onClose={() => setHistoryClosing(true)} onClosed={() => {
