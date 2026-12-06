@@ -78,7 +78,7 @@ test("TutorialNote renders a draggable expanded card without an initial offset",
   const note = renderToStaticMarkup(React.createElement(TutorialNote, {
     title: "画布已经铺好了",
   }));
-  assert.match(note, /<aside class="tutorial-card"[^>]*aria-description="使用方向键移动便签"[^>]*tabindex="0"/);
+  assert.match(note, /<aside class="tutorial-card"[^>]*aria-label="新手引导，使用方向键移动便签"[^>]*tabindex="0"/);
   assert.ok(!note.includes("data-settled"));
   assert.ok(!note.includes("style="));
   assert.doesNotMatch(note, /tutorial-handle|tutorial-grip/);
@@ -86,7 +86,7 @@ test("TutorialNote renders a draggable expanded card without an initial offset",
 
   const docked = renderToStaticMarkup(React.createElement(TutorialNote, { title: "先挪一张探索便签", docked: true }));
   assert.match(docked, /class="tutorial-card-space"[^>]*aria-hidden="true"/);
-  assert.match(docked, /<aside class="tutorial-card"[^>]*data-docked="true"[^>]*aria-description="使用方向键移动便签"[^>]*tabindex="0"/);
+  assert.match(docked, /<aside class="tutorial-card"[^>]*data-docked="true"[^>]*aria-label="新手引导，使用方向键移动便签"[^>]*tabindex="0"/);
 });
 
 function renderGuide(cue, chapter = 2, track) {
@@ -665,18 +665,17 @@ test("GroupChatPicker marks stagger indices, seat readiness, and arrow cues for 
 
   const emptyPickHtml = renderToStaticMarkup(React.createElement(GroupChatSurface, {
     showDescription: true,
-    children: React.createElement(GroupChatPicker, {
-      rooms,
-      candidates,
-      selected: [],
-      location: "账号内可见",
-      confirmButton: { current: null },
-      onToggle() {},
-      onOpen() {},
-      onCreate() {},
-      onDelete() {},
-    }),
-  }));
+  }, React.createElement(GroupChatPicker, {
+    rooms,
+    candidates,
+    selected: [],
+    location: "账号内可见",
+    confirmButton: { current: null },
+    onToggle() {},
+    onOpen() {},
+    onCreate() {},
+    onDelete() {},
+  })));
   assert.match(emptyPickHtml, /--group-chat-index:0/);
   assert.match(emptyPickHtml, /--group-chat-index:2/);
   assert.match(emptyPickHtml, /--seat-index:0[\s\S]*?--seat-index:3/);

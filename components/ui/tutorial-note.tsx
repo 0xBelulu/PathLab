@@ -303,8 +303,7 @@ export function TutorialNote({
       data-dragging={dragging || undefined}
       data-settled={settled || undefined}
       style={offsetStyle}
-      aria-label="新手引导"
-      aria-description={draggable ? "使用方向键移动便签" : undefined}
+      aria-label={draggable ? "新手引导，使用方向键移动便签" : "新手引导"}
       tabIndex={draggable ? 0 : undefined}
       {...dragProps()}
       onAnimationEnd={(event: AnimationEvent<HTMLElement>) => {
