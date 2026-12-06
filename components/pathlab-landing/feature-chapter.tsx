@@ -5,6 +5,7 @@ export const featureChapters = {
   explore: { id: 'questions', number: '01', name: '探索' },
   letter: { id: 'letter', number: '02', name: '写信' },
   next: { id: 'next-stop', number: '03', name: '下一站' },
+  groupChat: { id: 'group-chat', number: '04', name: '分身群聊' },
 } as const;
 
 export default function FeatureChapter({ feature, className, contents, children }: {

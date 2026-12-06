@@ -12,6 +12,7 @@ import Journey from './journey';
 import FeatureChapter from './feature-chapter';
 import Letter from './letter';
 import NextStop from './next-stop';
+import GroupChat from './group-chat';
 import styles from './landing.module.css';
 
 export interface PathLabLandingProps {
@@ -39,6 +40,7 @@ export default function PathLabLanding({
         <Journey />
         <FeatureChapter feature="letter"><Letter /></FeatureChapter>
         <FeatureChapter feature="next"><NextStop /></FeatureChapter>
+        <FeatureChapter feature="groupChat"><GroupChat /></FeatureChapter>
         <section className={`${chapter.chapter} ${styles.closing}`} id="closing" data-pl-stage="closing" aria-labelledby="closing-title">
           <div className={`${chapter.rail} ${chapter.body} ${styles.closingInner}`}>
             <div className={styles.closingText}>

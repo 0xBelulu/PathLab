@@ -14,8 +14,8 @@ const plays = [
     ...featureChapters.explore,
     when: '你带着一个问题来',
     how: '按你的前提筛知乎亲历，对照走法。',
-    verb: '带走',
-    take: '一份有出处的行动计划',
+    verb: '获得',
+    take: '一份有出处的参考文档',
   },
   {
     ...featureChapters.letter,
@@ -30,6 +30,13 @@ const plays = [
     how: '聊几句近况，收出能找亲历的问题。',
     verb: '出发',
     take: '两道点一下就能开始的题',
+  },
+  {
+    ...featureChapters.groupChat,
+    when: '几种走法各有道理，拿不准听谁的',
+    how: '请几位不同处境的分身同桌思考，在彼此接话与反问里撞出各自的前提。',
+    verb: '获得',
+    take: '一番多处境撞出来的判断',
   },
 ] as const;
 
@@ -121,7 +128,7 @@ export default function Problem() {
             </p>
           </header>
 
-          <ul className={styles.plays} aria-label="PathLab 的三种玩法">
+          <ul className={styles.plays} aria-label="PathLab 的四种玩法">
             {plays.map(({ id, number, name, when, how, verb, take }) => (
               <li key={id} className={styles.play}>
                 <span className={chapter.featureNumber}>{number}</span>

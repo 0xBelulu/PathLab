@@ -518,3 +518,65 @@
   .column + .column { border-inline-start: 0; border-block-start: 1px solid var(--line); }
   .thread, .paperBody { padding-inline: 14px; }
 }
+
+/* 左侧文案 + 右侧演示面板共用的编排与排版语汇。 */
+.spread {
+  display: grid;
+  grid-template-columns: minmax(0, .74fr) minmax(0, 1.66fr);
+  gap: clamp(24px, 3.4vw, 58px);
+  align-items: center;
+}
+
+.copy { container-type: inline-size; min-inline-size: 0; }
+
+.eyebrow {
+  color: var(--accent);
+  font-family: var(--font-sans);
+  font-size: clamp(.94rem, 1.2vw, 1.08rem);
+  font-weight: 600;
+  letter-spacing: .12em;
+}
+
+.eyebrow::before {
+  content: "";
+  display: inline-block;
+  width: 22px;
+  margin-inline-end: 9px;
+  border-block-start: 1.5px solid currentColor;
+  vertical-align: .3em;
+}
+
+.copy h3 {
+  margin-block: 14px clamp(15px, 2.35vw, 26px);
+  color: var(--ink);
+  font: 600 clamp(1.75rem, 11cqi, 3.6rem)/1.18 var(--font-serif-cn);
+  letter-spacing: -.022em;
+}
+
+.copy > p:not(.eyebrow) {
+  max-width: 26em;
+  color: var(--ink-soft);
+  font-size: clamp(1rem, 1.35vw, 1.09rem);
+  line-height: 1.84;
+  text-wrap: pretty;
+}
+
+.copy > p.take {
+  margin-block-start: clamp(18px, 2.2vw, 26px);
+  padding-block-start: 14px;
+  border-block-start: 1px solid var(--line-strong);
+  max-width: 26em;
+  color: var(--ink);
+  font-size: clamp(1rem, 1.35vw, 1.09rem);
+  line-height: 1.7;
+}
+
+.copy > p.take b {
+  margin-inline-end: .55em;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+@media (width < 1080px) {
+  .spread { grid-template-columns: minmax(0, 1fr); }
+}

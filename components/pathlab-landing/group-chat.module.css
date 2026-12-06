@@ -1,0 +1,732 @@
+.section {
+  --playback-end: .94;
+  --dialogue-travel: calc(clamp(2350px, 315svh, 3600px) / var(--playback-end));
+}
+
+.playback {
+  --p: 1;
+}
+
+/* 左侧三步随滚路标：默认全部以平铺阅读态呈现，桌面滚动态按当前幕点亮。 */
+.steps {
+  display: grid;
+  gap: 8px;
+  margin: 20px 0 4px;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  --on: 1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 3px 10px;
+  padding-inline-start: 11px;
+  border-inline-start: 2px solid var(--line-strong);
+}
+
+.stepCode {
+  font: 500 .72rem/1.3 var(--font-mono);
+  letter-spacing: .08em;
+  color: var(--accent);
+}
+
+.stepBody {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  min-inline-size: 0;
+}
+
+.stepTitle {
+  color: var(--ink);
+  font-size: .88rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.stepHint {
+  color: var(--ink-faint);
+  font-size: .82rem;
+  line-height: 1.5;
+}
+
+/* 右侧双幕容器：非滚动态按「选人 -> 群聊」自然顺序上下展示，零重叠遮挡。 */
+.stageDeck {
+  display: grid;
+}
+
+.stageCard {
+  min-inline-size: 0;
+}
+
+.stageRoom {
+  border-block-start: 1px solid var(--line);
+}
+
+.headerSwap {
+  display: grid;
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.headerSlot {
+  grid-area: 1 / 1;
+  min-inline-size: 0;
+}
+
+.headerPhase {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-inline-size: 0;
+}
+
+.headerMeta {
+  color: var(--ink-faint);
+  font-size: .78rem;
+  font-weight: 450;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── 第一幕：选人建群 ── */
+.pickerScene {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  flex: 1;
+  min-block-size: 0;
+  padding: clamp(22px, 4.2svh, 40px) 22px;
+  gap: 16px;
+}
+
+.pickerGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(205px, .82fr);
+  align-items: start;
+  gap: 18px;
+}
+
+.groupHeading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-block-end: 10px;
+}
+
+.groupHeading h5 {
+  margin: 0;
+  color: var(--ink);
+  font: 600 .95rem/1.4 var(--font-serif-cn);
+}
+
+.groupHeading span {
+  color: var(--ink-faint);
+  font-size: .76rem;
+}
+
+.candidateGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.candidateCard {
+  --picked: 1;
+  --tone-bg: var(--paper-sage, #f1f5ef);
+  --tone-border: var(--sage-line, #a8bca5);
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 11px;
+  min-block-size: 108px;
+  padding: 14px 13px;
+  border: 1px solid #e2d9c6;
+  border-radius: var(--radius-sm);
+  background: var(--paper-raised);
+  box-shadow: var(--shadow-xs);
+}
+
+.candidateCard[data-tone="apricot"] {
+  --tone-bg: #faf2e8;
+  --tone-border: #d9bd9b;
+}
+
+.candidateCard[data-tone="mist"] {
+  --tone-bg: #eff3f5;
+  --tone-border: #adbec9;
+}
+
+.candidateCard[data-picked] {
+  border-color: color-mix(in srgb, var(--tone-border) calc(var(--picked) * 100%), #e2d9c6);
+  background: color-mix(in srgb, var(--tone-bg) calc(var(--picked) * 90%), var(--paper-raised));
+}
+
+.candidateCard[data-disabled] {
+  opacity: .64;
+  background: color-mix(in srgb, var(--paper-sunken) 55%, var(--paper-raised));
+}
+
+.candidateTarget {
+  --guide-x: -36px;
+  --guide-y: 16px;
+  --tip-x: 78%;
+  scale: calc(1 - var(--press, 0) * .025);
+}
+
+.avatar {
+  display: block;
+  inline-size: var(--gc-avatar, 48px);
+  block-size: var(--gc-avatar, 48px);
+  border-radius: 50%;
+  background: var(--paper-sunken);
+  object-fit: cover;
+  flex: none;
+}
+
+.candidateCopy {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 0;
+}
+
+.candidateCopy strong {
+  color: var(--ink);
+  font: 600 .98rem/1.35 var(--font-serif-cn);
+}
+
+.candidateCopy span {
+  color: var(--ink-soft);
+  font-size: .79rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.checkCircle {
+  display: grid;
+  place-items: center;
+  inline-size: 20px;
+  block-size: 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  color: var(--ink-faint);
+  flex: none;
+}
+
+.checkLayer {
+  display: grid;
+  place-items: center;
+}
+
+.checkLayer > svg {
+  grid-area: 1 / 1;
+}
+
+.iconCheck {
+  opacity: 0;
+}
+
+.candidateCard[data-picked] .checkCircle {
+  border-color: color-mix(in srgb, var(--ink-forest) calc(var(--picked) * 100%), var(--line-strong));
+  background: color-mix(in srgb, var(--ink-forest) calc(var(--picked) * 100%), transparent);
+  color: color-mix(in srgb, #fffdf7 calc(var(--picked) * 100%), var(--ink-faint));
+}
+
+.candidateCard[data-picked] .iconPlus {
+  opacity: calc(1 - var(--picked));
+  scale: calc(1 - var(--picked) * .35);
+}
+
+.candidateCard[data-picked] .iconCheck {
+  opacity: var(--picked);
+  scale: calc(.6 + var(--picked) * .4);
+}
+
+/* 右侧「这张桌子」卡片 */
+.tableBox {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid #d9d0bd;
+  border-radius: var(--radius-sm);
+  background: var(--paper-sheet);
+  box-shadow: var(--shadow-xs);
+}
+
+.countStack {
+  position: relative;
+  display: inline-grid;
+  font: 500 .78rem/1.3 var(--font-mono);
+  color: var(--ink-soft);
+}
+
+.countStack > span {
+  grid-area: 1 / 1;
+  justify-self: end;
+}
+
+.seatsRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.seatSlot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: 50%;
+  border: 1px dashed var(--line-strong);
+  background: var(--paper-sunken);
+  color: var(--ink-ghost);
+  flex: none;
+}
+
+.seatOccupied {
+  --seat-in: 1;
+  position: absolute;
+  inset: -1px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 1.5px solid var(--sage-line);
+  background: var(--paper-raised);
+  opacity: var(--seat-in);
+  scale: calc(.74 + var(--seat-in) * .26);
+}
+
+.seatOccupied img {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.seatNoticeStack {
+  display: grid;
+  min-block-size: 1.5em;
+  color: var(--ink-soft);
+  font-size: .78rem;
+  line-height: 1.5;
+}
+
+.seatNoticeStack > span {
+  grid-area: 1 / 1;
+}
+
+.confirmBtn {
+  --ready: 1;
+  --guide-x: -36px;
+  --guide-y: 12px;
+  --tip-x: 68%;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  inline-size: 100%;
+  padding: 9px 14px;
+  border-radius: var(--radius-xs);
+  border: 1px solid color-mix(in srgb, var(--ink-forest) calc(var(--ready) * 100%), var(--line-strong));
+  background: color-mix(in srgb, var(--ink-forest) calc(var(--ready) * 100%), var(--paper-sunken));
+  color: color-mix(in srgb, #fffdf7 calc(var(--ready) * 100%), var(--ink-faint));
+  font-size: .84rem;
+  font-weight: 560;
+  scale: calc(1 - var(--press, 0) * .03);
+}
+
+/* ── 第二、三幕：群聊室（左设定栏 + 右对话区） ── */
+.roomScene {
+  display: grid;
+  grid-template-columns: minmax(0, 1.02fr) minmax(0, 1.38fr);
+  flex: 1;
+  min-block-size: 0;
+}
+
+.rosterCol {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: 13px 14px;
+  border-inline-end: 1px solid var(--line);
+  background: rgb(255 253 247 / .55);
+  gap: 9px;
+}
+
+.rosterHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rosterHead h5 {
+  margin: 0;
+  color: var(--ink);
+  font: 600 .94rem/1.3 var(--font-serif-cn);
+}
+
+.rosterHead span {
+  color: var(--ink-faint);
+  font-size: .74rem;
+}
+
+.identityList {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.identityCard {
+  --card-in: 1;
+  --done: 1;
+  --speaking: 0;
+  --gc-avatar: 32px;
+  display: grid;
+  gap: 5px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-inline-start: 2.5px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--paper-raised);
+  opacity: var(--card-in);
+  translate: 0 calc((1 - var(--card-in)) * 6px);
+}
+
+.identityCardTop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.identityName {
+  color: var(--ink);
+  font: 600 .88rem/1.3 var(--font-serif-cn);
+}
+
+.identityBadge {
+  position: relative;
+  display: inline-grid;
+  margin-inline-start: auto;
+  font-size: .71rem;
+  white-space: nowrap;
+}
+
+.identityBadge > span {
+  grid-area: 1 / 1;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.badgeWriting {
+  display: none;
+  color: var(--ink-faint);
+}
+
+.badgeSaved {
+  color: var(--ink-forest);
+}
+
+.identityLines {
+  display: grid;
+  gap: 3px;
+  color: var(--ink-soft);
+  font-size: .74rem;
+  line-height: 1.48;
+  text-wrap: pretty;
+}
+
+.identityLines p {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.identityLines b {
+  color: var(--ink);
+  font-weight: 560;
+  margin-inline-end: 4px;
+}
+
+/* 右侧群聊对话列 */
+.chatCol {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+
+.roomIntro {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  margin: auto;
+  padding: 20px;
+  text-align: center;
+  max-inline-size: 21em;
+}
+
+.roomIntro h5 {
+  margin: 0;
+  color: var(--ink);
+  font: 600 .94rem/1.4 var(--font-serif-cn);
+}
+
+.roomIntro p {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: .82rem;
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+
+.startChatPill {
+  --pill-ready: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-block-start: 4px;
+  padding: 7px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in srgb, var(--ink-forest) calc(var(--pill-ready) * 100%), var(--line-strong));
+  background: color-mix(in srgb, var(--ink-forest) calc(var(--pill-ready) * 100%), var(--paper-sunken));
+  color: color-mix(in srgb, #fffdf7 calc(var(--pill-ready) * 100%), var(--ink-faint));
+  font-size: .78rem;
+  font-weight: 560;
+}
+
+.chatEntry {
+  --gc-avatar: 30px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+}
+
+.chatEntryBody {
+  display: grid;
+  gap: 3px;
+  min-inline-size: 0;
+}
+
+.chatMeta {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  font-size: .78rem;
+}
+
+.chatMeta strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.chatMeta span {
+  color: var(--ink-faint);
+  font-size: .71rem;
+}
+
+.chatBubble {
+  padding: 8px 12px;
+  border: 1px solid #e2d9c6;
+  border-radius: var(--radius-xs) var(--radius-md) var(--radius-md) var(--radius-md);
+  background: var(--paper-raised);
+  color: var(--ink);
+  font-size: .84rem;
+  line-height: 1.64;
+  text-wrap: pretty;
+}
+
+.mention {
+  display: inline-block;
+  padding: 0 5px;
+  margin-inline-end: 4px;
+  border-radius: 4px;
+  background: var(--accent-wash);
+  color: var(--accent);
+  font-weight: 560;
+}
+
+.userMessage {
+  max-inline-size: 86%;
+  justify-self: end;
+  padding: 8px 13px;
+  border: 1px solid var(--sage-line);
+  border-radius: var(--radius-md) var(--radius-xs) var(--radius-md) var(--radius-md);
+  background: var(--paper-sage, #eef3eb);
+  color: var(--ink);
+  font-size: .84rem;
+  line-height: 1.6;
+}
+
+.userMessage .mention {
+  background: rgb(255 253 247 / .8);
+  color: var(--ink-forest);
+}
+
+.sendButton {
+  --guide-x: -44px;
+  --guide-y: -20px;
+  --tip-x: 52%;
+  --active-send: 0;
+  position: relative;
+  scale: calc(1 - var(--press, 0) * .08);
+  background: color-mix(in srgb, var(--accent) calc(var(--active-send) * 100%), #ece6d8);
+  color: color-mix(in srgb, #fff calc(var(--active-send) * 100%), var(--ink-ghost));
+}
+
+/* ── 桌面滚动态：开启三幕同框叠放与连续进度绑定 ── */
+@media (min-width: 1080px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :global([data-pathlab][data-stage-scroll="on"]) .playback {
+    --p: clamp(0, calc(var(--pl-scene-p, 0) / var(--playback-end)), 1);
+  }
+
+  /* 左侧三步路标随进度亮灯 */
+  :global([data-pathlab][data-stage-scroll="on"]) .step {
+    border-inline-start-color: color-mix(in srgb, var(--accent) calc(var(--on) * 100%), var(--line));
+  }
+  :global([data-pathlab][data-stage-scroll="on"]) .stepCode {
+    color: color-mix(in srgb, var(--accent) calc(var(--on) * 100%), var(--ink-ghost));
+  }
+  :global([data-pathlab][data-stage-scroll="on"]) .stepTitle {
+    color: color-mix(in srgb, var(--ink) calc(var(--on) * 100%), var(--ink-faint));
+  }
+  :global([data-pathlab][data-stage-scroll="on"]) .stepHint {
+    color: color-mix(in srgb, var(--ink-soft) calc(var(--on) * 100%), var(--ink-ghost));
+  }
+
+  :global([data-pathlab][data-stage-scroll="on"]) .step[data-step="1"] {
+    --on: clamp(0, calc((.285 - var(--p)) * 32), 1);
+  }
+  :global([data-pathlab][data-stage-scroll="on"]) .step[data-step="2"] {
+    --on: clamp(0, min(calc((var(--p) - .255) * 32), calc((.505 - var(--p)) * 32)), 1);
+  }
+  :global([data-pathlab][data-stage-scroll="on"]) .step[data-step="3"] {
+    --on: clamp(0, calc((var(--p) - .475) * 32), 1);
+  }
+
+  /* 同框切换第一幕（选人）与第二/三幕（群聊室） */
+  :global([data-pathlab][data-stage-scroll="on"]) .stageDeck {
+    display: grid;
+    grid-template-areas: "deck";
+    flex: 1;
+    min-block-size: 0;
+  }
+
+  :global([data-pathlab][data-stage-scroll="on"]) .stageCard {
+    grid-area: deck;
+    display: flex;
+    flex-direction: column;
+    min-block-size: 0;
+  }
+
+  :global([data-pathlab][data-stage-scroll="on"]) .stagePicker {
+    --exit: clamp(0, calc((var(--p) - .263) / .022), 1);
+    opacity: calc(1 - var(--exit));
+    translate: 0 calc(var(--exit) * -10px);
+    visibility: visible;
+  }
+
+  :global([data-pathlab][data-stage-scroll="on"]) .stageRoom {
+    --enter: clamp(0, calc((var(--p) - .275) / .024), 1);
+    border-block-start: 0;
+    opacity: var(--enter);
+    translate: 0 calc((1 - var(--enter)) * 12px);
+  }
+
+  /* 选人卡片动态 */
+  :global([data-pathlab][data-stage-scroll="on"]) .candidateCard[data-pick-at] {
+    --picked: clamp(0, calc((var(--p) - var(--pick-at)) / .034), 1);
+  }
+
+  :global([data-pathlab][data-stage-scroll="on"]) .seatOccupied {
+    --seat-in: clamp(0, calc((var(--p) - var(--seat-at)) / .034), 1);
+  }
+
+  :global([data-pathlab][data-stage-scroll="on"]) .confirmBtn {
+    --ready: clamp(0, calc((var(--p) - .175) / .022), 1);
+    --guide-p: clamp(0, calc((var(--p) - .205) / .058), 1);
+  }
+
+  :global([data-pathlab][data-stage-scroll="on"]) .candidateTarget {
+    --guide-p: clamp(0, calc((var(--p) - .135) / .068), 1);
+  }
+
+  /* 写入分身设定卡片 + 演讲高亮同步 */
+  :global([data-pathlab][data-stage-scroll="on"]) .identityCard {
+    --card-in: clamp(0, calc((var(--p) - var(--appear-at)) / .026), 1);
+    --done: clamp(0, calc((var(--p) - var(--saved-at)) / .022), 1);
+    --speaking: clamp(0, max(
+      min(calc((var(--p) - var(--say-from)) * 34), calc((var(--say-to) - var(--p)) * 34)),
+      min(calc((var(--p) - var(--say2-from, 9)) * 34), calc((var(--say2-to, 9) - var(--p)) * 34))
+    ), 1);
+    border-color: color-mix(in srgb, var(--accent) calc(var(--speaking) * 58%), var(--line));
+    border-inline-start-color: color-mix(in srgb, var(--accent) calc(var(--speaking) * 100%), color-mix(in srgb, var(--sage-line) calc(var(--done) * 100%), var(--line)));
+    background: color-mix(in srgb, var(--paper-sage, #eef3eb) calc(var(--speaking) * 70%), var(--paper-raised));
+  }
+
+  :global([data-pathlab][data-stage-scroll="on"]) .badgeWriting {
+    display: inline-flex;
+    opacity: calc(1 - var(--done));
+  }
+
+  :global([data-pathlab][data-stage-scroll="on"]) .badgeSaved {
+    opacity: var(--done);
+  }
+
+  :global([data-pathlab][data-stage-scroll="on"]) .startChatPill {
+    --pill-ready: clamp(0, calc((var(--p) - .468) / .022), 1);
+  }
+
+  :global([data-pathlab][data-stage-scroll="on"]) .sendButton {
+    --active-send: clamp(0, min(calc((var(--p) - .768) / .018), calc((.838 - var(--p)) / .014)), 1);
+    --guide-p: clamp(0, calc((var(--p) - .775) / .062), 1);
+  }
+}
+
+@media (min-width: 1080px) and (max-height: 760px) {
+  .rosterCol {
+    padding: 10px 12px;
+    gap: 7px;
+  }
+  .identityList {
+    gap: 6px;
+  }
+  .identityCard {
+    --gc-avatar: 28px;
+    padding: 7px 10px;
+    gap: 4px;
+  }
+  .identityLines {
+    font-size: .72rem;
+    line-height: 1.42;
+  }
+}
+
+@media (max-width: 760px) {
+  .pickerScene { padding: 14px; }
+  .pickerGrid { grid-template-columns: minmax(0, 1fr); }
+  .candidateGrid { grid-template-columns: minmax(0, 1fr); }
+  .roomScene { grid-template-columns: minmax(0, 1fr); }
+  .rosterCol {
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--line);
+  }
+}

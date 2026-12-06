@@ -100,7 +100,7 @@ export default function Journey() {
             <p className={s.eyebrow}>{journeySections.ask.label}</p>
             <h3 id="questions-title">写下一个问题，<br />看相似处境的人<br />怎么走。</h3>
             <p>PathLab 去知乎找走过相似路的人，把他们当时的处境和后来的做法摊在同一张画布上。你挑一个方向，它再整理成一份能动手的计划。</p>
-            <p className={s.take}><b>带走</b>一份能对照的经历，和一份能动手的计划</p>
+            <p className={s.take}><b>获得</b>一份能对照的经历，和一份可参考的计划</p>
           </div>
         </section>
 

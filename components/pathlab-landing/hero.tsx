@@ -12,8 +12,8 @@ const starts = [
 
 const title = ['让一个问题，', '长出更多可能。'] as const;
 const intro = '让 AI 搭档去知乎找真实亲历，把线索摊上探索画布。';
-// 三段索引，顺序与页面一致：探索、写信、下一站。
-const stages = ['有一个放不下的问题', '读到一个人想请教', '不知道从哪开始'] as const;
+// 四段索引，顺序与页面一致：探索、写信、下一站、分身群聊。
+const stages = ['有一个放不下的问题', '读到一个人想请教', '不知道从哪开始', '想和几个人一起聊'] as const;
 
 function TopoMap() {
   return (
@@ -59,7 +59,7 @@ export default function Hero({ workspaceHref }: { workspaceHref?: string }) {
             <h1 id="pathlab-hero-title" className={styles.title}><span>{title[0]}</span><span>{title[1]}</span></h1>
             <p className={styles.intro}>{intro}</p>
             <p className={styles.marginNote}>先不急着找答案。</p>
-            <ul className={styles.stages} aria-label="PathLab 帮你处理的三种处境">
+            <ul className={styles.stages} aria-label="PathLab 帮你处理的四种处境">
               {stages.map((stage) => <li key={stage}>{stage}</li>)}
             </ul>
             <a className={styles.enter} href={entryHref} data-hero-entry>

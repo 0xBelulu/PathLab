@@ -9,6 +9,7 @@ const navLinks = [
   { id: 'questions', href: '#questions', label: '探索' },
   { id: 'letter', href: '#letter', label: '写信' },
   { id: 'next-stop', href: '#next-stop', label: '下一站' },
+  { id: 'group-chat', href: '#group-chat', label: '群聊' },
 ] as const;
 
 const sectionToNav: Record<string, string> = {
@@ -22,6 +23,7 @@ const sectionToNav: Record<string, string> = {
   continue: 'questions',
   letter: 'letter',
   'next-stop': 'next-stop',
+  'group-chat': 'group-chat',
   closing: '',
 };
 

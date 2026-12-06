@@ -71,7 +71,7 @@
 .headerNav {
   display: flex;
   align-items: center;
-  gap: 22px;
+  gap: clamp(14px, 1.8vw, 22px);
 }
 .headerNavLink {
   position: relative;

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import Module from "node:module";
 import { test } from "node:test";
 import { createAgentTestEnv } from "./helpers/agent-test-env.mjs";
+import { transpiledRequire } from "./helpers/transpile.mjs";
 
 const {
   TutorialInstruction, TutorialNote, ExperienceGallery,
@@ -745,5 +747,31 @@ test("startPaperReveal transitions pending to playing after two frames and respe
     assert.equal(reducedElement.dataset.reveal, undefined);
   } finally {
     globalThis.window = previousWindow;
+  }
+});
+
+test("PathLabLanding integrates 04 group chat across nav, overview, and pinned scroll stage", () => {
+  const { require: landingRequire, restore } = transpiledRequire(import.meta.url);
+  const previousCss = Module._extensions[".css"];
+  Module._extensions[".css"] = (module) => {
+    module.exports = new Proxy({}, { get: (_, name) => String(name) });
+  };
+  try {
+    const { default: PathLabLanding } = landingRequire("../components/pathlab-landing/index.tsx");
+    const html = renderToStaticMarkup(React.createElement(PathLabLanding, { workspaceHref: "/app" }));
+    assert.match(html, /href="#group-chat"[^>]*>群聊</);
+    assert.match(html, /想和几个人一起聊/);
+    assert.match(html, /01<\/span><h3>探索<\/h3>[\s\S]*?获得<\/b>一份有出处的参考文档/);
+    assert.match(html, /04<\/span><h3>分身群聊<\/h3>[\s\S]*?获得<\/b>一番多处境撞出来的判断/);
+    assert.match(html, /<section id="group-chat"[\s\S]*?data-pl-stage="group-chat"[^>]*data-pl-pin="true"[^>]*data-pl-dialogue="true"/);
+    assert.match(html, /<section id="group-chat"[\s\S]*?data-pl-view="true"/);
+    assert.match(html, /不同处境的人，[\s\S]*?同桌撞个明白/);
+    assert.match(html, /选人入座[\s\S]*?立好分身[\s\S]*?同桌碰撞/);
+    assert.match(html, /data-disabled="true"[\s\S]*?唐禾[\s\S]*?缺少原文材料/);
+    assert.match(html, /米春、阿砚、杨毅的群聊[\s\S]*?@米春<\/span>那天要是没拍照片/);
+  } finally {
+    if (previousCss) Module._extensions[".css"] = previousCss;
+    else delete Module._extensions[".css"];
+    restore();
   }
 });
