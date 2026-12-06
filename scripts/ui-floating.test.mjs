@@ -87,6 +87,18 @@ test("TutorialNote renders a draggable expanded card without an initial offset",
   const docked = renderToStaticMarkup(React.createElement(TutorialNote, { title: "先挪一张探索便签", docked: true }));
   assert.match(docked, /class="tutorial-card-space"[^>]*aria-hidden="true"/);
   assert.match(docked, /<aside class="tutorial-card"[^>]*data-docked="true"[^>]*aria-label="新手引导，使用方向键移动便签"[^>]*tabindex="0"/);
+  assert.doesNotMatch(docked, /data-completed|tutorial-confetti/);
+
+  const completed = renderToStaticMarkup(React.createElement(TutorialNote, {
+    title: "已经完成",
+    chapter: "第 4 步 · 已完成",
+    completed: true,
+    actions: React.createElement("button", { type: "button", className: "tutorial-action" }, "完成教程"),
+  }));
+  assert.match(completed, /data-completed="true"/);
+  assert.match(completed, /class="tutorial-confetti"/);
+  assert.match(completed, /class="tutorial-badge"><svg[^>]*><path d="m5 12 4\.5 4\.5L19 7"/);
+  assert.match(completed, /第 4 步 · 已完成/);
 });
 
 function renderGuide(cue, chapter = 2, track) {
@@ -164,9 +176,11 @@ test("tutorial instructions only provide reading acknowledgements", () => {
   assert.match(extract, /第三节 · 整理地图/);
   assert.doesNotMatch(extract, /<button/);
   const complete = renderGuide({ kind: "atlas", progress: { kind: "complete" } }, 3);
+  assert.match(complete, /data-completed="true"/);
+  assert.match(complete, /第三节 · 已完成/);
   assert.match(complete, /核心篇已完成/);
-  assert.match(complete, /点击「退出教程」，回到正式工作台的「探索」页/);
-  assert.deepEqual([...complete.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((entry) => entry[1]), ["退出教程"]);
+  assert.match(complete, /点击「完成教程」，回到正式工作台的「探索」页/);
+  assert.deepEqual([...complete.matchAll(/<button[^>]*>(?:<svg[^>]*>.*?<\/svg>)?(.*?)<\/button>/g)].map((entry) => entry[1]), ["完成教程"]);
   const send = renderToStaticMarkup(React.createElement(ComposerSendButton, { disabled: false, highlightSend: true, title: "发送消息" }));
   assert.match(send, /aria-label="发送消息" data-tutorial-highlight="accent"/);
 });

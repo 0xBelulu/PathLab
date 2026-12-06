@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type AnimationEvent, type CSSProperties, type ReactNode, type Ref } from "react";
 import { Icon } from "@/components/ui/icons";
+import { TutorialConfetti } from "@/components/ui/tutorial-confetti";
 import { arrowDelta, avoidFloatingTargets, clampAxis, snapAxis, type Point } from "@/lib/client/floating-placement";
 import { useDragGesture, useDragTransform } from "@/hooks/use-drag-gesture";
 import { useTutorialHighlight } from "@/hooks/use-tutorial-highlight";
@@ -82,6 +83,7 @@ export function TutorialNote({
   actions,
   pageKey,
   chapter,
+  completed,
   className,
   headingRef,
   docked,
@@ -94,6 +96,7 @@ export function TutorialNote({
   actions?: ReactNode;
   pageKey?: string | number;
   chapter?: string;
+  completed?: boolean;
   className?: string;
   headingRef?: Ref<HTMLHeadingElement>;
   docked?: boolean;
@@ -298,6 +301,7 @@ export function TutorialNote({
     <aside
       ref={cardRef}
       className={className ? `tutorial-card ${className}` : "tutorial-card"}
+      data-completed={completed || undefined}
       data-docked={docked || undefined}
       data-draggable={draggable || undefined}
       data-dragging={dragging || undefined}
@@ -324,8 +328,9 @@ export function TutorialNote({
         moveBy(delta.x, delta.y, localLeft, localTop);
       }}
     >
+      {completed && <TutorialConfetti />}
       <div className="tutorial-meta">
-        <span className="tutorial-badge"><Icon name="compass" size={14} />新手教程</span>
+        <span className="tutorial-badge"><Icon name={completed ? "check" : "compass"} size={14} />新手教程</span>
         {chapter && <span className="tutorial-chapter">{chapter}</span>}
         {onClose && <button className="icon-button tutorial-note-close" type="button" aria-label="关闭新手引导" onClick={onClose}>
           <Icon name="close" size={18} />

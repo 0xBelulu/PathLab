@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { RevisitSection } from "@/components/favorites/favorites-panel";
 import { GroupChatPicker, GroupChatRoomView, GroupChatSurface, type GroupChatComposerHandle, type GroupChatComposerTarget } from "@/components/favorites/group-chat-view";
+import { Icon } from "@/components/ui/icons";
 import { TutorialNote } from "@/components/ui/tutorial-note";
 import { playDebugProbe, type DebugFrame } from "@/lib/client/debug-probe";
 import { recordedGroupChat } from "@/lib/client/tutorial-scripts/group-chat";
@@ -259,11 +260,11 @@ export function useGroupChatTutorial({ onComplete }: { onComplete: () => void })
         <p>点目录里高亮的「分身群聊」。</p>
       </TutorialNote>;
     }
-    return <TutorialNote chapter={note.chapter} title={note.title} headingRef={heading} pageKey={step}
+    return <TutorialNote chapter={note.chapter} title={note.title} completed={step === "complete"} headingRef={heading} pageKey={step}
       targetSelector='[data-tutorial-highlight="target"]'
       actions={step === "mention" ? <button type="button" className="tutorial-action" onClick={() => composerRef.current?.fill("@")}>输入 @</button>
         : step === "prompt" ? <button type="button" className="tutorial-action" onClick={() => composerRef.current?.fill(followUp.message.text)}>填入追问</button>
-        : step === "complete" ? <button type="button" className="tutorial-action" onClick={onComplete}>完成教程</button> : undefined}>
+        : step === "complete" ? <button type="button" className="tutorial-action" onClick={onComplete}><Icon name="check" size={15} />完成教程</button> : undefined}>
       {note.paragraphs.map((text, index) => <p key={index}>{text}</p>)}
     </TutorialNote>;
   }

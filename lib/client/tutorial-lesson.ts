@@ -225,7 +225,7 @@ export function tutorialAcknowledgement(cue: TutorialCue | undefined, track?: Tu
     case "notes-intro": return { label: track ? "继续" : "我知道了", action: { type: "ack-notes" } };
     case "experiment-intro": return { label: "继续", action: { type: "ack-experiment" } };
     case "atlas":
-      if (cue.progress.kind === "complete") return { label: "退出教程", action: { type: "exit" } };
+      if (cue.progress.kind === "complete") return { label: "完成教程", action: { type: "exit" } };
       if (cue.failed) return { label: "重试", action: { type: "retry-atlas" } };
   }
 }

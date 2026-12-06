@@ -497,12 +497,50 @@
   font-size: .78rem;
   font-weight: 620;
   letter-spacing: .01em;
+  transition: background-color var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out);
 }
-.tutorial-badge svg { color: var(--paper-pencil); }
+.tutorial-badge svg { color: var(--paper-pencil); transition: color var(--dur-2) var(--ease-out); }
 .tutorial-chapter {
   color: var(--ink-faint);
   font-size: .82rem;
   font-weight: 600;
+  transition: color var(--dur-2) var(--ease-out);
+}
+.tutorial-confetti {
+  position: absolute;
+  left: -48px;
+  top: -72px;
+  width: calc(100% + 96px);
+  height: calc(100% + 72px);
+  pointer-events: none;
+  z-index: 2;
+}
+.tutorial-card[data-completed="true"] .tutorial-badge {
+  background: var(--accent-wash);
+  color: var(--accent-deep);
+}
+.tutorial-card[data-completed="true"] .tutorial-badge svg,
+.tutorial-card[data-completed="true"] .tutorial-chapter {
+  color: var(--accent);
+}
+.tutorial-card[data-completed="true"] .tutorial-action {
+  background: var(--accent);
+  box-shadow: var(--shadow-accent);
+  transition-duration: var(--dur-2);
+}
+.tutorial-card[data-completed="true"] .tutorial-action:hover:not(:disabled) {
+  background: var(--accent-deep);
+  box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--accent-deep) 62%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tutorial-card[data-completed="true"] .tutorial-action {
+    animation: tutorial-complete-settle 340ms var(--ease-spring) backwards;
+  }
+}
+@keyframes tutorial-complete-settle {
+  0% { scale: .94; }
+  65% { scale: 1.03; }
+  100% { scale: 1; }
 }
 .tutorial-scroll {
   flex: 1;

@@ -5,6 +5,7 @@ import { AgentComposer, ComposerSendButton } from "@/components/agent/agent-comp
 import { AssistantMessage } from "@/components/agent/conversation-body";
 import { AtlasInterviewConversation, AtlasInterviewDialog, interviewQuestions } from "@/components/atlas/atlas-interview";
 import { AtlasRecommendationList, type AtlasInterviewGuide } from "@/components/atlas/atlas-topics";
+import { Icon } from "@/components/ui/icons";
 import { TutorialNote } from "@/components/ui/tutorial-note";
 import { answerForQuestion, type AgentQuestionAnswer } from "@/lib/agent-questions";
 import { interviewOpeningText } from "@/lib/atlas-interview";
@@ -59,7 +60,7 @@ const mapDepartureCopy = {
     ],
   },
   departed: {
-    chapter: "第 4 步 · 已送到探索页",
+    chapter: "第 4 步 · 已完成",
     title: "已经从地图出发",
     paragraphs: [
       "你选的题目已经送到新的「探索对话」里。正式使用时，Agent 会接着顺着这道题去知乎找相似经历。",
@@ -135,12 +136,14 @@ export function useInterviewTutorial({ section, returnFocus, onDepart, onComplet
   const entryCopy = section === "map" ? (hasStarted ? mapEntryCopy.resume : mapEntryCopy.open) : mapEntryCopy.start;
   const mapNoteCopy = section !== "start" && finished ? mapDepartureCopy[mapStep] : entryCopy;
   const turnGuide = current?.guide[noteStep === "reply" ? "reply" : noteStep === "send" ? "send" : "choose"];
+  const departed = Boolean(departureTopic);
   const note = !interviewOpen && <TutorialNote
     pageKey={section !== "start" && finished ? mapStep : `${section}:${hasStarted}`}
     chapter={mapNoteCopy.chapter}
     title={mapNoteCopy.title}
+    completed={departed}
     targetSelector="[data-tutorial-highlight]:not(:disabled)"
-    actions={departureTopic && <button className="tutorial-action" type="button" onClick={onComplete}>完成教程</button>}>
+    actions={departed ? <button className="tutorial-action" type="button" onClick={onComplete}><Icon name="check" size={15} />完成教程</button> : undefined}>
     {mapNoteCopy.paragraphs.map((text, index) => <p key={index}>{text}</p>)}
   </TutorialNote>;
   const dialog = interviewOpen && <AtlasInterviewDialog tutorial onClose={closeInterview} guideToDestinations={finished} showDestinationArt

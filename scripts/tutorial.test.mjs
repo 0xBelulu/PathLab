@@ -442,8 +442,14 @@ function propsOf(tree, type) {
   return propsWhere(tree, (node) => node.type === type || node.type?.name === type, type);
 }
 
+function buttonText(children) {
+  if (typeof children === "string") return children;
+  if (Array.isArray(children)) return children.map(buttonText).join("");
+  return "";
+}
+
 function buttonWithText(tree, text) {
-  return propsWhere(tree, (node) => node.type === "button" && node.props.children === text, text);
+  return propsWhere(tree, (node) => node.type === "button" && buttonText(node.props.children) === text, text);
 }
 
 test("switching from the revisit preview to postcards always shows the card grid", (t) => {
@@ -1168,6 +1174,8 @@ test("each tutorial waits on its completed map until the user exits to the real 
   assert.equal(propsOf(renderInterview(), "ConversationWorkspace").turnProps.turns[0].message, lastStop.question);
   const departureNote = propsOf(renderInterview(), "TutorialNote");
   assert.equal(departureNote.title, "已经从地图出发");
+  assert.equal(departureNote.chapter, "第 4 步 · 已完成");
+  assert.equal(departureNote.completed, true);
   assert.match(renderToStaticMarkup(departureNote.children), /已经送到新的「探索对话」.*接下来，你可以在「核心篇」里体验如何展开探索。/);
   assert.equal(requests.length, requestCount);
   assert.equal(storageCalls.length, storageCount);
@@ -1302,6 +1310,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
   await settle();
   const groupComplete = propsOf(renderGroup(), "TutorialNote");
   assert.equal(groupComplete.title, "一桌不同处境的对话先聊到这里");
+  assert.equal(groupComplete.completed, true);
   assert.equal(requests.length, requestCount);
   assert.equal(storageCalls.length, storageCount);
   buttonWithText(groupComplete.actions, "完成教程").onClick();

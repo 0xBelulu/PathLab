@@ -738,10 +738,11 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
             onChange: (answers) => setQuestionDraft({ group: pending.id, answers }) },
         }} />
     </div>
-    {tutorial && guideNote && <TutorialNote chapter={guideNote.chapter} pageKey={`${turns.length}:${guideStep}:${guidedAnswer?.question ?? ""}`}
+    {tutorial && guideNote && <TutorialNote chapter={guideNote.chapter} completed={guideStep === "complete"}
+      pageKey={`${turns.length}:${guideStep}:${guidedAnswer?.question ?? ""}`}
       title={guideNote.title} targetSelector="[data-tutorial-highlight]:not(:disabled)" scrollTarget
       actions={guideStep === "select" ? <button className="tutorial-action" type="button" onClick={selectTutorialParagraph}>选中第一段</button>
-        : guideStep === "complete" && <button className="tutorial-action" type="button" onClick={tutorial}>完成教程</button>}>
+        : guideStep === "complete" && <button className="tutorial-action" type="button" onClick={tutorial}><Icon name="check" size={15} />完成教程</button>}>
       {guideNote.paragraphs.map((text, index) => <p key={index}>{text}</p>)}
     </TutorialNote>}
     {revertIndex !== undefined && <RevertDialog turnIndex={revertIndex} laterTurns={turns.length - revertIndex - 1}

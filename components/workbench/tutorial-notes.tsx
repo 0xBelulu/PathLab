@@ -1,6 +1,7 @@
 "use client";
 
 import type { Ref } from "react";
+import { Icon } from "@/components/ui/icons";
 import { TutorialNote } from "@/components/ui/tutorial-note";
 import { tutorialRiemannId, type TutorialTrackId } from "@/lib/client/tutorial";
 import { tutorialAcknowledgement, type TutorialCardNavigation, type TutorialCue } from "@/lib/client/tutorial-lesson";
@@ -372,7 +373,7 @@ function tutorialAtlasCopy({ progress, place, companion, practice, failed, publi
         "文件夹里还留着两条探索。",
       ]];
     case "complete":
-      return ["核心篇已完成", [publicEntry ? "点击「退出教程」回到入口页。想换个案例，可以再点「免登录看流程」。" : "点击「退出教程」，回到正式工作台的「探索」页。"]];
+      return ["核心篇已完成", [publicEntry ? "点击「完成教程」回到入口页。想换个案例，可以再点「免登录看流程」。" : "点击「完成教程」，回到正式工作台的「探索」页。"]];
   }
 }
 
@@ -420,15 +421,18 @@ export function TutorialInstruction({ chapter, cue, track, error, headingRef, do
     : track === "tutorial-passion" ? passionExplorationCopy(cue) : undefined;
   const [title, paragraphs] = exampleCopy ?? tutorialCopy(cue, track === tutorialRiemannId);
   const acknowledgement = tutorialAcknowledgement(cue, track);
-  const chapterLabel = ["第一节 · 发送", "第二节 · 探索", "第三节 · 整理地图"][chapter - 1];
-  return <TutorialNote title={title} chapter={chapterLabel} headingRef={headingRef} docked={docked}
+  const completed = cue.kind === "atlas" && cue.progress.kind === "complete";
+  const chapterLabel = completed ? "第三节 · 已完成" : ["第一节 · 发送", "第二节 · 探索", "第三节 · 整理地图"][chapter - 1];
+  return <TutorialNote title={title} chapter={chapterLabel} completed={completed} headingRef={headingRef} docked={docked}
     scrollTarget={cue.kind !== "examples"}
     targetSelector={cue.kind === "notes-intro" ? "[data-tutorial-note]" : "[data-tutorial-highlight]:not(:disabled), [data-tutorial-note='studio-directory']"}
     pageKey={cue.kind === "branch" ? cue.branch.id : cue.kind === "card" ? cue.step.action
       : cue.kind === "checkpoint" ? cue.checkpoint
       : cue.kind === "question-choice" ? `${cue.itemId}:${cue.option}`
       : cue.kind === "atlas" ? cue.failed ? "atlas-retry" : cue.progress.kind : cue.kind}
-    actions={acknowledgement && <button type="button" className="tutorial-action" onClick={onAcknowledge}>{acknowledgement.label}</button>}>
+    actions={acknowledgement && <button type="button" className="tutorial-action" onClick={onAcknowledge}>
+      {completed && <Icon name="check" size={15} />}{acknowledgement.label}
+    </button>}>
     {paragraphs.map((text, index) => <p key={index}>{text}</p>)}
     {cue.kind === "riemann-sources" && <ul className="tutorial-source-links" aria-label="黎曼猜想公开来源">
       <li><a href="https://alpo.ge/remark.pdf" target="_blank" rel="noreferrer">原始发布</a></li>
