@@ -131,6 +131,10 @@ PathLab/
 │   ├── replay/ & shares/     # 任务回放控制器、只读公开分享弹窗与预览页
 │   ├── auth/ & favorites/    # 登录与申请访问表单、工作室收藏与分身群聊
 │   └── about/                # 实验守则、更新日志、代码生长图表（GrowthPanel）与小山相册
+├── .github/workflows/         # CI：真实构建、类型检查 / Lint / 测试与双平台冒烟
+├── eslint.config.mjs          # ESLint（eslint-config-next Core Web Vitals）
+├── wrangler.toml              # Cloudflare Pages 与 D1 绑定（含 preview 环境）
+├── .env.example               # 环境变量空模板，复制为 .dev.vars
 ├── functions/api/[[path]].ts # Cloudflare Pages Functions 统一 /api/* 路由入口
 ├── lib/                      # 前后端共享领域类型、画布交互与校验逻辑
 │   ├── client/               # 浏览器对话状态机、NDJSON 客户端、IndexedDB 缓存、录制教程剧本
@@ -139,19 +143,31 @@ PathLab/
 ├── migrations/               # Cloudflare D1 增量 SQL 迁移脚本
 ├── hooks/                    # 公共 React Hooks（回放、离线历史同步队列、表单草稿）
 ├── data/                     # 更新日志（changelog.json）与 Git 提交代码生长统计（code-growth.json）
-├── public/ & assets/         # 刘看山雪碧图资源、线描头像、纸纹纹理、构建生成的 Service Worker
+├── public/ & assets/         # 刘看山雪碧图、线描头像、纸纹纹理、缓存与安全响应头（_headers）及构建生成的 Service Worker
 ├── scripts/                  # 15 套 node:test 单元测试、自包含 Mock 冒烟测试、雪碧图/生长构建脚本
 └── docs/                     # 完整产品设计、画布契约、系统架构、HTTP API 与部署运维文档
 ```
+
+### 能力与代码入口
+
+| 能力 | 代码入口 | 测试 | 文档 |
+| :--- | :--- | :--- | :--- |
+| 探索 Agent 与工具调用 | [`agent-runtime.ts`](lib/server/agent/agent-runtime.ts) | [`probe-handoff.test.mjs`](scripts/probe-handoff.test.mjs) | [画布与 Agent](docs/canvas.md) |
+| 画布写入与来源绑定 | [`run.ts`](lib/server/agent/run.ts)、[`experience-edit.ts`](lib/server/agent/experience-edit.ts) | [`experiences.test.mjs`](scripts/experiences.test.mjs) | [画布与 Agent](docs/canvas.md) |
+| 断点接力与运行恢复 | [`run.ts`](lib/server/agent/run.ts) | [`probe-handoff.test.mjs`](scripts/probe-handoff.test.mjs) | [架构与运行时](docs/architecture.md) |
+| 离线优先同步 | [`local-history.ts`](lib/client/local-history.ts)、[`use-history-sync.ts`](hooks/use-history-sync.ts) | [`offline-ui.test.mjs`](scripts/offline-ui.test.mjs) | [架构与运行时](docs/architecture.md) |
+| 鉴权、OAuth 与额度池 | [`zhihu-oauth.ts`](lib/server/routes/zhihu-oauth.ts)、[`daily-budget.ts`](lib/server/daily-budget.ts) | [`routes.test.mjs`](scripts/routes.test.mjs) | [HTTP API](docs/api.md) |
+| 教程与分身群聊 | [`tutorial.ts`](lib/client/tutorial.ts)、[`group-chat-view.tsx`](components/favorites/group-chat-view.tsx) | [`tutorial.test.mjs`](scripts/tutorial.test.mjs) | [产品行为](docs/product.md) |
 
 ---
 
 ## 工程规范、测试与 CI 门禁
 
-仓库严格执行「类型检查 + 单元测试 + 跨平台自包含冒烟测试」多层验证门禁（详见 [docs/development.md](docs/development.md#检查与测试)）：
+仓库严格执行「类型检查 + Lint + 单元测试 + 跨平台自包含冒烟测试」多层验证门禁（详见 [docs/development.md](docs/development.md#检查与测试)）：
 
-- **静态检查与单元测试（`npm run check`）**：
-  - 依次执行 `tsc --noEmit` 与 **15 套基于 Node 内置 `node:test` 的测试套件**（覆盖画布 CRUD 与来源绑定、分段接力与断点恢复、流式超时与错误映射、知乎检索缓存/去重/限流、离线同步与删除防复活、路由鉴权、分支撤回、引导教程等）。
+- **静态检查、Lint 与单元测试（`npm run check`）**：
+  - 依次执行 `tsc --noEmit`、`eslint .` 与 **15 套基于 Node 内置 `node:test` 的测试套件**（覆盖画布 CRUD 与来源绑定、分段接力与断点恢复、流式超时与错误映射、知乎检索缓存/去重/限流、离线同步与删除防复活、路由鉴权、分支撤回、引导教程等）。
+  - ESLint 使用 `eslint-config-next` 的 Core Web Vitals 规则，`npm run lint:fix` 可自动修复。
   - 通过 [`scripts/helpers/transpile.mjs`](scripts/helpers/transpile.mjs) 保留真实源码路径加载转译，运行 `npm run coverage` 可直接输出对应 `.ts`/`.tsx` 源码的 `c8` 覆盖率报告。
 - **全自包含端到端冒烟测试（`npm run smoke:probe -- --multi`）**：
   - 由 [`scripts/probe-smoke.mjs`](scripts/probe-smoke.mjs) 在本地环回端口同时拉起 **Mock LLM + Mock 知乎 API + 隔离的 Wrangler Pages 与本地 D1**，零消耗真实 API 额度验收多模型切换、无效 `sourceRef` 拦截、长原文保留、账号并发额度结算、断线接力恢复及账号隔离。

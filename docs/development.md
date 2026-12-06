@@ -103,7 +103,7 @@ Flash 预算由 [`daily-budget.ts`](../lib/server/daily-budget.ts) 管理。每�
 
 ## 检查与测试
 
-仓库使用 npm，提交 `package-lock.json`，没有配置 ESLint 或 pre-commit hook。`typecheck` 是静态检查门禁。
+仓库使用 npm，提交 `package-lock.json`。ESLint 使用 `eslint-config-next` 的 Core Web Vitals 规则，通过 `npm.cmd run lint` 执行，`npm.cmd run lint:fix` 可自动修复。仓库不配置 pre-commit hook，由 `npm.cmd run check` 和 CI 统一把关。
 
 ### 单元测试与覆盖率
 
@@ -113,7 +113,9 @@ Flash 预算由 [`daily-budget.ts`](../lib/server/daily-budget.ts) 管理。每�
 - `npm.cmd run test:server`（包含在 `test:agent` 中）：服务端纯函数——HTTP 请求校验与 CSRF、上游状态映射与超时、会话签名与 Cookie、限流窗口、模型档位与请求参数。
 - `npm.cmd run test:routes`（包含在 `test:agent` 中）：路由层的鉴权、参数校验、成功/失败响应与 NDJSON 流式输出，外部服务通过依赖注入替换为测试替身。
 
-`npm.cmd run test` 聚合以上全部单元测试。`npm.cmd run check` 依次执行 `typecheck` 与 `test`，是提交前的完整本地门禁；GitHub Actions（`.github/workflows/test.yml`）在 main 分支推送和所有 PR 上运行：`check` 任务额外执行一次真实的前端构建（`npm run build`），`smoke` 任务在 Ubuntu 和 Windows 双平台执行 `--multi` 冒烟。
+`npm.cmd run test` 聚合以上全部单元测试。`npm.cmd run check` 依次执行 `typecheck`、`lint` 与 `test`，是提交前的完整本地门禁；GitHub Actions（`.github/workflows/test.yml`）在 main 分支推送和所有 PR 上运行：`check` 任务额外执行一次真实的前端构建（`npm run build`），`smoke` 任务在 Ubuntu 和 Windows 双平台执行 `--multi` 冒烟。
+
+`npm.cmd run lint` 以 error 阻断提交；现有代码中的 Hooks 依赖提示保留为 warning，便于逐步收敛，不阻塞门禁。
 
 运行 `npm.cmd run coverage` 用 c8 收集上述单元测试的覆盖率：终端输出摘要，并在 `coverage/` 下生成 HTML 与 lcov 报告（该目录已被 Git 忽略）。c8 的包含范围与报告格式在 `package.json` 的 `c8` 字段配置；测试以真实文件路径编译加载，覆盖率行号可回溯到 `.ts`/`.tsx` 源码。整体与各目录的当前行覆盖率以 `npm.cmd run coverage` 的输出为准（手写数字会随代码演化失真）。冒烟测试同时覆盖对应的完整接口流程。构建会清理 `.next`，请在构建完成后运行冒烟测试。
 
