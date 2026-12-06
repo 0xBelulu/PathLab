@@ -5,7 +5,6 @@ import { ShareDialog } from "@/components/shares/canvas-preview-dialog";
 import { Icon } from "@/components/ui/icons";
 import { TutorialNote } from "@/components/ui/tutorial-note";
 import type { TutorialChapter } from "@/lib/client/tutorial";
-import { kanshanAvatarSrc } from "@/lib/person-avatars";
 
 type PaperTone = "sage" | "apricot" | "mist" | "clay";
 
@@ -68,7 +67,7 @@ const chapters: readonly Chapter[] = [
     scope: "工作室 · 分身群聊",
     summary: "选几位看过的人，等分身设定写好，再加入他们的聊天。",
     route: ["选人建群", "看分身写入设定", "点名接话"],
-    cover: kanshanAvatarSrc("glasses"),
+    cover: "/pathlab/tutorial/group-chat.webp",
     trail: { cx: 182, cy: 8 },
   },
 ];

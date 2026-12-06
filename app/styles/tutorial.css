@@ -55,6 +55,7 @@
   --paper-index-active-paper: var(--card-paper);
   --paper-index-marker: var(--card-ink);
   display: grid;
+  grid-template-columns: minmax(0, 9rem);
   gap: 4px;
   width: 100%;
   min-height: 62px;
@@ -65,7 +66,6 @@
   color: var(--ink-soft);
   text-align: start;
   transition:
-    transform var(--dur-2) var(--ease-out),
     background-color var(--dur-2) var(--ease-out),
     border-color var(--dur-2) var(--ease-out),
     box-shadow var(--dur-2) var(--ease-out),
@@ -75,21 +75,19 @@
   border-color: var(--line-strong);
   background: var(--paper-raised);
   color: var(--ink);
-  transform: translateX(2px);
 }
 .tutorial-chapter-tab[aria-selected="true"] {
   box-shadow: var(--paper-shadow-rest);
-  transform: translateX(2px);
 }
 .tutorial-chapter-tab-meta {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   min-width: 0;
 }
 .tutorial-chapter-code {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 6px;
   color: var(--ink-faint);
@@ -116,7 +114,6 @@
 .tutorial-chapter-situation {
   color: var(--ink-faint);
   font-size: .74rem;
-  white-space: nowrap;
 }
 .tutorial-chapter-tab-title {
   color: var(--ink);
@@ -353,6 +350,7 @@
   .tutorial-catalog-tabs::-webkit-scrollbar { display: none; }
   .tutorial-chapter-tab {
     flex: 1 0 auto;
+    grid-template-columns: auto;
     width: auto;
     min-width: 0;
     min-height: 44px;
@@ -361,10 +359,6 @@
   .tutorial-chapter-tab-title {
     font-size: .86rem;
     white-space: nowrap;
-  }
-  .tutorial-chapter-tab[aria-selected="true"],
-  .tutorial-chapter-tab:hover:not([aria-selected="true"]) {
-    transform: none;
   }
   .tutorial-chapter-situation { display: none; }
   .tutorial-rail-trail { display: none; }
