@@ -12,6 +12,7 @@ import { verifyRecovery, verifyResume } from "./recovery-fixture.mjs";
 import { isCanvas, lastUser, quoteMark, seamText } from "./helpers/fixture-llm.mjs";
 import { verifyExperiences } from "./experiences-fixture.mjs";
 import { verifyInterview } from "./interview-fixture.mjs";
+import { groupChatSeed, verifyGroupChat } from "./group-chat-fixture.mjs";
 import { answers, createModelMock, noteDrafts, prompts, publicFactQuery } from "./helpers/smoke-mock-services.mjs";
 import { createSmokeEnvironment } from "./helpers/smoke-environment.mjs";
 
@@ -753,6 +754,7 @@ async function main() {
     assert.equal((await request(origin, "/api/session", cookie)).status, 200);
     console.log("PASS  后台密钥登录、独立会话与密钥轮换");
     if (process.argv.includes("--serve")) {
+      await d1(dir, state, groupChatSeed(account.id).command);
       console.log(`模拟工作台地址 ${origin}/app，临时账号 ${account.username}，密码 ${account.password}`);
       console.log(`临时后台地址 ${origin}/admin，密钥 ${bindings.ADMIN_ACCESS_KEY}`);
       await once(process, "SIGINT");
@@ -984,6 +986,17 @@ async function main() {
       saveLegacyFeedback: (revision) => d1(dir, state, `UPDATE atlas_interviews SET phase = 'feedback' WHERE owner = '${extra.id}';
         UPDATE atlas_interview_turns SET body = json_set(body, '$.reply.text', json_extract(body, '$.reply.text') || '符合你的预期吗？')
         WHERE owner = '${extra.id}' AND revision = ${revision};`),
+    });
+    if (multi) await verifyGroupChat({ origin, cookie: branchingCookie, otherCookie, calls, post, request,
+      seed: async () => {
+        const fixture = groupChatSeed(branching.id, true);
+        await d1(dir, state, fixture.command);
+        return fixture.people;
+      },
+      billing: () => d1First(state, `SELECT COUNT(*) AS count, COALESCE(SUM(m.cost_units), 0) AS cost,
+        COALESCE(SUM(CASE WHEN q.pending_until = 0 THEN 1 ELSE 0 END), 0) AS settled
+        FROM model_usage_calls m LEFT JOIN daily_model_budget_calls q ON q.id = m.id AND q.owner = m.owner
+        WHERE m.owner = '${branching.id}'`),
     });
   } finally {
     await stopApp(app);

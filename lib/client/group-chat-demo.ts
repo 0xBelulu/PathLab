@@ -46,8 +46,6 @@ const people = {
 export type DemoPersonId = keyof typeof people;
 export const demoPersonIds = Object.keys(people) as DemoPersonId[];
 export const demoPeople = people;
-export const demoMemberLimit = 4;
-export const demoMinimumMembers = 2;
 
 const reactions: Partial<Record<DemoPersonId, Partial<Record<DemoPersonId, string>>>> = {
   lan: {
@@ -77,18 +75,14 @@ export type DemoRoom = {
   id: string;
   members: DemoMember[];
   started: boolean;
+  openers?: string[];
   messages: DemoMessage[];
   attempts: Attempt[];
 };
-type DemoRound = { id: string; target?: DemoPersonId; tried: DemoPersonId[] };
+type DemoRound = { id: string; target?: { id: DemoPersonId; reason: string }; tried: DemoPersonId[] };
+type DemoPreparation = { room: DemoRoom; visibleLength: number };
 export type DemoArchive = { rooms: DemoRoom[]; activeId?: string };
-export type DemoState = DemoArchive & { round?: DemoRound };
-
-export function demoRoomName(room: DemoRoom) {
-  const first = people[room.members[0].id].name;
-  const second = people[room.members[1].id].name;
-  return room.members.length === 2 ? `${first}和${second}的小桌` : `${first}、${second}等人的小桌`;
-}
+export type DemoState = DemoArchive & { round?: DemoRound; preparation?: DemoPreparation; visibleOpenerLength?: number };
 
 export function demoRoomOpeners(room: DemoRoom) {
   return Array.from(new Set([
@@ -96,6 +90,11 @@ export function demoRoomOpeners(room: DemoRoom) {
     people[room.members[room.members.length - 1].id].opener,
     "有哪件事，是你做过一小步之后，才知道自己愿不愿意继续的？",
   ]));
+}
+
+export function nextDemoOpener(room: DemoRoom) {
+  if (!room.started || room.messages.length || !room.openers) return undefined;
+  return demoRoomOpeners(room)[room.openers.length];
 }
 
 export function activeDemoRoom(state: DemoState) {
@@ -106,8 +105,41 @@ export function replaceDemoRoom(state: DemoState, room: DemoRoom): DemoState {
   return { ...state, rooms: state.rooms.map((item) => item.id === room.id ? room : item) };
 }
 
+export function writeDemoIdentity(state: DemoState, roomId: string, animate: boolean): DemoState {
+  const preparation = state.preparation;
+  if (!preparation || preparation.room.id !== roomId) return state;
+  const { room, visibleLength } = preparation;
+  const next = room.members.find((member) => !member.identity);
+  if (!next) return state;
+  const { identity } = people[next.id];
+  if (animate && visibleLength < identity.length) {
+    return { ...state, preparation: { room, visibleLength: Math.min(visibleLength + 6, identity.length) } };
+  }
+
+  const members = room.members.map((member) => member.id === next.id ? { ...member, identity } : member);
+  const updatedRoom = { ...room, members };
+  if (members.every((member) => member.identity)) {
+    return { rooms: [updatedRoom, ...state.rooms], activeId: room.id };
+  }
+  return { ...state, preparation: { room: updatedRoom, visibleLength: 0 } };
+}
+
+export function writeDemoOpener(state: DemoState, roomId: string, index: number, animate: boolean): DemoState {
+  const room = activeDemoRoom(state);
+  if (room?.id !== roomId || room.openers?.length !== index) return state;
+  const text = nextDemoOpener(room);
+  if (!text) return state;
+
+  const visible = state.visibleOpenerLength ?? 0;
+  if (animate && visible < text.length) {
+    return { ...state, visibleOpenerLength: Math.min(visible + 4, text.length) };
+  }
+  const updated = replaceDemoRoom(state, { ...room, openers: [...room.openers, text] });
+  return { ...updated, visibleOpenerLength: undefined };
+}
+
 export function nextDemoSpeaker(room: DemoRoom, round: DemoRound) {
-  if (!round.tried.length && round.target) return { id: round.target, reason: "被你点名" };
+  if (!round.tried.length && round.target) return round.target;
   const lastSpeaker = room.messages.at(-1)?.speaker;
   const candidates = room.members.filter(({ id }) => id !== lastSpeaker && !round.tried.includes(id));
   const ranked = candidates.map(({ id }) => ({ id, last: room.messages.findLastIndex(({ speaker }) => speaker === id) }));
@@ -125,14 +157,18 @@ export function interruptDemoRound(state: DemoState, outcome: string): DemoState
   return { ...updated, round: undefined };
 }
 
-export function sendDemoMessage(state: DemoState, text: string, roundId: string): DemoState {
+export function sendDemoMessage(state: DemoState, text: string, roundId: string, replyTo?: number): DemoState {
   const interrupted = interruptDemoRound(state, "你发了新消息，已中断");
   const room = activeDemoRoom(interrupted);
   if (!room?.started) return state;
-  const target = room.members.find(({ id }) => text.includes(`@${people[id].name}`))?.id;
-  const message: DemoMessage = { id: room.messages.length + 1, speaker: "user", text };
+  const normalized = text.replaceAll("＠", "@");
+  const mentioned = room.members.find(({ id }) => normalized.includes(`@${people[id].name}`));
+  const quoted = room.messages.find(({ id }) => id === replyTo);
+  const target = mentioned ? { id: mentioned.id, reason: "被你点名" } :
+    quoted && quoted.speaker !== "user" ? { id: quoted.speaker, reason: "你引用了这位成员的消息" } : undefined;
+  const message: DemoMessage = { id: room.messages.length + 1, speaker: "user", text, replyTo: quoted?.id };
   const updated = replaceDemoRoom(interrupted, { ...room, messages: [...room.messages, message] });
-  return { ...updated, round: { id: roundId, target, tried: [] } };
+  return { ...updated, visibleOpenerLength: undefined, round: { id: roundId, target, tried: [] } };
 }
 
 export function stepDemoRound(state: DemoState, roundId: string): DemoState {

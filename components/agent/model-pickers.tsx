@@ -61,7 +61,7 @@ export function ModelPicker({ models, value, disabled, onChange }: {
   </div>;
 }
 
-export function ReasoningPicker({ options, value, disabled, onChange, open: controlledOpen, onOpenChange,
+export function ReasoningPicker({ options, value, disabled, onChange, open: controlledOpen, onOpenChange, inlineLabel,
   highlightTrigger, highlightLevel }: {
   options: ModelOptions;
   value: string | null;
@@ -69,10 +69,12 @@ export function ReasoningPicker({ options, value, disabled, onChange, open: cont
   onChange: (value: string) => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  inlineLabel?: string;
   highlightTrigger?: boolean;
   highlightLevel?: string;
 }) {
   const { open, setOpen, trigger, containerProps } = usePopover({ open: controlledOpen, onOpenChange });
+  const inline = inlineLabel !== undefined;
   const popoverId = useId();
   const levels = options.reasoningLevels;
   const selected = levels.findIndex(({ id }) => id === value);
@@ -84,7 +86,7 @@ export function ReasoningPicker({ options, value, disabled, onChange, open: cont
     steps,
     index,
     disabled,
-    active: open && !disabled,
+    active: (inline || open) && !disabled,
     onChange: (next) => {
       const level = levels[next];
       if (level && level.id !== value) onChange(level.id);
@@ -92,6 +94,31 @@ export function ReasoningPicker({ options, value, disabled, onChange, open: cont
   });
   const previewLevel = levels[Math.min(levels.length - 1, previewIndex)];
   const displayLabel = previewing ? previewLevel?.label ?? label : label;
+  const valueLabel = <strong key={displayLabel} className="reasoning-value">{displayLabel}</strong>;
+  const control = <>
+    <div className="reasoning-heading">
+      {inline ? <><span>{inlineLabel}</span>{valueLabel}</> : <div><span>思考强度</span> {valueLabel}</div>}
+    </div>
+    {levels.length > 1 && <div className="reasoning-slider" {...sliderProps}
+      role="slider" tabIndex={disabled ? -1 : 0} aria-label={inlineLabel ?? "思考强度档位"} aria-orientation="horizontal"
+      aria-disabled={disabled || undefined} aria-valuemin={0} aria-valuemax={levels.length - 1} aria-valuenow={previewIndex}
+      aria-valuetext={previewLevel?.label ?? label}>
+      <div className="reasoning-track" ref={trackRef} aria-hidden="true">
+        <span className="reasoning-track-fill" />
+        {levels.map((level, tick) => {
+          const highlighted = level.id === highlightLevel;
+          if (!inline && !highlighted && (tick === 0 || tick === levels.length - 1)) return null;
+          return <span key={level.id} className="reasoning-tick" data-tutorial-highlight={highlighted ? "tick" : undefined}
+            data-passed={tick / steps <= ratio} style={{ left: `${(tick / steps) * 100}%` }}>
+            {highlighted && <span>{level.label}</span>}
+          </span>;
+        })}
+      </div>
+      <span className="reasoning-thumb" aria-hidden="true" />
+    </div>}
+  </>;
+
+  if (inline) return <div className="reasoning-inline">{control}</div>;
 
   return (
     <div className="reasoning-picker" {...containerProps}>
@@ -100,30 +127,7 @@ export function ReasoningPicker({ options, value, disabled, onChange, open: cont
         data-tutorial-highlight={highlightTrigger ? "target" : undefined}>
         <span>思考强度</span><strong>{label}</strong><Icon name="chevron" size={12} />
       </button>
-      <div id={popoverId} className="reasoning-popover" hidden={!open || disabled}>
-        <div className="reasoning-heading">
-          <div><span>思考强度</span> <strong key={displayLabel} className="reasoning-value">
-            {displayLabel}
-          </strong></div>
-        </div>
-        {levels.length > 1 && <div className="reasoning-slider" {...sliderProps}
-          role="slider" tabIndex={disabled ? -1 : 0} aria-label="思考强度档位" aria-orientation="horizontal"
-          aria-valuemin={0} aria-valuemax={levels.length - 1} aria-valuenow={previewIndex}
-          aria-valuetext={previewLevel?.label ?? label}>
-          <div className="reasoning-track" ref={trackRef} aria-hidden="true">
-            <span className="reasoning-track-fill" />
-            {levels.map((level, tick) => {
-              const highlighted = level.id === highlightLevel;
-              if (!highlighted && (tick === 0 || tick === levels.length - 1)) return null;
-              return <span key={level.id} className="reasoning-tick" data-tutorial-highlight={highlighted ? "tick" : undefined}
-                data-passed={tick / steps <= ratio} style={{ left: `${(tick / steps) * 100}%` }}>
-                {highlighted && <span>{level.label}</span>}
-              </span>;
-            })}
-          </div>
-          <span className="reasoning-thumb" aria-hidden="true" />
-        </div>}
-      </div>
+      <div id={popoverId} className="reasoning-popover" hidden={!open || disabled}>{control}</div>
     </div>
   );
 }

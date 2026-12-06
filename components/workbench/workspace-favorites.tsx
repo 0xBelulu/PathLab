@@ -6,6 +6,7 @@ import { FavoriteSelection } from "@/components/favorites/favorite-selection";
 import { ConsultationDialog } from "@/components/favorites/consultation-dialog";
 import { LettersPanel } from "@/components/favorites/letters-panel";
 import { ViewedPeoplePanel, type RevisitLayout } from "@/components/favorites/viewed-people-panel";
+import { GroupChat } from "@/components/favorites/group-chat";
 import { useConsultations } from "@/hooks/use-consultations";
 import { useFavorites } from "@/hooks/use-favorites";
 import { useViewedPeople } from "@/hooks/use-viewed-people";
@@ -50,7 +51,7 @@ export function useWorkspaceFavorites({
     favorites.entries.filter((entry) => entry.kind === "person")
       .map(({ conversationId, target }) => `${conversationId}\0${target.slice("person:".length)}`),
   ), [favorites.entries]);
-  const viewed = useViewedPeople(accountId, connected, open && section === "people", {
+  const viewed = useViewedPeople(accountId, connected, open && (section === "people" || section === "group-chat"), {
     ephemeral, suspended, deleted, favoritePersonTargets,
   });
   const consultations = useConsultations(accountId, connected, open && section === "letters", {
@@ -218,6 +219,10 @@ export function useWorkspaceFavorites({
       isExplorationDeleted={(id) => Boolean(deleted?.current.has(id))}
       peopleView={`${layout}:${people.length > 0}`} lettersView={`letters:${consultations.items.length > 0}`}
       highlightPeople={Boolean(demoConsultation && section === "favorites")}
+      groupChat={section === "group-chat" && !ephemeral ? <GroupChat key={accountId} accountId={accountId} connected={connected}
+        people={viewed.people} loadingPeople={viewed.loading} peopleError={viewed.error}
+        onRefreshPeople={viewed.refresh} onLoadMore={viewed.hasMore ? viewed.loadMore : undefined} loadingMore={viewed.loadingMore}
+        preferredModelId={consultation?.defaultSelection?.modelId} onModelUse={consultation?.onModelUse} /> : undefined}
       letters={section === "letters" && <LettersPanel items={consultations.items} loading={consultations.loading}
         error={consultations.error} connected={connected}
         onOpen={(entry) => openLetter(entry.target, entry.sourceUrl)}

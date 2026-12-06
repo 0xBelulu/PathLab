@@ -33,7 +33,7 @@ const collectedDate = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "nu
 
 export function FavoritesPanel({ entries, accountId, connected, demoPreview, loading, error, onSync, onRemove, onOpenExploration,
   onConsultFavorite, onShareExploration, isExplorationDeleted, headingRef, section, onSection,
-  people, peopleView, letters, lettersView, highlightPeople, ephemeral }: {
+  people, peopleView, letters, lettersView, groupChat, highlightPeople, ephemeral }: {
   entries: FavoriteEntry[]; accountId: string; connected: boolean;
   demoPreview?: (id: string) => CanvasSharePreview | undefined;
   loading: boolean; error: string; onSync?: () => void;
@@ -44,7 +44,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
   isExplorationDeleted?: (conversationId: string) => boolean;
   headingRef: RefObject<HTMLHeadingElement | null>;
   section: RevisitSection; onSection: (value: RevisitSection) => void;
-  people?: ReactNode; peopleView: string; letters?: ReactNode; lettersView?: string; highlightPeople?: boolean; ephemeral?: boolean;
+  people?: ReactNode; peopleView: string; letters?: ReactNode; lettersView?: string; groupChat?: ReactNode; highlightPeople?: boolean; ephemeral?: boolean;
 }) {
   const [directoryOpen, setDirectoryOpen] = useState(false);
   const directoryToggle = useRef<HTMLButtonElement>(null);
@@ -231,7 +231,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
       </nav>
       <div className="studio-content">
         {section === "people" ? people : section === "letters" ? letters : section === "group-chat" ?
-          <GroupChatDemo key={accountId} storageScope={`account:${accountId}`} ephemeral={ephemeral} /> : <>
+          (groupChat ?? <GroupChatDemo key={accountId} storageScope={`account:${accountId}`} ephemeral={ephemeral} />) : <>
         {listNotice && <p className="favorite-status" role="status">{listNotice}</p>}
         <div className="favorites-body" ref={listScroll}>
           {groups.length === 0 ? <div className="favorites-empty" data-category="exploration" role="status">

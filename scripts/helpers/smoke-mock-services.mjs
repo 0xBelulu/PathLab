@@ -8,6 +8,7 @@ import { lastMessage, lastUser, seamText, toolCall, searchCall } from "./fixture
 import { experiencesResponse, experienceSearchItems } from "../experiences-fixture.mjs";
 import { interviewDirectionSearches, interviewResponse } from "../interview-fixture.mjs";
 import { consultationResponse } from "../consultation-fixture.mjs";
+import { groupChatResponse } from "../group-chat-fixture.mjs";
 
 export const prompts = {
   stopModel: "测试中止模型",
@@ -263,10 +264,13 @@ export function createModelMock({ calls, searches, resumeSearches, deepseek }) {
       // catch-all 分支必须放在最后，避免接管其他 fixture 的提示词。
       const interview = interviewResponse(input, calls.length);
       const consultation = consultationResponse(input, calls.length);
-      const simulated = consultation ?? interview ?? (isSmokePrompt(input) ? undefined : deletionResponse(input, calls.length, toolCall)
+      const groupChat = groupChatResponse(input, calls.length);
+      const simulated = groupChat ?? consultation ?? interview ?? (isSmokePrompt(input) ? undefined : deletionResponse(input, calls.length, toolCall)
         ?? recoveryResponse(input, calls.length, toolCall, calls.some((call) => call.body === body))
         ?? experiencesResponse(input, calls.length, toolCall));
-      if (!interview && !consultation) assert.equal(input.stream, simulated || input.tools ? deepseek && !generic : prompt === prompts.liveChunks);
+      if (!interview && !consultation && !groupChat) {
+        assert.equal(input.stream, simulated || input.tools ? deepseek && !generic : prompt === prompts.liveChunks);
+      }
       if ((prompt === prompts.stopModel || simulated?.holdStream) && !input.stream) {
         // Keep the response open until the app aborts the upstream request.
         return;
@@ -274,6 +278,7 @@ export function createModelMock({ calls, searches, resumeSearches, deepseek }) {
       const output = simulated?.output ?? modelResponse(input, calls.length, deepseek);
       const quotaGate = prompt === prompts.quotaBill ? Promise.withResolvers() : undefined;
       const interviewGate = interview?.holdInterview ? Promise.withResolvers() : undefined;
+      const groupChatGate = groupChat?.held ? Promise.withResolvers() : undefined;
       if (quotaGate) {
         // Saturday off-peak price. This response costs ¥0.02.
         output.created = Date.parse("2026-11-14T12:00:00+08:00") / 1_000;
@@ -281,9 +286,9 @@ export function createModelMock({ calls, searches, resumeSearches, deepseek }) {
       }
       const call = { body, input, output, holdStream: simulated?.holdStream, breakStream: simulated?.breakStream,
         draftCheckpoint: simulated?.draftCheckpoint, liveInterview: interview?.liveInterview, liveConsultation: Boolean(consultation),
-        releaseQuota: quotaGate?.resolve, releaseInterview: interviewGate?.resolve };
+        releaseQuota: quotaGate?.resolve, releaseInterview: interviewGate?.resolve, releaseGroupChat: groupChatGate?.resolve };
       calls.push(call);
-      const gate = quotaGate ?? interviewGate;
+      const gate = quotaGate ?? interviewGate ?? groupChatGate;
       if (gate) {
         await Promise.race([gate.promise, once(response, "close")]);
         if (response.destroyed) return;
