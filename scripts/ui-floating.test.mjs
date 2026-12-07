@@ -808,6 +808,10 @@ test("PathLabLanding integrates 04 group chat across nav, overview, and pinned s
     assert.match(html, /选人入座[\s\S]*?立好分身[\s\S]*?同桌碰撞/);
     assert.match(html, /data-disabled="true"[\s\S]*?唐禾[\s\S]*?缺少原文材料/);
     assert.match(html, /米春、阿砚、杨毅的群聊[\s\S]*?@米春<\/span>那天要是没拍照片/);
+    assert.match(
+      html,
+      /data-pl-stage="hero"[\s\S]*?<section id="live-stats" data-pl-stage="live-stats"[^>]*data-pl-pin="true"[\s\S]*?实时用量[\s\S]*?data-state="loading"[\s\S]*?知乎登录用户[\s\S]*?发起提问与互动[\s\S]*?模型检索与推演[\s\S]*?累计处理 Token[\s\S]*?<section id="zhihu" data-pl-stage="zhihu"/,
+    );
   } finally {
     if (previousCss) Module._extensions[".css"] = previousCss;
     else delete Module._extensions[".css"];

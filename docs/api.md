@@ -14,6 +14,7 @@ Cloudflare Pages Functions 为工作台提供同源 `/api/*` 接口。请求体�
 | `/api/admin/session` | `POST {"key":"…"}` 签发后台 Cookie，`GET` 校验会话，`DELETE {}` 退出后台。 |
 | `/api/admin/accounts` | 管理员 `GET` 获取账号清单，知乎登录账号的 `username` 为 `null`。`POST {"id":"…","action":"approve"}` 审核，另支持 `reject`、`disable`，以及删除已停用密码账号的 `delete`。 |
 | `/api/admin/usage` | 管理员 `GET ?range=7d` 获取总计与账号明细。范围可用 `today`、`7d`、`30d`。金额单位为一亿分之一元。 |
+| `/api/public-stats` | 公开 `GET` 返回知乎登录有效账号的累计匿名汇总 `{startedAt,zhihuUsers,interactions,calls,inputTokens,outputTokens}`（涵盖画布探索、地图采访、作者写信和分身群聊互动，不含内部测试账号与用户名、费用等明细），附带短时公开缓存。 |
 | `/api/admin/diagnostics` | 管理员 `GET` 返回最近 50 条断连与运行异常诊断记录（不含对话内容）。 |
 | `/api/diagnostics` | 登录后 `POST` 上报浏览器端捕获的探索流断连元数据（错误码、状态码、探查请求的 `CF-Ray`、耗时和最后收到的已知事件类型）。 |
 

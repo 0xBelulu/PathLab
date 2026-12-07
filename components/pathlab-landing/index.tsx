@@ -6,6 +6,7 @@ import LandingHeader from './landing-header';
 import LandingPointer from './landing-pointer';
 import { ArrowIcon } from './cartography';
 import Hero from './hero';
+import LiveStats from './live-stats';
 import ZhihuSection from './zhihu-section';
 import Problem from './problem';
 import Journey from './journey';
@@ -35,6 +36,7 @@ export default function PathLabLanding({
       <LandingHeader workspaceHref={workspaceHref} brandHref={brandHref} />
       <main id="landing-main">
         <Hero workspaceHref={workspaceHref} />
+        <LiveStats />
         <ZhihuSection />
         <Problem />
         <Journey />

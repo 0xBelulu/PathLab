@@ -3,6 +3,7 @@ import { json } from "@/lib/server/http";
 import * as conversations from "@/lib/server/routes/conversations";
 import * as llm from "@/lib/server/routes/llm";
 import * as probe from "@/lib/server/routes/probe";
+import * as publicStats from "@/lib/server/routes/public-stats";
 import * as quota from "@/lib/server/routes/quota";
 import * as search from "@/lib/server/routes/search";
 import * as session from "@/lib/server/routes/session";
@@ -31,6 +32,7 @@ const routes = new Map<string, Record<string, Handler>>([
   ["/api/shares", { GET: canvasShares.GET, POST: canvasShares.POST, DELETE: canvasShares.DELETE }],
   ["/api/shared-canvas", { GET: canvasShares.publicCanvas }],
   ["/api/probe", probe], ["/api/llm", llm], ["/api/search", search],
+  ["/api/public-stats", publicStats],
   ["/api/quota", quota], ["/api/diagnostics", diagnostics],
   ["/api/applications", applications], ["/api/admin/accounts", { GET: admin.accounts, POST: admin.review }],
   ["/api/admin/usage", { GET: admin.usage }], ["/api/admin/diagnostics", { GET: admin.diagnostics }],

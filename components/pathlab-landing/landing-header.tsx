@@ -14,6 +14,7 @@ const navLinks = [
 
 const sectionToNav: Record<string, string> = {
   intro: '',
+  'live-stats': '',
   zhihu: 'zhihu',
   problem: 'zhihu',
   solving: '',

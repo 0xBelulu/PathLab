@@ -21,6 +21,8 @@ const messageQuotes = require("../lib/message-quotes.ts");
 const readMessageQuotes = require("../lib/server/message-quotes.ts");
 const { environment } = require("../lib/server/environment.ts");
 const zhihuOAuth = require("../lib/server/routes/zhihu-oauth.ts");
+const publicStatsLib = require("../lib/public-stats.ts");
+const publicStatsRoute = require("../lib/server/routes/public-stats.ts");
 const { currentSession } = require("../lib/server/session.ts");
 restore();
 
@@ -854,4 +856,131 @@ test("consultation GET without target params lists current-branch consultations 
     ["card-2", "作者乙", undefined, undefined],
     ["card-1", "作者甲", "你好，想向你请教这段经历。", "你好，想向你请教这段经历。"],
   ]);
+});
+
+// --- public stats route & formatting --------------------------------------
+
+test("publicStatsLib formats counts and compact token totals", () => {
+  assert.equal(publicStatsLib.formatStatCount(undefined), "—");
+  assert.equal(publicStatsLib.formatStatCount(0), "0");
+  assert.equal(publicStatsLib.formatStatCount(1234), "1,234");
+  assert.equal(publicStatsLib.formatCompactTokens(undefined), "—");
+  assert.equal(publicStatsLib.formatCompactTokens(8420), "8,420");
+  assert.equal(publicStatsLib.formatCompactTokens(9245926), "924.6 万");
+  assert.equal(publicStatsLib.formatCompactTokens(125000000), "1.25 亿");
+});
+
+test("public-stats aggregates active Zhihu users across all four modes, caches per DB, and omits PII", async (context) => {
+  const sqlite = new DatabaseSync(":memory:");
+  context.after(() => sqlite.close());
+  for (const migration of [
+    "0001_accounts_and_history",
+    "0002_account_approval_and_usage",
+    "0020_conversation_branches",
+    "0022_atlas_interviews",
+    "0023_atlas_interview_branches",
+    "0024_consultation_turns",
+    "0028_zhihu_oauth",
+    "0030_group_chat",
+  ]) {
+    sqlite.exec(readFileSync(new URL(`../migrations/${migration}.sql`, import.meta.url), "utf8"));
+  }
+  sqlite.exec("UPDATE usage_tracking SET started_at = 1795347780000 WHERE id = 1");
+
+  sqlite.exec(`
+    INSERT INTO accounts (id, username, name, status, zhihu_subject) VALUES
+      ('zhihu-1', NULL, '知乎甲', 'active', 'sub-1'),
+      ('zhihu-2', NULL, '知乎乙', 'active', 'sub-2'),
+      ('zhihu-disabled', NULL, '已停用知乎', 'disabled', 'sub-3'),
+      ('pwd-admin', 'admin', '管理员', 'active', NULL);
+
+    INSERT INTO conversations (id, owner, title, updated_at, branch_id) VALUES
+      ('c-zhihu-1', 'zhihu-1', '探索1', 100, 'original'),
+      ('c-zhihu-2', 'zhihu-2', '探索2', 200, 'original'),
+      ('c-pwd', 'pwd-admin', '内部测试', 300, 'original');
+
+    INSERT INTO operations (owner, id, conversation_id, submitted_at) VALUES
+      ('zhihu-1', 'op-1', 'c-zhihu-1', 1000),
+      ('zhihu-1', 'op-2', 'c-zhihu-1', 2000),
+      ('zhihu-1', 'op-resume', 'c-zhihu-1', NULL),
+      ('zhihu-disabled', 'op-dis', 'c-zhihu-1', 3000),
+      ('pwd-admin', 'op-pwd', 'c-pwd', 4000);
+
+    INSERT INTO atlas_interviews (owner, revision, rounds, phase) VALUES
+      ('zhihu-1', 2, 2, 'interview'),
+      ('pwd-admin', 1, 1, 'interview');
+    INSERT INTO atlas_interview_turns (owner, revision, operation_id, body) VALUES
+      ('zhihu-1', 1, 'iv-1', '{}'),
+      ('zhihu-1', 2, 'iv-2', '{}'),
+      ('pwd-admin', 1, 'iv-pwd', '{}');
+    INSERT INTO atlas_interview_branches (owner, id, viewed_at) VALUES ('zhihu-1', 'old', 1000);
+    INSERT INTO atlas_interview_branch_turns (owner, branch_id, revision, operation_id, body) VALUES
+      ('zhihu-1', 'old', 1, 'iv-1', '{}'),
+      ('zhihu-1', 'old', 2, 'iv-branch-only', '{}');
+
+    INSERT INTO consultation_turns
+      (conversation_id, branch_id, card_id, operation_id, session_branch_id, previous_id, submitted_at, request_hash, claim_until, body)
+    VALUES
+      ('c-zhihu-2', 'original', 'card-1', 'con-1', 'original', NULL, 1000, 'h1', 0, '{}'),
+      ('c-zhihu-2', 'original', 'card-1', 'con-2', 'original', 'con-1', 2000, 'h2', 0, '{}'),
+      ('c-zhihu-2', 'original', 'card-1', 'con-pending', 'original', 'con-2', 3000, 'h3', 0, NULL),
+      ('c-pwd', 'original', 'card-1', 'con-pwd', 'original', NULL, 4000, 'h4', 0, '{}');
+
+    INSERT INTO group_chat_rooms (owner, id, updated_at, state) VALUES
+      ('zhihu-2', 'room-1', 100, '{}'),
+      ('pwd-admin', 'room-pwd', 100, '{}');
+    INSERT INTO group_chat_messages (owner, room_id, seq, operation, speaker, body) VALUES
+      ('zhihu-2', 'room-1', 1, 'gc-1', 'user', '{}'),
+      ('zhihu-2', 'room-1', 2, NULL, 'm1', '{}'),
+      ('zhihu-2', 'room-1', 3, 'gc-2', 'user', '{}'),
+      ('pwd-admin', 'room-pwd', 1, 'gc-pwd', 'user', '{}');
+
+    INSERT INTO model_usage_calls (id, owner, requested_at, model, input_tokens, output_tokens) VALUES
+      ('m1', 'zhihu-1', 1000, 'deepseek', 1000, 100),
+      ('m2', 'zhihu-1', 2000, 'deepseek', 2000, 200),
+      ('m3', 'zhihu-2', 3000, 'deepseek', 500, 50),
+      ('m4', 'zhihu-disabled', 4000, 'deepseek', 9999, 999),
+      ('m5', 'pwd-admin', 5000, 'deepseek', 8888, 888);
+  `);
+
+  const makeDb = () => ({
+    prepare(sql) {
+      const statement = sqlite.prepare(sql);
+      const wrap = (params) => ({
+        async first() { return statement.get(...params) ?? null; },
+        async run() { return { meta: { changes: Number(statement.run(...params).changes) } }; },
+      });
+      return { bind: (...params) => wrap(params), ...wrap([]) };
+    },
+  });
+
+  const db = makeDb();
+  const response = await environment.run({ DB: db }, () => publicStatsRoute.GET());
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Cache-Control"), "public, max-age=60, s-maxage=300");
+  const payload = await response.json();
+  assert.deepEqual(Object.keys(payload).sort(), [
+    "calls",
+    "inputTokens",
+    "interactions",
+    "outputTokens",
+    "startedAt",
+    "zhihuUsers",
+  ]);
+  assert.deepEqual(payload, {
+    startedAt: 1795347780000,
+    zhihuUsers: 2,
+    interactions: 9,
+    calls: 3,
+    inputTokens: 3500,
+    outputTokens: 350,
+  });
+
+  // Same DB instance uses isolate cache within TTL; a fresh DB reference reads updated counts.
+  sqlite.exec("INSERT INTO accounts (id, username, name, status, zhihu_subject) VALUES ('zhihu-3', NULL, '知乎丙', 'active', 'sub-4')");
+  const cachedPayload = await (await environment.run({ DB: db }, () => publicStatsRoute.GET())).json();
+  assert.equal(cachedPayload.zhihuUsers, 2);
+
+  const freshPayload = await (await environment.run({ DB: makeDb() }, () => publicStatsRoute.GET())).json();
+  assert.equal(freshPayload.zhihuUsers, 3);
 });

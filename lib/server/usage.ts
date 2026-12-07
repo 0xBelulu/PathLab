@@ -1,5 +1,6 @@
 import type { UsageCounts, UsageDashboard, UsageRange } from "@/lib/account";
 import type { ModelCost, ModelUsage } from "@/lib/model-usage";
+import type { PublicStats } from "@/lib/public-stats";
 import { beijingDayStart, dayMs } from "./daily-budget";
 import { environment, serverEnvironment, type Database } from "./environment";
 
@@ -53,4 +54,53 @@ export async function usageDashboard(range: UsageRange): Promise<UsageDashboard>
   }
   if (!tracking) throw new Error("Usage tracking has not been initialized");
   return { startedAt: tracking.startedAt, totals: { ...counts, activeAccounts: accounts.length }, accounts };
+}
+
+export async function publicUsageStats(db: Database = serverEnvironment().DB): Promise<PublicStats> {
+  const row = await db.prepare(`WITH zhihu_accounts AS (
+      SELECT id FROM accounts WHERE zhihu_subject IS NOT NULL AND status = 'active'
+    ),
+    interview_turns AS (
+      SELECT t.owner, t.operation_id
+      FROM atlas_interview_turns t
+      JOIN zhihu_accounts z ON z.id = t.owner
+      UNION
+      SELECT b.owner, b.operation_id
+      FROM atlas_interview_branch_turns b
+      JOIN zhihu_accounts z ON z.id = b.owner
+    ),
+    model_totals AS (
+      SELECT COUNT(*) AS calls,
+        COALESCE(SUM(m.input_tokens), 0) AS inputTokens,
+        COALESCE(SUM(m.output_tokens), 0) AS outputTokens
+      FROM model_usage_calls m
+      JOIN zhihu_accounts z ON z.id = m.owner
+    )
+    SELECT
+      COALESCE((SELECT started_at FROM usage_tracking WHERE id = 1), 0) AS startedAt,
+      (SELECT COUNT(*) FROM zhihu_accounts) AS zhihuUsers,
+      (
+        (SELECT COUNT(*) FROM operations o JOIN zhihu_accounts z ON z.id = o.owner WHERE o.submitted_at IS NOT NULL)
+        + (SELECT COUNT(*) FROM interview_turns)
+        + (SELECT COUNT(*) FROM consultation_turns ct
+            JOIN conversations c ON c.id = ct.conversation_id
+            JOIN zhihu_accounts z ON z.id = c.owner
+            WHERE ct.body IS NOT NULL)
+        + (SELECT COUNT(*) FROM group_chat_messages gm
+            JOIN zhihu_accounts z ON z.id = gm.owner
+            WHERE gm.speaker = 'user')
+      ) AS interactions,
+      model_totals.calls AS calls,
+      model_totals.inputTokens AS inputTokens,
+      model_totals.outputTokens AS outputTokens
+    FROM model_totals`).first<PublicStats>();
+
+  return {
+    startedAt: Number(row?.startedAt ?? 0),
+    zhihuUsers: Number(row?.zhihuUsers ?? 0),
+    interactions: Number(row?.interactions ?? 0),
+    calls: Number(row?.calls ?? 0),
+    inputTokens: Number(row?.inputTokens ?? 0),
+    outputTokens: Number(row?.outputTokens ?? 0),
+  };
 }
