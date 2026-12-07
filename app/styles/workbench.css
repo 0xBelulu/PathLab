@@ -266,13 +266,9 @@
     var(--paper-fiber) 0 0 / 360px 360px,
     #fffcf5;
 }
-.home-letter > .composer:focus-within {
+.home-letter > .composer:has(> textarea:focus) {
   border-color: #9f7562;
   box-shadow: 0 0 0 2px rgb(159 117 98 / .13), var(--shadow-md);
-}
-/* 弹层向下展开时会压到信封口与示例条：把输入纸提到口袋之上，避免纹理层参与逐帧合成。 */
-.home-letter:has(.reasoning-trigger[aria-expanded="true"], .model-picker[aria-expanded="true"]) > .composer {
-  z-index: 2;
 }
 .home-letter textarea { min-height: clamp(57px, 10dvh, 94px); }
 .home-letter textarea::placeholder { color: #827a6e; }
@@ -298,6 +294,7 @@
 }
 .home-envelope-pocket {
   position: absolute;
+  /* 口袋盖住纸面，选择器弹层沿用自身的上层层级。 */
   z-index: 1;
   inset: auto 0 0;
   height: var(--envelope-pocket-height);
@@ -327,7 +324,7 @@
     top: 0;
     transition: top var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
   }
-  .home-letter > .composer:focus-within { top: -4px; }
+  .home-letter > .composer:has(> textarea:focus) { top: -4px; }
   .home-letter[data-letter-entering] > .composer {
     animation: home-letter-rise 660ms cubic-bezier(.2, .55, .3, 1) both;
   }
