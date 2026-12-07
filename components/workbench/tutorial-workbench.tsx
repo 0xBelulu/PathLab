@@ -444,7 +444,7 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
         highlightFavorites={!aboutOpen && (letterChapter || groupChatChapter) && !favorites.open}
         onOpenHelp={() => setHelpOpen(true)} />
     </WorkspaceHeader>
-    <div className="workbench-layout" hidden={aboutOpen}>
+    <div className="workbench-layout" hidden={aboutOpen} data-tutorial-opening={(!inResearch && !atlasOpen && !favorites.open) || undefined}>
       {historyOpen && <button type="button" className={historyClosing ? "drawer-scrim is-closing" : "drawer-scrim"}
         tabIndex={-1} aria-label="关闭记录管理" onClick={() => setHistoryClosing(true)} />}
       {favorites.panel}

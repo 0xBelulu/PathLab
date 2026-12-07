@@ -66,14 +66,16 @@ export function TutorialComposer({
         action={<ComposerSendButton disabled={!canSend} highlightSend={cue === "first-send" || cue === "send"}
           title={canSend ? "发送消息" : cue === "workspace-split" ? "点教程便签上的「开始探索」" : inResearch ? "先在画布暂存想法" : "按教程便签完成发送前准备"} />}
       />
-      {homeForm && <div className="tutorial-tracks" role="group" aria-label="选择教程示例"
+    </section>
+    {homeForm && <div className="compose-area tutorial-examples">
+      <div className="tutorial-tracks" role="group" aria-label="选择教程示例"
         data-tutorial-highlight={cue === "examples" ? "target" : undefined}>
         {tutorialTracks.map(({ id, prompt, description }) => <button key={id} type="button" className="tutorial-track"
           disabled={!homeForm.canChoose} aria-pressed={id === homeForm.id} onClick={() => homeForm.onChoose(id)}>
           <span><strong>{prompt}</strong><small>{description}</small></span>
           <Icon name={id === homeForm.id ? "check" : "arrow"} size={16} className="arrow-nudge" />
         </button>)}
-      </div>}
-    </section>
+      </div>
+    </div>}
   </>;
 }

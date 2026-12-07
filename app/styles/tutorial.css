@@ -838,17 +838,25 @@
 }
 .tutorial-card:has(.tutorial-note-close) .tutorial-meta { padding-inline-end: 36px; }
 .tutorial-workbench .conversation.is-empty {
-  justify-content: flex-start;
+  /* 示例卡从下方留白开始，卡片越过首屏时沿页面继续滚动。 */
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) max-content max-content minmax(0, 1fr);
+  justify-content: stretch;
   overflow-y: auto;
   scrollbar-gutter: stable both-edges;
 }
 .tutorial-workbench .conversation.is-empty .empty-intro {
-  flex: none;
+  grid-row: 2;
   overflow: visible;
-  padding-block-start: clamp(22px, 5dvh, 58px);
 }
-.tutorial-workbench .conversation.is-empty .compose-area {
-  padding-block-end: max(clamp(34px, 6dvh, 76px), env(safe-area-inset-bottom));
+.tutorial-workbench .conversation.is-empty .compose-area:not(.tutorial-examples) {
+  grid-row: 3;
+  padding-block-end: clamp(22px, 3.4dvh, 32px);
+}
+.tutorial-workbench .conversation.is-empty .tutorial-examples {
+  grid-row: 4;
+  align-self: start;
+  padding-block-end: max(clamp(24px, 4dvh, 48px), env(safe-area-inset-bottom));
 }
 .tutorial-workbench ~ .viewport-notice { display: none; }
 .tutorial-interview-departure .workspace-sidebar-heading h2 { font: 600 .95rem/1.4 var(--font-sans); }
@@ -856,7 +864,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: clamp(12px, 2dvh, 20px) clamp(22px, 3.4vw, 38px);
-  margin: clamp(22px, 3.4vh, 32px) var(--envelope-inset) 0;
+  margin-inline: var(--envelope-inset);
   scroll-margin: 14px;
 }
 .tutorial-track {
@@ -1056,6 +1064,10 @@ button.tutorial-model:hover:not(:disabled) {
   .tutorial-card:where([data-draggable]) { cursor: grab; touch-action: pinch-zoom; }
   .tutorial-card-space { flex: none; margin-block-end: clamp(14px, 2.2vh, 22px); }
   .tutorial-card[data-draggable] .tutorial-scroll:not([data-scrollable]) { touch-action: pinch-zoom; }
+  .tutorial-workbench .workbench-layout[data-tutorial-opening] > .tutorial-card {
+    inset: clamp(14px, 2.2dvh, 22px) clamp(16px, 2.6vw, 32px) auto auto;
+    width: clamp(240px, calc(50% - 340px), 440px);
+  }
   .tutorial-workbench .workbench-layout:has(.tutorial-card) .people-workspace {
     scroll-padding-block-end: min(210px, 38%);
   }
@@ -1093,6 +1105,21 @@ button.tutorial-model:hover:not(:disabled) {
   }
 }
 
+@media (max-width: 980px), (max-width: 1440px) and (max-height: 600px) {
+  .tutorial-workbench .workbench-layout[data-tutorial-opening] { flex-direction: column; }
+  .tutorial-workbench .workbench-layout[data-tutorial-opening] > .tutorial-card {
+    position: relative;
+    inset: auto;
+    flex: none;
+    align-self: center;
+    width: min(440px, calc(100% - 24px));
+    height: min(28dvh, 220px);
+    max-height: none;
+    margin: 0 0 max(12px, env(safe-area-inset-bottom));
+    rotate: none;
+  }
+}
+
 .tutorial-card.tutorial-invitation {
   position: relative;
   inset: auto;
@@ -1116,12 +1143,9 @@ button.tutorial-model:hover:not(:disabled) {
 }
 
 @media (max-width: 520px) {
-  .tutorial-workbench .conversation.is-empty .compose-area {
-    padding-block: 16px 20px;
-  }
   .tutorial-workbench .conversation.is-empty { --envelope-flap-rise: 42px; }
   .tutorial-workbench .empty-intro { margin-bottom: calc(var(--envelope-flap-rise) + 22px); }
-  .tutorial-tracks { grid-template-columns: minmax(0, 1fr); gap: 16px; margin-block-start: 20px; }
+  .tutorial-tracks { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .tutorial-track { rotate: none; }
 }
 
