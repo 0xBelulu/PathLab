@@ -969,6 +969,121 @@ test("continuation replacement and the per-turn limit commit only with the canva
   assert.match(edit({ continuations: [singleDirection("改做工作日安排。")] }).warnings[0], /本轮已留下继续邀请/);
   assert.equal(collection.revision, result.revision);
   assert.deepEqual(collection.continuations, [receipt, saved]);
+
+  // Removing the offered continuation in the same turn (even together with the replacement) allows rewriting it cleanly.
+  const revised = singleDirection("改做工作日安排。");
+  const rewritten = edit({ remove: [saved.id], continuations: [revised] });
+  const rewrittenOffer = collection.continuations.at(-1);
+  assert.equal(rewritten.warnings, undefined);
+  assert.equal(run.offeredContinuationId, rewrittenOffer.id);
+  assert.deepEqual(rewritten.changes.filter(({ kind }) => kind === "continuation").map(({ operation, id, status }) => [operation, id, status]),
+    [["remove", saved.id, "success"], ["add", rewrittenOffer.id, "success"]]);
+  assert.deepEqual(collection.continuations, [receipt, rewrittenOffer]);
+  assert.equal(collection.order.at(-1), `continuation:${rewrittenOffer.id}`);
+
+  // Atomic remove clears run.offeredContinuationId so a follow-up edit can add a fresh continuation, while rejected atomic preserves it.
+  const failedRewrite = edit({ writeMode: "atomic", remove: [rewrittenOffer.id], continuations: [{ invitation: "", directions: [] }] });
+  assert.equal(failedRewrite.outcome, "rejected");
+  assert.equal(run.offeredContinuationId, rewrittenOffer.id);
+  assert.deepEqual(collection.continuations, [receipt, rewrittenOffer]);
+
+  const removedOnly = edit({ writeMode: "atomic", remove: [rewrittenOffer.id] });
+  assert.equal(removedOnly.warnings, undefined);
+  assert.equal(run.offeredContinuationId, undefined);
+  assert.deepEqual(collection.continuations, [receipt]);
+  const readded = edit({ continuations: [singleDirection("重新补回继续卡。")] });
+  assert.equal(readded.warnings, undefined);
+  assert.equal(run.offeredContinuationId, collection.continuations.at(-1).id);
+  assert.equal(collection.order.at(-1), `continuation:${run.offeredContinuationId}`);
+});
+
+test("pending continuations stay at the bottom and default continuation:next when ref is omitted", () => {
+  const conversation = createConversation("owner", "continuation-bottom", "周末怎么爬山？");
+  const { items: [{ ref: sourceRef }] } = registerSources(conversation.sources, { scope: "zhihu", hasMore: false, items: [{
+    id: "hike", title: "周末爬山记录", summary: "阿岩总是被大小周打断，后来周日早上出门走三四小时。", url: "https://example.com/hike",
+  }] });
+  const edit = (fields) => callExperienceTool("edit_canvas", conversation, fields);
+  const collection = conversation.experiences;
+  edit({ thoughts: [{ title: "先看卡点", intro: "时间总被切碎。" }] });
+  const thoughtRef = `thought:${collection.thoughts[0].id}`;
+
+  const person = { sourceRef, nickname: "阿岩", personLabel: "周末碎片化", tags: ["大小周"],
+    title: "凑出一个上午", summary: "走了七公里。", relevance: "相似卡点。",
+    sections: [{ heading: "当时", text: "时间总被切碎。" }] };
+  const makeGroups = (suffix, personRef) => [
+    { ref: "m1", role: "mirror", title: `卡点-${suffix}`, people: [{ ...person, ...(personRef && { personRef }) }] },
+    { ref: "s1", role: "solution", title: `走法-${suffix}`, people: [{ ...person, ...(personRef && { personRef }), title: "周日早起出门" }] },
+  ];
+  const makeExperiment = () => ({
+    ref: "fit", title: "能走多久",
+    inputs: [{ id: "free", kind: "range", label: "空档", min: 2, max: 8, initial: 6 }],
+    outputs: [{ id: "walk", label: "净走", operation: "difference", values: ["free", 2] }],
+  });
+
+  // 1. Omitting ref on continuations[0] while referencing continuation:next in layout.place succeeds without warnings.
+  const firstDelivery = edit({
+    groups: makeGroups("1"),
+    experiments: [makeExperiment()],
+    continuations: [singleDirection("先对齐周末时段", "询问周末时段。")],
+    layout: { place: [
+      { section: "先看看和你处境相似的人" }, "path:m1",
+      { section: "再看看怎么走" }, "path:s1",
+      "experiment:fit", "continuation:next",
+    ] },
+  });
+  assert.equal(firstDelivery.warnings, undefined);
+  const firstOffer = collection.continuations[0];
+  const [m1, s1] = collection.groups;
+  const [fit] = collection.experiments;
+  assert.deepEqual(firstDelivery.order.map((entry) => entry.section ?? entry), [
+    thoughtRef, "先看看和你处境相似的人", `path:${m1.id}`, "再看看怎么走", `path:${s1.id}`,
+    `experiment:${fit.id}`, `continuation:${firstOffer.id}`,
+  ]);
+
+  // 2. Omitting continuation from layout.place still keeps the pending continuation at the bottom (never in the middle).
+  resolveCanvasAction(collection, { type: "continue_exploration", id: firstOffer.id, version: firstOffer.version, directionId: "next" }).apply();
+  const secondDelivery = edit({
+    groups: makeGroups("2", "小满"),
+    continuations: [singleDirection("接着看装备", "整理轻量装备。")],
+    layout: { place: [{ section: "新一轮处境" }, "path:m1", { section: "新一轮走法" }, "path:s1"] },
+  });
+  assert.equal(secondDelivery.warnings, undefined);
+  const secondOffer = collection.continuations[1];
+  const [m2, s2] = collection.groups.slice(-2);
+  assert.deepEqual(secondDelivery.order.map((entry) => entry.section ?? entry), [
+    thoughtRef, "先看看和你处境相似的人", `path:${m1.id}`, "再看看怎么走", `path:${s1.id}`,
+    `experiment:${fit.id}`, `continuation:${firstOffer.id}`,
+    "新一轮处境", `path:${m2.id}`, "新一轮走法", `path:${s2.id}`, `continuation:${secondOffer.id}`,
+  ]);
+
+  // 3. Adding new cards without replacing the unanswered continuation sinks it to the bottom; answered ones stay put.
+  const noteAdded = edit({ notes: [{ title: "出门清单", content: "带水。" }] });
+  const [note] = collection.notes;
+  assert.equal(noteAdded.order.at(-1), `continuation:${secondOffer.id}`);
+  assert.equal(noteAdded.order.at(-2), `note:${note.id}`);
+  assert.ok(noteAdded.order.indexOf(`continuation:${firstOffer.id}`) < noteAdded.order.findIndex((entry) => entry.section === "新一轮处境"));
+
+  // 4. A typo in layout.place warns clearly (including unaliased new note hint) while keeping continuation at the bottom.
+  const typoResult = edit({
+    notes: [{ title: "天气备选", content: "下雨改室内。" }],
+    continuations: [singleDirection("还要补什么", "补充室内方案。")],
+    layout: { place: ["note:missing_ref", "continuation:typo", `note:${note.id}`, `note:${note.id}`] },
+  });
+  const thirdOffer = collection.continuations.at(-1);
+  const secondNote = collection.notes[1];
+  assert.equal(typoResult.warnings.length, 3);
+  assert.match(typoResult.warnings[0], new RegExp(`note:missing_ref.*未填写 ref.*${secondNote.id}`));
+  assert.match(typoResult.warnings[1], new RegExp(`continuation:typo.*未填写 ref.*${thirdOffer.id}`));
+  assert.match(typoResult.warnings[2], new RegExp(`note:${note.id}.*已在本次编排中放置`));
+  assert.equal(typoResult.order.at(-1), `continuation:${thirdOffer.id}`);
+
+  // 5. Explicit non-bottom placement stays intact when later edits only update an existing card without adding new ones.
+  const explicit = edit({ layout: { after: `note:${secondNote.id}`, place: [`continuation:${thirdOffer.id}`, `note:${note.id}`] } });
+  const offerPos = explicit.order.indexOf(`continuation:${thirdOffer.id}`);
+  const notePos = explicit.order.indexOf(`note:${note.id}`);
+  assert.equal(offerPos + 1, notePos);
+  edit({ notes: [{ id: note.id, title: "出门清单（更新）" }] });
+  assert.equal(collection.order.indexOf(`continuation:${thirdOffer.id}`) + 1, collection.order.indexOf(`note:${note.id}`));
 });
 
 

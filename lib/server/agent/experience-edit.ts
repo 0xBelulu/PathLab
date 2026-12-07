@@ -8,7 +8,7 @@ import { ApiError, asRecord } from "../http";
 import { parseExperiment, restoreCanvasQuestion } from "./canvas-interactions";
 import { saveContinuation } from "./continuations";
 import type { ActiveRun, Conversation } from "./conversations";
-import { ensureExperienceRoleSections, placeExperienceBlocks, restoreArchivedLayout, syncExperienceOrder, validLayoutRef } from "./experience-layout";
+import { ensureExperienceRoleSections, placeExperienceBlocks, restoreArchivedLayout, sinkPendingContinuations, syncExperienceOrder, validLayoutRef } from "./experience-layout";
 import { saveCanvasThought } from "./thoughts";
 
 export const maxPeoplePerGroup = 3;
@@ -71,6 +71,7 @@ export function editExperiences(conversation: Conversation, collection: Experien
   const warnings: string[] = [], added: string[] = [], updated: string[] = [], removed: string[] = [];
   const changes: ExperienceChange[] = [];
   const layoutAliases = new Map<ExperienceBlockRef, ExperienceBlockRef>();
+  const unaliasedNewBlocks = new Map<ExperienceBlockKind, string[]>();
   const savedRoles = new Set<ExperienceBlockRef>(collection.groups.filter(({ role }) => role === "mirror" || role === "solution")
     .map(({ id }) => `path:${id}` as const));
   let order = collection.order ?? [];
@@ -100,8 +101,15 @@ export function editExperiences(conversation: Conversation, collection: Experien
     }
   }
 
-  function linkLayoutRef(kind: ExperienceBlockKind, ref: unknown, id: string) {
-    if (ref === undefined) return;
+  function linkLayoutRef(kind: ExperienceBlockKind, ref: unknown, id: string, isNew = false) {
+    if (ref === undefined) {
+      if (isNew) {
+        const list = unaliasedNewBlocks.get(kind);
+        if (list) list.push(id);
+        else unaliasedNewBlocks.set(kind, [id]);
+      }
+      return;
+    }
     if (!validLayoutRef(ref)) {
       warnings.push("块的 ref 需要使用英文字母、数字、下划线或短横线。");
       return;
@@ -220,7 +228,7 @@ export function editExperiences(conversation: Conversation, collection: Experien
       for (const person of people as unknown[] ?? []) savePerson("add", person, group);
       if (!existing && collection.items.some((item) => item.groupId === group.id)) {
         collection.groups.push(group);
-        linkLayoutRef("path", value.ref, group.id);
+        linkLayoutRef("path", value.ref, group.id, true);
         changes.splice(receiptPosition, 0, { kind: "group", operation: "add", status: "success", id: group.id, label: group.title });
       } else if (existing) {
         linkLayoutRef("path", value.ref, group.id);
@@ -245,7 +253,7 @@ export function editExperiences(conversation: Conversation, collection: Experien
     try {
       if (!value) throw new ApiError(400, "invalid_questions", `${path} 需要是对象，并传入 items。`);
       const { question, changed } = restoreCanvasQuestion(collection, alias ? { ...value, id: undefined } : value, path, legacyQuestions);
-      linkLayoutRef("question", alias ?? value.ref, question.id);
+      linkLayoutRef("question", alias ?? value.ref, question.id, operation === "add");
       changes.push({ kind: "question", operation, status: "success", id: question.id, label: questionCardTitle(question),
         ...(changed && { fields: changed }) });
     } catch (error) {
@@ -269,7 +277,7 @@ export function editExperiences(conversation: Conversation, collection: Experien
         .filter((key) => JSON.stringify(existing[key]) !== JSON.stringify(experiment[key]));
       if (!existing) (collection.experiments ??= []).push(experiment);
       else if (changed?.length) collection.experiments = collection.experiments?.map((item) => item.id === existing.id ? experiment : item);
-      linkLayoutRef("experiment", alias ?? value.ref, experiment.id);
+      linkLayoutRef("experiment", alias ?? value.ref, experiment.id, operation === "add");
       changes.push({ kind: "experiment", operation, status: "success", id: experiment.id, label: experiment.title,
         ...(changed && { fields: changed }) });
     } catch (error) {
@@ -292,7 +300,7 @@ export function editExperiences(conversation: Conversation, collection: Experien
     try {
       if (!value) throw new ApiError(400, "invalid_thought", `${path} 需要是对象，包含 title 和 intro。`);
       const { thought, changed } = saveCanvasThought(collection, alias ? { ...value, id: undefined } : value, path);
-      linkLayoutRef("thought", alias ?? value.ref, thought.id);
+      linkLayoutRef("thought", alias ?? value.ref, thought.id, operation === "add");
       changes.push({ kind: "thought", operation, status: "success", id: thought.id, label: thought.title,
         ...(changed && { fields: changed }) });
     } catch (error) {
@@ -324,7 +332,7 @@ export function editExperiences(conversation: Conversation, collection: Experien
       else if (changed?.length) {
         collection.notes = collection.notes?.map((note) => note === existing ? next : note);
       }
-      linkLayoutRef("note", value.ref, id);
+      linkLayoutRef("note", value.ref, id, operation === "add");
       changes.push({ kind: "note", operation, status: "success", id, label: title, ...(changed && { fields: changed }) });
     } catch (error) {
       skip({ kind: "note", operation, label: text(value?.title) || existing?.title || "参考文档",
@@ -377,6 +385,7 @@ export function editExperiences(conversation: Conversation, collection: Experien
         skip(removal, new ApiError(409, "continuation_submitted", "已提交的继续邀请不能删除。"));
       } else {
         collection.continuations = collection.continuations?.filter((item) => item.id !== id);
+        if (run && run.offeredContinuationId === id) run.offeredContinuationId = undefined;
         changes.push({ ...removal, status: "success" });
       }
     } else if (section && typeof section !== "string") {
@@ -396,7 +405,8 @@ export function editExperiences(conversation: Conversation, collection: Experien
       if (continuations.length > 1) throw new ApiError(400, "invalid_continuation", "continuations 每次最多填写一张继续卡。");
       if (!value) throw new ApiError(400, "invalid_continuation", "continuations[0] 需要是对象。");
       const { continuation, replaced, added } = saveContinuation(collection, value, run, archived);
-      linkLayoutRef("continuation", value.ref, continuation.id);
+      linkLayoutRef("continuation", value.ref ?? "next", continuation.id);
+      if (added && value.ref === undefined) unaliasedNewBlocks.set("continuation", [continuation.id]);
       for (const { id, invitation } of replaced) {
         changes.push({ kind: "continuation", operation: "remove", status: "success", id, label: invitation });
       }
@@ -411,16 +421,26 @@ export function editExperiences(conversation: Conversation, collection: Experien
     if (!occupiedGroups.has(group.id)) changes.push({ kind: "group", operation: "remove", status: "success", id: group.id, label: group.title });
   }
   collection.groups = collection.groups.filter(({ id }) => occupiedGroups.has(id));
+  const previousRefs = new Set(order.filter((entry): entry is ExperienceBlockRef => typeof entry === "string"));
   order = syncExperienceOrder(collection, order);
   const beforeLayout = order;
+  const hasNewCards = order.some((entry) => typeof entry === "string" && !previousRefs.has(entry));
   let movedSavedRoles = false;
+  let movedByLayout: ReadonlySet<ExperienceBlockRef> = new Set();
+  let anchorByLayout: ExperienceBlockRef | undefined;
+  let layoutApplied = false;
+  let hasExplicitAfter = false;
   if (input?.layout !== undefined) {
     try {
       const layout = archived ? restoreArchivedLayout(input.layout, order, layoutAliases) : input.layout;
       if (layout !== undefined) {
-        const placement = placeExperienceBlocks(order, layout, collection.groups, layoutAliases, warnings);
+        const placement = placeExperienceBlocks(order, layout, collection.groups, layoutAliases, warnings, unaliasedNewBlocks);
         order = syncExperienceOrder(collection, placement.order);
         movedSavedRoles = [...placement.moved].some((ref) => savedRoles.has(ref));
+        movedByLayout = placement.moved;
+        anchorByLayout = placement.anchor;
+        layoutApplied = placement.placed;
+        hasExplicitAfter = placement.hasExplicitAfter;
       }
     } catch (error) {
       skip({ kind: "layout", operation: "update", label: "画布编排" }, error);
@@ -432,8 +452,11 @@ export function editExperiences(conversation: Conversation, collection: Experien
   const layoutHint = sectionedOrder !== order
     ? "已自动为相似处境和破局走法整理分段。可用 layout.place 提供更贴合本话题的小标题。"
     : undefined;
-  order = sectionedOrder;
-  if (order.length !== beforeLayout.length || order.some((entry, index) => entry !== beforeLayout[index])) {
+  order = sinkPendingContinuations(sectionedOrder, collection, collection.groups, {
+    previousRefs, moved: movedByLayout, anchor: anchorByLayout, layoutApplied, hasExplicitAfter, hasNewCards,
+  });
+  const orderChanged = order.length !== beforeLayout.length || order.some((entry, index) => entry !== beforeLayout[index]);
+  if (orderChanged) {
     const existing = new Set(beforeLayout);
     for (const entry of order) {
       if (typeof entry !== "string" && !existing.has(entry)) {
@@ -447,7 +470,7 @@ export function editExperiences(conversation: Conversation, collection: Experien
       !((kind === "question" || kind === "thought" || kind === "note") && operation === "update" && !fields?.length))) collection.revision += 1;
   return { revision: collection.revision, added, updated, removed, count: collection.items.length, groupCount: collection.groups.length, changes,
     ...(collection.notes && { noteCount: collection.notes.length }),
-    ...((input?.layout !== undefined || layoutHint) && { order }),
+    ...((input?.layout !== undefined || layoutHint || orderChanged) && { order }),
     ...(layoutHint && { layoutHint }),
     ...(warnings.length && { warnings }) };
 }

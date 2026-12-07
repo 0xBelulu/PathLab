@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ExperienceBlockRef, ExperienceCanvasEntry, ExperienceCanvasSection, ExperienceCollection, ExperienceGroup } from "@/lib/experiences";
+import type { ExperienceBlockKind, ExperienceBlockRef, ExperienceCanvasEntry, ExperienceCanvasSection, ExperienceCollection, ExperienceGroup } from "@/lib/experiences";
 import { ApiError, asRecord } from "../http";
 
 const blockIdPattern = "[a-zA-Z0-9_-]{1,80}";
@@ -15,7 +15,7 @@ export const layoutRefSchema = {
 
 export const experienceLayoutSchema = {
   type: "object", required: ["place"], additionalProperties: false,
-  description: '同批新增 mirror 和 solution 时，随 groups 提交 layout.place。用两个有标题的 section 先排本批 mirror，再排本批 solution。默认追加在画布末尾，已有卡片保持阅读顺序。如先放整理卡再放实验，可传 place: ["note:plan", "experiment:week"]。',
+  description: '同批新增 mirror 和 solution 时，随 groups 提交 layout.place。用两个有标题的 section 先排本批 mirror，再排本批 solution。默认追加在画布末尾，已有卡片保持阅读顺序；未回应的继续卡默认留在最下面，通常无需写进 place。如先放整理卡再放实验，可传 place: ["note:plan", "experiment:week"]。',
   properties: {
     place: { type: "array", minItems: 1, items: { anyOf: [
       { type: "string", pattern: blockRefPattern,
@@ -151,7 +151,8 @@ export function restoreArchivedLayout(value: unknown, order: ExperienceCanvasEnt
 }
 
 export function placeExperienceBlocks(order: ExperienceCanvasEntry[], value: unknown,
-  groups: ExperienceGroup[], aliases: ReadonlyMap<ExperienceBlockRef, ExperienceBlockRef>, warnings: string[]) {
+  groups: ExperienceGroup[], aliases: ReadonlyMap<ExperienceBlockRef, ExperienceBlockRef>, warnings: string[],
+  unaliasedNewBlocks?: ReadonlyMap<ExperienceBlockKind, readonly string[]>) {
   const input = asRecord(value);
   if (!Array.isArray(input?.place) || !input.place.length || Object.keys(input).some((key) => key !== "place" && key !== "after")) {
     throw new ApiError(400, "invalid_layout", layoutHelp);
@@ -163,10 +164,18 @@ export function placeExperienceBlocks(order: ExperienceCanvasEntry[], value: unk
   for (const entry of input.place) {
     if (typeof entry === "string") {
       const ref = resolveLayoutRef(entry, available, aliases);
-      if (!ref || moved.has(ref)) warnings.push(`编排跳过 ${entry}，该卡片不存在或已在本次编排中。`);
-      else {
+      if (ref && !moved.has(ref)) {
         moved.add(ref);
         placed.push(ref);
+      } else if (ref) {
+        warnings.push(`编排跳过 ${entry}，该卡片已在本次编排中放置。`);
+      } else {
+        const colon = entry.indexOf(":");
+        const kind = colon > 0 && isBlockRef(entry) ? entry.slice(0, colon) as ExperienceBlockKind : undefined;
+        const unaliased = kind ? unaliasedNewBlocks?.get(kind) : undefined;
+        warnings.push(unaliased?.length
+          ? `编排跳过 ${entry}，未找到该卡片；本次新建的同类卡片未填写 ref（正式 ID：${unaliased.join("、")}），可补写 ref 或改用正式 ID 编排。`
+          : `编排跳过 ${entry}，当前画布和本次新增卡片中均不存在该卡片。`);
       }
       continue;
     }
@@ -180,7 +189,7 @@ export function placeExperienceBlocks(order: ExperienceCanvasEntry[], value: unk
     placed.push({ id, section: title.trim() });
   }
 
-  if (!placed.length) return { order, moved };
+  if (!placed.length) return { order, moved, placed: false, anchor: undefined, hasExplicitAfter: false };
   const hasBothRoles = groups.some(({ role }) => role === "mirror") && groups.some(({ role }) => role === "solution");
   const retitledPaths = new Set(hasBothRoles ? placed.flatMap((entry, index) => {
     const next = placed[index + 1];
@@ -205,5 +214,37 @@ export function placeExperienceBlocks(order: ExperienceCanvasEntry[], value: unk
     warnings.push("编排跳过分段。分段需要在两张卡之间，或带标题放在画布开头的相似处境或破局走法卡前。");
     return false;
   }), groups);
-  return { order: arranged, moved };
+  return { order: arranged, moved, placed: true, anchor, hasExplicitAfter: after !== undefined };
+}
+
+/** Keeps unanswered continuations at the bottom unless explicitly positioned in this edit. */
+export function sinkPendingContinuations(
+  order: ExperienceCanvasEntry[],
+  collection: ExperienceCollection,
+  groups: ExperienceGroup[],
+  options: {
+    previousRefs: ReadonlySet<ExperienceBlockRef>;
+    moved: ReadonlySet<ExperienceBlockRef>;
+    anchor?: ExperienceBlockRef;
+    layoutApplied: boolean;
+    hasExplicitAfter: boolean;
+    hasNewCards: boolean;
+  },
+) {
+  const pending = (collection.continuations ?? [])
+    .filter(({ response }) => response === undefined)
+    .map(({ id }) => `continuation:${id}` as const)
+    .filter((ref) => !options.moved.has(ref) && ref !== options.anchor &&
+      (!options.previousRefs.has(ref) || options.hasNewCards || (options.layoutApplied && !options.hasExplicitAfter)));
+  if (!pending.length) return order;
+  const toSink = new Set<ExperienceBlockRef>(pending);
+  const sunk: ExperienceBlockRef[] = [];
+  const kept: ExperienceCanvasEntry[] = [];
+  for (const entry of order) {
+    if (typeof entry === "string" && toSink.has(entry)) sunk.push(entry);
+    else kept.push(entry);
+  }
+  if (!sunk.length) return order;
+  const next = [...pruneEmptySections(kept, groups), ...sunk];
+  return next.length === order.length && next.every((entry, index) => entry === order[index]) ? order : next;
 }

@@ -17,7 +17,8 @@ export const continuationEditSchema = {
   type: "object", additionalProperties: false,
   required: ["invitation", "directions"],
   properties: {
-    ref: layoutRefSchema,
+    ref: { ...layoutRefSchema,
+      description: "可选，通常可省略；继续卡默认留在画布最下面。若用 layout.place 调整位置，未填写 ref 时也可直接用 continuation:next。" },
     invitation: { type: "string", maxLength: invitationLimit, description: "卡面引题，用一句话承接刚交付的内容并点明接下来要探索的取舍。" },
     directions: {
       type: "array", minItems: 1, maxItems: 3,
@@ -74,9 +75,13 @@ function parseOffer(fields: Record<string, unknown>, archived: boolean) {
 function existingOffer(collection: ExperienceCollection, offer: Omit<CanvasContinuation, "id" | "version">, run?: Pick<ActiveRun, "offeredContinuationId">) {
   if (run?.offeredContinuationId) {
     const offered = collection.continuations?.find(({ id }) => id === run.offeredContinuationId);
-    if (offered?.invitation === offer.invitation && offered.request === offer.request &&
+    if (!offered) {
+      run.offeredContinuationId = undefined;
+      return;
+    }
+    if (offered.invitation === offer.invitation && offered.request === offer.request &&
       JSON.stringify(offered.directions) === JSON.stringify(offer.directions)) return offered;
-    throw new ApiError(409, "continuation_already_offered", "本轮已留下继续邀请。");
+    throw new ApiError(409, "continuation_already_offered", "本轮已留下继续邀请；如需修改内容，请先用 remove 移除原 ID 再写入。");
   }
 }
 

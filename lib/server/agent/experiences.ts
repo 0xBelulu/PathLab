@@ -113,7 +113,7 @@ export const experienceTools = [
             } },
           },
           continuations: { type: "array", maxItems: 1, items: continuationEditSchema,
-            description: "从第 2 轮起，交付经历、整理卡或实验等主要内容且还有深入空间时，通常同批在末尾写一张继续卡，给 2–3 个依据现有信息就能动、或已写明先对齐的方向，不把未知条件写成「按我提供的 XX」。若本轮只放了 questions 先对齐下一步要产出的内容，可不额外附继续卡。可用 continuation:<ref> 参与 layout.place。每轮最多新增一张，成功写入时自动替换旧的未回应继续卡。" },
+            description: "从第 2 轮起，交付经历、整理卡或实验等主要内容且还有深入空间时，通常同批在末尾写一张继续卡，给 2–3 个依据现有信息就能动、或已写明先对齐的方向，不把未知条件写成「按我提供的 XX」。若本轮只放了 questions 先对齐下一步要产出的内容，可不额外附继续卡。未回应的继续卡默认自动留在画布最下面，通常不必写进 layout.place（若要调整位置，省略 ref 时也可用 continuation:next）。每轮最多新增一张，成功写入时自动替换旧的未回应继续卡。" },
           layout: experienceLayoutSchema,
           remove: { type: "array", items: string, description: "按正式 ID 删除。支持人物、类别、未提交问题、未提交 Thought、实验、整理卡、未回应继续邀请和分段。用户明确要求或推翻前提、彻底换话题时才轻清理；未提交且过期的卡片也可清理。话题未变时默认保留未回应继续卡。保留已提交问答、已提交 Thought、已参考的经历和已提交回执。删除类别会一起删除其中的人物。" },
         },
@@ -149,7 +149,7 @@ export const experiencesPrompt = [
   "新建卡片时省略 id。需要在本次调用里编排时，用 ref 起简称。id 只在修改或移动已保存内容时使用，取自当前画布或写入回执。若回执跳过一项，只修那一项。",
   "Thought 分支的 question 和 children 各自可选，第三层叶子也能单独写追问。标题和卡片需要一起生效时，给 edit_canvas 传 writeMode: \"atomic\"，一轮提交即可。结构不确定时可用 writeMode: \"preview\" 试运行，按 warnings 里的参数位置修正后再正式写入。",
   "Thought 自成一段，可用 thought:<id> 或 thought:<ref> 参与阅读顺序。前端会在 Thought 与相邻内容之间补无标题分隔。画布在宽屏按 3 列网格排卡，Thought、Question、实验、整理卡和继续卡均通栏展示。",
-  "后续新建的对齐 Question、细化经历、实验、整理卡和继续卡默认顺着画布末尾追加。用 layout.place 编排本批卡片时默认省略 after，让已有卡片保持阅读顺序。给原类别小幅补人时就地更新。跨轮引用用【画布状态】中的正式 ID，本次新卡可用 ref。",
+  "后续新建的对齐 Question、细化经历、实验、整理卡和继续卡默认顺着画布末尾追加。用 layout.place 编排本批卡片时默认省略 after，让已有卡片保持阅读顺序；未回应的继续卡会自动留在画布最下面，通常不必专门写进 layout.place。给原类别小幅补人时就地更新。跨轮引用用【画布状态】中的正式 ID，本次新卡可用 ref。",
   "同批新增 mirror 和 solution 时，随 groups 在同一次 edit_canvas 中传 layout.place，用两个贴题的 section 分别起头，先排本批 mirror，再排本批 solution。每个 section 后紧跟该段首张类别卡。常规经历类别卡连续平排。其他地方只有内容确实进入另一个主题或阶段时，才用 section 另起一段。",
   "后续轮次按需用 read_canvas 读取内容，复用类别 ID、人物 ID 和已存 nickname。用户明确要求或推翻前提、彻底换话题时才用 remove 轻清理；过期且未提交的 Question、Thought 或继续邀请也可清理。已提交的问答、Thought、继续回执始终保留。没有写入新继续卡、话题方向也没被推翻时，默认保留旧的未回应继续卡，不主动删除。成功写入新继续卡时服务端自动移除旧的未回应继续卡。",
   "从第 2 轮起，每轮交付主要内容（经历、整理卡或实验）后，通常在同一次 edit_canvas 中于本批末尾加一张 continuations 卡，用 invitation 和 directions 给出 2–3 个分化清楚、可延续探索到第 3–5 轮的方向。若本轮只放了 Question 先对齐想要什么产物、尚未交付主产物，可直接让用户先提交该 Question，避免同时出现重复要求点击的卡片。首轮应用户明确要求直接交付亲历时，也可以同批在末尾留 continuations。",
@@ -273,7 +273,7 @@ export function callExperienceTool(name: string, conversation: Conversation, inp
   if (writeMode === "atomic" && valid) {
     Object.assign(collection, draft);
     conversation.title = draftConversation.title;
-    if (run && draftRun?.offeredContinuationId) run.offeredContinuationId = draftRun.offeredContinuationId;
+    if (run && draftRun) run.offeredContinuationId = draftRun.offeredContinuationId;
     return result;
   }
   return {
