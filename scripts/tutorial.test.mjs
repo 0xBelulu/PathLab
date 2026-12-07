@@ -1014,22 +1014,31 @@ test("each tutorial waits on its completed map until the user exits to the real 
   propsOf(root, "WorkspaceTabs").onTutorial();
   const catalog = hookHarness("../components/workbench/tutorial-catalog.tsx");
   const renderCatalog = () => catalog.render(() => catalog.exports.TutorialCatalog(propsOf(renderLive(), "TutorialCatalog")));
+  const openNode = (id) => propsWhere(renderCatalog(), ({ props }) => props["data-node"] === id, id).onClick();
+  const returnToPath = () => propsWhere(
+    propsOf(renderCatalog(), "ShareDialog").headerActions,
+    ({ props }) => String(props.className).includes("tutorial-catalog-back"),
+    "返回",
+  ).onClick();
   const selectChapter = (id) => propsWhere(renderCatalog(), ({ props }) => props["data-chapter"] === id, id)
     .onClick();
   const tabKeyDown = (id, key) => propsWhere(renderCatalog(), ({ props }) => props["data-chapter"] === id, id)
     .onKeyDown({ key, preventDefault() {} });
   const startChapter = () => propsWhere(renderCatalog(), ({ props }) =>
     props.className === "paper-action tutorial-catalog-start", "开始教程").onClick();
-  const index = renderToStaticMarkup(renderCatalog());
-  assert.deepEqual([...index.matchAll(/<strong class="tutorial-chapter-tab-title">([^<]+)<\/strong>/g)].map(([, title]) => title),
+  const pathHtml = renderToStaticMarkup(renderCatalog());
+  assert.deepEqual([...pathHtml.matchAll(/<strong class="tutorial-chapter-tab-title">([^<]+)<\/strong>/g)].map(([, title]) => title),
     ["让小山认识你", "核心篇", "写消息给作者", "分身群聊"]);
   assert.equal(propsOf(renderCatalog(), "ShareDialog").title, "新手教程");
-  assert.match(index, /<h3[^>]*>让小山认识你<\/h3>/);
+  assert.equal(propsOf(renderCatalog(), "ShareDialog").headerActions, undefined);
+  assert.match(pathHtml, /tutorial-map-stage/);
+  assert.doesNotMatch(pathHtml, /tutorial-catalog-start|tutorial-catalog-back/);
 
-  selectChapter("intro");
+  openNode("intro");
   const coreHtml = renderToStaticMarkup(renderCatalog());
   assert.match(coreHtml, /<h3[^>]*>核心篇<\/h3>/);
   assert.match(coreHtml, /开始 · 画布 · 地图/);
+  assert.ok(propsOf(renderCatalog(), "ShareDialog").headerActions);
 
   tabKeyDown("intro", "ArrowDown");
   assert.match(renderToStaticMarkup(renderCatalog()), /<h3[^>]*>写消息给作者<\/h3>/);
@@ -1038,6 +1047,17 @@ test("each tutorial waits on its completed map until the user exits to the real 
   assert.match(renderToStaticMarkup(renderCatalog()), /<h3[^>]*>分身群聊<\/h3>/);
 
   tabKeyDown("group-chat", "Home");
+  assert.match(renderToStaticMarkup(renderCatalog()), /<h3[^>]*>让小山认识你<\/h3>/);
+
+  selectChapter("intro");
+  assert.match(renderToStaticMarkup(renderCatalog()), /<h3[^>]*>核心篇<\/h3>/);
+
+  returnToPath();
+  const returnedPathHtml = renderToStaticMarkup(renderCatalog());
+  assert.equal(propsOf(renderCatalog(), "ShareDialog").headerActions, undefined);
+  assert.match(returnedPathHtml, /tutorial-map-stage/);
+
+  openNode("interview");
   assert.match(renderToStaticMarkup(renderCatalog()), /<h3[^>]*>让小山认识你<\/h3>/);
   assert.match(renderToStaticMarkup(renderCatalog()), /tutorial-catalog-start/);
   startChapter();
@@ -1197,7 +1217,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
   storageCount = storageCalls.length;
 
   propsOf(renderLive(), "WorkspaceTabs").onTutorial();
-  selectChapter("message");
+  openNode("message");
   startChapter();
   catalog.unmount();
   const letterEntry = renderLive();
@@ -1263,8 +1283,9 @@ test("each tutorial waits on its completed map until the user exits to the real 
   storageCount = storageCalls.length;
 
   propsOf(renderLive(), "WorkspaceTabs").onTutorial();
-  selectChapter("group-chat");
+  openNode("group-chat");
   startChapter();
+  catalog.unmount();
   const groupEntry = renderLive();
   assert.equal(groupEntry.type.name, "TutorialWorkbench");
   assert.equal(groupEntry.props.chapter, "group-chat");
@@ -1331,7 +1352,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
   storageCount = storageCalls.length;
 
   propsOf(renderLive(), "WorkspaceTabs").onTutorial();
-  selectChapter("intro");
+  openNode("intro");
   startChapter();
   catalog.unmount();
   let entry = renderLive();

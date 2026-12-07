@@ -37,6 +37,7 @@
 }
 .share-dialog-heading { border-bottom: 1px solid var(--line); }
 .share-dialog-title { min-width: 0; }
+.share-dialog-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .share-dialog-footer { border-top: 1px solid var(--line); background: color-mix(in srgb, var(--paper-raised) 38%, transparent); }
 .share-dialog-footer > :is(p, div:first-child) { color: var(--ink-soft); font-size: .86rem; }
 .share-dialog-footer > button { flex: none; }

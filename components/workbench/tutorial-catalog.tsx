@@ -1,12 +1,31 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+} from "react";
 import { ShareDialog } from "@/components/shares/canvas-preview-dialog";
 import { Icon } from "@/components/ui/icons";
 import { TutorialNote } from "@/components/ui/tutorial-note";
 import type { TutorialChapter } from "@/lib/client/tutorial";
+import {
+  animateBodyResize,
+  animateDetailChrome,
+  animateFlipCards,
+  animatePathOpening,
+  animatePathReturnChrome,
+  computeTutorialPathGeometry,
+  type TutorialEdgeId,
+  type TutorialPathGeometry,
+} from "@/lib/client/tutorial-catalog-motion";
 
 type PaperTone = "sage" | "apricot" | "mist" | "clay";
+type CatalogView = "path" | "detail";
 
 type Chapter = {
   id: TutorialChapter;
@@ -72,6 +91,23 @@ const chapters: readonly Chapter[] = [
   },
 ];
 
+const chapterById: Record<TutorialChapter, Chapter> = {
+  interview: chapters[0],
+  intro: chapters[1],
+  message: chapters[2],
+  "group-chat": chapters[3],
+};
+
+const hoverConnections: Record<TutorialChapter, {
+  edges: ReadonlySet<TutorialEdgeId | "234">;
+  nodes: ReadonlySet<TutorialChapter>;
+}> = {
+  interview: { edges: new Set(["12"]), nodes: new Set(["interview", "intro"]) },
+  intro: { edges: new Set(["12", "23", "24", "234"]), nodes: new Set(["interview", "intro", "message", "group-chat"]) },
+  message: { edges: new Set(["23", "234"]), nodes: new Set(["intro", "message"]) },
+  "group-chat": { edges: new Set(["24", "234"]), nodes: new Set(["intro", "group-chat"]) },
+};
+
 export function TutorialInvitation({ onOptOut, onClose }: {
   onOptOut: () => void; onClose: () => void;
 }) {
@@ -87,13 +123,201 @@ export function TutorialInvitation({ onOptOut, onClose }: {
 export function TutorialCatalog({ onStart, onInterview, onMessage, onGroupChat, onClose }: {
   onStart: () => void; onInterview: () => void; onMessage: () => void; onGroupChat: () => void; onClose: () => void;
 }) {
+  const [view, setView] = useState<CatalogView>("path");
   const [activeIndex, setActiveIndex] = useState(0);
   const [motion, setMotion] = useState<"forward" | "back">();
+  const [hoveredNode, setHoveredNode] = useState<TutorialChapter>();
+  const [pathGeometry, setPathGeometry] = useState<TutorialPathGeometry>();
+
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const linksRef = useRef<SVGSVGElement>(null);
+  const mapFooterRef = useRef<HTMLDivElement>(null);
+  const nodeRefs = useRef<Partial<Record<TutorialChapter, HTMLButtonElement | null>>>({});
   const tabs = useRef<Array<HTMLButtonElement | null>>([]);
   const panelRef = useRef<HTMLElement>(null);
+  const railTrailRef = useRef<SVGSVGElement>(null);
+  const backButtonRef = useRef<HTMLButtonElement>(null);
+
+  const runningAnimations = useRef<Animation[]>([]);
+  const pendingOpening = useRef(true);
+  const lastStageSize = useRef("");
+  const pendingFlip = useRef<{
+    toView: CatalogView;
+    leadId: TutorialChapter;
+    fromBodyHeight: number;
+    fromRects: Map<TutorialChapter, DOMRect>;
+  } | undefined>(undefined);
+  const pendingFocus = useRef<"tab" | "node" | undefined>(undefined);
   const heightMotion = useRef<{ fromHeight: number; targetId: TutorialChapter } | undefined>(undefined);
   const heightAnim = useRef<Animation | undefined>(undefined);
+
   const active = chapters[activeIndex] ?? chapters[0];
+  const activeConnection = hoveredNode ? hoverConnections[hoveredNode] : undefined;
+
+  const cancelRunningAnimations = useCallback(() => {
+    for (const anim of runningAnimations.current) anim.cancel();
+    runningAnimations.current = [];
+    if (bodyRef.current) {
+      bodyRef.current.style.overflow = "";
+      bodyRef.current.style.height = "";
+    }
+    stageRef.current?.classList.remove("is-flying");
+    for (const node of Object.values(nodeRefs.current)) {
+      if (node) node.style.zIndex = "";
+    }
+    for (const tab of tabs.current) {
+      if (tab) tab.style.zIndex = "";
+    }
+  }, []);
+
+  const syncPathGeometry = useCallback((force = false) => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const geometry = computeTutorialPathGeometry(stage, nodeRefs.current);
+    if (!geometry) return;
+    if (!force && geometry.sizeKey === lastStageSize.current) return;
+    lastStageSize.current = geometry.sizeKey;
+    setPathGeometry(geometry);
+  }, []);
+
+  // 测量路线图节点坐标，并在窗口缩放时保持 SVG 轨迹对齐。
+  useLayoutEffect(() => {
+    if (typeof window === "undefined" || view !== "path") return;
+    let active = true;
+    syncPathGeometry(true);
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    const onResize = () => {
+      if (active) syncPathGeometry(false);
+    };
+    let observer: ResizeObserver | undefined;
+    if (typeof ResizeObserver === "function") {
+      observer = new ResizeObserver(onResize);
+      observer.observe(stage);
+    }
+    window.addEventListener("resize", onResize);
+    void document.fonts?.ready.then(onResize);
+    return () => {
+      active = false;
+      observer?.disconnect();
+      window.removeEventListener("resize", onResize);
+    };
+  }, [view, syncPathGeometry]);
+
+  // 路径图首帧开场，或从详情退回路径图时的 FLIP 散开编排。
+  useLayoutEffect(() => {
+    if (typeof window === "undefined" || view !== "path" || !pathGeometry) return;
+    const flip = pendingFlip.current;
+    if (flip?.toView === "path") {
+      pendingFlip.current = undefined;
+      pendingOpening.current = false;
+      const registry = runningAnimations.current;
+      const toBodyHeight = bodyRef.current?.getBoundingClientRect().height ?? 0;
+      animateBodyResize(registry, bodyRef.current, flip.fromBodyHeight, toBodyHeight);
+      animateFlipCards(
+        registry,
+        chapters.map((item) => ({ id: item.id, element: nodeRefs.current[item.id] ?? null })),
+        flip.fromRects,
+        flip.leadId,
+        { duration: 400, baseDelay: 22, stage: stageRef.current },
+      );
+      animatePathReturnChrome(registry, linksRef.current, nodeRefs.current.intro, mapFooterRef.current);
+      if (pendingFocus.current === "node") {
+        pendingFocus.current = undefined;
+        nodeRefs.current[flip.leadId]?.focus({ preventScroll: true });
+      }
+      return;
+    }
+
+    if (pendingOpening.current) {
+      pendingOpening.current = false;
+      animatePathOpening(runningAnimations.current, stageRef.current, linksRef.current, nodeRefs.current);
+    }
+  }, [view, pathGeometry]);
+
+  // 从路径图点入详情时的 FLIP 收拢编排。
+  useLayoutEffect(() => {
+    if (typeof window === "undefined" || view !== "detail") return;
+    const flip = pendingFlip.current;
+    if (flip?.toView !== "detail") return;
+    pendingFlip.current = undefined;
+    const registry = runningAnimations.current;
+    const toBodyHeight = bodyRef.current?.getBoundingClientRect().height ?? 0;
+    animateBodyResize(registry, bodyRef.current, flip.fromBodyHeight, toBodyHeight);
+    animateFlipCards(
+      registry,
+      chapters.map((item, index) => ({ id: item.id, element: tabs.current[index] ?? null })),
+      flip.fromRects,
+      flip.leadId,
+      { duration: 390, baseDelay: 20 },
+    );
+    animateDetailChrome(registry, panelRef.current, railTrailRef.current, backButtonRef.current);
+    if (pendingFocus.current === "tab") {
+      pendingFocus.current = undefined;
+      const targetIndex = chapters.findIndex((item) => item.id === flip.leadId);
+      if (targetIndex >= 0) tabs.current[targetIndex]?.focus({ preventScroll: true });
+    }
+  }, [view]);
+
+  useLayoutEffect(() => () => cancelRunningAnimations(), [cancelRunningAnimations]);
+
+  function openChapterFromPath(chapterId: TutorialChapter, keyboard: boolean) {
+    const nextIndex = chapters.findIndex((item) => item.id === chapterId);
+    if (nextIndex < 0) return;
+
+    cancelRunningAnimations();
+    heightMotion.current = undefined;
+    setHoveredNode(undefined);
+
+    if (typeof window !== "undefined" && bodyRef.current) {
+      const fromRects = new Map<TutorialChapter, DOMRect>();
+      for (const item of chapters) {
+        const el = nodeRefs.current[item.id];
+        if (el) fromRects.set(item.id, el.getBoundingClientRect());
+      }
+      pendingFlip.current = {
+        toView: "detail",
+        leadId: chapterId,
+        fromBodyHeight: bodyRef.current.getBoundingClientRect().height,
+        fromRects,
+      };
+    }
+
+    pendingFocus.current = keyboard ? "tab" : undefined;
+    pendingOpening.current = false;
+    lastStageSize.current = "";
+    setPathGeometry(undefined);
+    setMotion(undefined);
+    setActiveIndex(nextIndex);
+    setView("detail");
+  }
+
+  function returnToPath(keyboard: boolean) {
+    cancelRunningAnimations();
+    heightMotion.current = undefined;
+
+    if (typeof window !== "undefined" && bodyRef.current) {
+      const fromRects = new Map<TutorialChapter, DOMRect>();
+      chapters.forEach((item, index) => {
+        const el = tabs.current[index];
+        if (el) fromRects.set(item.id, el.getBoundingClientRect());
+      });
+      pendingFlip.current = {
+        toView: "path",
+        leadId: active.id,
+        fromBodyHeight: bodyRef.current.getBoundingClientRect().height,
+        fromRects,
+      };
+    }
+
+    pendingFocus.current = keyboard ? "node" : undefined;
+    lastStageSize.current = "";
+    setPathGeometry(undefined);
+    setHoveredNode(undefined);
+    setView("path");
+  }
 
   function chooseChapter(nextIndex: number, focusTab = false) {
     if (nextIndex === activeIndex) return;
@@ -130,9 +354,9 @@ export function TutorialCatalog({ onStart, onInterview, onMessage, onGroupChat, 
     chooseChapter(nextIndex, true);
   }
 
-  // 切换章节时记录旧高度，排版后从旧高度平滑过渡到新高度，避免卡片跳动。
+  // 详情页切换章节时记录旧高度，排版后从旧高度平滑过渡到新高度，避免卡片跳动。
   useLayoutEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || view !== "detail") return;
     const pending = heightMotion.current;
     const panel = panelRef.current;
     if (!pending || pending.targetId !== active.id || !panel) return;
@@ -180,138 +404,265 @@ export function TutorialCatalog({ onStart, onInterview, onMessage, onGroupChat, 
         panel.style.overflow = "";
       }
     };
-  }, [active.id]);
+  }, [active.id, view]);
 
   function startSelected() {
     ({ intro: onStart, interview: onInterview, message: onMessage, "group-chat": onGroupChat })[active.id]();
   }
 
-  return <ShareDialog className="tutorial-catalog paper-inset" title="新手教程"
-    closeLabel="关闭新手教程" onClose={onClose}>
-    <div className="tutorial-catalog-body">
-      <div className="tutorial-catalog-rail">
-        <div className="tutorial-catalog-tabs" role="tablist" aria-label="教程章节">
-          {chapters.map((item, index) => {
-            const selected = index === activeIndex;
-            return <button
-              key={item.id}
-              ref={(node) => { tabs.current[index] = node; }}
-              type="button"
-              role="tab"
-              id={`tutorial-tab-${item.id}`}
-              aria-selected={selected}
-              aria-controls="tutorial-chapter-panel"
-              tabIndex={selected ? 0 : -1}
-              data-chapter={item.id}
-              data-paper={item.tone}
-              className="tutorial-chapter-tab paper-tone paper-index-item"
-              onClick={() => chooseChapter(index)}
-              onKeyDown={(event) => onTabKeyDown(event, index)}
-            >
-              <span className="tutorial-chapter-tab-meta">
-                <span className="tutorial-chapter-code">
-                  <span className="tutorial-chapter-dot" aria-hidden="true" />
-                  {item.code}
-                </span>
-                <span className="tutorial-chapter-situation">{item.situation}</span>
-              </span>
-              <strong className="tutorial-chapter-tab-title">{item.title}</strong>
-            </button>;
-          })}
-        </div>
+  const routeEdges: readonly { id: TutorialEdgeId; d: string; fork?: boolean }[] = pathGeometry ? [
+    { id: "12", d: pathGeometry.d12 },
+    { id: "23", d: pathGeometry.d23, fork: true },
+    { id: "24", d: pathGeometry.d24, fork: true },
+  ] : [];
 
-        <svg className="tutorial-rail-trail" viewBox="0 0 200 22" fill="none" aria-hidden="true">
-          <path
-            className="tutorial-rail-path"
-            d="M18 14Q46 6 72 10T128 12T182 8"
-            stroke="currentColor"
-            strokeWidth="1.25"
-            strokeDasharray="2 5"
-            strokeLinecap="round"
-          />
-          {chapters.map((item, index) => <circle
-            key={item.id}
-            className="tutorial-rail-stop"
-            data-active={index === activeIndex || undefined}
-            cx={item.trail.cx}
-            cy={item.trail.cy}
-            r={index === activeIndex ? 3 : 2.3}
-          />)}
-          <circle
-            className="tutorial-rail-halo"
-            cx={0}
-            cy={0}
-            r={6.5}
-            style={{ transform: `translate(${active.trail.cx}px, ${active.trail.cy}px)` }}
-          />
-        </svg>
-      </div>
-
-      <section
-        ref={panelRef}
-        id="tutorial-chapter-panel"
-        role="tabpanel"
-        aria-labelledby={`tutorial-tab-${active.id}`}
-        className="tutorial-chapter-preview paper-card paper-tone"
-        data-paper={active.tone}
+  function renderPathNode(chapter: Chapter, hub = false) {
+    const dimmed = Boolean(activeConnection && !activeConnection.nodes.has(chapter.id));
+    return (
+      <button
+        ref={(node) => { nodeRefs.current[chapter.id] = node; }}
+        id={`tutorial-node-${chapter.id}`}
+        type="button"
+        data-node={chapter.id}
+        data-paper={chapter.tone}
+        className={`tutorial-map-node paper-card paper-tone paper-inset${hub ? " is-hub" : ""}${dimmed ? " is-dimmed" : ""}`}
+        onMouseEnter={() => setHoveredNode(chapter.id)}
+        onFocus={() => setHoveredNode(chapter.id)}
+        onMouseLeave={() => setHoveredNode(undefined)}
+        onBlur={() => setHoveredNode(undefined)}
+        onClick={(event?: MouseEvent<HTMLButtonElement>) => openChapterFromPath(chapter.id, event?.detail === 0)}
       >
-        <div key={active.id} className="tutorial-chapter-stage" data-motion={motion}>
-          <svg className="tutorial-preview-contours" viewBox="0 0 260 130" fill="none" aria-hidden="true">
-            <path
-              className="tutorial-contour-lines"
-              d="M40 14C108 38 162 16 250 40M20 48C96 72 170 42 258 66"
-              stroke="#6e7f67"
-              strokeOpacity=".22"
-              strokeWidth="1"
-            />
-            <path
-              className="tutorial-contour-route"
-              d="M126 60C172 44 206 38 236 42"
-              stroke="var(--accent)"
-              strokeOpacity=".44"
-              strokeWidth="1.25"
-              strokeDasharray="2 5"
-              strokeLinecap="round"
-            />
-            <circle className="tutorial-contour-pin" cx="236" cy="42" r="3" fill="var(--accent)" fillOpacity=".76" />
-            <circle className="tutorial-contour-halo" cx="236" cy="42" r="7" stroke="var(--accent)" strokeOpacity=".24" strokeWidth="1" />
-          </svg>
+        {hub && <span className="tutorial-node-tape" aria-hidden="true" />}
+        <span className="tutorial-chapter-tab-meta">
+          <span className="tutorial-chapter-code">
+            <span className="tutorial-chapter-dot" aria-hidden="true" />
+            {chapter.code}
+          </span>
+          <span className="tutorial-chapter-situation">{chapter.situation}</span>
+        </span>
+        <strong className="tutorial-chapter-tab-title">{chapter.title}</strong>
+      </button>
+    );
+  }
 
-          <div className="tutorial-chapter-cover">
-            <div className="tutorial-chapter-copy">
-              <span className="tutorial-chapter-scope">{active.scope}</span>
-              <h3>{active.title}</h3>
-              <p className="tutorial-chapter-summary">{active.summary}</p>
-            </div>
+  return <ShareDialog
+    className="tutorial-catalog paper-inset"
+    title="新手教程"
+    closeLabel="关闭新手教程"
+    onClose={onClose}
+    headerActions={view === "detail" ? (
+      <button
+        ref={backButtonRef}
+        type="button"
+        className="paper-action tutorial-catalog-back"
+        aria-label="返回路径图"
+        onClick={(event?: MouseEvent<HTMLButtonElement>) => returnToPath(event?.detail === 0)}
+      >
+        <span className="tutorial-back-arrow" aria-hidden="true">
+          <Icon name="arrow" size={14} />
+        </span>
+        <span>返回</span>
+      </button>
+    ) : undefined}
+  >
+    <div className="tutorial-catalog-body" ref={bodyRef}>
+      {view === "path" ? (
+        <div className="tutorial-catalog-map">
+          <div className="tutorial-map-stage" ref={stageRef}>
+            <svg className="tutorial-map-contours" viewBox="0 0 700 320" fill="none" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+              <path d="M-20 74C98 38 190 92 310 56S530 18 720 68" stroke="currentColor" strokeWidth="1" />
+              <path d="M-10 258C124 220 228 274 358 238S556 196 716 244" stroke="currentColor" strokeWidth="1" />
+              <path d="M220 12C298 110 388 184 482 308" stroke="currentColor" strokeOpacity=".55" strokeWidth="1" strokeDasharray="3 6" />
+            </svg>
 
-            <div className="tutorial-chapter-photo paper-card paper-tone paper-inset" data-paper={active.tone} aria-hidden="true">
-              <span className="about-tape is-hero" />
-              <div className="tutorial-chapter-photo-frame">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={active.cover} alt="" width={240} height={240} />
+            <svg
+              ref={linksRef}
+              className="tutorial-map-links"
+              viewBox={pathGeometry ? `0 0 ${pathGeometry.width} ${pathGeometry.height}` : "0 0 1 1"}
+              aria-hidden="true"
+            >
+              {routeEdges.map(({ id, d, fork }) => (
+                <path
+                  key={`line-${id}`}
+                  data-edge={id}
+                  d={d}
+                  className={`tutorial-route-line${fork ? " is-fork" : ""}${activeConnection && !activeConnection.edges.has(id) ? " is-dimmed" : ""}`}
+                />
+              ))}
+              {routeEdges.map(({ id, d }) => (
+                <path
+                  key={`ink-${id}`}
+                  data-edge={id}
+                  d={d}
+                  className={`tutorial-route-ink${activeConnection?.edges.has(id) ? " is-active" : ""}`}
+                />
+              ))}
+              {pathGeometry?.arrows.map((arrow) => {
+                const hit = Boolean(activeConnection?.edges.has(arrow.edge));
+                const dimmed = Boolean(activeConnection && !hit);
+                return (
+                  <path
+                    key={`arrow-${arrow.edge}`}
+                    data-edge={arrow.edge}
+                    d={arrow.d}
+                    className={`tutorial-route-arrow${arrow.fork ? " is-fork" : ""}${hit ? " is-active" : ""}${dimmed ? " is-dimmed" : ""}`}
+                  />
+                );
+              })}
+              {pathGeometry?.dots.map((dot, index) => (
+                <circle
+                  key={`dot-${dot.edge}-${index}`}
+                  data-edge={dot.edge}
+                  cx={dot.cx}
+                  cy={dot.cy}
+                  r={3.5}
+                  className={`tutorial-route-dot${dot.fork ? " is-fork" : ""}${activeConnection?.edges.has(dot.edge) ? " is-active" : ""}`}
+                />
+              ))}
+            </svg>
+
+            <div className="tutorial-map-grid">
+              <div>{renderPathNode(chapterById.interview)}</div>
+              <div>{renderPathNode(chapterById.intro, true)}</div>
+              <div className="tutorial-map-fork">
+                {renderPathNode(chapterById.message)}
+                {renderPathNode(chapterById["group-chat"])}
               </div>
             </div>
           </div>
 
-          <ol className="tutorial-chapter-route" aria-label="本节步骤">
-            {active.route.map((step, index) => <li
-              key={step}
-              style={{ "--step-index": index } as CSSProperties}
-            >
-              <span className="tutorial-route-num">{index + 1}.</span>
-              <span>{step}</span>
-            </li>)}
-          </ol>
+          <div className="tutorial-map-footer" ref={mapFooterRef}>
+            <p className="tutorial-catalog-footnote">点击任意一站查看介绍与步骤</p>
+            <p className="tutorial-catalog-footnote">离线演示，不改动账号记录</p>
+          </div>
         </div>
+      ) : (
+        <div className="tutorial-catalog-split">
+          <div className="tutorial-catalog-rail">
+            <div className="tutorial-catalog-tabs" role="tablist" aria-label="教程章节">
+              {chapters.map((item, index) => {
+                const selected = index === activeIndex;
+                return <button
+                  key={item.id}
+                  ref={(node) => { tabs.current[index] = node; }}
+                  type="button"
+                  role="tab"
+                  id={`tutorial-tab-${item.id}`}
+                  aria-selected={selected}
+                  aria-controls="tutorial-chapter-panel"
+                  tabIndex={selected ? 0 : -1}
+                  data-chapter={item.id}
+                  data-paper={item.tone}
+                  className="tutorial-chapter-tab paper-tone paper-index-item"
+                  onClick={() => chooseChapter(index)}
+                  onKeyDown={(event) => onTabKeyDown(event, index)}
+                >
+                  <span className="tutorial-chapter-tab-meta">
+                    <span className="tutorial-chapter-code">
+                      <span className="tutorial-chapter-dot" aria-hidden="true" />
+                      {item.code}
+                    </span>
+                    <span className="tutorial-chapter-situation">{item.situation}</span>
+                  </span>
+                  <strong className="tutorial-chapter-tab-title">{item.title}</strong>
+                </button>;
+              })}
+            </div>
 
-        <div className="tutorial-chapter-actions">
-          <p className="tutorial-catalog-footnote">离线演示，不改动账号记录</p>
-          <button className="paper-action tutorial-catalog-start" type="button" onClick={startSelected}>
-            <span>开始教程</span>
-            <Icon name="arrow" className="arrow-nudge" />
-          </button>
+            <svg ref={railTrailRef} className="tutorial-rail-trail" viewBox="0 0 200 22" fill="none" aria-hidden="true">
+              <path
+                className="tutorial-rail-path"
+                d="M18 14Q46 6 72 10T128 12T182 8"
+                stroke="currentColor"
+                strokeWidth="1.25"
+                strokeDasharray="2 5"
+                strokeLinecap="round"
+              />
+              {chapters.map((item, index) => <circle
+                key={item.id}
+                className="tutorial-rail-stop"
+                data-active={index === activeIndex || undefined}
+                cx={item.trail.cx}
+                cy={item.trail.cy}
+                r={index === activeIndex ? 3 : 2.3}
+              />)}
+              <circle
+                className="tutorial-rail-halo"
+                cx={0}
+                cy={0}
+                r={6.5}
+                style={{ transform: `translate(${active.trail.cx}px, ${active.trail.cy}px)` }}
+              />
+            </svg>
+          </div>
+
+          <section
+            ref={panelRef}
+            id="tutorial-chapter-panel"
+            role="tabpanel"
+            aria-labelledby={`tutorial-tab-${active.id}`}
+            className="tutorial-chapter-preview paper-card paper-tone"
+            data-paper={active.tone}
+          >
+            <div key={active.id} className="tutorial-chapter-stage" data-motion={motion}>
+              <svg className="tutorial-preview-contours" viewBox="0 0 260 130" fill="none" aria-hidden="true">
+                <path
+                  className="tutorial-contour-lines"
+                  d="M40 14C108 38 162 16 250 40M20 48C96 72 170 42 258 66"
+                  stroke="#6e7f67"
+                  strokeOpacity=".22"
+                  strokeWidth="1"
+                />
+                <path
+                  className="tutorial-contour-route"
+                  d="M126 60C172 44 206 38 236 42"
+                  stroke="var(--accent)"
+                  strokeOpacity=".44"
+                  strokeWidth="1.25"
+                  strokeDasharray="2 5"
+                  strokeLinecap="round"
+                />
+                <circle className="tutorial-contour-pin" cx="236" cy="42" r="3" fill="var(--accent)" fillOpacity=".76" />
+                <circle className="tutorial-contour-halo" cx="236" cy="42" r="7" stroke="var(--accent)" strokeOpacity=".24" strokeWidth="1" />
+              </svg>
+
+              <div className="tutorial-chapter-cover">
+                <div className="tutorial-chapter-copy">
+                  <span className="tutorial-chapter-scope">{active.scope}</span>
+                  <h3>{active.title}</h3>
+                  <p className="tutorial-chapter-summary">{active.summary}</p>
+                </div>
+
+                <div className="tutorial-chapter-photo paper-card paper-tone paper-inset" data-paper={active.tone} aria-hidden="true">
+                  <span className="about-tape is-hero" />
+                  <div className="tutorial-chapter-photo-frame">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={active.cover} alt="" width={240} height={240} />
+                  </div>
+                </div>
+              </div>
+
+              <ol className="tutorial-chapter-route" aria-label="本节步骤">
+                {active.route.map((step, index) => <li
+                  key={step}
+                  style={{ "--step-index": index } as CSSProperties}
+                >
+                  <span className="tutorial-route-num">{index + 1}.</span>
+                  <span>{step}</span>
+                </li>)}
+              </ol>
+            </div>
+
+            <div className="tutorial-chapter-actions">
+              <p className="tutorial-catalog-footnote">离线演示，不改动账号记录</p>
+              <button className="paper-action tutorial-catalog-start" type="button" onClick={startSelected}>
+                <span>开始教程</span>
+                <Icon name="arrow" className="arrow-nudge" />
+              </button>
+            </div>
+          </section>
         </div>
-      </section>
+      )}
     </div>
   </ShareDialog>;
 }
