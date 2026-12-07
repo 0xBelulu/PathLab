@@ -7,8 +7,8 @@ import { Icon } from "@/components/ui/icons";
 import { TutorialNote } from "@/components/ui/tutorial-note";
 import { playDebugProbe, type DebugFrame } from "@/lib/client/debug-probe";
 import { recordedGroupChat } from "@/lib/client/tutorial-scripts/group-chat";
-import { type GroupChatIdentityProcess, type GroupChatMember, type GroupChatMessage, type GroupChatRoom, type GroupChatTrace } from "@/lib/group-chat";
-import { kanshanAvatarSrc } from "@/lib/person-avatars";
+import { groupChatCandidate, type GroupChatIdentityProcess, type GroupChatMember, type GroupChatMessage, type GroupChatRoom, type GroupChatTrace } from "@/lib/group-chat";
+import type { ViewedPerson } from "@/lib/revisit";
 
 type Identity = { trace: GroupChatTrace & { process: GroupChatIdentityProcess } };
 type Speech = { message: GroupChatMessage; trace: GroupChatTrace; thought?: string };
@@ -24,13 +24,6 @@ const recording = recordedGroupChat as {
 };
 const { members, identities, introductions, followUp } = recording;
 const memberIds = members.map(({ id }) => id);
-const [michun, ayan, yangyi] = members;
-const candidates = [
-  { id: "aguan", name: "阿观", title: "他四年前的结果是对的，只是没人能解读", avatar: kanshanAvatarSrc("beanie") },
-  { id: "xiaozhong", name: "小钟", title: "被抢发之后，她选择往下做", avatar: kanshanAvatarSrc("headphones") },
-  { id: "azhuang", name: "阿庄", title: "他把那次经历变成了带组的方式", avatar: kanshanAvatarSrc("glasses") },
-  michun, yangyi, ayan,
-].map((person) => ({ ...person, available: true }));
 
 function workFrames(work: Work, reduced: boolean): DebugFrame<Process>[] {
   const identity = "message" in work ? undefined : work.trace.process;
@@ -130,10 +123,7 @@ export function useGroupChatTutorial({ onComplete }: { onComplete: () => void })
     choose: {
       chapter: "第 1 步 · 选人入座",
       title: "挑三位不同处境的人坐一桌",
-      paragraphs: [
-        "读过几段经历后，可以把走过不同路的人拉到同一张桌子上聊聊，让彼此的前提撞一撞。",
-        "点选绿框里的米春、阿砚和杨毅——一位种地写日记，一位拆解「热爱」，一位卡在策划创意里。",
-      ],
+      paragraphs: ["这就是你刚才看过的三个人。点绿框请他们入座。"],
     },
     picked: {
       chapter: "第 1 步 · 选人入座",
@@ -217,47 +207,52 @@ export function useGroupChatTutorial({ onComplete }: { onComplete: () => void })
 
   const composing = phase === "mention" || phase === "prompt";
   const hasProgress = selected.length > 0 || Boolean(room);
-  const surface = <GroupChatSurface showDescription={!room} actions={<span className="group-chat-local">录制示例 · 不消耗额度</span>}>
-    {room ? <GroupChatRoomView room={room} writingLevel={active?.work.trace.level}
-      identityWriting={phase === "writing"} identityProcess={activeSpeech ? undefined : active?.process}
-      speaking={activeSpeech?.speaker} activeSpeech={activeSpeech}
-      loadSpeechThought={async (seq) => ({ thought: [...introductions, followUp.reply].find(({ message }) => message.id === seq)?.thought })}
-      guide={{ action: phase === "ready" ? "start" : phase === "mention" ? "mention" : composing ? "prompt" : undefined,
-        readOnly: !composing, composerRef, member: followUp.member, onMention: () => setPhase("prompt"),
-        onTargetChange: setComposerTarget, canSend }}
-      onBack={reset} onStart={() => {
-        if (phase !== "ready") return;
-        setRoom({ ...room, started: true });
-        setPhase("greetings");
-        void play(introductions, "mention");
-      }} onSend={(value, replyTo) => {
-        if (!canSend(value, replyTo) || controller.current) return false;
-        setRoom({ ...room, messages: [...room.messages, { ...followUp.message, text: value }] });
-        setPhase("reply");
-        void play([followUp.reply], "complete");
-        return true;
-      }} /> :
-      <GroupChatPicker rooms={[]} candidates={candidates} selected={memberIds.filter((id) => selected.includes(id))}
-        location="本次演示" confirmButton={confirmButton} canCreate={picked} guidedPeople={memberIds}
-        onToggle={(id) => setSelected((current) => current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id])}
-        onCreate={create} onOpen={() => {}} onDelete={() => {}} />}
-  </GroupChatSurface>;
+  function renderSurface(people: readonly ViewedPerson[]) {
+    const viewed = people.map(groupChatCandidate);
+    const candidates = members.flatMap(({ id, name, title }) => {
+      const candidate = viewed.find((person) => person.name === name && person.title === title);
+      return candidate ? [{ ...candidate, id }] : [];
+    });
+    return <GroupChatSurface showDescription={!room} actions={<span className="group-chat-local">录制示例 · 不消耗额度</span>}>
+      {room ? <GroupChatRoomView room={room} writingLevel={active?.work.trace.level}
+        identityWriting={phase === "writing"} identityProcess={activeSpeech ? undefined : active?.process}
+        speaking={activeSpeech?.speaker} activeSpeech={activeSpeech}
+        loadSpeechThought={async (seq) => ({ thought: [...introductions, followUp.reply].find(({ message }) => message.id === seq)?.thought })}
+        guide={{ action: phase === "ready" ? "start" : phase === "mention" ? "mention" : composing ? "prompt" : undefined,
+          readOnly: !composing, composerRef, member: followUp.member, onMention: () => setPhase("prompt"),
+          onTargetChange: setComposerTarget, canSend }}
+        onBack={reset} onStart={() => {
+          if (phase !== "ready") return;
+          setRoom({ ...room, started: true });
+          setPhase("greetings");
+          void play(introductions, "mention");
+        }} onSend={(value, replyTo) => {
+          if (!canSend(value, replyTo) || controller.current) return false;
+          setRoom({ ...room, messages: [...room.messages, { ...followUp.message, text: value }] });
+          setPhase("reply");
+          void play([followUp.reply], "complete");
+          return true;
+        }} /> :
+        <GroupChatPicker rooms={[]} candidates={candidates} selected={memberIds.filter((id) => selected.includes(id))}
+          location="本次演示" confirmButton={confirmButton} canCreate={picked} guidedPeople={memberIds}
+          onToggle={(id) => setSelected((current) => current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id])}
+          onCreate={create} onOpen={() => {}} onDelete={() => {}} />}
+    </GroupChatSurface>;
+  }
 
   function renderNote({ open, section }: { open: boolean; section: RevisitSection }) {
     if (!open) {
       return <TutorialNote pageKey="entry-studio" chapter="第 1 步 · 找到入口"
         title={hasProgress ? "回到「工作室」继续分身群聊" : "先去「工作室」进入分身群聊"}
         targetSelector='[data-tutorial-highlight]:not(:disabled)'>
-        <p>读过几段不同处境的经历后，如果想把他们拉到同一张桌子上聊聊，入口在顶栏「工作室」的实验栏目里。</p>
-        <p>点顶栏高亮的「工作室」，去看看分身群聊在哪里。</p>
+        <p>点顶栏「工作室」，找回刚才读过的三位。</p>
       </TutorialNote>;
     }
     if (section !== "group-chat") {
       return <TutorialNote pageKey="entry-section" chapter="第 1 步 · 找到入口"
         title={hasProgress ? "打开「实验」回到分身群聊" : "打开「实验」下的分身群聊"}
         targetSelector="[data-tutorial-highlight]:not(:disabled), [data-tutorial-note='studio-directory']">
-        <p>「工作室」除了在「档案」里收着收藏、看过的人和信稿，下面「实验」一栏还放着「分身群聊」，可以请看过的人坐在一起聊。</p>
-        <p>点目录里高亮的「分身群聊」。</p>
+        <p>点「实验」下的「分身群聊」。</p>
       </TutorialNote>;
     }
     return <TutorialNote chapter={note.chapter} title={note.title} completed={step === "complete"} headingRef={heading} pageKey={step}
@@ -269,5 +264,5 @@ export function useGroupChatTutorial({ onComplete }: { onComplete: () => void })
     </TutorialNote>;
   }
 
-  return { surface, renderNote };
+  return { renderSurface, renderNote };
 }

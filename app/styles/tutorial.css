@@ -1,5 +1,11 @@
 /* 新手引导便签与高亮脉冲动画。 */
 
+@media (prefers-reduced-motion: no-preference) {
+  .experience-pane[data-tutorial-revisit-canvas] {
+    animation: fade-up calc(var(--dur-3) + var(--dur-1)) var(--ease-out);
+  }
+}
+
 .tutorial-entry-dialog { max-width: 460px; }
 .tutorial-entry-copy {
   display: grid;

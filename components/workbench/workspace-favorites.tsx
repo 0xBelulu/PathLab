@@ -31,8 +31,8 @@ export function useWorkspaceFavorites({
   experiences?: ExperienceCollection; title: string; question?: string;
   branchId?: string; ephemeral?: boolean; suspended?: RefObject<boolean>; deleted?: RefObject<ReadonlySet<string>>;
   demoPreview?: (id: string) => CanvasSharePreview | undefined;
-  demoConsultation?: { person?: ViewedPerson; onComplete: () => void };
-  demoGroupChat?: ReactNode;
+  demoConsultation?: { cardId?: string; onComplete: () => void };
+  demoGroupChat?: (people: readonly ViewedPerson[]) => ReactNode;
   consultation?: { modelCatalog: ModelCatalog; defaultSelection?: ModelSelection; onModelUse: () => void };
   onQuoteToExploration?: (quote: MessageQuote) => void;
   onShareExploration?: (id: string) => void;
@@ -62,12 +62,14 @@ export function useWorkspaceFavorites({
     .map(({ target, id }) => [target, id])), [conversationId, favorites.entries]);
   const canSave = enabled && !favorites.loading && Boolean(conversationId);
   const explorationTarget = conversationId ? `exploration:${conversationId}` as const : undefined;
-  const letterConsultation = ephemeral ? demoConsultation?.person && {
+  const demoPerson = demoConsultation?.cardId ? viewed.people.find(({ cards }) =>
+    cards.some(({ item }) => item.id === demoConsultation.cardId)) : undefined;
+  const letterConsultation = ephemeral ? demoConsultation && demoPerson && {
     modelCatalog: { models: [tutorialModel] }, defaultSelection: { modelId: tutorialModel.id, reasoningLevel: tutorialReasoningTarget },
     tutorial: demoConsultation.onComplete,
   } : consultation;
-  const people = demoConsultation ? demoConsultation.person ? [demoConsultation.person] : [] : viewed.people;
-  const demoGuide = demoConsultation?.person ? layout === "split" || readingDemoPerson ? "author" : "person" : undefined;
+  const people = demoConsultation ? demoPerson ? [demoPerson] : [] : viewed.people;
+  const demoGuide = demoPerson ? layout === "split" || readingDemoPerson ? "author" : "person" : undefined;
   const revisitStep: "revisit" | "people" | "loading" | "person" | "author" = !open ? "revisit"
     : section !== "people" ? "people" : demoGuide ?? "loading";
 
@@ -221,7 +223,7 @@ export function useWorkspaceFavorites({
       peopleView={`${layout}:${people.length > 0}`} lettersView={`letters:${consultations.items.length > 0}`}
       highlightPeople={Boolean(demoConsultation && section !== "people")}
       highlightGroupChat={Boolean(demoGroupChat && section !== "group-chat")}
-      groupChat={section === "group-chat" ? (demoGroupChat ?? (!ephemeral ? <GroupChat key={accountId} accountId={accountId} connected={connected}
+      groupChat={section === "group-chat" ? (demoGroupChat?.(viewed.people) ?? (!ephemeral ? <GroupChat key={accountId} accountId={accountId} connected={connected}
         people={viewed.people} loadingPeople={viewed.loading} peopleError={viewed.error}
         onRefreshPeople={viewed.refresh} onLoadMore={viewed.hasMore ? viewed.loadMore : undefined} loadingMore={viewed.loadingMore}
         preferredModelId={consultation?.defaultSelection?.modelId} onModelUse={consultation?.onModelUse} /> : undefined)) : undefined}
@@ -229,7 +231,7 @@ export function useWorkspaceFavorites({
         error={consultations.error} connected={connected}
         onOpen={(entry) => openLetter(entry.target, entry.sourceUrl)}
         onSync={connected && !ephemeral ? () => { void consultations.refresh(); } : undefined} />}
-      people={section === "people" && <ViewedPeoplePanel people={people} loading={demoConsultation ? !demoConsultation.person : viewed.loading} error={viewed.error}
+      people={section === "people" && <ViewedPeoplePanel people={people} loading={viewed.loading} error={viewed.error}
         toneSource={demoConsultation ? undefined : viewed.allVisits}
         hasMore={demoConsultation ? false : viewed.hasMore} loadingMore={demoConsultation ? false : viewed.loadingMore}
         totalCount={demoConsultation ? undefined : viewed.totalCount} onLoadMore={demoConsultation ? undefined : viewed.loadMore}

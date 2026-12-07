@@ -1064,7 +1064,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
   catalog.unmount();
   let interviewPlayback;
   const interviewHooks = [...sharedHooks, "../hooks/use-tutorial-playback.ts", "../components/workbench/tutorial-interview.tsx",
-    "../components/workbench/tutorial-group-chat.tsx"];
+    "../components/workbench/tutorial-group-chat.tsx", "../components/workbench/tutorial-revisit.tsx"];
   const interview = hookHarness("../components/workbench/tutorial-workbench.tsx", {
     hooks: interviewHooks,
     mocks: { "@/lib/client/debug-probe": { playDebugProbe: (frames, signal, onEvent, options) => new Promise((resolve) => {
@@ -1224,14 +1224,44 @@ test("each tutorial waits on its completed map until the user exits to the real 
   assert.equal(letterEntry.type.name, "TutorialWorkbench");
   assert.equal(letterEntry.props.chapter, "message");
   const letter = hookHarness("../components/workbench/tutorial-workbench.tsx", {
-    hooks: [...interviewHooks, "../lib/client/tutorial-consultation.ts"],
+    hooks: interviewHooks,
     mocks: { ...mocks, "@/lib/client/tutorial": { ...tutorialModule, loadTutorialTrack: async (id) => scripts[id] } },
   });
   const renderLetter = () => letter.render(() => letter.exports.TutorialWorkbench(letterEntry.props));
-  assert.equal(propsOf(renderLetter(), "WorkspaceTabs").highlightFavorites, true);
-  assert.equal(propsOf(renderLetter(), "TutorialNote").title, "先去「工作室」找回看过的人");
-  await settle();
-  propsOf(renderLetter(), "WorkspaceTabs").onFavorites();
+  const startRevisitOpening = async (render, id) => {
+    assert.equal(propsOf(render(), "WorkspaceTabs").active, "start");
+    assert.equal(propsOf(render(), "WorkspaceTabs").favoritesDisabled, true);
+    assert.equal(propsOf(render(), "TutorialNote").title, "从这道题出发");
+    assert.equal(propsOf(render(), "TutorialComposer").openingPrompt, scripts[id].starterPrompt);
+    assert.equal(findProps(render(), (node) => node.type?.name === "ExperienceGallery"), undefined);
+    await settle();
+    const composer = propsOf(render(), "TutorialComposer");
+    assert.equal(composer.canSend, true);
+    composer.onSubmit({ preventDefault() {} });
+    const gallery = () => propsOf(render(), "ExperienceGallery");
+    assert.deepEqual(gallery().navigation.view, {});
+    assert.match(gallery().navigation.highlighted, /^path:/);
+    assert.equal(propsOf(render(), "ConversationWorkspace").turnProps.turns[0].message, scripts[id].starterPrompt);
+    const groupId = gallery().navigation.highlighted.slice("path:".length);
+    gallery().navigation.onChange({ groupId });
+    assert.match(gallery().navigation.highlighted, /^person:/);
+    const personId = gallery().navigation.highlighted.slice("person:".length);
+    gallery().navigation.onChange({ groupId, personId });
+    gallery().onReadPerson(personId);
+    return gallery;
+  };
+  const enterRevisitStudio = (render) => {
+    const tabs = propsOf(render(), "WorkspaceTabs");
+    assert.equal(tabs.active, undefined);
+    assert.equal(tabs.favoritesDisabled, false);
+    assert.equal(tabs.highlightFavorites, true);
+    const view = propsOf(render(), "ExperienceGallery").navigation.view;
+    tabs.onFavorites();
+    assert.equal(propsOf(render(), "WorkspaceTabs").favorites, true);
+    assert.deepEqual(propsOf(render(), "ExperienceGallery").navigation.view, view);
+  };
+  await startRevisitOpening(renderLetter, tutorialRiemannId);
+  enterRevisitStudio(renderLetter);
   const revisit = propsOf(renderLetter(), "FavoritesPanel");
   assert.equal(revisit.accountId, tutorialModule.tutorialAccountId);
   assert.equal(revisit.section, "favorites");
@@ -1242,23 +1272,25 @@ test("each tutorial waits on its completed map until the user exits to the real 
   assert.equal(peoplePanel.people.length, 1);
   assert.equal(peoplePanel.layout, "split");
   assert.equal(peoplePanel.tutorialGuide, "author");
-  assert.equal(propsOf(renderLetter(), "TutorialNote").title, "从钟无艳的经历开始写信");
+  assert.equal(propsOf(renderLetter(), "TutorialNote").title, "她当时是怎么决定继续的？");
   peoplePanel.onLayout("cards");
   const postcardPanel = propsOf(propsOf(renderLetter(), "FavoritesPanel").people, "ViewedPeoplePanel");
   assert.equal(postcardPanel.layout, "cards");
   assert.equal(postcardPanel.tutorialGuide, "person");
-  assert.equal(propsOf(renderLetter(), "TutorialNote").title, "打开钟无艳的那段经历");
+  assert.equal(propsOf(renderLetter(), "TutorialNote").title, "打开刚才读过的经历");
   postcardPanel.onReaderChange(true);
-  assert.equal(propsOf(renderLetter(), "TutorialNote").title, "从钟无艳的经历开始写信");
+  assert.equal(propsOf(renderLetter(), "TutorialNote").title, "她当时是怎么决定继续的？");
   postcardPanel.onReaderChange(false);
   peoplePanel.onLayout("split");
   const [author] = peoplePanel.people;
   assert.equal(author.cards[0].item.source.author, "钟无艳");
-  peoplePanel.onFavorite(author, author.cards[0].item);
+  const readCard = author.cards.find(({ item }) => item.id === author.visit.cardId).item;
+  assert.equal(readCard.title, "被抢发之后，她选择往下做");
+  peoplePanel.onFavorite(author, readCard);
   await settle();
-  assert.equal(propsOf(propsOf(renderLetter(), "FavoritesPanel").people, "ViewedPeoplePanel").isSaved(author, author.cards[0].item), true);
-  assert.equal(propsOf(renderLetter(), "TutorialNote").title, "从钟无艳的经历开始写信");
-  assert.equal(consultationTutorialNote({ step: "send", turnsCount: 0 }).title, "上下文已带齐，先发出开场");
+  assert.equal(propsOf(propsOf(renderLetter(), "FavoritesPanel").people, "ViewedPeoplePanel").isSaved(author, readCard), true);
+  assert.equal(propsOf(renderLetter(), "TutorialNote").title, "她当时是怎么决定继续的？");
+  assert.equal(consultationTutorialNote({ step: "send", turnsCount: 0 }).title, "先把开场白发给小山");
   assert.equal(consultationTutorialNote({ step: "question", turnsCount: 1, questionIndex: 0 }).title, "先定第一题：最想请她讲哪一段");
   assert.equal(consultationTutorialNote({ step: "question", turnsCount: 1, questionIndex: 1 }).title, "再定第二题：自己的经历写多少");
   assert.equal(consultationTutorialNote({ step: "send", turnsCount: 1 }).title, "两题都对齐了，让小山起草");
@@ -1266,7 +1298,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
   assert.equal(consultationTutorialNote({ step: "send", turnsCount: 2, hasQuotes: true }).title, "发出引用，让小山只改这一处");
   assert.equal(consultationTutorialNote({ step: "earlier", turnsCount: 3 }).title, "第 2 版亮起绿底，回看上一版对照");
   assert.equal(consultationTutorialNote({ step: "complete", turnsCount: 3 }).title, "草稿已复制，后续由你决定");
-  peoplePanel.onConsult({ conversationId: author.visit.conversationId, branchId: author.branchId, cardId: author.visit.cardId }, author.cards[0].item.source.url);
+  peoplePanel.onConsult({ conversationId: author.visit.conversationId, branchId: author.branchId, cardId: author.visit.cardId }, readCard.source.url);
   const consultation = propsOf(renderLetter(), "ConsultationDialog");
   assert.equal(consultation.accountId, tutorialModule.tutorialAccountId);
   assert.equal(typeof consultation.tutorial, "function");
@@ -1293,6 +1325,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
     hooks: interviewHooks,
     mocks: {
       ...mocks,
+      "@/lib/client/tutorial": { ...tutorialModule, loadTutorialTrack: async (id) => scripts[id] },
       "@/lib/client/debug-probe": {
         playDebugProbe: async (frames, signal, onEvent) => {
           if (signal.aborted) return "aborted";
@@ -1303,10 +1336,14 @@ test("each tutorial waits on its completed map until the user exits to the real 
     },
   });
   const renderGroup = () => group.render(() => group.exports.TutorialWorkbench(groupEntry.props));
-  assert.equal(propsOf(renderGroup(), "WorkspaceTabs").active, "start");
-  assert.equal(propsOf(renderGroup(), "WorkspaceTabs").highlightFavorites, true);
-  assert.equal(propsOf(renderGroup(), "TutorialNote").title, "先去「工作室」进入分身群聊");
-  propsOf(renderGroup(), "WorkspaceTabs").onFavorites();
+  const groupGallery = await startRevisitOpening(renderGroup, "tutorial-passion");
+  for (const name of ["阿砚", "杨毅"]) {
+    assert.equal(propsOf(renderGroup(), "WorkspaceTabs").favoritesDisabled, true);
+    buttonWithText(propsOf(renderGroup(), "TutorialNote").actions, `看下一位 · ${name}`).onClick();
+    const gallery = groupGallery();
+    assert.equal(gallery.collection.items.find(({ id }) => id === gallery.navigation.view.personId).nickname, name);
+  }
+  enterRevisitStudio(renderGroup);
   const groupFavorites = propsOf(renderGroup(), "FavoritesPanel");
   assert.equal(propsOf(renderGroup(), "WorkspaceTabs").favorites, true);
   assert.equal(propsOf(renderGroup(), "WorkspaceTabs").highlightFavorites, false);
@@ -1318,8 +1355,10 @@ test("each tutorial waits on its completed map until the user exits to the real 
   assert.equal(groupStudio.section, "group-chat");
   assert.equal(groupStudio.highlightGroupChat, false);
   assert.equal(propsOf(renderGroup(), "TutorialNote").title, "挑三位不同处境的人坐一桌");
+  assert.match(renderToStaticMarkup(propsOf(renderGroup(), "TutorialNote").children), /这就是你刚才看过的三个人。/);
   const picker = () => propsOf(propsOf(renderGroup(), "FavoritesPanel").groupChat, "GroupChatPicker");
   assert.deepEqual(picker().selected, []);
+  assert.deepEqual(picker().candidates.map(({ name, available }) => [name, available]), [["米春", true], ["阿砚", true], ["杨毅", true]]);
   assert.equal(picker().guidedPeople.length, 3);
   for (const id of picker().guidedPeople) picker().onToggle(id);
   assert.equal(propsOf(renderGroup(), "TutorialNote").title, "三位都入座了，确认建群");

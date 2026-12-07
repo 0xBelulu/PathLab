@@ -17,12 +17,12 @@ export function WorkspaceHeader({ inert, children, actions }: { inert: boolean; 
 }
 
 export function WorkspaceTabs({
-  active, startRef, favorites, favoritesRef, onFavorites, onSelect, aboutRef, onAbout,
+  active, startRef, favorites, favoritesRef, favoritesDisabled, onFavorites, onSelect, aboutRef, onAbout,
   onTutorial, tutorialDialog, highlightTutorialEntry, highlightMap, highlightFavorites, onManageShares, onOpenHelp, moreTriggerRef,
 }: {
   active?: "start" | "map" | "about";
   startRef: Ref<HTMLButtonElement>;
-  favorites?: boolean; favoritesRef?: Ref<HTMLButtonElement>; onFavorites: () => void;
+  favorites?: boolean; favoritesRef?: Ref<HTMLButtonElement>; favoritesDisabled?: boolean; onFavorites: () => void;
   onSelect: (section: "start" | "map") => void;
   aboutRef?: Ref<HTMLButtonElement>;
   onAbout: () => void;
@@ -67,7 +67,7 @@ export function WorkspaceTabs({
         onClick={() => { if (active !== "map") onSelect("map"); }}>
         <Icon name="map" />地图
       </button>
-      <button className="toolbar-button" type="button" ref={favoritesRef}
+      <button className="toolbar-button" type="button" ref={favoritesRef} disabled={favoritesDisabled}
         aria-current={favorites ? "page" : undefined} aria-controls={favorites ? "favorites-page" : undefined}
         data-tutorial-highlight={highlightFavorites ? "target" : undefined}
         onClick={onFavorites}>

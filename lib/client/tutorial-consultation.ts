@@ -1,30 +1,9 @@
 import { formatQuestionResponse, type AgentQuestionResponse } from "@/lib/agent-questions";
 import { consultationOpeningMessage, type ConsultationQuote } from "@/lib/consultation";
-import { experiencePersonKey } from "@/lib/experiences";
-import type { ViewedPerson } from "@/lib/revisit";
-import { loadTutorialTrack, tutorialRiemannId, type TutorialTrackScript } from "@/lib/client/tutorial";
 import { consultationTutorialRounds, type RecordedConsultationRound } from "./tutorial-scripts/consultation";
 
 export { consultationTutorialRounds };
 export const consultationTutorialQuote = consultationTutorialRounds[2].quote!;
-export const consultationTutorialAuthor = "钟无艳";
-
-export async function loadConsultationTutorialScene(): Promise<{ person: ViewedPerson; script: TutorialTrackScript }> {
-  const script = await loadTutorialTrack(tutorialRiemannId);
-  for (const turn of script.turns) {
-    for (const { event } of turn.frames) {
-      if (event.type !== "experiences.update") continue;
-      const item = event.experiences.items.find((card) => card.source.author === consultationTutorialAuthor &&
-        card.title === "几乎一模一样的文章，在最动摇的时候发出来");
-      if (!item) continue;
-      const role = event.experiences.groups.find(({ id }) => id === item.groupId)?.role ?? "general";
-      return { script, person: { title: script.title, branchId: "original", cards: [{ item: { ...item, nickname: consultationTutorialAuthor }, role }],
-        visit: { conversationId: script.id, cardId: item.id,
-          personKey: experiencePersonKey(item.source.ref, item.personRef), viewedAt: Date.now() } } };
-    }
-  }
-  throw new Error("未能读取演示经历。");
-}
 
 export function matchesConsultationQuote(quote: ConsultationQuote) {
   return quote.source === "draft" && quote.start === consultationTutorialQuote.start && quote.text === consultationTutorialQuote.text;
@@ -57,10 +36,10 @@ export function consultationTutorialNote({
     case "send":
       if (turnsCount === 0) return {
         chapter: "第 2 步 · 对齐来意",
-        title: "上下文已带齐，先发出开场",
+        title: "先把开场白发给小山",
         paragraphs: [
-          "右侧列出了小山已拿到的背景：钟无艳各阶段的经历、原探索对话和画布索引——聊过的背景都不用重讲一遍。",
-          hasQuotes ? "你划出的原文摘录已经挂在输入框上方，点高亮的发送按钮，看看小山会怎么接手。" : "输入框已填好开场白，点高亮的发送按钮，看看小山第一步会做什么。",
+          hasQuotes ? "刚读过的经历和你划出的摘录都带进来了。" : "刚读过的那段经历已经带进来了。",
+          "点发送，小山会列出几个追问方向。你可以选她当时怎么决定继续的那一段。",
         ],
       };
       if (turnsCount === 1) return {

@@ -11,10 +11,11 @@ import { tutorialModel, tutorialReasoningTarget, type TutorialCue } from "@/lib/
 import { tutorialTracks, type TutorialTrackId } from "@/lib/client/tutorial";
 
 export function TutorialComposer({
-  inResearch, cue, canSend, onSubmit, home, guidedEntry, staged, unavailableItems, busy, onRemove,
+  inResearch, cue, canSend, onSubmit, home, guidedEntry, openingPrompt, staged, unavailableItems, busy, onRemove,
 }: {
   inResearch: boolean; cue?: TutorialCue["kind"]; canSend: boolean; onSubmit: FormEventHandler<HTMLFormElement>;
   guidedEntry?: boolean;
+  openingPrompt?: string;
   home?: {
     id?: TutorialTrackId;
     level: string;
@@ -28,7 +29,7 @@ export function TutorialComposer({
   };
   staged: StagedCanvasItem[]; unavailableItems: ReadonlySet<string>; busy: boolean; onRemove: (id: string) => void;
 }) {
-  const prompt = tutorialTracks.find(({ id }) => id === home?.id)?.prompt ?? "";
+  const prompt = openingPrompt ?? tutorialTracks.find(({ id }) => id === home?.id)?.prompt ?? "";
   const homeForm = !inResearch && home ? home : undefined;
   return <>
     {!inResearch && <div className="empty-intro">
@@ -63,7 +64,7 @@ export function TutorialComposer({
               highlightLevel={cue === "reasoning-slider" ? tutorialReasoningTarget : undefined} />
           </div>
         ) : undefined}
-        action={<ComposerSendButton disabled={!canSend} highlightSend={cue === "first-send" || cue === "send"}
+        action={<ComposerSendButton disabled={!canSend} highlightSend={canSend && (Boolean(openingPrompt) || cue === "first-send" || cue === "send")}
           title={canSend ? "发送消息" : cue === "workspace-split" ? "点教程便签上的「开始探索」" : inResearch ? "先在画布暂存想法" : "按教程便签完成发送前准备"} />}
       />
     </section>

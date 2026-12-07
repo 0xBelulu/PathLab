@@ -91,7 +91,7 @@ export const emptyTutorial: TutorialState = { explorations: {} };
 
 type TutorialAction =
   | { type: "prepare" | "start"; script: TutorialTrackScript }
-  | { type: "seed-exploration"; script: TutorialTrackScript; at: number }
+  | { type: "open-recording"; script: TutorialTrackScript; through: number; at: number }
   | { type: "seed-atlas"; companion?: TutorialTrackScript; at: number }
   | { type: "play"; id: TutorialTrackId; turn: number }
   | { type: "frame"; id: TutorialTrackId; turn: number; event: ProbeEvent }
@@ -121,9 +121,9 @@ function recordedTurn(chat: Chat, id: number, message: string, frames: readonly 
     reduceChat(chat, { type: "submit", id, message }));
 }
 
-function recordedExploration(script: TutorialTrackScript, at: number): TutorialExploration {
+function recordedExploration(script: TutorialTrackScript, at: number, through = script.turns.length): TutorialExploration {
   let chat: Chat = { turns: [] };
-  const checkpoints = script.turns.map((turn, index) => {
+  const checkpoints = script.turns.slice(0, through).map((turn, index) => {
     chat = recordedTurn(chat, index + 1, tutorialTurnMessage(turn), turn.frames);
     return chat;
   });
@@ -154,10 +154,10 @@ function timeExploration(at: number): TutorialExploration {
 }
 
 export function reduceTutorial(state: TutorialState, action: TutorialAction): TutorialState {
-  if (action.type === "seed-exploration") {
-    const { script, at } = action;
-    if (state.explorations[script.id]) return state;
-    return { ...state, explorations: { ...state.explorations, [script.id]: recordedExploration(script, at) } };
+  if (action.type === "open-recording") {
+    const { script, at, through } = action;
+    const opening = recordedExploration({ ...script, title: script.starterPrompt }, at, through);
+    return { activeId: script.id, explorations: { ...state.explorations, [script.id]: opening } };
   }
   if (action.type === "seed-atlas") {
     const { companion, at } = action;
