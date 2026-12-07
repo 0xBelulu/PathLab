@@ -1,5 +1,6 @@
 import chapter from './chapter.module.css';
 import { featureChapters } from './feature-chapter';
+import SolvingMap, { type SolvingPlay } from './solving-map';
 import styles from './problem.module.css';
 
 const painPoints = [
@@ -8,37 +9,46 @@ const painPoints = [
   { id: 'three', className: styles.cardThree, label: '找不到探索的方向' },
 ] as const;
 
-// 每个玩法交代「什么时候用」「小山怎么帮」和「你带走什么」，具体交互留给后面各自的章节。
-const plays = [
+// 顺序对齐下方四章（01 探索主干 -> 02 写信 / 03 群聊衍生 -> 04 下一站前置入口）。
+const plays: readonly SolvingPlay[] = [
   {
     ...featureChapters.explore,
+    role: 'core',
+    badge: '主线',
     when: '你带着一个问题来',
-    how: '按你的前提筛知乎亲历，对照走法。',
+    how: '按你的前提筛知乎亲历，摊在同一张画布上对照当时的想法与后来的走法。',
+    beats: ['1. 写下问题与前提', '2. 画布对照亲历', '3. 计划落上地图'],
     verb: '获得',
-    take: '一份有出处的参考文档',
+    take: '一份有知乎出处的参考文档，与可继续的地图一站',
   },
   {
     ...featureChapters.letter,
+    role: 'letter',
+    badge: '顺着人',
     when: '你读到一个人，想请教',
     how: '结合你的经历和原文，把话问到点上。',
     verb: '带走',
     take: '一条贴着原文的请教消息',
   },
   {
-    ...featureChapters.next,
-    when: '你连问题都没有',
-    how: '聊几句近况，收出能找亲历的问题。',
-    verb: '出发',
-    take: '两道点一下就能开始的题',
-  },
-  {
     ...featureChapters.groupChat,
+    role: 'group',
+    badge: '围桌聊',
     when: '几种走法各有道理，拿不准听谁的',
     how: '请几位不同处境的分身同桌思考，在彼此接话与反问里撞出各自的前提。',
     verb: '获得',
     take: '一番多处境撞出来的判断',
   },
-] as const;
+  {
+    ...featureChapters.next,
+    role: 'entry',
+    badge: '另一起点',
+    when: '你连问题都没有',
+    how: '聊几句近况，收出能找亲历的问题。',
+    verb: '出发',
+    take: '两道点一下就能进「探索」的题',
+  },
+];
 
 export default function Problem() {
   return (
@@ -122,23 +132,9 @@ export default function Problem() {
               不替你给出结论，<br />
               而是陪你走到能动手的那一步。
             </h2>
-            <p className={styles.solvingNote}>
-              AI 搭档小山按处境去知乎找路。<br />
-              卡在哪一段，就用对应的帮法。
-            </p>
           </header>
 
-          <ul className={styles.plays} aria-label="PathLab 的四种玩法">
-            {plays.map(({ id, number, name, when, how, verb, take }) => (
-              <li key={id} className={styles.play}>
-                <span className={chapter.featureNumber}>{number}</span>
-                <h3>{name}</h3>
-                <p className={styles.playWhen}>{when}</p>
-                <p className={styles.playHow}>{how}</p>
-                <p className={styles.playTake}><b>{verb}</b>{take}</p>
-              </li>
-            ))}
-          </ul>
+          <SolvingMap plays={plays} />
 
           <footer className={styles.solvingClose}>
             <p>每张经历卡都带知乎出处，不替你编故事。</p>

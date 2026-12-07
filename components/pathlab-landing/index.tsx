@@ -36,13 +36,13 @@ export default function PathLabLanding({
       <LandingHeader workspaceHref={workspaceHref} brandHref={brandHref} />
       <main id="landing-main">
         <Hero workspaceHref={workspaceHref} />
-        <LiveStats />
         <ZhihuSection />
         <Problem />
         <Journey />
         <FeatureChapter feature="letter"><Letter /></FeatureChapter>
-        <FeatureChapter feature="next"><NextStop /></FeatureChapter>
         <FeatureChapter feature="groupChat"><GroupChat /></FeatureChapter>
+        <FeatureChapter feature="next"><NextStop /></FeatureChapter>
+        <LiveStats />
         <section className={`${chapter.chapter} ${styles.closing}`} id="closing" data-pl-stage="closing" aria-labelledby="closing-title">
           <div className={`${chapter.rail} ${chapter.body} ${styles.closingInner}`}>
             <div className={styles.closingText}>

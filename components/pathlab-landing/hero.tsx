@@ -11,7 +11,7 @@ const starts = [
 ] as const;
 
 const title = ['让一个问题，', '长出更多可能。'] as const;
-const intro = ['从知乎上的真实经历出发，', '继续追问、比较，或和 AI 试试新的想法。'] as const;
+const intro = ['按你的处境对照知乎真实亲历，', '长出一份有出处的画布与计划。'] as const;
 
 function TopoMap() {
   return (
@@ -27,7 +27,7 @@ function TopoMap() {
         ))}
       </div>
       <figcaption className={`${styles.caption} ${motion.mapCaption}`}>
-        <span><i aria-hidden="true" /> 探索起点</span>
+        <span><i aria-hidden="true" /> 探索起点 · 每条经验带知乎出处，不编故事</span>
       </figcaption>
     </figure>
   );

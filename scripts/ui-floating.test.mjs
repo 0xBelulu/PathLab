@@ -785,7 +785,7 @@ test("startPaperReveal transitions pending to playing after two frames and respe
   }
 });
 
-test("PathLabLanding integrates 04 group chat across nav, overview, and pinned scroll stage", () => {
+test("PathLabLanding integrates spine overview and reordered chapters across nav, overview, and pinned scroll stage", () => {
   const { require: landingRequire, restore } = transpiledRequire(import.meta.url);
   const previousCss = Module._extensions[".css"];
   Module._extensions[".css"] = (module) => {
@@ -794,14 +794,21 @@ test("PathLabLanding integrates 04 group chat across nav, overview, and pinned s
   try {
     const { default: PathLabLanding } = landingRequire("../components/pathlab-landing/index.tsx");
     const html = renderToStaticMarkup(React.createElement(PathLabLanding, { workspaceHref: "/app" }));
-    assert.match(html, /href="#group-chat"[^>]*>群聊</);
+    assert.match(html, /href="#questions"[^>]*>探索<[\s\S]*?href="#letter"[^>]*>写信<[\s\S]*?href="#group-chat"[^>]*>群聊<[\s\S]*?href="#next-stop"[^>]*>下一站</);
     const hero = html.match(/<section[^>]*data-pl-stage="hero"[\s\S]*?<\/section>/)?.[0] ?? "";
-    assert.match(hero, /从知乎上的真实经历出发，<br\/>继续追问、比较，或和 AI 试试新的想法。/);
+    assert.match(hero, /按你的处境对照知乎真实亲历，<br\/>长出一份有出处的画布与计划。/);
+    assert.match(hero, /每条经验带知乎出处，不编故事/);
     assert.match(hero, /href="\/app"[^>]*>(?:<span>)?进入 PathLab/);
     assert.match(hero, /想换条路[\s\S]*?喜欢，但不擅长[\s\S]*?没有大目标/);
     assert.doesNotMatch(hero, /先不急着找答案|PathLab 帮你处理的四种处境|每个标记，都是一个问题/);
-    assert.match(html, /01<\/span><h3>探索<\/h3>[\s\S]*?获得<\/b>一份有出处的参考文档/);
-    assert.match(html, /04<\/span><h3>分身群聊<\/h3>[\s\S]*?获得<\/b>一番多处境撞出来的判断/);
+    assert.match(html, /01<\/span>[\s\S]*?<h3>探索<\/h3>[\s\S]*?获得<\/b>一份有知乎出处的参考文档/);
+    assert.match(html, /02<\/span>[\s\S]*?<h3>写信<\/h3>[\s\S]*?带走<\/b>一条贴着原文的请教消息/);
+    assert.match(html, /03<\/span>[\s\S]*?<h3>分身群聊<\/h3>[\s\S]*?获得<\/b>一番多处境撞出来的判断/);
+    assert.match(html, /04<\/span>[\s\S]*?<h3>下一站<\/h3>[\s\S]*?出发<\/b>两道点一下就能进「探索」的题/);
+    assert.match(
+      html,
+      /<section id="questions"[\s\S]*?<section id="letter"[\s\S]*?<section id="group-chat"[\s\S]*?<section id="next-stop"/,
+    );
     assert.match(html, /<section id="group-chat"[\s\S]*?data-pl-stage="group-chat"[^>]*data-pl-pin="true"[^>]*data-pl-dialogue="true"/);
     assert.match(html, /<section id="group-chat"[\s\S]*?data-pl-view="true"/);
     assert.match(html, /不同处境的人，[\s\S]*?同桌撞个明白/);
@@ -810,7 +817,7 @@ test("PathLabLanding integrates 04 group chat across nav, overview, and pinned s
     assert.match(html, /米春、阿砚、杨毅的群聊[\s\S]*?@米春<\/span>那天要是没拍照片/);
     assert.match(
       html,
-      /data-pl-stage="hero"[\s\S]*?<section id="live-stats" data-pl-stage="live-stats"[^>]*data-pl-pin="true"[\s\S]*?实时用量[\s\S]*?data-state="loading"[\s\S]*?知乎登录用户[\s\S]*?发起提问与互动[\s\S]*?模型检索与推演[\s\S]*?累计处理 Token[\s\S]*?<section id="zhihu" data-pl-stage="zhihu"/,
+      /data-pl-stage="hero"[\s\S]*?<section id="zhihu" data-pl-stage="zhihu"[\s\S]*?<section id="next-stop"[\s\S]*?<section id="live-stats" data-pl-stage="live-stats"[^>]*data-pl-pin="true"[\s\S]*?实时用量[\s\S]*?已经有人带着问题，[\s\S]*?在这里[\s\S]*?用起来了。[\s\S]*?data-state="loading"[\s\S]*?知乎登录用户[\s\S]*?发起提问与互动[\s\S]*?模型检索与推演[\s\S]*?累计处理 Token[\s\S]*?<section[^>]*id="closing"/,
     );
   } finally {
     if (previousCss) Module._extensions[".css"] = previousCss;

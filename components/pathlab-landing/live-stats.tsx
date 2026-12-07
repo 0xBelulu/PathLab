@@ -144,17 +144,17 @@ export default function LiveStats() {
             实时用量
           </p>
           <h2 id="live-stats-title">
-            <span className={styles.titleLead}>真实的问题，</span>
+            <span className={styles.titleLead}>已经有人带着问题，</span>
             <span className={styles.titleMain}>
-              <span className={styles.phrase}>已经在这里</span>
-              <span className={styles.phrase}>跑起来了。</span>
+              <span className={styles.phrase}>在这里</span>
+              <span className={styles.phrase}>用起来了。</span>
             </span>
           </h2>
           <p className={styles.lead}>
-            进入 PathLab 需通过知乎登录。右边记录的，是每一位到访的知乎用户实际留下的探索与计算足迹。
+            上面几章是录好的示例。正式工作台接通了知乎登录，右边是到访用户实际留下的提问、检索与推演足迹。
           </p>
           <p className={styles.bridge}>
-            往下看，这套工作台具体能帮你做什么。
+            演示看到这里；往下就是真实的工作台入口。
           </p>
         </header>
 

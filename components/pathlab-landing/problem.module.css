@@ -346,100 +346,318 @@
 
 .solvingHead {
   display: grid;
-  grid-template-columns: minmax(0, 1.32fr) minmax(0, .78fr);
-  gap: clamp(20px, 3.4vw, 56px);
-  align-items: end;
+  row-gap: clamp(6px, .9vw, 12px);
 }
-.solvingHead .label { grid-column: 1 / -1; }
 
 .solvingHead h2 {
-  margin-block-start: clamp(16px, 1.9vw, 26px);
+  margin-block-start: 0;
   color: var(--ink);
-  font: 600 clamp(1.65rem, 3.1vw, 2.75rem)/1.28 var(--font-serif-cn);
+  font: 600 clamp(1.56rem, 2.7vw, 2.45rem)/1.24 var(--font-serif-cn);
   letter-spacing: -.024em;
 }
 
-.solvingNote {
-  padding-block-end: .5em;
-  max-width: 27em;
-  color: var(--ink-soft);
-  font: 400 clamp(.98rem, 1.18vw, 1.1rem)/1.78 var(--font-serif-cn);
-  text-wrap: balance;
+.spineStage {
+  position: relative;
+  margin-block-start: clamp(18px, 2.2vw, 30px);
 }
 
-.plays {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.spineSvg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 1;
+}
+
+.routeBase {
+  fill: none;
+  stroke: #8e9c88;
+  stroke-width: 1.6;
+  stroke-dasharray: 4 5;
+  stroke-linecap: round;
+  stroke-opacity: .66;
+  transition: stroke-opacity var(--dur-2) var(--ease-out);
+}
+
+[data-fork] .routeBase {
+  stroke: #9c796e;
+  stroke-opacity: .6;
+}
+
+.routeActive {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-dasharray: 4 5;
+  stroke-linecap: round;
+  stroke-opacity: .92;
+  clip-path: inset(-12px 100% -12px -12px);
+  opacity: 0;
+  transition:
+    clip-path 340ms var(--ease-page),
+    opacity 180ms var(--ease-out);
+}
+
+.routeArrow {
+  fill: none;
+  stroke: #8e9c88;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-opacity: .76;
+  transition: stroke var(--dur-2) var(--ease-out), stroke-opacity var(--dur-2) var(--ease-out);
+}
+
+[data-fork] .routeArrow {
+  stroke: #9c796e;
+  stroke-opacity: .72;
+}
+
+.routeDot {
+  fill: var(--paper-raised);
+  stroke: #8e9c88;
+  stroke-width: 1.6;
+  transition: stroke var(--dur-2) var(--ease-out), fill var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out);
+}
+
+.routeDot[data-fork] {
+  stroke: #9c796e;
+}
+
+.spineSvg[data-focus] [data-link] .routeBase,
+.spineSvg[data-focus] [data-link] .routeArrow {
+  stroke-opacity: .24;
+}
+
+.spineSvg[data-focus] .routeDot {
+  opacity: .35;
+}
+
+.spineSvg[data-focus="entry"] [data-link="entry"] .routeActive,
+.spineSvg[data-focus="core"] [data-link] .routeActive,
+.spineSvg[data-focus="letter"] [data-link="letter"] .routeActive,
+.spineSvg[data-focus="group"] [data-link="group"] .routeActive {
+  clip-path: inset(-12px -12px -12px -12px);
+  opacity: 1;
+}
+
+.spineSvg[data-focus="entry"] [data-link="entry"] .routeArrow,
+.spineSvg[data-focus="core"] [data-link] .routeArrow,
+.spineSvg[data-focus="letter"] [data-link="letter"] .routeArrow,
+.spineSvg[data-focus="group"] [data-link="group"] .routeArrow {
+  stroke: var(--accent);
+  stroke-opacity: .96;
+}
+
+.spineSvg[data-focus="entry"] [data-dot="entry"],
+.spineSvg[data-focus="core"] .routeDot,
+.spineSvg[data-focus="letter"] [data-dot="fork"],
+.spineSvg[data-focus="group"] [data-dot="fork"] {
+  fill: var(--accent);
+  stroke: var(--accent);
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .routeActive {
+    transition: none;
+  }
+}
+
+/* 桌面端：左「下一站」-> 中「探索」主干 -> 右「写信 / 分身群聊」分岔。 */
+.spineGrid {
+  position: relative;
+  z-index: 2;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: clamp(14px, 1.6vw, 22px);
-  margin-block-start: clamp(36px, 4.6vw, 60px);
+  grid-template-columns: minmax(0, .78fr) minmax(0, 1.14fr) minmax(0, .9fr);
+  column-gap: clamp(44px, 4.6vw, 64px);
+  row-gap: 20px;
+  align-items: center;
 }
 
-/* 上段是「什么时候用」与「小山怎么帮」，下段用细线压住「你带走什么」，三张卡的落点线因此对齐。 */
+.spineEntryCol { grid-column: 1; grid-row: 1; }
+.spineCoreCol { grid-column: 2; grid-row: 1; }
+.spineForkCol { grid-column: 3; grid-row: 1; }
+
+.spineForkList {
+  display: grid;
+  gap: clamp(10px, 1.15vw, 14px);
+}
+
+.routeHintTag {
+  margin-block-end: 6px;
+  color: var(--paper-pencil);
+  font-size: 12px;
+  font-weight: 550;
+  letter-spacing: .04em;
+}
+
 .play {
+  position: relative;
   display: flex;
   flex-direction: column;
-  min-block-size: clamp(238px, 29svh, 312px);
-  padding: clamp(22px, 2.2vw, 30px) clamp(22px, 2.2vw, 30px) clamp(20px, 2vw, 26px);
+  padding: clamp(11px, 1.15vw, 15px) clamp(15px, 1.55vw, 20px);
   background-color: #fcf9f0;
   background-image: var(--paper-tooth);
   background-size: 340px 340px;
   background-blend-mode: multiply;
   border: 1px solid #d2cbb8;
   border-radius: 4px;
+  text-decoration: none;
+  color: inherit;
   box-shadow:
     1px 3px 0 -1px #c8bead80,
     0 12px 26px -16px rgb(46 42 30 / .34);
+  transition:
+    transform var(--dur-2) var(--ease-out),
+    border-color var(--dur-2) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out);
+}
+
+.play:hover,
+.play:focus-visible {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent) 44%, #d2cbb8);
+  box-shadow: var(--paper-shadow-lift);
+}
+
+.play[data-spine-role="core"] {
+  background-color: var(--paper-raised);
+  border-color: #c5bca7;
+  padding: clamp(16px, 1.8vw, 24px);
+  box-shadow:
+    1px 4px 0 -1px #beb4a099,
+    0 18px 34px -20px rgb(46 42 30 / .38);
+}
+
+.play[data-spine-role="entry"] {
+  background-color: var(--postcard-mist-paper);
+  border-color: var(--postcard-mist-edge);
+}
+
+.play[data-spine-role="letter"] {
+  background-color: #fbf7ef;
+  border-color: var(--postcard-apricot-edge, #e4d2bc);
+}
+
+.play[data-spine-role="group"] {
+  background-color: var(--postcard-sage-paper);
+  border-color: var(--postcard-sage-edge);
+}
+
+.coreTape {
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  width: 62px;
+  height: 16px;
+  transform: translateX(-50%) rotate(-2.5deg);
+  background: color-mix(in srgb, #e5dac1 78%, transparent);
+  border: 1px solid rgb(186 174 148 / .48);
+  box-shadow: 0 2px 6px rgb(46 42 30 / .08);
+  pointer-events: none;
+}
+
+.playMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.playBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  background: #e5eadf;
+  color: #3f5540;
+}
+
+.playBadge[data-role="core"] {
+  background: var(--accent-wash);
+  color: var(--accent-deep);
+}
+
+.playBadge[data-role="entry"] {
+  background: #e1e8f0;
+  color: #415870;
 }
 
 .play h3 {
-  margin-block-start: .75em;
+  margin-block-start: .36em;
   color: var(--ink);
-  font: 600 clamp(1.5rem, 2.05vw, 1.82rem)/1.2 var(--font-serif-cn);
+  font: 600 clamp(1.26rem, 1.68vw, 1.54rem)/1.2 var(--font-serif-cn);
   letter-spacing: -.01em;
 }
 
+.play[data-spine-role="core"] h3 {
+  font-size: clamp(1.46rem, 1.98vw, 1.82rem);
+}
+
 .playWhen {
-  margin-block-start: .7em;
+  margin-block-start: .38em;
   color: var(--ink);
-  font: 500 clamp(.98rem, 1.12vw, 1.08rem)/1.55 var(--font-sans);
+  font: 550 clamp(.92rem, 1.02vw, 1rem)/1.48 var(--font-sans);
 }
 
 .playHow {
-  margin-block: .4em 1.25em;
+  margin-block: .22em .62em;
   color: var(--ink-soft);
-  font: 400 clamp(.9rem, 1vw, .96rem)/1.65 var(--font-sans);
+  font: 400 clamp(.86rem, .92vw, .91rem)/1.56 var(--font-sans);
+}
+
+.coreBeats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 .75em;
+  padding: 0;
+  list-style: none;
+}
+
+.coreBeats li {
+  padding: 3px 8px;
+  border-radius: 3px;
+  border: 1px solid var(--line);
+  background: var(--paper-sunken);
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  font-weight: 500;
 }
 
 .playTake {
   margin-block-start: auto;
-  padding-block-start: 1.2em;
+  padding-block-start: .58em;
   border-block-start: 1px solid var(--line-strong);
   color: var(--ink);
-  font: 400 clamp(.98rem, 1.12vw, 1.08rem)/1.6 var(--font-sans);
+  font: 400 clamp(.88rem, .96vw, .95rem)/1.5 var(--font-sans);
 }
 .playTake b {
-  margin-inline-end: .55em;
+  margin-inline-end: .5em;
   color: var(--accent);
   font-weight: 600;
 }
 
 .solvingClose {
-  margin-block-start: clamp(34px, 4.2vw, 54px);
-  padding-block-start: clamp(22px, 2.6vw, 32px);
+  margin-block-start: clamp(16px, 2vw, 26px);
+  padding-block-start: clamp(12px, 1.5vw, 18px);
   border-block-start: 1px solid var(--line-strong);
   color: var(--ink);
-  font: 400 clamp(.98rem, 1.12vw, 1.06rem)/1.75 var(--font-serif-cn);
+  font: 400 clamp(.94rem, 1.04vw, 1.02rem)/1.62 var(--font-serif-cn);
   text-wrap: pretty;
 }
 .solvingKeep {
-  margin-block-start: .4em;
+  margin-block-start: .25em;
   color: var(--ink-soft);
 }
 
-/* 这一章也被 pin 住：三张卡随滚动逐条浮现，最后收尾出现。
+/* 这一章也被 pin 住：核心主干先立住，随后显出支线、路线与收尾。
    门控和 sticky 用同一套条件，避免 sticky 生效而进度不动；其余情况直接是最终状态。 */
 @media (min-width: 1000px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   :global([data-pathlab][data-scroll-motion="on"]) .solving.solving {
@@ -453,20 +671,27 @@
     min-block-size: 100svh;
     display: grid;
     align-content: center;
+    padding-block: clamp(62px, 7.6svh, 76px) clamp(16px, 2.4svh, 28px);
     --p: var(--pl-scene-p, 1);
   }
 
-  :global([data-pathlab][data-scroll-motion="on"]) .play {
+  :global([data-pathlab][data-scroll-motion="on"]) :is(.play, .routeHintTag) {
     --t: clamp(0, calc((var(--p) - var(--at, 0)) * 9), 1);
     --in: calc(var(--t) * (2 - var(--t)));
     opacity: var(--in);
     translate: 0 calc((1 - var(--in)) * 16px);
     will-change: transform, opacity;
   }
-  :global([data-pathlab][data-scroll-motion="on"]) .play:nth-child(1) { --at: .05; }
-  :global([data-pathlab][data-scroll-motion="on"]) .play:nth-child(2) { --at: .17; }
-  :global([data-pathlab][data-scroll-motion="on"]) .play:nth-child(3) { --at: .29; }
-  :global([data-pathlab][data-scroll-motion="on"]) .play:nth-child(4) { --at: .41; }
+  :global([data-pathlab][data-scroll-motion="on"]) :is([data-spine-role="core"], [data-hint-role="core"]) { --at: .04; }
+  :global([data-pathlab][data-scroll-motion="on"]) :is([data-spine-role="letter"], [data-hint-role="letter"]) { --at: .16; }
+  :global([data-pathlab][data-scroll-motion="on"]) [data-spine-role="group"] { --at: .25; }
+  :global([data-pathlab][data-scroll-motion="on"]) :is([data-spine-role="entry"], [data-hint-role="entry"]) { --at: .34; }
+
+  :global([data-pathlab][data-scroll-motion="on"]) .spineSvg {
+    --svg-t: clamp(0, calc((var(--p) - .22) * 4.2), 1);
+    opacity: var(--svg-t);
+    will-change: opacity;
+  }
 
   :global([data-pathlab][data-scroll-motion="on"]) .solvingClose {
     --t: clamp(0, calc((var(--p) - .56) * 5), 1);
@@ -477,18 +702,14 @@
   }
 }
 
-@media (max-width: 900px) {
-  .solvingHead { grid-template-columns: minmax(0, 1fr); align-items: start; }
-  .solvingNote { padding-block-end: 0; }
-}
-
-@media (max-width: 1120px) {
-  .plays { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 1000px) {
+  .spineStage { padding-inline-start: 30px; }
+  .spineGrid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .spineEntryCol, .spineCoreCol, .spineForkCol { grid-column: 1; grid-row: auto; }
 }
 
 @media (max-width: 720px) {
-  .plays { grid-template-columns: minmax(0, 1fr); }
-  .play { min-block-size: auto; }
   .playHow { margin-block-end: 0; }
-  .playTake { margin-block-start: 1.2em; }
+  .coreBeats { margin-block-start: .7em; }
+  .playTake { margin-block-start: 1em; }
 }
