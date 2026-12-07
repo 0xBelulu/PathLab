@@ -349,7 +349,7 @@ export function ExperienceGallery({
       event.stopPropagation();
     }}>
     {person ? <ExperienceDetail item={person} headingRef={headingRef} favoritesEnabled={Boolean(favorites)}
-      pairedPerson={pairedPerson} role={group?.role}
+      pairedPerson={pairedPerson} role={group?.role} groupTitle={group?.title}
       onReadPair={pairedPerson && !navigationDisabled(`person:${pairedPerson.id}`) ? () => readPerson(pairedPerson) : undefined}
       highlightPair={pairedPerson && navigation?.highlighted === `person:${pairedPerson.id}`}
       backDisabled={navigationDisabled(`path:${person.groupId}`)} highlightBack={navigation?.highlighted === `path:${person.groupId}`}

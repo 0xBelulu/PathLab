@@ -443,6 +443,7 @@ h2.canvas-section-break[data-role="mirror"] { color: var(--ink-soft); font-weigh
   .note-body::after, .note-toggle { transition: none; }
 }
 .note-markdown { color: var(--paper-ink); font-size: .95rem; line-height: 1.84; }
+.note-markdown strong { color: var(--ink); font-weight: 600; }
 .note-markdown > :is(p, ul, ol, pre, blockquote) { max-width: var(--measure); }
 .note-markdown > * + *, .note-markdown li > p + p { margin-top: 1em; }
 .note-markdown :is(h1, h2, h3, h4, h5, h6) {

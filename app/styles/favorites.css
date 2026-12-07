@@ -750,6 +750,7 @@
   box-shadow: none;
   animation: none;
 }
+.revisit-reader .experience-letter::after { display: none; }
 .revisit-reader .letter-heading h1 {
   margin-top: 0;
   color: var(--ink);
@@ -761,15 +762,31 @@
   color: var(--ink-faint);
   font-size: .82rem;
 }
-.revisit-reader .letter-intro { margin-top: 11px; line-height: 1.8; }
-.revisit-reader .letter-notes { margin: 16px 0 23px; }
+.revisit-reader .letter-intro {
+  margin-top: 11px;
+  padding-block: 4px;
+  font-size: .96rem;
+  line-height: 1.76;
+}
+.revisit-reader .letter-notes { margin: 16px 0 21px; }
 .revisit-reader .letter-relevance {
   padding: 1px 0 2px 12px;
+  border: 0;
   border-inline-start: 1px solid var(--sage-line);
+  border-radius: 0;
   background: transparent;
+  box-shadow: none;
 }
+.revisit-reader .letter-relevance::before,
+.revisit-reader .letter-relevance > span::before { display: none; }
 .revisit-reader .letter-relevance p { margin-top: 4px; }
-.revisit-reader .letter-body { gap: 24px; }
+.revisit-reader .letter-sections-divider { margin: 4px 0 16px; }
+.revisit-reader .letter-body { gap: 20px; padding-left: 30px; }
+.revisit-reader .letter-body::before { left: 9px; }
+.revisit-reader .letter-section-number { left: -30px; width: 20px; height: 20px; font-size: 10px; }
+.revisit-reader .letter-body > section + section { padding-top: 18px; }
+.revisit-reader .letter-body > section + section .letter-section-number { top: 21px; }
+.revisit-reader .letter-markdown { font-size: .92rem; line-height: 1.84; }
 .revisit-author-foot {
   flex: none;
   display: grid;
@@ -1281,6 +1298,14 @@ button.favorite-bundle-fold:hover { background: rgb(226 220 206 / .46); color: v
 }
 .favorite-attribution { margin-top: 21px; padding-top: 12px; border-top: 1px solid var(--line); }
 .favorite-reader-body { overflow: auto; }
+.favorites-reader[data-category="person"] .favorite-reader-body strong {
+  padding-inline: 1px;
+  color: var(--ink);
+  font-weight: 500;
+  background: linear-gradient(transparent 62%, rgb(225 189 124 / .36) 62%);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
 .favorite-preview-summary { text-align: center; overflow-wrap: anywhere; }
 .favorite-preview-summary h3 { font: 600 1.25rem/1.4 var(--font-serif-cn); }
 .favorite-preview-summary p { margin-top: 8px; color: var(--ink-soft); white-space: pre-wrap; }

@@ -22,18 +22,21 @@ const fields = {
   sourceRef: { ...string, description: "仅接受 search_zhihu 实际返回的文章或回答 ref。每张卡只写其中一位当事人。已有卡片的来源固定，更换来源请新增卡片。" },
   title: { ...string, description: "详情页的故事标题，概括真实经历，不写建议、虚构悬念或伪造的第一人称引语。" },
   nickname: { ...string, description: "为本页阅读生成的简短昵称，通常 2–4 个汉字，如「阿舟」「小禾」「阿岚」。不同当事人的昵称应易于区分。同一人跨层沿用同一昵称；已有昵称在用户要求时再改名。不是作者网名或真实姓名。" },
-  personLabel: { ...string, description: "昵称下的一句处境说明，通常 6–14 个汉字，如「新婚后每月往返两座城」「工作七年后辞职读研」。从原文归纳，不必写成「xxx 的人」，不补造身份或性格。" },
+  personLabel: { ...string, description: "昵称下的一句处境说明，通常 6–14 个汉字，如「新婚后每月往返两座城」「工作七年后辞职读研」。从原文归纳，不必写成「xxx 的人」，与 identity 分开写，不重复同一句背景，不补造身份或性格。" },
   gender: { ...string, description: "可选，仅用于匹配插画。根据来源中对当事人本人的可靠描述判断 male / female；不清楚可写 unknown、空字符串或省略，不要根据网名、昵称、职业或伴侣性别猜测。" },
   tags: { type: "array", items: string, maxItems: 3, description: "名片上的简短事实标签，通常 2 个、最多 3 个，每个通常 2–10 个字，如「280 公里」「休息日错开」。只提取原文明确的事实，信息不足可留空，不推断职业、年龄、期限或结果。" },
-  identity: { ...string, description: "原文明确的相关背景，短句。不补造年龄、性别、职业、地点或姓名。没有则留空。" },
+  identity: { ...string, description: "原文明确的相关背景，短句。与 personLabel 侧重区分，避免重复同一句话；不补造年龄、性别、职业、地点或姓名。没有则留空。" },
   summary: { ...string, description: "人物卡片的预览短摘要，建议 45–80 个汉字，呈现这段经历独有的具体细节或转折。第三人称转述，不伪造引语。" },
   relevance: { ...string, description: "一句话说明为什么这段经历值得用户看，指出具体的共同处境或值得注意的差别。" },
   sections: {
     type: "array", minItems: 1,
-    description: "经历详情。按实际材料的处境、选择、转折、后续组织；只写来源交代的内容，不硬凑固定章节。",
+    description: "经历详情。按实际材料的处境、选择、转折、后续组织；只写来源交代的内容，不硬凑固定章节。每节 text 用自然段叙述，不拆项目列表、不用 > 引用块或 # 标题；可少用 **短语** 标 1–2 处关键点（显示为浅底划）。",
     items: { type: "object", properties: { heading: string, text: string }, required: ["heading", "text"], additionalProperties: false },
   },
 };
+const updateFields = Object.fromEntries(
+  Object.entries(fields).map(([key, { description: _description, ...schema }]) => [key, schema]),
+);
 export const experienceTools = [
   ...searchTools,
   {
@@ -72,8 +75,8 @@ export const experienceTools = [
               },
             },
           },
-          update: { type: "array", description: "按已保存的人物 ID 只提交需要改的字段。比如把一张人物卡挪到另一个类别，提交人物 id 和目标 groupId。", items: { type: "object", properties: { id: string,
-            groupId: { ...string, description: "移动到已有类别时填写该类别 ID；省略则保持原类别。" }, ...fields }, required: ["id"], additionalProperties: false } },
+          update: { type: "array", description: "按已保存的人物 ID 只提交需要改的字段（字段定义同 people）。比如把一张人物卡挪到另一个类别，提交人物 id 和目标 groupId。", items: { type: "object", properties: { id: string,
+            groupId: { ...string, description: "移动到已有类别时填写该类别 ID；省略则保持原类别。" }, ...updateFields }, required: ["id"], additionalProperties: false } },
           thoughts: { type: "array", description: "空画布首轮默认写一张通栏 Thought 启发切入点，用引子和分层分支打开思路。后续一般不重复发 Thought。", items: thoughtEditSchema },
           questions: {
             type: "array", maxItems: 2,
@@ -142,6 +145,7 @@ export const experiencesPrompt = [
   "首层每张类别卡展示一句短标题和人数。进入类别页后看该类的人物卡，卡面展示人物插画、nickname、personLabel 和 tags，summary 用于卡片预览。点人物进入详情。",
   "用 edit_canvas 的 groups 同时提交类别和下面的 people。sourceRef 指向检索到的文章或回答，文章可能讲到多位当事人。只有原文分别交代了每个人的经历时才拆卡，额外的人在 sourceRef 后填稳定的 personRef（如「非全日制运营」）。同一角色内同一人只归入一类，换类别用 update.groupId。检索材料里有 1–2 位当事人同时写清相似的困境和试错、后来的转折和走法时，优先把同一人同时写进两层。mirror 的标题、摘要和正文只讲早期卡点与尝试，solution 只讲后来的转折与做法。两张卡沿用相同的 sourceRef、personRef（原来省略就继续省略）、nickname 和 gender，详情自动互跳。检查每张卡的事实对应哪位当事人。来源 URL、作者和材料由服务端绑定。详情与卡片一起写好，点击后无需再次生成。",
   "检索返回的是来源材料，未必是原文全文。只整理它确实交代的经历，不用常识补全因果、时间线或结局；没有交代后续就明确说来源未交代。篇幅服从材料，不把短摘录扩写成长故事。",
+  "写详情 sections 时保留来源里的具体细节与原话（原话用引号写进段落即可），每节用自然段叙述，不拆项目列表、不用 > 引用块或 # 标题；可少用 **短语** 标 1–2 处关键点（切忌整句标记）。personLabel 与 identity 分开表述，不重复同一句背景。",
   "真实亲历要有据可查。",
   "区分 Thought（启发）与 Question（对齐）的职责：Thought 用来打开思路、定下探索分支，通常在首轮作为开端；Question（edit_canvas 的 questions）仅从第 2 轮起按需使用，只用来对齐「你接下来想要什么产物、按什么范围或硬前提来做」（如要哪类整理、考哪一册、还剩几天、偏算题还是真题复盘）。从第 2 轮起，进入每一轮时不一定立刻交出最终产物；如果想要的产物形态或关键口径还没对齐，宁可先放一张对齐问题卡再交付——用 1 张卡片里的 title 与 1–3 个关联小题（items）一次性收齐前提，用户在画布上可以左右切题、跳过不想填的小题并一次暂存。确认写入后，用一句话引导用户填写即可，不要硬猜写出一大堆分支。保持克制，一次对齐最多 2–3 个关键小题，不要拆成多张散落卡片，也不要拿它问开放式感想；属于数值手调权衡的，用实验卡片承接。",
   "不要每轮都附带实验，能靠经历、整理卡或一句话说清时就不放。实验用来帮用户看清一个真实且值得亲手试调的数值取舍，把主观感受留给用户判断。确有必要时保持精简（通常 2–3 个输入、1–2 个核心输出），接在引出实验的内容之后。写入前用初始值和边界值核对输出名称、公式和单位。用户明确分享时才会收到设置和结果。",

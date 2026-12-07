@@ -407,6 +407,30 @@ test("ViewedPeoplePanel split layout integrates the scrollable preview window wi
     headingRef: { current: null },
   }));
   assert.doesNotMatch(detailNoAuthorHtml, /letter-consult-action/);
+
+  const richDetailHtml = renderToStaticMarkup(React.createElement(ExperienceDetail, {
+    item: {
+      ...cardA,
+      personLabel: "跨境电商美工，三年没画",
+      identity: "跨境电商美工",
+      tags: ["九点下班", "三年没画"],
+      sections: [{
+        heading: "转折点",
+        text: "连续**三年没画**后，重新把每周六下午留给自己。\n\n她说：「先让笔重新动起来。」",
+      }],
+    },
+    role: "mirror",
+    groupTitle: "先看看处境相似的人",
+    onBack() {},
+    headingRef: { current: null },
+  }));
+  assert.match(richDetailHtml, /data-role="mirror"/);
+  assert.match(richDetailHtml, /class="letter-role-kicker">相似处境 · 当时的卡点/);
+  assert.match(richDetailHtml, /class="letter-group-crumb">类别：先看看处境相似的人/);
+  assert.match(richDetailHtml, /class="letter-tags"[^>]*><span>九点下班<\/span><span>三年没画<\/span>/);
+  assert.equal((richDetailHtml.match(/跨境电商美工/g) ?? []).length, 1);
+  assert.match(richDetailHtml, /class="letter-markdown"[\s\S]*?<p>连续<strong>三年没画<\/strong>后，重新把每周六下午留给自己。<\/p>[\s\S]*?<p>她说：「先让笔重新动起来。」<\/p>/);
+  assert.match(richDetailHtml, /class="[^"]*\bletter-excerpt-toggle\b[^"]*"[\s\S]*?查看来源摘录/);
 });
 
 test("partitionViewedPeople pins saved people, keeps recent stream with grace threshold, and preserves sticky items", () => {

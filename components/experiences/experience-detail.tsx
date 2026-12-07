@@ -4,9 +4,28 @@ import type { ReactNode } from "react";
 import { consultationSourceUrl } from "@/lib/consultation";
 import { experienceName, type Experience, type ExperienceGroup, type ExperienceRole } from "@/lib/experiences";
 import { safeLink } from "@/lib/client/safe-link";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Icon } from "@/components/ui/icons";
+import { SafeMarkdown } from "@/components/ui/markdown";
 import { BackButton, PersonCard, Portrait, draftPersonKey, type DraftPerson } from "@/components/experiences/experience-cards";
 import type { ExperiencePage } from "@/lib/client/experience-view";
+
+function personContextLine(personLabel?: string, identity?: string) {
+  const label = personLabel?.trim() ?? "";
+  const background = identity?.trim() ?? "";
+  if (!label) return background;
+  if (!background) return label;
+  if (label.includes(background)) return label;
+  if (background.includes(label)) return background;
+  return `${label} · ${background}`;
+}
+
+function roleKickerLabel(role?: ExperienceRole) {
+  if (role === "mirror") return "相似处境 · 当时的卡点";
+  if (role === "solution") return "后来走出来了 · 具体做法";
+  if (role === "general") return "同路经历";
+  return undefined;
+}
 
 export function GroupPage({ group, items, draftPeople, pairs, headingRef, onBack, onRead, idPrefix, favoritesEnabled,
   navigationDisabled, highlighted }: {
@@ -49,10 +68,14 @@ export function ExperienceDetailContent({ item, headingRef, headingLeading, hasP
       <aside className="letter-relevance"><span>为什么找到这段经历</span><p>{item.relevance}</p></aside>
       {children}
     </div>
-    <div className="letter-body">{item.sections.map((section, index) => <section key={index}>
-      <span className="letter-section-number" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
-      <h2>{section.heading}</h2><p>{section.text}</p>
-    </section>)}</div>
+    {item.sections.length > 0 && <>
+      <div className="letter-sections-divider" aria-hidden="true"><span>经历脉络</span></div>
+      <div className="letter-body" data-single={item.sections.length === 1 || undefined}>{item.sections.map((section, index) => <section key={index}>
+        <span className="letter-section-number" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+        <h2>{section.heading}</h2>
+        <div className="letter-markdown"><SafeMarkdown text={section.text} tableClass="note-table" /></div>
+      </section>)}</div>
+    </>}
   </>;
 }
 
@@ -98,20 +121,24 @@ export function ExperienceAuthorFooter({ item, opening, openError, onOpenExplora
   </footer>;
 }
 
-export function ExperienceDetail({ item, role, pairedPerson, onReadPair, onBack, headingRef, favoritesEnabled, saveAction, onConsult, backDisabled, highlightBack,
-  highlightPair }: {
+export function ExperienceDetail({ item, role, groupTitle, pairedPerson, onReadPair, onBack, headingRef, favoritesEnabled, saveAction, onConsult, backDisabled,
+  highlightBack, highlightPair }: {
   item: Experience; onBack: () => void; headingRef: React.RefObject<HTMLHeadingElement | null>;
-  role?: ExperienceRole; pairedPerson?: Experience; onReadPair?: () => void;
+  role?: ExperienceRole; groupTitle?: string; pairedPerson?: Experience; onReadPair?: () => void;
   favoritesEnabled?: boolean;
   saveAction?: ReactNode; onConsult?: () => void; backDisabled?: boolean; highlightBack?: boolean; highlightPair?: boolean;
 }) {
   // 与搜索预览一致过滤非 http(s)/带凭证的链接；离线本机记录可被改写。
   const sourceHref = safeLink(item.source.url);
+  const author = item.source.author || "知乎分享者";
+  const excerpt = item.source.excerpt?.trim() ?? "";
   const canConsult = Boolean(onConsult && item.source.author?.trim() && consultationSourceUrl(item.source.url));
+  const roleLabel = roleKickerLabel(role);
+  const context = personContextLine(item.nickname ? item.personLabel : undefined, item.identity);
   const pairActionLabel = pairedPerson && (role === "mirror"
     ? `看看 ${experienceName(pairedPerson)} 是怎么走出来的`
     : `回看 ${experienceName(pairedPerson)} 当时的处境`);
-  return <article className="experience-letter" data-favorite-quote={favoritesEnabled ? `person:${item.id}` : undefined}>
+  return <article className="experience-letter" data-role={role} data-favorite-quote={favoritesEnabled ? `person:${item.id}` : undefined}>
     <nav className="letter-nav">
       <BackButton onBack={onBack} disabled={backDisabled} highlighted={highlightBack}>返回人物卡片</BackButton>
       {(canConsult || saveAction) && <div className="letter-nav-actions">
@@ -123,11 +150,21 @@ export function ExperienceDetail({ item, role, pairedPerson, onReadPair, onBack,
       </div>}
     </nav>
     <ExperienceDetailContent item={item} headingRef={headingRef} hasPair={Boolean(pairedPerson)} headingLeading={<>
-      <div className="letter-person"><Portrait item={item} className="letter-avatar" />
-        <div>{item.nickname && <p className="letter-nickname">{item.nickname}<span>阅读昵称</span></p>}
-          {item.nickname && item.personLabel && <p className="letter-person-description">{item.personLabel}</p>}
-          <p className="letter-author">原文作者：{item.source.author || "知乎分享者"}
-            {item.identity && <span>{item.identity}</span>}</p></div></div>
+      {(roleLabel || groupTitle) && <div className="letter-folio">
+        {roleLabel && <span className="letter-role-kicker">{roleLabel}</span>}
+        {groupTitle && <span className="letter-group-crumb">类别：{groupTitle}</span>}
+      </div>}
+      <div className="letter-person">
+        <Portrait item={item} className="letter-avatar" />
+        <div className="letter-person-meta">
+          {item.nickname && <p className="letter-nickname">{item.nickname}<span className="letter-alias">阅读代称</span></p>}
+          {context && <p className="letter-person-description">{context}</p>}
+          {!!item.tags?.length && <div className="letter-tags" aria-label="事实标签">
+            {item.tags.map((tag) => <span key={tag}>{tag}</span>)}
+          </div>}
+          <p className="letter-author">原文作者：{author}</p>
+        </div>
+      </div>
     </>}>
       {pairedPerson && <button type="button" className="letter-pair" data-role={role} onClick={onReadPair} disabled={!onReadPair}
         data-tutorial-highlight={highlightPair ? "target" : undefined}
@@ -141,17 +178,31 @@ export function ExperienceDetail({ item, role, pairedPerson, onReadPair, onBack,
         <span className="letter-pair-summary">{pairedPerson.summary}</span>
       </button>}
     </ExperienceDetailContent>
-    <footer className="letter-source">
-      <p>整理自知乎分享，内容以来源实际交代的经历为限。</p>
-      <div className="letter-source-actions">
-        {sourceHref ? <a href={sourceHref} target="_blank" rel="noreferrer">{item.source.title} <Icon name="external" size={13} /></a>
-          : <span>{item.source.title}</span>}
-        {canConsult && <button type="button" className="paper-action is-primary letter-consult-action"
-          aria-haspopup="dialog" onClick={onConsult}>
-          <Icon name="edit" size={14} /><span>写消息给作者</span>
-        </button>}
+    <footer className="letter-source" aria-label="来源与摘录">
+      <div className="letter-source-head">
+        <div className="letter-source-meta">
+          <p className="letter-source-note"><Icon name="document" size={13} /><span>整理自知乎分享，内容以来源实际交代的经历为限。</span></p>
+          <div className="letter-source-title">
+            {sourceHref ? <a className="letter-source-link" href={sourceHref} target="_blank" rel="noreferrer">{item.source.title} <Icon name="external" size={13} /></a>
+              : <span>{item.source.title}</span>}
+          </div>
+          <p className="letter-source-author">原文作者：{author}</p>
+        </div>
+        {canConsult && <div className="letter-source-actions">
+          <button type="button" className="paper-action is-primary letter-consult-action"
+            aria-haspopup="dialog" onClick={onConsult}>
+            <Icon name="edit" size={14} /><span>写消息给作者</span>
+          </button>
+        </div>}
       </div>
-      <details><summary>查看来源摘录</summary><p>{item.source.excerpt}</p></details>
+      {excerpt && <div className="letter-excerpt">
+        <Disclosure toggleClassName="letter-excerpt-toggle" label={<>
+          <span>查看来源摘录</span>
+          <span className="letter-excerpt-meta">（约 {Array.from(excerpt).length} 字）</span>
+        </>}>
+          <div className="letter-excerpt-body"><p>{excerpt}</p></div>
+        </Disclosure>
+      </div>}
     </footer>
   </article>;
 }

@@ -837,7 +837,11 @@ test("archived question edits keep saved order and current layouts can anchor on
   assert.match(experiencesPrompt, /只有内容确实进入另一个主题或阶段时/);
   assert.match(experiencesPrompt, /禁止在首轮使用 questions 问题卡/);
   assert.match(experiencesPrompt, /区分 Thought（启发）与 Question（对齐）/);
+  assert.match(experiencesPrompt, /每节用自然段叙述，不拆项目列表、不用 > 引用块或 # 标题/);
+  assert.match(experiencesPrompt, /可少用 \*\*短语\*\* 标 1–2 处关键点/);
   const editTool = experienceTools.find(({ function: fn }) => fn.name === "edit_canvas");
+  const sectionsSchema = editTool.function.parameters.properties.groups.items.properties.people.items.properties.sections;
+  assert.match(sectionsSchema.description, /每节 text 用自然段叙述[\s\S]*可少用 \*\*短语\*\*/);
   const questionSchema = editTool.function.parameters.properties.questions;
   assert.equal(questionSchema.maxItems, 2);
   assert.equal(questionSchema.items.properties.items.maxItems, 3);
