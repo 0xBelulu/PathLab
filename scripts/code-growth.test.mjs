@@ -24,16 +24,49 @@ function addDays(date, offset) {
   return new Date(Date.UTC(year, month - 1, day + offset)).toISOString().slice(0, 10);
 }
 
+// 固定 21 天高活跃基准样本，避免测试随 data/code-growth.json 每日更新而失真。
+const sprintDays = Array.from({ length: 21 }, (_, index) => {
+  const date = addDays("2026-11-15", index);
+  if (date === "2026-11-18") return makeDay(date, { commits: 1, added: 147, deleted: 46, lines: 12166 });
+  if (date === "2026-11-22") return makeDay(date, { commits: 22, added: 3726, deleted: 5351, lines: 17537 });
+  if (date === "2026-11-27") return makeDay(date, { commits: 19, added: 12983, deleted: 6205, lines: 37051 });
+  return makeDay(date, {
+    commits: 15,
+    added: 3500,
+    deleted: 1200,
+    lines: index === 20 ? 66307 : 7055 + index * 2900,
+  });
+});
+
+const sprintGrowth = {
+  firstDate: sprintDays[0].date,
+  lastDate: sprintDays[sprintDays.length - 1].date,
+  lastCommit: "fixture",
+  timeZone: "Asia/Shanghai",
+  sourceExtensions: [".ts", ".tsx", ".css", ".mjs", ".sql"],
+  days: sprintDays,
+  totals: sprintDays.reduce(
+    (totals, day) => ({
+      commits: totals.commits + day.commits,
+      files: day.files,
+      lines: day.lines,
+      added: totals.added + day.added,
+      deleted: totals.deleted + day.deleted,
+    }),
+    { commits: 0, files: 0, lines: 0, added: 0, deleted: 0 },
+  ),
+};
+
 test("foldCodeGrowthDays keeps the 21-day sprint intact while preserving isolated minor days", () => {
-  const columns = foldCodeGrowthDays(realGrowth.days);
-  assert.equal(columns.length, realGrowth.days.length);
+  const columns = foldCodeGrowthDays(sprintDays);
+  assert.equal(columns.length, sprintDays.length);
   assert.ok(columns.every((column) => !column.merged));
   assert.equal(columns[3].lastDate, "2026-11-18");
   assert.equal(columns[3].added, 147);
 });
 
 test("foldCodeGrowthDays collapses consecutive quiet/minor days into up to 4-day non-empty buckets", () => {
-  const sprint = realGrowth.days;
+  const sprint = sprintDays;
   const maintenance = [
     makeDay("2026-12-06", { commits: 0, lines: 66307 }),
     makeDay("2026-12-07", { commits: 1, added: 40, deleted: 12, lines: 66335 }),
@@ -74,7 +107,7 @@ test("foldCodeGrowthDays collapses consecutive quiet/minor days into up to 4-day
 
 test("foldCodeGrowthDays splits minor runs automatically when a big sprint day follows", () => {
   const days = [
-    ...realGrowth.days,
+    ...sprintDays,
     makeDay("2026-12-06", { commits: 1, added: 80, deleted: 20, lines: 66367 }),
     makeDay("2026-12-07", { commits: 0, lines: 66367 }),
     makeDay("2026-12-08", { commits: 1, added: 60, deleted: 10, lines: 66417 }),
@@ -84,7 +117,7 @@ test("foldCodeGrowthDays splits minor runs automatically when a big sprint day f
   ];
 
   const columns = foldCodeGrowthDays(days);
-  const tail = columns.slice(realGrowth.days.length);
+  const tail = columns.slice(sprintDays.length);
   assert.equal(tail.length, 2);
   assert.equal(tail[0].merged, true);
   assert.equal(tail[0].firstDate, "2026-12-06");
@@ -107,7 +140,7 @@ test("foldCodeGrowthDays enforces maxColumns across long timelines while preserv
     });
   });
 
-  const columns = foldCodeGrowthDays([...realGrowth.days, ...longMaintenance]);
+  const columns = foldCodeGrowthDays([...sprintDays, ...longMaintenance]);
   assert.ok(columns.length <= 28, `expected <= 28 columns, got ${columns.length}`);
   assert.ok(columns.some((col) => !col.merged && col.lastDate === "2026-11-27"));
   assert.ok(columns.some((col) => !col.merged && col.lastDate === "2026-11-22"));
@@ -153,31 +186,39 @@ test("foldCodeGrowthDays keeps at least two columns for small datasets and growt
 
 test("GrowthPanel renders merged maintenance bars with square-root heights and updated tooltip/labels", () => {
   const extendedDays = [
-    ...realGrowth.days,
+    ...sprintDays,
     makeDay("2026-12-06", { commits: 1, added: 50, deleted: 10, lines: 66347 }),
     makeDay("2026-12-07", { commits: 0, lines: 66347 }),
     makeDay("2026-12-08", { commits: 1, added: 70, deleted: 20, lines: 66397 }),
   ];
   const extended = {
-    ...realGrowth,
+    ...sprintGrowth,
     lastDate: "2026-12-08",
     days: extendedDays,
     totals: {
-      ...realGrowth.totals,
-      commits: realGrowth.totals.commits + 2,
+      ...sprintGrowth.totals,
+      commits: sprintGrowth.totals.commits + 2,
       lines: 66397,
-      added: realGrowth.totals.added + 120,
-      deleted: realGrowth.totals.deleted + 30,
+      added: sprintGrowth.totals.added + 120,
+      deleted: sprintGrowth.totals.deleted + 30,
     },
   };
 
+  const numberFormat = new Intl.NumberFormat("zh-CN");
   const markup = renderToStaticMarkup(createElement(GrowthPanel, { growth: extended }));
   assert.match(markup, /GROWTH · 11\/15–12\/08/);
-  assert.match(markup, /24 天 · 325 次提交/);
+  assert.match(markup, new RegExp(`${extendedDays.length} 天 · ${numberFormat.format(extended.totals.commits)} 次提交`));
   assert.match(markup, /about-growth-add is-merged/);
   assert.match(markup, /about-growth-del is-merged/);
   assert.match(markup, /每日或合并区间写入与删除/);
-  assert.equal((markup.match(/class="about-growth-add/g) ?? []).length, 22);
+  assert.equal((markup.match(/class="about-growth-add/g) ?? []).length, foldCodeGrowthDays(extendedDays).length);
+
+  // 真实 data/code-growth.json 只需能正常渲染且总数与文件一致，不写死日期或提交数。
+  const realMarkup = renderToStaticMarkup(createElement(GrowthPanel, { growth: realGrowth }));
+  assert.match(
+    realMarkup,
+    new RegExp(`${realGrowth.days.length} 天 · ${numberFormat.format(realGrowth.totals.commits)} 次提交`),
+  );
 });
 
 test("scripts/code-growth.mjs stops at the last active completed day instead of trailing empty days", () => {
