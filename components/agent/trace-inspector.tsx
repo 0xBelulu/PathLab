@@ -4,7 +4,8 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } fro
 import { flashContextWindow, isDeepSeekFlash } from "@/lib/model-usage";
 import { buildAgentSnapshot, formatContextBytes, initialSnapshot, turnSnapshot, type ContextSegment, type ContextSnapshot } from "@/lib/client/agent-context";
 import type { AgentTurn } from "@/lib/client/agent-turn";
-import { formatToolDiagnostics, record, type Call, type ModelCall } from "@/lib/client/call-utils";
+import { record, type Call, type ModelCall } from "@/lib/client/call-utils";
+import { formatTurnDiagnostics } from "@/lib/client/turn-diagnostics";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Icon } from "@/components/ui/icons";
 import { completedModelCalls, contextTokens, formatCost, formatHitRate, formatK, formatTokens, summarizeModelUsage, type UsageSummary } from "@/lib/client/usage-stats";
@@ -148,14 +149,14 @@ function TurnStepper({ turns, index, onSelect }: {
   );
 }
 
-function ToolDiagnosticsCopy({ calls, turnNumber, ended }: { calls: Call[]; turnNumber: number; ended: boolean }) {
+function TurnDiagnosticsCopy({ turn, turnNumber }: { turn: AgentTurn; turnNumber: number }) {
   const { state, copy } = useCopyFeedback();
   const feedback = state === "ok" ? "已复制" : state === "fail" ? "无法复制" : "";
   return <>
-    <button type="button" className="paper-action is-quiet tool-diagnostics-copy" data-copied={state === "ok" || undefined}
-      title="复制本轮工具调用的参数、回执和提示" onClick={() => void copy(formatToolDiagnostics(calls, turnNumber, ended))}>
+    <button type="button" className="paper-action is-quiet turn-diagnostics-copy" data-copied={state === "ok" || undefined}
+      title="复制本轮模型输入、思考和输出，附行号索引" onClick={() => void copy(formatTurnDiagnostics(turn, turnNumber))}>
       <Icon name={state === "ok" ? "check" : "copy"} size={15} />
-      <span>{feedback || "复制工具诊断"}</span>
+      <span>{feedback || "复制本轮诊断"}</span>
     </button>
     <span className="visually-hidden" role="status">{feedback}</span>
   </>;
@@ -265,8 +266,8 @@ export function AgentStatus<T extends AgentTurn>({ turns, modelUsage, sampledUsa
         </div>
         {turns.length > 0 && <div className="agent-turn-heading">
           <TurnStepper turns={turns} index={index} onSelect={selectTurn} />
-          {turn && calls.some((call) => call.kind === "tool") &&
-            <ToolDiagnosticsCopy key={turn.id} calls={calls} turnNumber={index + 1} ended={turn.status !== "running"} />}
+          {turn && calls.some((call) => call.kind === "model") &&
+            <TurnDiagnosticsCopy key={turn.id} turn={turn} turnNumber={index + 1} />}
         </div>}
         <div ref={turnContent} className="agent-turn-content">
           {snapshot && <SnapshotState snapshot={snapshot} calls={calls} initial={index < 0} summaryItems={context?.summaryItems?.(snapshot)} />}

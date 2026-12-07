@@ -108,7 +108,7 @@
 }
 .snapshot-model { color: var(--ink); font-family: var(--font-mono); font-weight: 600; }
 .agent-turn-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-block-start: 7px; }
-.tool-diagnostics-copy { margin-inline-start: auto; }
+.turn-diagnostics-copy { margin-inline-start: auto; }
 .turn-stepper { display: flex; align-items: center; gap: 0; }
 .turn-step {
   display: grid;
@@ -189,5 +189,5 @@
 .trace-error { margin-block: 8px; overflow-wrap: anywhere; }
 
 @media (pointer: coarse) {
-  .context-row-summary, .usage-breakdown-toggle, .turn-step, .tool-diagnostics-copy { min-height: 44px; }
+  .context-row-summary, .usage-breakdown-toggle, .turn-step, .turn-diagnostics-copy { min-height: 44px; }
 }

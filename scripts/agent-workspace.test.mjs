@@ -325,7 +325,7 @@ test("registering a prompt and tool drives the default Agent workspace through a
   assert.match(status, /用量汇总/);
   assert.match(status, /消息用量明细/);
   assert.match(status, /上下文装配/);
-  assert.match(status, /复制工具诊断/);
+  assert.match(status, /复制本轮诊断/);
   assert.match(status, /3 次请求 · 2 次工具/);
   assert.ok(status.includes(role.prompt));
 });

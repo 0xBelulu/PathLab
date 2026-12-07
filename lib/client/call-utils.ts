@@ -142,21 +142,6 @@ export function statusText(call: ModelCall | ToolCallView, ended: boolean) {
   return items ? `${items.length} 条结果` : "完成";
 }
 
-export function formatToolDiagnostics(calls: Call[], turn: number, ended: boolean) {
-  const models = new Map(calls.filter((call) => call.kind === "model").map((call) => [call.id, call.name]));
-  const tools = calls.filter((call) => call.kind === "tool").map((call) => ({
-    name: call.name,
-    callId: call.callId,
-    model: models.get(call.modelId),
-    status: statusText(call, ended || Boolean(call.interrupted)),
-    durationMs: call.durationMs,
-    input: call.input,
-    output: call.output,
-    error: call.error,
-  }));
-  return JSON.stringify({ turn, tools }, null, 2);
-}
-
 export function callState(call: ModelCall | ToolCallView, ended: boolean): CallState {
   if (call.error) return "failed";
   if (call.durationMs === undefined) return ended ? "muted" : "running";

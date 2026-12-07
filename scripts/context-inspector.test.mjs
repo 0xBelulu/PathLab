@@ -157,27 +157,62 @@ test("inspector labels cumulative usage and lists every user message", () => {
   assert.match(markup, /0\.0002/);
 });
 
-test("one tool diagnostics copy action includes call parameters, receipts and errors for the selected turn", () => {
-  const { formatToolDiagnostics } = require("../lib/client/call-utils.ts");
-  const model = { kind: "model", id: "m1", name: "deepseek-flash", input: { messages: [{ role: "system", content: "规则" }] } };
-  const edit = { kind: "tool", id: "t1", modelId: model.id, callId: "c1", name: "edit_canvas", durationMs: 12,
-    input: { notes: [{ title: "复习表" }] }, output: { warnings: ["缺少正文"],
-      changes: [{ kind: "note", operation: "add", status: "skipped", message: "缺少正文" }] } };
-  const failed = { ...edit, id: "t2", callId: "c2", input: '{"notes":[', output: undefined,
-    error: { code: "invalid_tool_json", message: "工具参数的 JSON 无法解析" } };
-  const calls = [model, edit, failed];
-  const diagnostics = JSON.parse(formatToolDiagnostics(calls, 2, true));
-  assert.deepEqual(diagnostics, { turn: 2, tools: [
-    { name: edit.name, callId: edit.callId, model: model.name, status: "完成 · 有提示", durationMs: 12, input: edit.input, output: edit.output },
-    { name: failed.name, callId: failed.callId, model: model.name, status: "失败", durationMs: 12, input: failed.input, error: failed.error },
-  ] });
+test("turn diagnostics indexes one input snapshot and all recorded model responses", () => {
+  const { formatTurnDiagnostics } = require("../lib/client/turn-diagnostics.ts");
+  const toolCalls = [{ id: "c1", type: "function", function: { name: "edit_canvas", arguments: '{"notes":[' } }];
+  const first = { kind: "model", id: "m1", name: "deepseek-flash", durationMs: 12, httpStatus: 200,
+    input: { messages: [{ role: "user", content: "只在首个输入出现" }] }, streamedThought: "重复的实时思考",
+    output: { usage: { completion_tokens: 100 }, choices: [{ message: { reasoning_content: "先检查工具\n再写入", tool_calls: toolCalls } }] } };
+  const messages = [{ role: "system", content: "规则" }, { role: "user", content: "之前的问题" },
+    { role: "assistant", content: "之前的回答" }, { role: "user", content: "本轮整理" },
+    { role: "tool", tool_call_id: "c1", content: '{"error":"缺少正文"}' }];
+  const tools = [{ type: "function", function: { name: "edit_canvas", parameters: {} } }];
+  const input = { messages, tools, tool_choice: "auto", reasoning_effort: "high" };
+  const second = { ...first, id: "m2", input: { ...input, model: first.name, stream: true, stream_options: { include_usage: true } },
+    streamedThought: "依据错误调整\n", output: undefined, error: { code: "llm_length", message: "生成中断" } };
+  const third = { ...first, id: "m3", input: undefined, output: undefined, streamedThought: undefined, interrupted: true };
+  const entries = [first, { kind: "tool", id: "t1", modelId: "m1", callId: "c1", name: "edit_canvas", output: { raw: "独立工具回执" } },
+    second, { kind: "assistant", id: "m2", text: "未完成" }, third,
+    { kind: "tool", id: "t2", modelId: "m3", callId: "c2", name: "search_zhihu", input: { query: "复习" } }];
+  const text = formatTurnDiagnostics({ id: 2, message: "本轮整理", status: "error", entries }, 2);
+  const diagnostics = JSON.parse(text);
+  assert.equal(Object.keys(diagnostics)[0], "index");
+  assert.equal(diagnostics.turn, 2);
+  assert.equal(diagnostics.index.input.request, 2);
+  assert.deepEqual(diagnostics.input, input);
+  assert.deepEqual(diagnostics.responses, [
+    { thinking: ["先检查工具", "再写入"], output: { tool_calls: toolCalls } },
+    { thinking: ["依据错误调整", ""], output: { content: "未完成", error: second.error } },
+    { thinking: null, output: { interrupted: true, recordedToolCalls: [{ id: "c2", name: "search_zhihu", input: { query: "复习" } }] } },
+  ]);
+  assert.doesNotMatch(text, /独立工具回执|重复的实时思考|只在首个输入出现|completion_tokens|httpStatus|durationMs|include_usage/);
 
-  const first = { id: 1, message: "只有模型调用", status: "done", entries: [model] };
+  function assertIndexed(field, [start, end], value) {
+    const section = text.split("\n").slice(start - 1, end).join("\n").trim().replace(/,$/, "");
+    assert.deepEqual(JSON.parse(`{${section}}`), { [field]: value });
+  }
+  assertIndexed("input", diagnostics.index.input.lines, input);
+  assert.equal(diagnostics.index.responses.length, 3);
+  diagnostics.index.responses.forEach(({ request, model, thinking, output }, order) => {
+    assert.equal(request, order + 1);
+    assert.equal(model, first.name);
+    assertIndexed("thinking", thinking, diagnostics.responses[order].thinking);
+    assertIndexed("output", output, diagnostics.responses[order].output);
+  });
+
+  const unavailable = JSON.parse(formatTurnDiagnostics({ status: "running", entries: [third] }, 1));
+  assert.equal(unavailable.input, null);
+  assert.equal(unavailable.index.input.request, null);
+});
+
+test("turn diagnostics are available for model-only turns", () => {
+  const model = { kind: "model", id: "m1", name: "deepseek-flash", input: { messages: [{ role: "system", content: "规则" }] } };
+  const waiting = { id: 1, message: "等待模型调用", status: "running", entries: [] };
   const render = (turns) => renderToStaticMarkup(React.createElement(AgentStatus, { turns, modelUsage: summarizeModelUsage([]) }));
-  assert.doesNotMatch(render([first]), /复制工具诊断/);
-  const markup = render([first, { id: 2, message: "整理", status: "done", entries: calls }]);
-  assert.equal(markup.match(/复制工具诊断/g)?.length, 1);
-  assert.match(markup, /上下文装配.*class="agent-turn-heading".*第 2 轮.*复制工具诊断/);
+  assert.doesNotMatch(render([waiting]), /复制本轮诊断/);
+  const markup = render([waiting, { id: 2, message: "整理", status: "done", entries: [model] }]);
+  assert.equal(markup.match(/复制本轮诊断/g)?.length, 1);
+  assert.match(markup, /上下文装配.*class="agent-turn-heading".*第 2 轮.*复制本轮诊断/);
 });
 
 
