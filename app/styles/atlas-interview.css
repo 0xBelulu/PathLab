@@ -23,7 +23,8 @@
     repeating-radial-gradient(ellipse at 120% 120%, transparent 0 18px, rgb(90 110 79 / .08) 19px 20px, transparent 21px 40px),
     linear-gradient(145deg, var(--paper), var(--sage-wash));
 }
-.atlas-interview-destination-art { display: none; }
+.atlas-interview-destination-art { display: none; opacity: 0; }
+.atlas-interview-destination-art[data-ready] { opacity: 1; }
 @media (min-width: 851px) and (min-height: 581px) {
   .atlas-interview-destinations[data-destination-art] { display: flex; flex-direction: column; gap: 16px; }
   .atlas-interview-destinations[data-destination-art] > :first-child { flex: none; }
@@ -78,6 +79,26 @@
 .atlas-interview-destinations h3 { font: 600 1.3rem/1.3 var(--font-serif-cn); }
 .atlas-interview-destinations p { margin-top: 8px; font-size: .88rem; }
 .atlas-interview-destinations .atlas-topic-list { grid-template-columns: minmax(0, 1fr); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .atlas-interview-destinations .atlas-topic-list > [data-placing] {
+    animation: atlas-interview-card-place var(--dur-3) var(--ease-paper-settle) backwards;
+  }
+  .atlas-interview-destinations .atlas-topic-list > [data-placing] + [data-placing] {
+    animation-delay: var(--paper-card-reveal-stagger);
+  }
+  .atlas-interview-destinations .atlas-topic-list > [data-placing]:focus-within {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .atlas-interview-destination-art[data-ready] { animation: fade-in var(--dur-3) var(--ease-paper-settle); }
+}
+@keyframes atlas-interview-card-place {
+  0% { opacity: 0; transform: translateY(-14px) rotate(-.85deg); }
+  75% { transform: translateY(1px); }
+  100% { opacity: 1; transform: none; }
+}
+
 .atlas-interview-log { display: grid; gap: 18px; }
 .atlas-interview-conversation > .agent-status-panel { min-height: 0; flex: 1; }
 .atlas-interview-compose > .muted { margin-bottom: 10px; }

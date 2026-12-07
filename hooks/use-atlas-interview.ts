@@ -16,7 +16,10 @@ type InterviewHistoryAction = { action: "reset"; revision: number }
   | { action: "switch_branch"; revision: number; branchId: string };
 
 export function useAtlasInterview(accountId: string, connected: boolean, visible: boolean, onModelUse: () => void) {
-  const [snapshot, setSnapshot] = useState<InterviewSnapshot>();
+  const [{ snapshot, placedQuestions }, setResult] = useState<{
+    snapshot?: InterviewSnapshot;
+    placedQuestions?: ReadonlySet<string>;
+  }>({});
   const [cachedTopics] = useState(() => readInterviewTopics(accountId));
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
@@ -26,8 +29,19 @@ export function useAtlasInterview(accountId: string, connected: boolean, visible
   const loading = useRef<{ controller: AbortController; request: Promise<InterviewSnapshot | undefined> }>(null);
   const lastSyncedAt = useRef<number>(-Infinity);
 
-  const apply = useCallback((next: InterviewSnapshot) => {
-    setSnapshot((current) => current && current.revision > next.revision ? current : next);
+  const apply = useCallback((next: InterviewSnapshot, answerId?: string) => {
+    setResult((current) => {
+      const revision = current.snapshot?.revision ?? -1;
+      if (revision > next.revision) return current;
+      if (revision === next.revision) return { ...current, snapshot: next };
+
+      const latest = next.turns.at(-1);
+      if (latest?.id !== answerId || !latest?.work?.recommendations?.length) return { snapshot: next };
+      const previous = next.turns.slice(0, -1).findLast(({ work }) => work?.recommendations?.length)?.work?.recommendations;
+      const previousQuestions = new Set(previous?.map(({ question }) => question));
+      const questions = next.recommendations.map(({ question }) => question).filter((question) => !previousQuestions.has(question));
+      return { snapshot: next, placedQuestions: new Set(questions) };
+    });
     lastSyncedAt.current = Date.now();
     setLoadError("");
   }, []);
@@ -37,7 +51,7 @@ export function useAtlasInterview(accountId: string, connected: boolean, visible
     loading.current = null;
   }, []);
 
-  const refresh = useCallback(({ force = false } = {}) => {
+  const refresh = useCallback(({ force = false, answerId }: { force?: boolean; answerId?: string } = {}) => {
     if (!connected) return;
     if (loading.current) return loading.current.request;
     if (!force && (busy.current || Date.now() - lastSyncedAt.current < refreshIntervalMs)) return;
@@ -47,7 +61,7 @@ export function useAtlasInterview(accountId: string, connected: boolean, visible
     const request = api<InterviewSnapshot>(interviewPath, undefined, "GET", accountId, { signal: controller.signal })
       .then((next) => {
         if (controller.signal.aborted) return;
-        apply(next);
+        apply(next, answerId);
         return next;
       }).catch((failure) => {
         if (!controller.signal.aborted) setLoadError(interviewError(failure, "未能读取采访记录，请重试。"));
@@ -103,12 +117,12 @@ export function useAtlasInterview(accountId: string, connected: boolean, visible
       const next = answering ? await readInterviewAnswer({ action: "answer", text: action.text, answers: action.answers, modelId: action.modelId,
         reasoningLevel: action.reasoningLevel, revision, operationId, targetTurnId: edit?.targetTurnId }, accountId, showActivity)
         : await api<InterviewSnapshot>(interviewPath, action, resetting ? "DELETE" : "POST", accountId);
-      apply(next);
+      apply(next, operationId);
       setActiveTurn(undefined);
       return next;
     } catch (failure) {
       if (!(failure instanceof ApiRequestError) || failure.status === 409 || failure.status === 408 || failure.status >= 500) {
-        const current = await refresh({ force: true });
+        const current = await refresh({ force: true, answerId: operationId });
         if (current && (resetting ? current.revision > revision && !current.turns.length
           : switching ? (current.branchId ?? "original") === action.branchId
           : reverting ? !(failure instanceof ApiRequestError && failure.status === 409) &&
@@ -135,5 +149,5 @@ export function useAtlasInterview(accountId: string, connected: boolean, visible
   }
 
   const topics = snapshot ? interviewTopics(snapshot) : cachedTopics;
-  return { snapshot, topics, activeTurn, working, error, loadError, refresh, submit, clearError: () => setError("") };
+  return { snapshot, topics, placedQuestions, activeTurn, working, error, loadError, refresh, submit, clearError: () => setError("") };
 }

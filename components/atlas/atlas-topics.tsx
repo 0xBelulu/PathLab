@@ -32,16 +32,17 @@ export type AtlasInterviewGuide = {
   onPreviewChange: (question: string | undefined) => void;
 };
 
-export function AtlasRecommendationList({ recommendations, pendingTopic, activePreviewKey, disabled, onSelect, highlightChoices }: {
+export function AtlasRecommendationList({ recommendations, pendingTopic, activePreviewKey, disabled, onSelect, highlightChoices, placingQuestions }: {
   recommendations: readonly Pick<InterviewRecommendation, "question" | "reason">[];
   pendingTopic?: string;
   activePreviewKey?: number;
   disabled?: boolean;
   onSelect?: (question: string, trigger: HTMLButtonElement) => void;
   highlightChoices?: boolean;
+  placingQuestions?: ReadonlySet<string>;
 }) {
   return <ul className="atlas-topic-list" data-tutorial-highlight={highlightChoices && !disabled && onSelect ? "group" : undefined}>
-    {recommendations.map(({ question, reason }) => <li key={question}>
+    {recommendations.map(({ question, reason }) => <li key={question} data-placing={placingQuestions?.has(question) || undefined}>
       <button type="button" disabled={disabled || !onSelect} aria-expanded={pendingTopic === undefined ? undefined : question === pendingTopic}
         aria-controls={question === pendingTopic && activePreviewKey !== undefined ? atlasPreviewConfirmId(activePreviewKey) : undefined}
         onClick={(event) => onSelect?.(question, event.currentTarget)}>

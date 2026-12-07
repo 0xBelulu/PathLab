@@ -65,6 +65,24 @@ export function AtlasInterviewConversation({ completedTurns, pendingQuestionId, 
     }} />;
 }
 
+function InterviewDestinationArt() {
+  const [ready, setReady] = useState(false);
+  return <div className="atlas-interview-destination-art" aria-hidden="true" data-ready={ready || undefined}>
+    <div className="atlas-interview-destination-card paper-card paper-inset">
+      <span className="about-tape" />
+      <div className="atlas-interview-destination-frame">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/pathlab/next-station.webp" alt="" width={600} height={400} loading="lazy" decoding="async"
+          onLoad={({ currentTarget: image }) => {
+            const reveal = () => setReady(image.naturalWidth > 0);
+            if (image.decode) void image.decode().then(reveal, reveal);
+            else reveal();
+          }} />
+      </div>
+    </div>
+  </div>;
+}
+
 export function AtlasInterviewDialog({ conversation, destinations, actions, children, closeButton, onClose, tutorial, guideToDestinations, showDestinationArt }: {
   conversation: ReactNode;
   destinations: ReactNode;
@@ -105,15 +123,7 @@ export function AtlasInterviewDialog({ conversation, destinations, actions, chil
           <h3>下一站</h3>
           <div aria-live="polite">{destinations}</div>
         </div>
-        {showDestinationArt && <div className="atlas-interview-destination-art" aria-hidden="true">
-          <div className="atlas-interview-destination-card paper-card paper-inset">
-            <span className="about-tape" />
-            <div className="atlas-interview-destination-frame">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/pathlab/next-station.webp" alt="" width={600} height={400} loading="lazy" />
-            </div>
-          </div>
-        </div>}
+        {showDestinationArt && <InterviewDestinationArt />}
       </section>
     </div>
     {children}
@@ -168,7 +178,8 @@ function InterviewDialog({ accountId, interview, exploredQuestions, connected, m
   const [resetRevision, setResetRevision] = useState<number>();
   const [revertTarget, setRevertTarget] = useState<{ turnIndex: number; laterTurns: number; turn: InterviewTurn; revision: number }>();
   const [editTarget, setEditTarget] = useState<{ targetTurnId: string; revision: number; draft: string }>();
-  const { snapshot, working, activeTurn, error, loadError, submit, refresh, clearError } = interview;
+  const { snapshot, placedQuestions, working, activeTurn, error, loadError, submit, refresh, clearError } = interview;
+  const [placementOnOpen] = useState(placedQuestions);
   const input = snapshot && storedDraft?.revision === snapshot.revision ? storedDraft : undefined;
   const draft = input?.text ?? "";
   const turns = snapshot?.turns ?? [];
@@ -316,7 +327,8 @@ function InterviewDialog({ accountId, interview, exploredQuestions, connected, m
                 : latest ? "也可以自己说一句…" : "也可以直接说想从哪件事聊起…"}
               onSubmitAnswers={(text, answers: AgentQuestionAnswer[]) => { void answer({ text, answers: answers.length ? answers : undefined }); }} />
           </div>} />} destinations={nextStops.length ?
-            <AtlasRecommendationList recommendations={nextStops} disabled={working} onSelect={onSelect} />
+            <AtlasRecommendationList recommendations={nextStops} placingQuestions={placedQuestions === placementOnOpen ? undefined : placedQuestions}
+              disabled={working} onSelect={onSelect} />
             : <p className="muted">{recommendations.length ? "这组题目已探索过。聊聊新的情况，再看看下一站。"
               : "聊清想探索的方向后，小山会把推荐放在这里。"}</p>}
   >
