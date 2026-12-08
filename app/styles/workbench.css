@@ -720,11 +720,16 @@
 
 .home-shortcuts {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: stretch;
   gap: 10px;
-  width: min(calc(100% - 2 * var(--envelope-inset)), clamp(32rem, 76%, 44rem));
+  width: min(calc(100% - 2 * var(--envelope-inset)), 44rem);
   margin: 16px auto 0;
+}
+.home-shortcut-connector {
+  place-self: center;
+  color: var(--ink-faint);
+  font-size: .75rem;
 }
 .example-bar {
   display: flex;
@@ -776,7 +781,14 @@
   color: var(--ink);
 }
 .example-label { flex: none; color: #82604e; font-family: var(--font-mono); font-size: .66rem; letter-spacing: .06em; }
-.example-text { flex: 1; min-width: 0; text-align: start; }
+.example-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .next-stop-entry {
   display: inline-flex;
   align-items: center;
@@ -906,7 +918,8 @@
   .workspace-nav .wordmark { grid-area: 1 / 1; justify-self: start; }
   .workbench-header .top-actions { grid-area: 1 / 2; }
   .workspace-sections { grid-area: 2 / 1 / 3 / -1; }
-  .home-shortcuts { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .home-shortcuts { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .example-bar, .next-stop-entry, .current-canvas { min-height: 44px; }
 }
 @media (max-width: 620px) {
   .new-chat span { display: none; }
@@ -915,10 +928,15 @@
   .workspace-sections .toolbar-button { min-width: 44px; }
   .workspace-sections svg { display: none; }
   .workspace-more-options { inset-inline: auto 0; }
-  .example-button { gap: 5px; padding-inline: 12px; }
+  .example-button {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 3px 5px;
+    padding-inline: 12px;
+  }
+  .example-button > .arrow-nudge { grid-area: 1 / 2; }
+  .example-text { grid-area: 2 / 1 / 3 / -1; }
   .example-shuffle { padding-inline: 10px; }
-  .example-label { display: none; }
-  .next-stop-entry { min-height: 44px; }
   .history-panel { width: min(340px, calc(100% - 20px)); }
 }
 @media (max-width: 430px) {

@@ -199,6 +199,7 @@ export function ComposerPanel({
                 setExampleIndex(next);
               }}>换一换</button>
           </div>
+          <span className="home-shortcut-connector">或者</span>
           <button className="next-stop-entry" type="button" onClick={onOpenNextStops}>
             <Icon name="star" size={17} />
             <span>让小山帮你找下一站</span>
@@ -206,7 +207,7 @@ export function ComposerPanel({
           </button>
         </div>
         {hasCanvas && <button className="toolbar-button current-canvas" type="button" onClick={onShowCurrentCanvas}>
-          {pending ? "查看当前进度" : "返回当前画布"}<Icon name="arrow" />
+          {pending ? "查看当前进度" : "返回你刚才看过的画布"}<Icon name="arrow" />
         </button>}
       </>}
       {!readOnly && preferencesReady && (!model || invalidReasoning || !zhihuReady) && <p className="muted setup-hint">
