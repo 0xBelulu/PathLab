@@ -195,8 +195,8 @@ export function PersonCard({ item, role, paired, onOpen, idPrefix = "", favorite
 export function BackButton({ onBack, children, disabled, highlighted }: {
   onBack: () => void; children: ReactNode; disabled?: boolean; highlighted?: boolean;
 }) {
-  return <button className="text-button" type="button" onClick={onBack} disabled={disabled}
+  return <button className="paper-action is-back" type="button" onClick={onBack} disabled={disabled}
     data-tutorial-highlight={highlighted ? "target" : undefined}>
-    <span className="back-arrow"><Icon name="arrow" size={16} /></span>{children}
+    <Icon name="arrow" className="back-arrow" />{children}
   </button>;
 }

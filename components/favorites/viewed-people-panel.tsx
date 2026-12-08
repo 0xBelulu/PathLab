@@ -371,7 +371,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
           </div>}
         </div>}
         {person && card && !split && <div className="revisit-reader-bar">
-          <div className="revisit-reader-back"><BackButton onBack={back}>返回列表</BackButton></div>
+          <BackButton onBack={back}>返回列表</BackButton>
         </div>}
         {person && card && <section className={`revisit-reader paper-tone ${split ? "revisit-preview-window" : "revisit-reader-letter"}`}
           id={readerId} aria-label={split ? "人物详情预览" : "人物详情"}

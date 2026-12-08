@@ -670,13 +670,6 @@
   width: min(100%, 760px);
   margin: 0 auto 10px;
 }
-.revisit-reader-back { display: flex; }
-.revisit-reader-back .text-button {
-  min-height: 30px;
-  padding-inline-start: 0;
-  color: var(--ink-soft);
-  white-space: nowrap;
-}
 .revisit-preview-person {
   display: flex;
   grid-column: 1;
@@ -905,7 +898,7 @@
   .revisit-author-main { gap: 4px; }
 }
 @media (pointer: coarse) {
-  :is(.revisit-reader-back .text-button, .revisit-preview-head .favorite-toggle, .revisit-head-consult, .revisit-consult-action, .revisit-reach-action, .revisit-group-toggle, .revisit-more-button) { min-height: 44px; }
+  :is(.revisit-preview-head .favorite-toggle, .revisit-head-consult, .revisit-consult-action, .revisit-reach-action, .revisit-group-toggle, .revisit-more-button) { min-height: 44px; }
   .revisit-row { min-height: 54px; }
 }
 @media (max-width: 380px) {

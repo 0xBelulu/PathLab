@@ -391,6 +391,34 @@ details[open] > summary > .expand-icon,
   background: var(--paper-sunken);
   color: var(--ink);
 }
+.paper-action.is-back {
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 11px 0 9px;
+  background: transparent;
+  font-size: .78rem;
+  letter-spacing: .02em;
+}
+.paper-action.is-back .back-arrow {
+  color: var(--ink-ghost);
+  transform: rotate(180deg);
+  transition: transform var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out);
+}
+.paper-action.is-back:is(:hover, :focus-visible):not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--paper-raised);
+  box-shadow: var(--shadow-xs);
+  color: var(--ink);
+}
+.paper-action.is-back:is(:hover, :focus-visible):not(:disabled) .back-arrow { color: var(--ink-soft); }
+@media (prefers-reduced-motion: no-preference) {
+  .paper-action.is-back:is(:hover, :focus-visible):not(:disabled) .back-arrow {
+    transform: rotate(180deg) translateX(2px);
+  }
+}
+@media (hover: none), (pointer: coarse) {
+  .paper-action.is-back { min-height: 44px; padding-inline-end: 13px; }
+}
 .paper-action.is-primary {
   border-color: var(--sage-line);
   background: #eff3e8;
