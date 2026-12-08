@@ -28,11 +28,6 @@ function chatPreview(text: string, limit: number) {
   return sentence ?? prefix.trimEnd() + "…";
 }
 
-function identitySummary(identity: string) {
-  const experience = identity.replace(/^原文经历\r?\n/u, "").split(/\r?\n\s*\r?\n/u)[0];
-  return chatPreview(experience || identity, 90);
-}
-
 function LongChatMessage({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false);
   return <>
@@ -566,7 +561,6 @@ export function GroupChatRoomView({ room, speaking, activeSpeech, loadSpeechThou
       </form>
     </footer>}
     {member && <DetailDialog title={`${member.name} · AI 分身`} avatar={member.avatar} onClose={() => setDetail(undefined)}>
-      <h4>{oldIdentity ? `发言时的设定 · 第 ${version} 版` : "当前设定"}</h4>
       {editing !== undefined ? <form onSubmit={async (event) => {
         event.preventDefault();
         if (await onEdit?.(member, editing.trim())) setEditing(undefined);
@@ -579,22 +573,23 @@ export function GroupChatRoomView({ room, speaking, activeSpeech, loadSpeechThou
           <button type="submit" className="paper-action group-chat-primary"
             disabled={busy || !editing.trim() || editing.trim() === profileIdentity}>保存设定</button>
         </div>
-      </form> : <>
-        {profileIdentity && <p>{identitySummary(profileIdentity)}</p>}
+      </form> : <div key={oldIdentity ? version : "current"} className="group-chat-profile-content group-chat-scroll"
+        role="region" aria-label="分身设定" tabIndex={0}>
+        {oldIdentity && <h4>发言时的设定 · 第 {version} 版</h4>}
+        {profileIdentity && <p className="group-chat-identity-text">{profileIdentity}</p>}
         {!oldIdentity && (member.version ?? 0) > 1 && <p className="group-chat-feedback">第 {member.version} 版 · 用户编辑</p>}
-        {profileIdentity && <details className="group-chat-full-identity">
-          <summary>完整设定</summary>
-          <p className="group-chat-identity-text">{profileIdentity}</p>
-          {member.excerpt && <><h4>示例原文</h4><blockquote>{member.excerpt}</blockquote></>}
-        </details>}
-        {oldIdentity ? <button type="button" className="paper-action" onClick={() => setVersion(undefined)}>查看当前设定</button>
-          : onEdit && <button type="button" className="paper-action" onClick={() => setEditing(profileIdentity ?? member.identity)}>编辑设定</button>}
-      </>}
-      {member.sourceUrl && <a className="text-button" href={member.sourceUrl} target="_blank" rel="noreferrer">查看知乎原文</a>}
-      {room.started && <button type="button" className="paper-action group-chat-detail-mention" onClick={() => {
-        mentionMember(member.id);
-        setDetail(undefined);
-      }}>@{speakerName(member.id)}</button>}
+        {member.excerpt && <><h4>示例原文</h4><blockquote>{member.excerpt}</blockquote></>}
+      </div>}
+      <div className="group-chat-profile-actions">
+        {editing === undefined && (oldIdentity
+          ? <button type="button" className="paper-action" onClick={() => setVersion(undefined)}>查看当前设定</button>
+          : onEdit && <button type="button" className="paper-action" onClick={() => setEditing(profileIdentity ?? member.identity)}>编辑设定</button>)}
+        {member.sourceUrl && <a className="text-button" href={member.sourceUrl} target="_blank" rel="noreferrer">查看知乎原文</a>}
+        {room.started && <button type="button" className="paper-action" onClick={() => {
+          mentionMember(member.id);
+          setDetail(undefined);
+        }}>@{speakerName(member.id)}</button>}
+      </div>
     </DetailDialog>}
     {rollback && <DetailDialog title="撤回至此？"
       description="这条消息及之后的聊天会被移除。这句原话将回到输入框，分身也会恢复当时的设定。"
@@ -656,8 +651,8 @@ function RoomIdentities({ room, preparedCount, writing, process, error }: {
               <span>{identity ? <><Icon name="check" size={13} />已写入</> : failure ? "写入失败" : active ? "正在整理" : "等待写入"}</span>
             </div>
             {visibleProcess && <TurnProcessDetails process={visibleProcess} durationMs={attempt?.durationMs}
-              mode={active ? "active" : failure ? "failed" : "saved"} />}
-            {identity && <p>{identitySummary(identity)}</p>}
+              mode={active ? "active" : failure ? "failed" : "saved"} showWriteText={!identity} />}
+            {identity && <p className="group-chat-identity-text">{groupChatIdentityForPrompt(identity)}</p>}
             {failure && <p role="alert">{failure}</p>}
           </div>
         </li>;
@@ -666,8 +661,8 @@ function RoomIdentities({ room, preparedCount, writing, process, error }: {
   </section>;
 }
 
-function TurnProcessDetails({ process, mode, durationMs }: {
-  process: GroupChatIdentityProcess; mode: "active" | "saved" | "failed"; durationMs?: number;
+function TurnProcessDetails({ process, mode, durationMs, showWriteText = true }: {
+  process: GroupChatIdentityProcess; mode: "active" | "saved" | "failed"; durationMs?: number; showWriteText?: boolean;
 }) {
   if (!process.thought && !process.write && !process.correction) return null;
   return <WorkDisclosure mode={mode} durationMs={durationMs}>
@@ -678,8 +673,8 @@ function TurnProcessDetails({ process, mode, durationMs }: {
         <h5><Icon name="trace" size={14} />写入分身设定 <span>{{
           draft: "正在起草", writing: "正在保存", saved: "已保存", failed: "写入失败",
         }[process.write.status]}</span></h5>
-        {process.write.experience && <p>{process.write.experience}</p>}
-        {process.write.voice && <p>{process.write.voice}</p>}
+        {showWriteText && process.write.experience && <p>{process.write.experience}</p>}
+        {showWriteText && process.write.voice && <p>{process.write.voice}</p>}
       </div>}
     </div>
   </WorkDisclosure>;

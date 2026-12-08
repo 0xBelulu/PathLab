@@ -85,7 +85,7 @@
   scrollbar-gutter: auto;
   mask-image: linear-gradient(to bottom, transparent 0, #000 8px);
 }
-.studio-layout .group-chat-picker > * {
+.studio-layout .group-chat-picker > :is(.group-chat-picker-layout, .group-chat-saved) {
   width: min(100%, var(--revisit-measure, 944px));
   margin-inline: auto;
 }
@@ -94,7 +94,7 @@
     width: calc(100% + var(--studio-edge));
     padding-inline: 0 var(--studio-edge);
   }
-  .studio-layout .group-chat-picker > * {
+  .studio-layout .group-chat-picker > :is(.group-chat-picker-layout, .group-chat-saved) {
     width: var(--studio-content-width);
     margin-inline-start: var(--studio-content-start);
     margin-inline-end: auto;
@@ -517,10 +517,16 @@
 .group-chat-detail h4 { margin-bottom: 7px; font-size: .9rem; }
 .group-chat-detail p + h4 { margin-top: 16px; }
 .group-chat-detail blockquote { padding-block: 3px; font-size: .86rem; }
-.group-chat-full-identity { margin-block: 9px 12px; }
-.group-chat-full-identity summary { color: var(--ink-soft); cursor: pointer; }
-.group-chat-full-identity[open] summary { margin-bottom: 8px; }
-.group-chat-detail-mention { margin-top: 12px; }
+.group-chat-profile-content { max-block-size: min(48dvh, 24rem); }
+.group-chat-profile-content:focus-visible { outline-offset: -2px; }
+.group-chat-profile-content > .group-chat-feedback { margin-block-start: 8px; }
+.group-chat-profile-actions:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block-start: 14px;
+}
 .group-chat-attempts { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .group-chat-attempts > li { padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-xs); }
 .group-chat-attempts li > div:first-child { display: flex; justify-content: space-between; gap: 6px; }
@@ -730,6 +736,7 @@
 
 .group-chat-more { margin-top: 12px; }
 .group-chat-identity-text, .group-chat-identity-note p { white-space: pre-wrap; }
+.group-chat-identity-text { overflow-wrap: anywhere; }
 .group-chat-identity-editor {
   display: block;
   margin-block: 6px 12px;

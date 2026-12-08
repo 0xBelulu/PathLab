@@ -19,7 +19,7 @@ const { ExperienceDetail } = require("../components/experiences/experience-detai
 const { ViewedPeoplePanel } = require("../components/favorites/viewed-people-panel.tsx");
 const { FavoritesPanel } = require("../components/favorites/favorites-panel.tsx");
 const { LettersPanel } = require("../components/favorites/letters-panel.tsx");
-const { GroupChatPicker, GroupChatSurface } = require("../components/favorites/group-chat-view.tsx");
+const { GroupChatPicker, GroupChatRoomView, GroupChatSurface } = require("../components/favorites/group-chat-view.tsx");
 const { startPaperReveal } = require("../lib/client/motion.ts");
 const { createExperienceMotion } = require("../lib/client/experience-motion.ts");
 const { partitionViewedPeople, revisitPersonTones } = require("../lib/revisit.ts");
@@ -757,6 +757,32 @@ test("GroupChatPicker marks stagger indices, seat readiness, and arrow cues for 
     onDelete() {},
   }));
   assert.match(readyPickHtml, /group-chat-selection paper-card" aria-label="组群进度" data-ready="true"/);
+});
+
+test("group chat setup shows the saved identity once and keeps the active draft visible", () => {
+  const experience = "他在社区图书馆做了两年志愿者，最初每周末帮忙整理归还的书，后来学着给来借书的孩子推荐读物。遇到图书馆搬迁，他和几位志愿者把借阅需求记下来，分批整理藏书，在临时场地恢复周末开放，并一直做到新馆启用。";
+  const voice = "聊起志愿活动时习惯先讲一件亲手做过的小事。";
+  const persona = { name: "小林", avatar: "/pathlab/group-chat/avatars/glasses.webp", title: "社区图书馆" };
+  const html = renderToStaticMarkup(React.createElement(GroupChatRoomView, {
+    room: {
+      id: "room-1", started: false, messages: [],
+      members: [
+        { ...persona, id: "a", identity: `原文经历\n${experience}\n\n原文依据\n旧版保存的长引文。\n\nAI 演绎\n${voice}` },
+        { ...persona, id: "b", name: "小方", identity: "" },
+      ],
+      attempts: [{ id: "attempt-a", stage: "identity", member: "a", outcome: "已写入", model: "", reason: "",
+        process: { write: { status: "saved", experience, voice } } }],
+    },
+    identityWriting: true,
+    identityProcess: { write: { status: "draft", experience: "小方正在整理旧手稿。" } },
+    onBack() {}, onStart() {}, onSend() {},
+  }));
+  assert.equal(html.split(experience).length - 1, 1);
+  assert.equal(html.split(voice).length - 1, 1);
+  assert.ok(html.includes(`原文经历\n${experience}\n\nAI 演绎\n${voice}`));
+  assert.doesNotMatch(html, /旧版保存的长引文/);
+  assert.match(html, /已保存/);
+  assert.match(html, /正在起草[\s\S]*小方正在整理旧手稿/);
 });
 
 test("startPaperReveal transitions pending to playing after two frames and respects reduced motion", async () => {
