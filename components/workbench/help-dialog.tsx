@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ShareDialog } from "@/components/shares/canvas-preview-dialog";
 import { Icon, type IconName } from "@/components/ui/icons";
 import { useSlidingIndicator } from "@/hooks/use-sliding-indicator";
@@ -90,8 +90,41 @@ export function QaDialog({ onClose }: { onClose: () => void }) {
   const tablist = useRef<HTMLDivElement>(null);
   const indicator = useRef<HTMLSpanElement>(null);
   const tabs = useRef<Array<HTMLButtonElement | null>>([]);
+  const sheet = useRef<HTMLDivElement>(null);
   const id = useId();
   useSlidingIndicator(tablist, indicator, '[aria-selected="true"]', String(activeIndex));
+
+  useLayoutEffect(() => {
+    const node = sheet.current;
+    if (!node) return;
+    const fit = () => {
+      const dialog = node.closest("dialog");
+      const page = node.querySelector<HTMLElement>(".qa-reading:not([hidden]) .qa-page");
+      if (!dialog || !page) return;
+      const pageHeight = page.offsetHeight;
+      if (!pageHeight) return;
+      const style = getComputedStyle(dialog);
+      const maxHeight = Number.parseFloat(style.maxHeight);
+      const heading = dialog.querySelector<HTMLElement>(".share-dialog-heading");
+      const content = node.parentElement;
+      const contentStyle = content ? getComputedStyle(content) : undefined;
+      const chrome = (heading?.offsetHeight ?? 0) +
+        Number.parseFloat(style.borderTopWidth) + Number.parseFloat(style.borderBottomWidth) +
+        (contentStyle ? Number.parseFloat(contentStyle.paddingTop) + Number.parseFloat(contentStyle.paddingBottom) : 0);
+      const available = Number.isFinite(maxHeight) ? Math.max(96, maxHeight - chrome) : pageHeight;
+      node.style.height = `${Math.round(Math.min(pageHeight, available))}px`;
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    const page = node.querySelector<HTMLElement>(".qa-reading:not([hidden]) .qa-page");
+    if (page) observer.observe(page);
+    window.addEventListener("resize", fit);
+    void document.fonts?.ready.then(fit);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", fit);
+    };
+  }, [activeIndex]);
 
   function onTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     let nextIndex: number;
@@ -112,10 +145,8 @@ export function QaDialog({ onClose }: { onClose: () => void }) {
       className="qa-dialog paper-sheet-dialog paper-inset"
       title="常见问题与隐私"
       closeLabel="关闭常见问题与隐私"
-      onClose={onClose}
-    >
-      <div className="qa-dialog-content">
-        <div className="qa-tabs paper-switch" role="tablist" aria-label="问答主题" ref={tablist} onKeyDown={onTabKeyDown}>
+      headerActions={
+        <div className="qa-tabs paper-switch" data-tone={qaSections[activeIndex].tone} role="tablist" aria-label="问答主题" ref={tablist} onKeyDown={onTabKeyDown}>
           <span className="sliding-tab-indicator paper-switch-indicator" aria-hidden="true" ref={indicator} />
           {qaSections.map((section, index) => (
             <button
@@ -135,7 +166,11 @@ export function QaDialog({ onClose }: { onClose: () => void }) {
             </button>
           ))}
         </div>
-        <div className="qa-sheet">
+      }
+      onClose={onClose}
+    >
+      <div className="qa-dialog-content">
+        <div className="qa-sheet" ref={sheet}>
           {qaSections.map((section, index) => (
             <section
               key={section.id}
@@ -149,7 +184,7 @@ export function QaDialog({ onClose }: { onClose: () => void }) {
               <div className="qa-page paper-tone" data-paper={section.tone}>
                 <header className="qa-page-heading">
                   <h3>{section.summary}</h3>
-                  <span className="qa-page-stamp" aria-hidden="true"><Icon name={section.icon} size={18} /></span>
+                  <span className="qa-page-stamp" aria-hidden="true"><Icon name={section.icon} size={20} /></span>
                 </header>
                 <dl className="qa-questions">
                   {section.items.map((item) => (

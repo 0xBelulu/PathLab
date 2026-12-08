@@ -1,6 +1,6 @@
 .share-dialog.qa-dialog {
   --qa-gutter: clamp(14px, 3vw, 22px);
-  --qa-dialog-top: max(12px, calc((100dvh - 460px) / 2));
+  --qa-dialog-top: max(12px, calc((100dvh - 400px) / 2));
   width: min(740px, calc(100% - 28px));
   max-height: calc(100dvh - var(--qa-dialog-top) - 12px);
   margin-block: var(--qa-dialog-top) auto;
@@ -14,25 +14,50 @@
   padding: 16px var(--qa-gutter) 18px;
 }
 
-/* 分段切换沿用纸面切换控件，不再用倾斜页签。 */
+/* 分段切换沿用纸面切换控件，选中项只铺一层栏目纸色。 */
 .qa-tabs.paper-switch {
   flex: none;
-  align-self: flex-start;
-  max-width: 100%;
-  margin-block-end: 14px;
+  gap: 2px;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.qa-tabs[data-tone="apricot"] {
+  --qa-tab-paper: var(--postcard-apricot-paper);
+  --qa-tab-edge: var(--postcard-apricot-edge);
+  --qa-tab-ink: var(--postcard-apricot-ink);
+}
+.qa-tabs[data-tone="sage"] {
+  --qa-tab-paper: var(--postcard-sage-paper);
+  --qa-tab-edge: var(--postcard-sage-edge);
+  --qa-tab-ink: var(--postcard-sage-ink);
+}
+.qa-tabs[data-tone="mist"] {
+  --qa-tab-paper: var(--postcard-mist-paper);
+  --qa-tab-edge: var(--postcard-mist-edge);
+  --qa-tab-ink: var(--postcard-mist-ink);
+}
+.qa-tabs .paper-switch-indicator {
+  inset-block: 3px;
+  border-radius: var(--radius-xs);
+  background: var(--qa-tab-paper);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--qa-tab-edge) 62%, transparent);
 }
 .qa-tabs.paper-switch button {
-  block-size: 34px;
-  padding-inline: 16px;
+  padding-inline: 14px;
   font-family: var(--font-serif-cn);
   font-size: .86rem;
   line-height: 1;
 }
+.qa-tabs.paper-switch button:is([aria-selected="true"]) { color: var(--qa-tab-ink); }
 
 .qa-sheet {
   display: flex;
-  flex: 1 1 auto;
+  flex: none;
   min-height: 0;
+  transition: height var(--dur-page) var(--ease-page);
 }
 .qa-reading {
   flex: 1;
@@ -40,7 +65,9 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  scrollbar-width: none;
 }
+.qa-reading::-webkit-scrollbar { display: none; }
 .qa-reading:focus-visible {
   outline-color: var(--paper-pencil);
   outline-offset: -4px;
@@ -108,18 +135,27 @@
 
 @media (max-width: 620px) {
   .share-dialog.qa-dialog {
-    --qa-dialog-top: max(10px, calc((100dvh - 560px) / 2));
+    --qa-dialog-top: max(10px, calc((100dvh - 600px) / 2));
     width: min(540px, calc(100% - 20px));
   }
+  .qa-dialog .share-dialog-heading { flex-wrap: wrap; row-gap: 8px; }
+  .qa-dialog .share-dialog-actions { flex: 1 1 100%; justify-content: space-between; }
+  .qa-tabs.paper-switch button { padding-inline: 6px; font-size: .8rem; }
   .qa-dialog-content { padding-block: 12px 14px; }
-  .qa-tabs.paper-switch { align-self: stretch; margin-block-end: 12px; }
-  .qa-tabs.paper-switch button { flex: 1; padding-inline: 8px; font-size: .8rem; }
   .qa-page-stamp { display: none; }
   .qa-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .qa-row dd { padding-inline-start: 0; border-inline-start: 0; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .qa-tabs .paper-switch-indicator[data-ready="true"] {
+    transition:
+      transform var(--dur-page) var(--ease-page),
+      width var(--dur-page) var(--ease-page),
+      background-color var(--dur-2) var(--ease-out),
+      box-shadow var(--dur-2) var(--ease-out),
+      opacity var(--dur-2) var(--ease-out);
+  }
   .qa-reading:not([hidden]) .qa-page {
     --page-enter-y: 6px;
     animation: paper-page-in var(--dur-2) var(--ease-page) 35ms backwards;
