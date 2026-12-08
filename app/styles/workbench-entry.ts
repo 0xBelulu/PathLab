@@ -13,6 +13,7 @@ import "@/app/styles/atlas-motion.css";
 import "@/app/styles/canvas.css";
 import "@/app/styles/experiences.css";
 import "@/app/styles/shares.css";
+import "@/app/styles/help.css";
 import "@/app/styles/kanshan.css";
 import "@/app/styles/motion.css";
 import "@/app/styles/favorites.css";

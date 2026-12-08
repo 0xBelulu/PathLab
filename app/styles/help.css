@@ -1,0 +1,127 @@
+.share-dialog.qa-dialog {
+  --qa-gutter: clamp(14px, 3vw, 22px);
+  --qa-dialog-top: max(12px, calc((100dvh - 460px) / 2));
+  width: min(740px, calc(100% - 28px));
+  max-height: calc(100dvh - var(--qa-dialog-top) - 12px);
+  margin-block: var(--qa-dialog-top) auto;
+}
+.qa-dialog .share-dialog-heading { padding: 10px var(--qa-gutter); }
+.qa-dialog-content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  padding: 16px var(--qa-gutter) 18px;
+}
+
+/* 分段切换沿用纸面切换控件，不再用倾斜页签。 */
+.qa-tabs.paper-switch {
+  flex: none;
+  align-self: flex-start;
+  max-width: 100%;
+  margin-block-end: 14px;
+}
+.qa-tabs.paper-switch button {
+  block-size: 34px;
+  padding-inline: 16px;
+  font-family: var(--font-serif-cn);
+  font-size: .86rem;
+  line-height: 1;
+}
+
+.qa-sheet {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.qa-reading {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.qa-reading:focus-visible {
+  outline-color: var(--paper-pencil);
+  outline-offset: -4px;
+}
+.qa-page {
+  padding: 2px 2px 6px;
+  background: radial-gradient(70% 140px at 100% 0%, color-mix(in srgb, var(--card-paper) 38%, transparent), transparent 72%);
+}
+.qa-page-heading {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0 14px;
+  border-block-end: 1px solid var(--line);
+}
+.qa-page-heading::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 24px;
+  height: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+}
+.qa-page-heading h3 {
+  color: var(--ink-heading);
+  font: 600 clamp(1.2rem, 2.8vw, 1.4rem)/1.35 var(--font-serif-cn);
+  letter-spacing: -.015em;
+  text-wrap: balance;
+}
+.qa-page-stamp {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--accent);
+}
+.qa-page-stamp svg {
+  inline-size: 20px;
+  block-size: 20px;
+  stroke-width: 1.6;
+}
+
+.qa-row {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1fr) minmax(0, 3fr);
+  align-items: start;
+  gap: clamp(10px, 2vw, 20px);
+  padding-block: 12px;
+  overflow-wrap: anywhere;
+}
+.qa-row + .qa-row { border-block-start: 1px dotted var(--line-strong); }
+.qa-row dt {
+  color: var(--ink-heading);
+  font: 600 .94rem/1.6 var(--font-serif-cn);
+}
+.qa-row dd {
+  padding-inline-start: clamp(12px, 2vw, 20px);
+  border-inline-start: 1px solid var(--paper-rule);
+  color: var(--ink-soft);
+  font-size: .86rem;
+  line-height: 1.7;
+}
+
+@media (max-width: 620px) {
+  .share-dialog.qa-dialog {
+    --qa-dialog-top: max(10px, calc((100dvh - 560px) / 2));
+    width: min(540px, calc(100% - 20px));
+  }
+  .qa-dialog-content { padding-block: 12px 14px; }
+  .qa-tabs.paper-switch { align-self: stretch; margin-block-end: 12px; }
+  .qa-tabs.paper-switch button { flex: 1; padding-inline: 8px; font-size: .8rem; }
+  .qa-page-stamp { display: none; }
+  .qa-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .qa-row dd { padding-inline-start: 0; border-inline-start: 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .qa-reading:not([hidden]) .qa-page {
+    --page-enter-y: 6px;
+    animation: paper-page-in var(--dur-2) var(--ease-page) 35ms backwards;
+  }
+}

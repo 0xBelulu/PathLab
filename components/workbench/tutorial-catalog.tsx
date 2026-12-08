@@ -446,7 +446,7 @@ export function TutorialCatalog({ onStart, onInterview, onMessage, onGroupChat, 
   }
 
   return <ShareDialog
-    className="tutorial-catalog paper-inset"
+    className="tutorial-catalog paper-sheet-dialog paper-inset"
     title="新手教程"
     closeLabel="关闭新手教程"
     onClose={onClose}

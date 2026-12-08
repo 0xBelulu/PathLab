@@ -1,6 +1,9 @@
 "use client";
 
+import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { ShareDialog } from "@/components/shares/canvas-preview-dialog";
+import { Icon, type IconName } from "@/components/ui/icons";
+import { useSlidingIndicator } from "@/hooks/use-sliding-indicator";
 
 type QaItem = {
   question: string;
@@ -8,90 +11,158 @@ type QaItem = {
 };
 
 type QaSection = {
+  id: string;
   title: string;
+  summary: string;
+  tone: "apricot" | "sage" | "mist";
+  icon: IconName;
   items: readonly QaItem[];
 };
 
 const qaSections: readonly QaSection[] = [
   {
+    id: "quota",
     title: "费用与额度",
+    summary: "公开体验免费，额度每日重置",
+    tone: "apricot",
+    icon: "clock",
     items: [
       {
-        question: "输入框下面的「约 ¥0.xx」是什么意思？会向我收费吗？",
-        answer: "不会向你收费。PathLab 公开体验版免费使用，「约 ¥0.xx」只是按模型官方公开定价估算的本次推理算力成本（由项目方承担），方便你直观了解每次探索的资源消耗。",
+        question: "「约 ¥0.xx」是什么？",
+        answer: "这是本次推理的算力成本估价，由 PathLab 承担。",
       },
       {
-        question: "右上角的「额度 %」是什么？用完了怎么办？",
-        answer: "每个登录账号每天都有一份独立的免费每日额度（默认对应 ¥3 的 DeepSeek Flash 模型预算），每天北京时间 00:00 自动重置为 100%。额度用完后，当前账号会暂停发起新探索或继续请求，次日零点恢复；已保存的画布、对话、收藏和地图随时可以查看。",
+        question: "额度用完怎么办？",
+        answer: "每日免费额度按账号发放，北京时间 00:00 重置。用完后仍可查看已有记录，次日可继续探索。",
       },
     ],
   },
   {
-    title: "隐私与数据去向",
+    id: "privacy",
+    title: "隐私与数据",
+    summary: "探索记录默认仅自己可见",
+    tone: "sage",
+    icon: "lock",
     items: [
       {
-        question: "我写的内容保存在哪里？其他人能看到吗？",
-        answer: "你的探索、对话、收藏和浏览记录按账号保存在云端数据库（Cloudflare D1）和本机浏览器缓存（IndexedDB）中，默认仅你本人登录后可见。",
+        question: "内容保存在哪里？",
+        answer: "按账号保存在云端数据库（Cloudflare D1）和本机缓存（IndexedDB），默认仅自己可见。",
       },
       {
-        question: "我的输入会传给哪些外部服务？管理后台会看到对话吗？",
-        answer: "发起探索时，当前探索上下文会发送给所选大模型接口（如 DeepSeek API）用于推理回复，AI 提炼的搜索关键词（不包含你的账号或个人身份信息）会发往知乎开放平台接口检索公开内容。管理后台只统计调用次数、Token 汇总与不含对话正文的断连排障元数据，不查看具体对话内容。为安全起见，请勿在对话中输入密码、身份证号或联系方式等敏感信息。",
+        question: "会发给哪些外部服务？",
+        answer: "探索上下文用于模型推理，搜索关键词发往知乎检索；后台不查看对话正文。",
       },
       {
-        question: "小山会怎么使用采访里的回答？",
-        answer: "采访和推荐按账号保存在云端。采访时会将相关回答发送给你选用的模型，用于追问和生成推荐。其中的 DeepSeek Flash 调用计入同一份账号每日额度。从「下一站」确认出发时，只有题目本身会进入探索。点「重新寻找」并确认，可以清空采访记录和推荐。",
+        question: "采访和信稿怎么存？",
+        answer: "采访和推荐按账号保存，回答用于模型追问和推荐，点「重新寻找」可清空。已提交的请教和信稿也按账号保存。",
       },
       {
-        question: "写给作者的消息会保存在哪里？",
-        answer: "提交请教后，本轮对话、引用和生成的草稿会按账号保存在云端。未发送的输入和草稿手改暂留当前工作台，随下一轮提交保存。你可以复制草稿，自己决定是否联系作者。",
-      },
-      {
-        question: "如何管理公开分享或删除探索记录？",
-        answer: "主动点击「分享探索」才会生成免登录的只读快照链接。「工作室」里的收藏和浏览记录仅自己可见。你可以在「更多 → 分享管理」随时撤销链接。在「管理记录」或地图中删除探索时，本机与云端的探索、作者请教、浏览记录和公开链接会一并清除。",
+        question: "如何撤销或删除？",
+        answer: "在「更多 → 分享管理」撤销公开链接。删除探索时，本机与云端的探索、相关请教、浏览记录及公开链接一并清除。",
       },
     ],
   },
   {
+    id: "exploration",
     title: "探索与使用",
+    summary: "从知乎真实经历出发",
+    tone: "mist",
+    icon: "compass",
     items: [
       {
-        question: "小山是谁？人物卡片上的昵称和头像代表原作者吗？",
-        answer: "小山（基于刘看山形象）是 PathLab 的 AI 探索搭档，负责去知乎检索真实经历、筛除广告与空泛建议并整理成画布。卡片上的短昵称（如「阿舟」）是为了阅读方便生成的代称，头像是预先绘制的插画；点进详情页即可查看知乎原作者署名与原文链接，内容以来源实际交代的为准，未提及的后续会如实留白。",
+        question: "怎么找原作者？",
+        answer: "卡片用代称和插画。打开人物详情，就能看到知乎原作者署名和原文。",
       },
       {
-        question: "画布上的勾选、小实验和「暂存」怎么配合使用？",
-        answer: "勾选 Thought 里的方向、作答问题或试调小实验滑块，都会先停留在本地，不会立即发出。点击「暂存…」后，内容会收进输入框上方的「本次发送」清单，你可以一次暂存多项，再附上一两句话一并发送开启下一轮。",
+        question: "「暂存」会发送吗？",
+        answer: "「暂存」只把勾选、答案和小实验收进「本次发送」，随下一条消息一起发出。",
       },
       {
-        question: "为什么一轮探索通常需要一两分钟？断网时还能打开吗？",
-        answer: "小山会围绕你的处境多路检索知乎、逐篇细读原文并核对事实边界，再把卡片整理到画布上。右侧「探索对话」可以查看实时进展。本机已有的探索与收藏可以离线浏览，打开人物详情产生的浏览记录会在联网后同步。",
+        question: "断网还能看吗？",
+        answer: "本机已有的探索和收藏可以离线看，新增的浏览记录会在联网后同步。",
       },
     ],
   },
 ];
 
 export function QaDialog({ onClose }: { onClose: () => void }) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const tablist = useRef<HTMLDivElement>(null);
+  const indicator = useRef<HTMLSpanElement>(null);
+  const tabs = useRef<Array<HTMLButtonElement | null>>([]);
+  const id = useId();
+  useSlidingIndicator(tablist, indicator, '[aria-selected="true"]', String(activeIndex));
+
+  function onTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    let nextIndex: number;
+    switch (event.key) {
+      case "ArrowRight": nextIndex = (activeIndex + 1) % qaSections.length; break;
+      case "ArrowLeft": nextIndex = (activeIndex - 1 + qaSections.length) % qaSections.length; break;
+      case "Home": nextIndex = 0; break;
+      case "End": nextIndex = qaSections.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    setActiveIndex(nextIndex);
+    tabs.current[nextIndex]?.focus();
+  }
+
   return (
     <ShareDialog
+      className="qa-dialog paper-sheet-dialog paper-inset"
       title="常见问题与隐私"
-      subtitle="计费口径、每日额度、隐私边界与使用说明"
-      closeLabel="关闭常见问题"
+      closeLabel="关闭常见问题与隐私"
       onClose={onClose}
     >
       <div className="qa-dialog-content">
-        {qaSections.map((section) => (
-          <section key={section.title} className="qa-section">
-            <h3 className="qa-section-title">{section.title}</h3>
-            <ul className="qa-list">
-              {section.items.map((item) => (
-                <li key={item.question} className="qa-card">
-                  <h4>{item.question}</h4>
-                  <p>{item.answer}</p>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
+        <div className="qa-tabs paper-switch" role="tablist" aria-label="问答主题" ref={tablist} onKeyDown={onTabKeyDown}>
+          <span className="sliding-tab-indicator paper-switch-indicator" aria-hidden="true" ref={indicator} />
+          {qaSections.map((section, index) => (
+            <button
+              key={section.id}
+              ref={(node) => { tabs.current[index] = node; }}
+              id={`${id}-${section.id}`}
+              type="button"
+              className="qa-tab"
+              data-switch-label={section.title}
+              role="tab"
+              aria-selected={index === activeIndex}
+              aria-controls={`${id}-${section.id}-page`}
+              tabIndex={index === activeIndex ? 0 : -1}
+              onClick={() => setActiveIndex(index)}
+            >
+              <span>{section.title}</span>
+            </button>
+          ))}
+        </div>
+        <div className="qa-sheet">
+          {qaSections.map((section, index) => (
+            <section
+              key={section.id}
+              id={`${id}-${section.id}-page`}
+              className="qa-reading"
+              role="tabpanel"
+              aria-labelledby={`${id}-${section.id}`}
+              hidden={index !== activeIndex}
+              tabIndex={0}
+            >
+              <div className="qa-page paper-tone" data-paper={section.tone}>
+                <header className="qa-page-heading">
+                  <h3>{section.summary}</h3>
+                  <span className="qa-page-stamp" aria-hidden="true"><Icon name={section.icon} size={18} /></span>
+                </header>
+                <dl className="qa-questions">
+                  {section.items.map((item) => (
+                    <div className="qa-row" key={item.question}>
+                      <dt>{item.question}</dt>
+                      <dd>{item.answer}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            </section>
+          ))}
+        </div>
       </div>
     </ShareDialog>
   );

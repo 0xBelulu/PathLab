@@ -21,22 +21,16 @@
   --catalog-gutter: clamp(16px, 3vw, 24px);
   --catalog-panel-height: 316px;
   width: min(740px, calc(100% - 28px));
-  border-color: var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--paper-raised);
-  box-shadow: 4px 4px 0 -1px var(--postcard-sage-paper), 4px 4px 0 var(--sage-line), var(--paper-shadow-lift);
 }
 .tutorial-catalog .share-dialog-heading {
   padding: 13px var(--catalog-gutter) 11px;
   border-bottom: 1px solid var(--line);
 }
-.tutorial-catalog .share-dialog-title h2,
 .tutorial-chapter-copy h3 {
   color: var(--ink-heading);
   font: 600 clamp(1.28rem, 3.2vw, 1.52rem)/1.25 var(--font-serif-cn);
   letter-spacing: -.02em;
 }
-.tutorial-catalog .panel-close { width: 44px; height: 44px; margin-inline-end: -8px; }
 .tutorial-catalog .tutorial-catalog-back {
   gap: 5px;
   min-height: 30px;

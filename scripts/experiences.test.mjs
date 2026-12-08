@@ -1388,9 +1388,10 @@ test("More menu exposes Q&A and privacy dialog with quota and data boundaries", 
   assert.match(tabsMarkup, /常见问题与隐私/);
   const qaMarkup = renderToStaticMarkup(React.createElement(QaDialog, { onClose() {} }));
   assert.match(qaMarkup, /常见问题与隐私/);
-  assert.match(qaMarkup, /不会向你收费/);
-  assert.match(qaMarkup, /独立的免费每日额度/);
+  assert.match(qaMarkup, /公开体验免费/);
+  assert.match(qaMarkup, /每日免费额度按账号发放，北京时间 00:00 重置/);
   assert.match(qaMarkup, /Cloudflare D1/);
   assert.match(qaMarkup, /IndexedDB/);
+  assert.match(qaMarkup, /探索上下文用于模型推理，搜索关键词发往知乎检索/);
 });
 
