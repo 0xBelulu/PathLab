@@ -425,7 +425,7 @@ test("ViewedPeoplePanel split layout integrates the scrollable preview window wi
     headingRef: { current: null },
   }));
   assert.match(richDetailHtml, /data-role="mirror"/);
-  assert.match(richDetailHtml, /class="letter-role-kicker">相似处境 · 当时的卡点/);
+  assert.match(richDetailHtml, /class="letter-role-kicker">相似处境 · 当时的经历/);
   assert.match(richDetailHtml, /class="letter-group-crumb">类别：先看看处境相似的人/);
   assert.match(richDetailHtml, /class="letter-tags"[^>]*><span>九点下班<\/span><span>三年没画<\/span>/);
   assert.equal((richDetailHtml.match(/跨境电商美工/g) ?? []).length, 1);

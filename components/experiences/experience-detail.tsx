@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { consultationSourceUrl } from "@/lib/consultation";
-import { experienceName, type Experience, type ExperienceGroup, type ExperienceRole } from "@/lib/experiences";
+import type { Experience, ExperienceGroup, ExperienceRole } from "@/lib/experiences";
 import { safeLink } from "@/lib/client/safe-link";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Icon } from "@/components/ui/icons";
@@ -20,9 +20,11 @@ function personContextLine(personLabel?: string, identity?: string) {
   return `${label} · ${background}`;
 }
 
+const experienceStageLabels = { mirror: "当时的经历", solution: "后来的经历" };
+
 function roleKickerLabel(role?: ExperienceRole) {
-  if (role === "mirror") return "相似处境 · 当时的卡点";
-  if (role === "solution") return "后来走出来了 · 具体做法";
+  if (role === "mirror") return `相似处境 · ${experienceStageLabels.mirror}`;
+  if (role === "solution") return experienceStageLabels.solution;
   if (role === "general") return "同路经历";
   return undefined;
 }
@@ -135,9 +137,8 @@ export function ExperienceDetail({ item, role, groupTitle, pairedPerson, onReadP
   const canConsult = Boolean(onConsult && item.source.author?.trim() && consultationSourceUrl(item.source.url));
   const roleLabel = roleKickerLabel(role);
   const context = personContextLine(item.nickname ? item.personLabel : undefined, item.identity);
-  const pairActionLabel = pairedPerson && (role === "mirror"
-    ? `看看 ${experienceName(pairedPerson)} 是怎么走出来的`
-    : `回看 ${experienceName(pairedPerson)} 当时的处境`);
+  const pairStageLabel = experienceStageLabels[role === "mirror" ? "solution" : "mirror"];
+  const pairActionLabel = role === "mirror" ? "继续读" : "回看";
   return <article className="experience-letter" data-role={role} data-favorite-quote={favoritesEnabled ? `person:${item.id}` : undefined}>
     <nav className="letter-nav">
       <BackButton onBack={onBack} disabled={backDisabled} highlighted={highlightBack}>返回人物卡片</BackButton>
@@ -168,10 +169,10 @@ export function ExperienceDetail({ item, role, groupTitle, pairedPerson, onReadP
     </>}>
       {pairedPerson && <button type="button" className="letter-pair" data-role={role} onClick={onReadPair} disabled={!onReadPair}
         data-tutorial-highlight={highlightPair ? "target" : undefined}
-        aria-label={`${role === "mirror" ? "后来走出来了" : "早先的处境"}：${pairedPerson.title}，${pairActionLabel}`}>
+        aria-label={`${pairActionLabel}${pairStageLabel}：${pairedPerson.title}`}>
         <span className="letter-pair-tape" aria-hidden="true" />
         <span className="letter-pair-head">
-          <span className="letter-pair-kicker"><i aria-hidden="true" />{role === "mirror" ? "后来走出来了" : "早先的处境"}</span>
+          <span className="letter-pair-kicker"><i aria-hidden="true" />{pairStageLabel}</span>
           <span className="letter-pair-link">{pairActionLabel} <Icon name="arrow" size={14} className="arrow-nudge" /></span>
         </span>
         <strong className="letter-pair-title">{pairedPerson.title}</strong>

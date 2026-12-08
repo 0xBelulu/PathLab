@@ -1646,7 +1646,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
         const pair = findElement(detail.type(detail.props), (node) => node.props.className === "letter-pair");
         assert.equal(pair.props.disabled, false);
         assert.equal(pair.props["data-tutorial-highlight"], "target");
-        assert.ok(pair.props["aria-label"].includes(`看看 ${cards[1].name} 是怎么走出来的`));
+        assert.equal(pair.props["aria-label"], `继续读后来的经历：${destination.title}`);
         pair.props.onClick();
         assert.deepEqual(gallery().navigation.view, nextView);
       } else {

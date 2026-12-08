@@ -23,7 +23,7 @@ const cardCopy: Record<TutorialCardNavigation["action"], readonly [string, (name
   ],
   "read-pair": [
     "接着读后来的事",
-    (name) => [`读完这段后，点高亮的「看看 ${name} 是怎么走出来的」，对照读同一位当事人后来的做法。`],
+    (name) => [`读完这段后，点高亮卡片上的「继续读」，看看 ${name} 后来的经历。`],
   ],
   "back-to-people": [
     "读完这段经历，回到画布",
@@ -97,7 +97,7 @@ function mathExplorationCopy(cue: TutorialCue): NoteCopy | undefined {
       ]];
       break;
     case "card":
-      if (cue.step.action === "read-pair") return ["只剩几天，阿米接下来怎么学？", ["点高亮的卡片，看看他后来怎么安排复习。"]];
+      if (cue.step.action === "read-pair") return ["只剩几天，阿米接下来怎么学？", ["点高亮卡片上的「继续读」，看看他后来怎么安排复习。"]];
       if (cue.step.action === "back-to-people") return ["读完阿米的经历，回到画布", ["先点高亮的「返回人物卡片」。"]];
       break;
     case "continuation":
@@ -308,7 +308,7 @@ function tutorialCopy(cue: TutorialCue, riemann: boolean): NoteCopy {
         ["在侧栏核对刚才暂存的内容，再点高亮的发送箭头。"],
       ];
     case "card": {
-      if (riemann && cue.step.action === "read-pair") return ["想知道他是怎么走出来的吗？", ["点高亮的卡片一探究竟。"]];
+      if (riemann && cue.step.action === "read-pair") return ["接着读阿庄后来的经历", ["点高亮卡片上的「继续读」。"]];
       if (riemann && cue.step.action === "back-to-people") return ["读完阿庄的经历，回到画布", ["先点高亮的「返回人物卡片」。"]];
       const [title, build] = cardCopy[cue.step.action];
       return [title, build(cue.step.name)];

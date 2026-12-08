@@ -397,10 +397,11 @@ test("role sections pair only the same source person and retain stage-specific d
   assert.match(render({ groupId: early.id }), /class="person-cross-note">后来走出来了/);
   assert.match(render({ groupId: later.id }), /class="person-cross-note">有早期处境/);
   const beforeDetail = render({ groupId: early.id, personId: before.id });
-  assert.match(beforeDetail, /class="letter-pair" data-role="mirror"[^>]*>.*看看 阿禾 是怎么走出来的.*把错题按卡点归类/);
+  assert.match(beforeDetail, /class="letter-pair" data-role="mirror"[^>]*>.*class="letter-pair-kicker"[^>]*>.*后来的经历.*class="letter-pair-link">继续读.*把错题按卡点归类/);
   assert.doesNotMatch(beforeDetail, /letter-pair-end/);
   const afterDetail = render({ groupId: later.id, personId: after.id });
-  assert.match(afterDetail, /class="letter-pair" data-role="solution"[^>]*>.*回看 阿禾 当时的处境.*只会照抄例题/);
+  assert.match(afterDetail, /class="letter-role-kicker">后来的经历/);
+  assert.match(afterDetail, /class="letter-pair" data-role="solution"[^>]*>.*class="letter-pair-kicker"[^>]*>.*当时的经历.*class="letter-pair-link">回看.*只会照抄例题/);
   assert.doesNotMatch(afterDetail, /letter-pair-end/);
   assert.doesNotMatch(render({ groupId: later.id, personId: unpaired.id }), /letter-pair/);
   assert.doesNotMatch(render({ groupId: general.id, personId: common.id }), /letter-pair/);
