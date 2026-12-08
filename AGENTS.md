@@ -20,6 +20,7 @@ PathLab 是基于 Next.js 16、React 19、Cloudflare Pages Functions 和 D1 的�
 ## 验证
 
 - 本地代码检查运行 `npm.cmd run check`。它执行 TypeScript 检查、ESLint 和单元测试。
+- 动效由用户肉眼确认。不要主动建议或调用浏览器 agent 验证动效：本地登录依赖真实账号，用户有自己的服务器，刷新页面即可复查；几帧截图看不出节奏和手感，逐项点击也浪费 token。确需检查布局时最多截一张图，不做形式化的点击流程。除非用户明确要求，否则不要使用浏览器 agent。
 - 改动提示词、画布工具或 Probe API 时运行 `npm.cmd run smoke:probe -- --multi`。它使用模拟供应商和隔离的本地 D1。构建和冒烟都要运行时，先运行 `npm.cmd run build`。
 
 ## 按任务查文档
