@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { FavoriteExplorationPreview } from "@/components/favorites/favorite-exploration-preview";
 import { GroupChatDemo } from "@/components/favorites/group-chat-demo";
@@ -314,8 +315,8 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
                               onClick={(event) => open(entry, event.currentTarget)}>
                               <span className="favorite-entry-icon">
                                 {entry.kind === "person"
-                                  ? <img src={personSnapshotAvatar(entry.portrait, entry.conversationId, entry.target.slice("person:".length))}
-                                    alt="" width={40} height={40} />
+                                  ? <Image src={personSnapshotAvatar(entry.portrait, entry.conversationId, entry.target.slice("person:".length))}
+                                    unoptimized loading="eager" alt="" width={40} height={40} />
                                   : <Icon name={childIcon[kind]} size={19} />}
                               </span>
                               <span className="favorite-entry-text">

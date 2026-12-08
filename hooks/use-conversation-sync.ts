@@ -285,11 +285,12 @@ export function useConversationSync({
       if (id && connected && !sending.current) void reconcile(id);
     }
     void refreshHistory();
-    return () => {
+    function cancelPendingSync() {
       if (suspended?.current) return;
       ++detailRequest.current;
       invalidateHistory();
-    };
+    }
+    return cancelPendingSync;
     // 与原工作台一致：连接状态变化时重新核对地址栏中的会话。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected, paused]);

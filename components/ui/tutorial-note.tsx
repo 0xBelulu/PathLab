@@ -191,7 +191,7 @@ export function TutorialNote({
       resize.disconnect();
       window.removeEventListener("resize", sync);
     };
-  }, [docked, pageKey]);
+  }, [cardRef, docked, pageKey]);
 
   useLayoutEffect(() => {
     const card = cardRef.current;
@@ -242,7 +242,7 @@ export function TutorialNote({
       observer.disconnect();
       window.cancelAnimationFrame(frame);
     };
-  }, [pageKey, targetSelector, scrollTarget]);
+  }, [cardRef, pageKey, targetSelector, scrollTarget]);
 
   useLayoutEffect(() => {
     const card = cardRef.current;
@@ -261,7 +261,7 @@ export function TutorialNote({
     ], { duration: 220, easing: "cubic-bezier(.22, 1, .36, 1)" });
     slide.current = animation;
     animation.onfinish = () => { if (slide.current === animation) slide.current = undefined; };
-  }, [draggable, offset]);
+  }, [cardRef, draggable, offset]);
 
   useLayoutEffect(() => () => {
     slideFrom.current = undefined;

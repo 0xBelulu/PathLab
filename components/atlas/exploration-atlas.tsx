@@ -86,13 +86,14 @@ export function ExplorationAtlas({
   }, [items]);
   const ephemeral = Boolean(memoryLayout);
   const layout = useAtlasLayout(accountId, !offline, places, { memory: memoryLayout, suspended, historyReady, allowMemoryChange: guide?.allowChange });
+  const { refresh: refreshLayout } = layout;
 
   const wasLoading = useRef(loading);
   useEffect(() => {
     const finishedLoading = wasLoading.current && !loading;
     wasLoading.current = loading;
-    if (finishedLoading && !offline) void layout.refresh();
-  }, [loading, offline, layout.refresh]);
+    if (finishedLoading && !offline) void refreshLayout();
+  }, [loading, offline, refreshLayout]);
 
   // 同步时更新时间会变，按地图槽位和 ID 排列可避免卡片换序后重播入场。
   const orderedFolders = useMemo(() => [...layout.folders].sort(
@@ -238,8 +239,9 @@ export function ExplorationAtlas({
   }, []);
 
   // 重命名时点其他地方即取消，只有详情里的输入框和「完成」按钮除外。
+  const isRenaming = renaming !== undefined;
   useEffect(() => {
-    if (!renaming || renameWorking) return;
+    if (!isRenaming || renameWorking) return;
     function cancelOnOutside(event: MouseEvent) {
       if (!(event.target instanceof Element)) return;
       if (event.target.closest(".atlas-detail-rename-done, .atlas-detail-inline-rename")) return;
@@ -248,7 +250,7 @@ export function ExplorationAtlas({
     }
     document.addEventListener("click", cancelOnOutside);
     return () => document.removeEventListener("click", cancelOnOutside);
-  }, [renaming?.kind, renaming?.id, renameWorking]);
+  }, [isRenaming, renameWorking]);
 
   function cancelTopic() {
     setSelectedTopic(undefined);
@@ -328,7 +330,7 @@ export function ExplorationAtlas({
 
   async function deleteConversationFromAtlas(id: string) {
     await onDelete(id);
-    if (!offline) void layout.refresh();
+    if (!offline) void refreshLayout();
     setSelected((current) => {
       if (!current) return undefined;
       if (current.kind === "place" && current.id === id) return undefined;

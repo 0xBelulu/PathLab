@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { kanshanClips, type KanshanClipId } from "@/lib/kanshan-clips";
 
@@ -41,6 +42,7 @@ function KanshanSheet({ clip, className, visible = true, onReady, onError }: {
 }) {
   const { src, columns, rows } = kanshanClips[clip];
   return <span className={`kanshan-sheet-clip ${className ?? ""}`} data-ready={visible || undefined}>
+    {/* eslint-disable-next-line @next/next/no-img-element -- 序列图按网格裁切，解码完成后才切换动画。 */}
     <img className="kanshan-sheet" data-clip={clip} src={src} alt=""
       width={columns} height={rows}
       onLoad={(event) => {
@@ -96,7 +98,7 @@ export function KanshanGreeting({ pose, active, style, paused }: {
     {/* 静态图只用于减少动态偏好、页面隐藏和素材加载失败，正常播放不再换图。 */}
     {canAnimate && idle && !animationFailed
       ? <KanshanSheet clip={idle} className="kanshan-idle" />
-      : <img className="kanshan-still" src={`/kanshan/${still}`} alt="" width={320} height={320}
+      : <Image className="kanshan-still" src={`/kanshan/${still}`} unoptimized loading="eager" alt="" width={320} height={320}
         onError={() => setAnimationFailed(true)} />}
     {canAnimate && !paused && greeting !== "idle" && <KanshanSheet clip={wave} className="kanshan-greeting"
       visible={waving} onReady={() => settle(0, true)} onError={() => settle(0, false)} />}
@@ -145,6 +147,6 @@ export function WorkingKanshan({ active, paused }: { active: boolean; paused?: b
   const playing = active && !paused && motionAllowed;
   return <span className="kanshan canvas-kanshan" aria-hidden="true">
     {playing && <KanshanWorkCycle />}
-    <img className="kanshan-work-still" src="/kanshan/working.png" alt="" width={320} height={320} />
+    <Image className="kanshan-work-still" src="/kanshan/working.png" unoptimized loading="eager" alt="" width={320} height={320} />
   </span>;
 }

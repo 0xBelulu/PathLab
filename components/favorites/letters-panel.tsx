@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { StudioSectionHeader } from "@/components/favorites/studio-section-header";
 import { Icon } from "@/components/ui/icons";
@@ -69,8 +70,8 @@ export function LettersPanel({ items, loading, error, connected, onOpen, onSync 
             <div className="favorite-ticket paper-tone is-letter" data-paper={tone}>
               <button type="button" className="favorite-entry-main" aria-haspopup="dialog" onClick={() => onOpen(item)}>
                 <span className="favorite-entry-icon">
-                  <img src={personSnapshotAvatar(item.portrait, item.target.conversationId, item.target.cardId)}
-                    alt="" width={40} height={40} />
+                  <Image src={personSnapshotAvatar(item.portrait, item.target.conversationId, item.target.cardId)}
+                    unoptimized loading="eager" alt="" width={40} height={40} />
                 </span>
                 <span className="favorite-entry-text">
                   <span className="letter-ticket-title-row">

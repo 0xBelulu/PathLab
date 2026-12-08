@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { favoriteTargetPattern, type FavoriteTarget } from "@/lib/favorites";
 import { messageQuoteLimit } from "@/lib/message-quotes";
@@ -48,16 +48,16 @@ export function FavoriteSelection({ onSave, canQuote, onQuote }: {
     if (excerpt && panel.current) setPosition(selectionPopupPosition(excerpt.first, excerpt.last, excerpt.bounds, panel.current));
   }, [excerpt, commenting]);
 
-  function dismiss() {
+  const dismiss = useCallback(() => {
     setCommenting(false);
     setExcerpt(undefined);
-  }
+  }, []);
 
-  function cancel() {
+  const cancel = useCallback(() => {
     previousFocus.current?.focus({ preventScroll: true });
     window.getSelection()?.removeAllRanges();
     dismiss();
-  }
+  }, [dismiss]);
 
   function finish(action: () => void) {
     window.getSelection()?.removeAllRanges();
@@ -107,7 +107,7 @@ export function FavoriteSelection({ onSave, canQuote, onQuote }: {
       window.removeEventListener("scroll", update, true);
       window.removeEventListener("resize", update);
     };
-  }, [commenting]);
+  }, [commenting, cancel, dismiss]);
 
   const quotable = excerpt && onQuote && canQuote?.(excerpt.target);
   if (!excerpt || (!onSave && !quotable)) return null;

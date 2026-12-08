@@ -676,12 +676,12 @@ test("FavoritesPanel person reader surfaces consult action and shows unavailable
   const shared = [];
   const openedExplorations = [];
   const browser = {
-    window: { matchMedia: () => ({ matches: true }), requestAnimationFrame() {} },
+    window: { location: { href: "https://pathlab.test/app" }, matchMedia: () => ({ matches: true }), requestAnimationFrame() {} },
     matchMedia: () => ({ matches: true }),
     requestAnimationFrame() {},
-    URL: {
-      createObjectURL: (blob) => { downloaded.push(blob); return "blob:test"; },
-      revokeObjectURL() {},
+    URL: class extends URL {
+      static createObjectURL(blob) { downloaded.push(blob); return "blob:test"; }
+      static revokeObjectURL() {}
     },
     Blob: class FakeBlob {
       constructor(parts, opts) { this.parts = parts; this.type = opts?.type; }

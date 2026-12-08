@@ -90,7 +90,9 @@ export function ReplayControls({ session, entryRef, playButtonRef, loading, disa
   }, [player]);
 
   useEffect(() => {
-    const element = widget.current!;
+    const element = widget.current;
+    const container = element?.parentElement;
+    if (!element || !container) return;
     const resize = new ResizeObserver(() => {
       setOffset((previous) => {
         if (!previous) return previous;
@@ -98,10 +100,10 @@ export function ReplayControls({ session, entryRef, playButtonRef, loading, disa
         return next.x === previous.x && next.y === previous.y ? previous : next;
       });
     });
-    resize.observe(element.parentElement!);
+    resize.observe(container);
     resize.observe(element);
     return () => resize.disconnect();
-  }, []);
+  }, [widget]);
 
   function finishScrub(event: PointerEvent<HTMLInputElement>, commit: boolean) {
     const move = scrub.current;

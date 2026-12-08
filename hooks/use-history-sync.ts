@@ -54,10 +54,6 @@ export function useHistorySync({
   const deletionSync = useRef<Promise<void> | null>(null);
   const historyRequest = useRef(0);
 
-  function accountApi<T>(path: string, body?: object, method?: string) {
-    return api<T>(path, body, method, accountId);
-  }
-
   const flushDeletions = useCallback(async () => {
     if (!connected || suspended?.current) return;
     if (deletionSync.current) return deletionSync.current;
@@ -67,7 +63,7 @@ export function useHistorySync({
       for (const id of queuedDeletions.current) {
         if (suspended?.current) return;
         try {
-          await accountApi("/api/conversations", { id }, "DELETE");
+          await api("/api/conversations", { id }, "DELETE", accountId);
         } catch (error) {
           if (!(error instanceof ApiRequestError) || error.status !== 404) {
             setDeletionNotice("已从本机移除，服务端删除尚未确认，联网后会继续同步。");
@@ -104,7 +100,7 @@ export function useHistorySync({
       if (suspended?.current) return;
       await flushDeletions();
       if (suspended?.current) return;
-      const data = await accountApi<HistoryManifest>("/api/conversations");
+      const data = await api<HistoryManifest>("/api/conversations", undefined, "GET", accountId);
       const manifest = await saveManifest(accountId, data).catch(() => {
         setLocalError("无法保存到本机，联网后仍可查看。");
         return data;
@@ -125,7 +121,8 @@ export function useHistorySync({
 
   const renameConversation = useCallback(async (id: string, newTitle: string) => {
     if (isDebugConversation(id)) return;
-    const { conversation } = await accountApi<{ conversation: ConversationSummary }>("/api/conversations", { id, title: newTitle }, "PATCH");
+    const { conversation } = await api<{ conversation: ConversationSummary }>(
+      "/api/conversations", { id, title: newTitle }, "PATCH", accountId);
     onRename(conversation);
     setHistoryItems((items) => items.map((item) => item.id === id ? { ...item, ...conversation } : item)
       .sort((a, b) => b.updatedAt - a.updatedAt));

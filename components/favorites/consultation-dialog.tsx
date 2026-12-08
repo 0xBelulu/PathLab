@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComposerQuestionDraft } from "@/components/agent/composer-questions";
 import { AgentToolCall } from "@/components/agent/tool-call";
 import { AgentWorkspace } from "@/components/agent/agent-workspace";
@@ -203,7 +203,7 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
     setEditingQuote((previous) => previous?.quote === quote ? undefined : { quote, selection, marker });
   }
 
-  function addQuote(quote: ConsultationQuote) {
+  const addQuote = useCallback((quote: ConsultationQuote) => {
     setView("conversation");
     if (quotes.length >= messageQuoteCount) {
       setQuoteNotice(`每轮最多添加 ${messageQuoteCount} 段引用。`);
@@ -218,7 +218,7 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
       input?.closest(".compose-area")?.scrollIntoView({ block: "nearest" });
       input?.focus({ preventScroll: true });
     });
-  }
+  }, [chat, quotes, turns.length]);
 
   function removeQuote(index?: number) {
     const remaining = index === undefined ? [] : quotes.filter((_, position) => position !== index);
@@ -234,7 +234,7 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
     if (!restored || !incomingQuote || handledQuote.current === incomingQuote) return;
     handledQuote.current = incomingQuote;
     addQuote(incomingQuote);
-  }, [restored, incomingQuote]);
+  }, [restored, incomingQuote, addQuote]);
 
   function dismissDraftQuote() {
     setDraftSelection(undefined);

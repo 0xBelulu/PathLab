@@ -31,6 +31,7 @@ export default function WorkbenchPage({ changelog }: { changelog: readonly Chang
   const reconnect = useRef<() => void>(() => {});
   const [cacheError, setCacheError] = useState("");
   const generation = useRef(0);
+  const invalidateSessionCheck = useCallback(() => { ++generation.current; }, []);
   const logout = useRef<Promise<unknown> | undefined>(undefined);
   const loggingIn = useRef(false);
 
@@ -50,7 +51,7 @@ export default function WorkbenchPage({ changelog }: { changelog: readonly Chang
   }
 
   function signOut() {
-    ++generation.current;
+    invalidateSessionCheck();
     lockLocalAccount();
     setSession(undefined);
     setConnected(false);
@@ -146,7 +147,7 @@ export default function WorkbenchPage({ changelog }: { changelog: readonly Chang
     window.addEventListener("focus", verifyOnline);
     window.addEventListener("storage", accountChanged);
     return () => {
-      ++generation.current;
+      invalidateSessionCheck();
       clearTimeout(retryTimer);
       reconnect.current = () => {};
       window.removeEventListener("online", backOnline);
@@ -154,7 +155,7 @@ export default function WorkbenchPage({ changelog }: { changelog: readonly Chang
       window.removeEventListener("focus", verifyOnline);
       window.removeEventListener("storage", accountChanged);
     };
-  }, []);
+  }, [invalidateSessionCheck]);
 
   if (session) return <Workbench key={session.account.id} accountId={session.account.id} changelog={changelog}
     accountName={session.account.name} modelCatalog={session.modelCatalog} zhihuReady={session.zhihuReady}
@@ -163,7 +164,7 @@ export default function WorkbenchPage({ changelog }: { changelog: readonly Chang
 
   async function loginWithZhihu() {
     loggingIn.current = true;
-    ++generation.current;
+    invalidateSessionCheck();
     try {
       await logout.current;
       const locked = signedOut();
@@ -178,7 +179,7 @@ export default function WorkbenchPage({ changelog }: { changelog: readonly Chang
 
   return <WorkbenchEntry booting={booting} sessionExpired={sessionExpired} loginWithZhihu={loginWithZhihu} login={async (credentials) => {
     loggingIn.current = true;
-    ++generation.current;
+    invalidateSessionCheck();
     try {
       await logout.current;
       accept(await api<SessionView>("/api/session", credentials, "POST"));

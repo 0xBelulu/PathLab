@@ -1,6 +1,7 @@
 "use client";
 
 
+import Image from "next/image";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { experienceAvatar, experienceName, experiencePersonKey, type Experience, type ExperienceDraftPerson,
   type ExperienceGroup, type ExperienceRole } from "@/lib/experiences";
@@ -13,8 +14,8 @@ export function Portrait({ item, className }: { item: Experience; className: str
 function PortraitImage({ sourceRef, personRef, className, arrived }: {
   sourceRef: string; personRef?: string; className: string; arrived?: boolean;
 }) {
-  return <img className={className} src={experienceAvatar(sourceRef, personRef)} alt="" aria-hidden="true"
-    data-arrived={arrived || undefined}
+  return <Image className={className} src={experienceAvatar(sourceRef, personRef)} alt="" aria-hidden="true"
+    unoptimized data-arrived={arrived || undefined}
     loading="lazy" decoding="async" draggable={false} width={128} height={128} />;
 }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
 import { StudioSectionHeader, useStudioSection } from "@/components/favorites/studio-section-header";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -16,7 +17,7 @@ import { elapsedLabel } from "@/lib/client/call-utils";
 import { formatCost, formatTokens } from "@/lib/client/usage-stats";
 
 function Avatar({ src }: { src: string }) {
-  return <img className="group-chat-avatar" src={src} alt="" width={64} height={64} />;
+  return <Image className="group-chat-avatar" src={src} unoptimized loading="eager" alt="" width={64} height={64} />;
 }
 
 function chatPreview(text: string, limit: number) {
