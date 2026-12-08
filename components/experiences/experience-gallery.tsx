@@ -6,6 +6,7 @@ import { oppositeExperienceRole, type Experience, type ExperienceBlockRef, type 
 import type { SharedCanvasContent } from "@/lib/canvas-shares";
 import type { CanvasQuestion, QuestionDraft } from "@/lib/canvas-interactions";
 import type { CanvasDraft } from "@/lib/client/call-utils";
+import { createExperienceMotion } from "@/lib/client/experience-motion";
 import { experiencePage, experiencePairs, type ExperiencePage, type ExperienceView } from "@/lib/client/experience-view";
 import { CanvasContinuationCard, CanvasExperimentCard, CanvasQuestionCard, type CanvasInteractionProps } from "@/components/canvas/canvas-interactions";
 import type { QuestionGuide } from "@/components/canvas/questions-form";
@@ -104,6 +105,8 @@ export function ExperienceGallery({
   const queryId = galleryId + "-query";
   const idPrefix = shared ? galleryId + "-" : "";
   const scrollRef = useRef<HTMLElement>(null);
+  const motionOrigin = useRef<HTMLDivElement>(null);
+  const [motion] = useState(createExperienceMotion);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const returnFocus = useRef<string | undefined>(undefined);
   const positions = useRef(new Map<string, number>());
@@ -145,6 +148,8 @@ export function ExperienceGallery({
     if (landing) headingRef.current?.focus({ preventScroll: true });
   }, [landing]);
 
+  useLayoutEffect(() => motion.play(scrollRef.current, motionOrigin.current, page), [motion, page]);
+
   function changeView(view: ExperienceView) {
     setLandingNotice(undefined);
     if (navigation) navigation.onChange(view);
@@ -170,7 +175,11 @@ export function ExperienceGallery({
   function readPerson(item: Pick<Experience, "id" | "groupId">) {
     if (navigationDisabled(`person:${item.id}`)) return;
     rememberPosition();
-    positions.current.delete("person-" + item.id);
+    const nextPage = "person-" + item.id;
+    positions.current.delete(nextPage);
+    motion.prepare(scrollRef.current, nextPage, person
+      ? { kind: "pair", direction: group?.role === "solution" ? -1 : 1 }
+      : { kind: "open", cardId: idPrefix + nextPage });
     changeView({ groupId: item.groupId, personId: item.id });
     onReadPerson?.(item.id);
   }
@@ -205,6 +214,7 @@ export function ExperienceGallery({
         if (navigationDisabled(ref)) return;
         rememberPosition();
         positions.current.delete("category-" + category.id);
+        motion.prepare(scrollRef.current, "category-" + category.id, { kind: "group" });
         changeView({ groupId: category.id });
       }} />);
   });
@@ -358,6 +368,7 @@ export function ExperienceGallery({
       onConsult={onConsultPerson ? () => onConsultPerson(person) : undefined} onBack={() => {
       if (navigationDisabled(`path:${person.groupId}`)) return;
       returnFocus.current = "person-" + person.id;
+      motion.prepare(scrollRef.current, "category-" + person.groupId, { kind: "close", cardId: idPrefix + returnFocus.current });
       changeView({ groupId: person.groupId });
     }} /> : group ? <GroupPage group={group} items={itemsByGroup.get(group.id) ?? emptyItems} idPrefix={idPrefix} pairs={pairs}
       draftPeople={drafts.byGroup.get(group.id)} favoritesEnabled={Boolean(favorites)}
@@ -365,6 +376,7 @@ export function ExperienceGallery({
       headingRef={headingRef} onBack={() => {
         if (navigationDisabled("overview")) return;
         returnFocus.current = "category-" + group.id;
+        motion.prepare(scrollRef.current, "categories", { kind: "overview", cardId: idPrefix + returnFocus.current });
         changeView({});
       }} onRead={(id) => readPerson({ id, groupId: group.id })} /> : null}
     {page === "categories" && orientSlot ? orientSlot : <div className="people-desk" hidden={page !== "categories"}>
@@ -405,5 +417,6 @@ export function ExperienceGallery({
           : collection.query ? "可以打开「探索对话」，从你在意的地方接着聊。" : "在「探索对话」中发送消息，开始探索。"}</p>}
       </div>}
     </div>}
+    <div className="experience-motion-origin" ref={motionOrigin} aria-hidden="true" inert />
   </section>;
 }

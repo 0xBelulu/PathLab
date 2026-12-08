@@ -458,9 +458,9 @@
 }
 .revisit-list .person-postcard:is(:hover, :focus-visible) {
   border-color: color-mix(in srgb, var(--card-edge), var(--card-ink) 32%);
-  background: linear-gradient(150deg, color-mix(in srgb, var(--card-paper), #fff 16%), color-mix(in srgb, var(--card-paper), #fff 46%));
-  box-shadow: 0 2px 4px rgb(45 38 28 / .08), 0 16px 32px -15px rgb(45 38 28 / .34);
+  box-shadow: var(--paper-shadow-lift);
 }
+.revisit-postcard-slot:has(.revisit-postcard-consult) .person-postcard::before { display: none; }
 .revisit-list .person-postcard-content { min-height: 184px; padding: 20px 14px 16px; }
 .revisit-list .person-postcard-avatar {
   width: 66px;

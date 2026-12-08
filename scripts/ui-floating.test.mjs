@@ -21,6 +21,7 @@ const { FavoritesPanel } = require("../components/favorites/favorites-panel.tsx"
 const { LettersPanel } = require("../components/favorites/letters-panel.tsx");
 const { GroupChatPicker, GroupChatSurface } = require("../components/favorites/group-chat-view.tsx");
 const { startPaperReveal } = require("../lib/client/motion.ts");
+const { createExperienceMotion } = require("../lib/client/experience-motion.ts");
 const { partitionViewedPeople, revisitPersonTones } = require("../lib/revisit.ts");
 const { groupFavoritesByExploration, favoriteNoteFilename, favoriteNoteMarkdown } = require("../lib/favorites.ts");
 const { tutorialLessonTargets } = require("../lib/client/tutorial-lesson.ts");
@@ -806,6 +807,128 @@ test("startPaperReveal transitions pending to playing after two frames and respe
     assert.equal(reducedElement.dataset.reveal, undefined);
   } finally {
     globalThis.window = previousWindow;
+  }
+});
+
+test("canvas navigation keeps both fold faces on one rigid turn and hands off under an opaque sheet", async () => {
+  const bounds = { left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 };
+  const root = { clientWidth: 800, clientHeight: 600 };
+  const preference = Object.assign(new EventTarget(), { matches: false });
+  const effects = [];
+  const animate = (frames, options) => {
+    let finish;
+    const finished = new Promise((resolve) => { finish = resolve; });
+    effects.push({ frames, options, finish });
+    return { cancel: finish, finished };
+  };
+  const fakeNode = (rect = bounds) => ({
+    clientWidth: rect.width, clientHeight: rect.height, animate,
+    children: [],
+    style: { setProperty() {} }, dataset: {}, classList: { add() {} },
+    getBoundingClientRect: () => rect,
+    append(...nodes) {
+      this.children.push(...nodes);
+      for (const node of nodes) node.parentElement = this;
+    },
+    remove() { this.parentElement.children = this.parentElement.children.filter((node) => node !== this); },
+    removeAttribute() {}, querySelector: () => null, querySelectorAll: () => [],
+    cloneNode: () => fakeNode(rect),
+  });
+  const group = { querySelectorAll: () => [{ animate }] };
+  const nodes = {
+    ":scope > .group-page": group,
+    "#person-one": fakeNode({ x: 50, y: 60, left: 50, top: 60, right: 290, bottom: 340, width: 240, height: 280 }),
+    ":scope > .experience-letter": {
+      ...fakeNode(bounds),
+      querySelectorAll: (selector) => selector.startsWith(".letter-heading") ? [fakeNode()] : [],
+    },
+  };
+  const workspace = {
+    ...fakeNode(), parentElement: root, clientLeft: 0, clientTop: 0,
+    querySelector: (selector) => nodes[selector] ?? null,
+  };
+  const style = {
+    "--dur-paper-reveal": ".2s",
+    "--dur-page": ".3s",
+    "--dur-3": ".38s",
+    "--dur-paper-fold": ".44s",
+    "--ease-paper-fold": "cubic-bezier(.5, .05, .2, 1)",
+  };
+  const mocks = {
+    window: Object.assign(new EventTarget(), { matchMedia: () => preference }),
+    document: { documentElement: root, createElement: () => fakeNode() },
+    CSS: { escape: (id) => id },
+    DOMRect: class {
+      constructor(x, y, width, height) {
+        Object.assign(this, { x, y, width, height, left: x, top: y, right: x + width, bottom: y + height });
+      }
+    },
+    ResizeObserver: class { observe() {} disconnect() {} },
+    getComputedStyle: (node) => ({
+      width: `${node.clientWidth}px`, height: `${node.clientHeight}px`,
+      getPropertyValue: (name) => style[name] ?? (name.startsWith("--ease-") ? "ease-out" : "0deg"),
+    }),
+  };
+  const previous = Object.fromEntries(Object.keys(mocks).map((key) => [key, globalThis[key]]));
+  Object.assign(globalThis, mocks);
+  try {
+    for (const [turn, deal] of [[".3s", ".38s"], ["300ms", "380ms"]]) {
+      Object.assign(style, { "--dur-page": turn, "--dur-3": deal });
+      const motion = createExperienceMotion();
+      motion.prepare(workspace, "category-one", { kind: "group" });
+      const cleanup = motion.play(workspace, workspace, "category-one");
+      cleanup?.();
+      assert.deepEqual(effects.splice(0).map(({ options }) => [options.duration, options.delay]), [[300, 0], [380, 48]]);
+    }
+    for (const [kind, destination, startWidth, endWidth, outgoingAngle, incomingAngles] of [
+      ["open", "person-one", "240px", "800px", "180deg", ["-180deg", "0deg"]],
+      ["close", "category-one", "800px", "240px", "-180deg", ["180deg", "0deg"]],
+    ]) {
+      const origin = fakeNode();
+      const motion = createExperienceMotion();
+      motion.prepare(workspace, destination, { kind, cardId: "person-one" });
+      const cleanup = motion.play(workspace, origin, destination);
+      assert.equal(origin.children.length, 1);
+      const foldEffects = effects.splice(0);
+      assert.equal(foldEffects.length, 8);
+      const [size, shadow, outgoing, incoming, outgoingShade, incomingShade, edge, handoff] = foldEffects;
+      assert.deepEqual([size, shadow, outgoing, incoming, outgoingShade, incomingShade, edge].map(({ options }) => options.duration),
+        [440, 440, 440, 440, 440, 440, 440]);
+      // 尺寸与两面共用一条曲线，纸面不会先原地转一截再滑动。
+      assert.deepEqual(size.frames.map(({ width }) => width), [startWidth, endWidth]);
+      assert.ok(size.frames.every((frame) => frame.offset === undefined && frame.easing === undefined));
+      // 两面各只有首尾两帧、始终相差 180°，中途不再淡出或隐藏。
+      for (const face of [outgoing, incoming]) {
+        assert.equal(face.frames.length, 2);
+        assert.equal(face.options.easing, style["--ease-paper-fold"]);
+        assert.ok(face.frames.every((frame) => frame.opacity === undefined && frame.visibility === undefined && frame.easing === undefined));
+      }
+      assert(outgoing.frames[0].transform.endsWith("rotateY(0deg)"));
+      assert(outgoing.frames.at(-1).transform.endsWith(`rotateY(${outgoingAngle})`));
+      assert.deepEqual(incoming.frames.flatMap(({ transform }) => transform?.match(/rotateY\(([^)]+)\)$/)?.[1] ?? []), incomingAngles);
+      // 背光的一侧随转角变暗，影子跟着纸面收窄，侧立时留一条纸边。
+      assert.deepEqual(outgoingShade.frames, [{ opacity: 0 }, { opacity: 1 }]);
+      assert.deepEqual(incomingShade.frames, [{ opacity: 1 }, { opacity: 0 }]);
+      assert.deepEqual(shadow.frames.map(({ transform }) => transform.match(/scaleX\(([^)]+)\)/)[1]), ["1", ".7", ".05", ".7", "1"]);
+      assert.deepEqual(edge.frames.map(({ opacity }) => opacity), [0, 1, 1, 0]);
+      // 真实内容整段藏在纸面下面，落定后原位换上，不再有淡出又淡入的空档。
+      assert.deepEqual(handoff.frames, [{ opacity: 0 }, { opacity: 0 }]);
+      assert.equal(handoff.options.duration, 440);
+      // 整封信笺都画在纸背上，卡片只多一层明暗。
+      const frame = origin.children[0].children[0];
+      const [postcardFace, letterFace] = kind === "open" ? [frame.children[1], frame.children[2]] : [frame.children[2], frame.children[1]];
+      assert.equal(letterFace.children.length, 2);
+      assert.equal(postcardFace.children.length, 1);
+      if (kind === "open") {
+        cleanup?.();
+      } else {
+        for (const effect of foldEffects) effect.finish();
+        await new Promise(setImmediate);
+      }
+      assert.equal(origin.children.length, 0);
+    }
+  } finally {
+    Object.assign(globalThis, previous);
   }
 });
 
