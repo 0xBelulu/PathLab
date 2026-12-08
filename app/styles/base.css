@@ -307,6 +307,7 @@ details[open] > summary > .expand-icon,
     transition:
       transform var(--dur-page) var(--ease-page),
       width var(--dur-page) var(--ease-page),
+      height var(--dur-page) var(--ease-page),
       opacity var(--dur-2) var(--ease-out);
   }
 }

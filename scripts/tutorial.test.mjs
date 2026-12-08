@@ -708,7 +708,9 @@ test("FavoritesPanel person reader surfaces consult action and shows unavailable
       else delete globalThis[key];
     });
   }
-  const harness = hookHarness("../components/favorites/favorites-panel.tsx");
+  const harness = hookHarness("../components/favorites/favorites-panel.tsx", {
+    mocks: { "@/hooks/use-sliding-indicator": { useSlidingIndicator: () => {} } },
+  });
   t.after(() => harness.unmount());
   const entries = [
     {

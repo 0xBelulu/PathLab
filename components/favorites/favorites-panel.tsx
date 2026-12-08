@@ -11,6 +11,7 @@ import type { CanvasSharePreview } from "@/lib/canvas-shares";
 import { copyText } from "@/lib/client/clipboard";
 import { downloadTextFile } from "@/lib/client/download";
 import { startPaperReveal } from "@/lib/client/motion";
+import { useSlidingIndicator } from "@/hooks/use-sliding-indicator";
 import { personSnapshotAvatar } from "@/lib/person-avatars";
 import {
   favoriteChildSubtitle, favoriteNoteFilename, favoriteNoteMarkdown,
@@ -51,6 +52,8 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
 }) {
   const [directoryOpen, setDirectoryOpen] = useState(false);
   const directoryToggle = useRef<HTMLButtonElement>(null);
+  const directoryRef = useRef<HTMLElement>(null);
+  const directoryIndicator = useRef<HTMLSpanElement>(null);
   const [opened, setOpened] = useState<FavoriteEntry>();
   const [preview, setPreview] = useState<FavoriteEntry>();
   const [foldedGroups, setFoldedGroups] = useState<Set<string>>(() => new Set());
@@ -177,6 +180,13 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
   }
 
   const directoryExpanded = directoryOpen || highlightPeople === true || highlightGroupChat === true;
+  useSlidingIndicator(
+    directoryRef,
+    directoryIndicator,
+    '[aria-current="page"]',
+    `${section}:${directoryExpanded}`,
+    "vertical",
+  );
   const currentSection = section === chatSection.value ? chatSection : (archiveSections.find(({ value }) => value === section) ?? archiveSections[0]);
   const directoryId = `${idPrefix}-studio-directory`;
   function renderSection(item: { value: RevisitSection; label: string }) {
@@ -213,7 +223,8 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
           {currentSection.label}<Icon name="chevron" size={13} />
         </button>
       </header>
-      <nav id={directoryId} className="studio-directory" aria-label="工作室栏目" data-tutorial-note="studio-directory">
+      <nav id={directoryId} ref={directoryRef} className="studio-directory" aria-label="工作室栏目" data-tutorial-note="studio-directory">
+        <span ref={directoryIndicator} className="sliding-tab-indicator studio-directory-indicator" aria-hidden="true" />
         <div className="studio-directory-brand" aria-hidden="true">
           <span className="studio-directory-rule" />
           <p className="studio-directory-title">工作室</p>
@@ -228,7 +239,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
         </div>
       </nav>
       <StudioSectionProvider value={studioSection}>
-        <div className="studio-content">
+        <div className="studio-content" key={section}>
           {section === "people" ? people : section === "letters" ? letters : section === "group-chat" ?
             (groupChat ?? <GroupChatDemo key={accountId} storageScope={`account:${accountId}`} ephemeral={ephemeral} />) : <>
           <StudioSectionHeader kicker="01 · 档案" title="已收藏" subtitle={favoritesSubtitle} />
