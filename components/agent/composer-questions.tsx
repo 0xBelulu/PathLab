@@ -6,15 +6,25 @@ import { agentQuestionAnswerLimit, answerForQuestion, hasQuestionAnswer, nextUna
   type AgentQuestion, type AgentQuestionAnswer } from "@/lib/agent-questions";
 import { draftFromQuestionAnswer, emptyQuestionDraft } from "@/lib/canvas-interactions";
 
-export type ComposerQuestionGroup = { id: string; items: AgentQuestion[]; guidedOption?: string };
+export type ComposerQuestionGroup = {
+  id: string;
+  items: AgentQuestion[];
+  guidedOption?: string;
+  layout?: "inline";
+  secondaryOption?: string;
+};
 export type ComposerQuestionDraft = { group: string; answers: AgentQuestionAnswer[] };
 
-export function ComposerQuestions({ items, answers, onChange, disabled, guidedOption }: {
-  items: AgentQuestion[];
+const questionCues: Record<AgentQuestion["type"], string> = {
+  single_choice: "选一项",
+  multiple_choice: "可多选",
+  text: "写下回答",
+};
+
+export function ComposerQuestions({ items, answers, onChange, disabled, guidedOption, layout, secondaryOption }: Omit<ComposerQuestionGroup, "id"> & {
   answers: AgentQuestionAnswer[];
   onChange: (answers: AgentQuestionAnswer[]) => void;
   disabled: boolean;
-  guidedOption?: string;
 }) {
   const id = useId();
   const [page, setPage] = useState(() => ({ index: Math.max(0, nextUnansweredQuestion(items, -1, answers)), backward: false }));
@@ -51,6 +61,7 @@ export function ComposerQuestions({ items, answers, onChange, disabled, guidedOp
   }
 
   if (!items.length) return null;
+  const inline = layout === "inline";
   const multiple = items.length > 1;
   const current = items[activeIndex];
   const currentAnswer = answerForQuestion(answers, current.question);
@@ -70,7 +81,12 @@ export function ComposerQuestions({ items, answers, onChange, disabled, guidedOp
     });
   }
 
-  return <section className="agent-composer-questions" aria-label="待回答的问题" data-backward={page.backward || undefined}>
+  const customAction = current.type !== "text" && guidedOption === undefined &&
+    <button type="button" className="text-button" aria-expanded={customOpen} aria-controls={`${customId}-panel`}
+      disabled={disabled} onClick={toggleCustom}><Icon name="edit" size={14} />自己填写</button>;
+
+  return <section className="agent-composer-questions" aria-label="待回答的问题" data-layout={layout} data-multiple={multiple || undefined}
+    data-backward={page.backward || undefined}>
     <header className="agent-composer-question-head">
       <div className="agent-composer-question-tabs" role="group" aria-label={multiple ? "切换问题" : undefined}>
         {multiple ? items.map(({ label, question }, index) => <button key={question} type="button" disabled={disabled}
@@ -78,7 +94,9 @@ export function ComposerQuestions({ items, answers, onChange, disabled, guidedOp
           aria-pressed={activeIndex === index} onClick={() => goTo(index)}>
           <span>{label}</span><span className="agent-composer-question-check" aria-hidden="true"
             data-selected={hasQuestionAnswer(answerForQuestion(answers, question)) || undefined}><Icon name="check" size={13} /></span>
-        </button>) : <span>{current.label}</span>}
+        </button>) : <span className={inline ? "agent-composer-question-cue" : undefined}>
+          {inline ? questionCues[current.type] : current.label}
+        </span>}
       </div>
       {multiple && <span className="agent-composer-question-count" role="status">
         已选 {answers.filter(({ answer }) => hasQuestionAnswer(answer)).length}/{items.length} 题
@@ -91,35 +109,54 @@ export function ComposerQuestions({ items, answers, onChange, disabled, guidedOp
         const active = index === activeIndex;
         const value = answerForQuestion(answers, item.question);
         const draft = value === undefined ? emptyQuestionDraft : draftFromQuestionAnswer(item, value);
+        const choices = item.type === "text" ? [] : item.options.filter((option) => option !== secondaryOption).map((option) => ({
+          option, parts: inline ? /^([^：:\n]{1,18})(?:：\s*|:\s+)(\S[\s\S]*)$/u.exec(option) : null,
+        }));
+        const secondary = item.type !== "text" && secondaryOption && item.options.includes(secondaryOption) ? secondaryOption : undefined;
+
+        function renderOption(option: string, parts?: RegExpExecArray | null, isSecondary = false) {
+          return <label key={option} className="agent-composer-question-option" data-secondary={isSecondary || undefined}
+            data-tutorial-highlight={option === guidedOption && value !== option ? "target" : undefined}>
+            <input name={`${id}-${index}`} type={item.type === "multiple_choice" ? "checkbox" : "radio"}
+              aria-label={parts ? option : undefined} disabled={guidedOption !== undefined && option !== guidedOption}
+              checked={draft.choices.includes(option)} onChange={(event) => {
+                if (item.type === "single_choice") {
+                  showCustom(item.question, false);
+                  update(item, option, true);
+                } else if (item.type === "multiple_choice") {
+                  const choices = item.options.filter((choice) => choice === option ? event.currentTarget.checked : draft.choices.includes(choice));
+                  update(item, draft.custom ? { choices, custom: draft.custom } : choices.length ? choices : undefined);
+                }
+              }} />
+            {parts ? <span className="agent-composer-question-option-copy">
+              <span>{parts[1]}</span><small>{parts[2]}</small>
+            </span> : <span>{option}</span>}
+          </label>;
+        }
+
         return <fieldset key={item.question} className="agent-composer-question-pane" data-active={active || undefined}
           disabled={!active || disabled} inert={!active} aria-hidden={!active || undefined}>
-          <legend>{item.question}</legend>
+          <legend>
+            {inline && multiple && <span className="agent-composer-question-cue">{questionCues[item.type]}</span>}
+            {item.question}
+          </legend>
           {item.type === "text" ? <textarea className="agent-composer-question-text" aria-label={item.question} rows={2}
             maxLength={agentQuestionAnswerLimit} placeholder="写下你的回答…" value={typeof value === "string" ? value : ""}
             onChange={(event) => update(item, event.currentTarget.value || undefined)} />
-            : <div className="agent-composer-question-options">
-              {item.options.map((option) => <label key={option} className="agent-composer-question-option"
-                data-tutorial-highlight={option === guidedOption && value !== option ? "target" : undefined}>
-                <input name={`${id}-${index}`} type={item.type === "multiple_choice" ? "checkbox" : "radio"}
-                  disabled={guidedOption !== undefined && option !== guidedOption}
-                  checked={draft.choices.includes(option)} onChange={(event) => {
-                    if (item.type === "single_choice") {
-                      showCustom(item.question, false);
-                      update(item, option, true);
-                    } else {
-                      const choices = item.options.filter((choice) => choice === option ? event.currentTarget.checked : draft.choices.includes(choice));
-                      update(item, draft.custom ? { choices, custom: draft.custom } : choices.length ? choices : undefined);
-                    }
-                  }} />
-                <span>{option}</span>
-              </label>)}
-            </div>}
+            : <>
+              <div className="agent-composer-question-options" data-detailed={choices.some(({ parts }) => parts !== null) || undefined}>
+                {choices.map(({ option, parts }) => renderOption(option, parts))}
+              </div>
+              {(secondary || (inline && active && customAction)) && <div className="agent-composer-question-actions">
+                {secondary && renderOption(secondary, null, true)}
+                {inline && active && customAction}
+              </div>}
+            </>}
         </fieldset>;
       })}
     </div>
-    {current.type !== "text" && guidedOption === undefined && <div className="agent-composer-question-custom">
-      <button type="button" className="text-button" aria-expanded={customOpen} aria-controls={`${customId}-panel`}
-        disabled={disabled} onClick={toggleCustom}><Icon name="edit" size={14} />自己填写</button>
+    {customAction && <div className="agent-composer-question-custom" hidden={inline && !customOpen}>
+      {!inline && customAction}
       <div id={`${customId}-panel`} hidden={!customOpen}>
         <textarea id={customId} ref={customInput} className="agent-composer-question-text" rows={1}
           aria-label={`自定义回答：${current.question}`} placeholder="写下你自己的回答…" maxLength={agentQuestionAnswerLimit}

@@ -1,5 +1,6 @@
 import {
   interviewMaxRounds, interviewMinRounds, interviewOpening, interviewOpeningDirections, interviewOpeningText, interviewQuestionGroup,
+  interviewRefreshDirections as refreshDirections,
   type InterviewCallEvent, type InterviewRecommendation, type InterviewReply, type InterviewSnapshot, type InterviewWork,
 } from "@/lib/atlas-interview";
 import { answerForQuestion, formatQuestionResponse, type AgentQuestionResponse } from "@/lib/agent-questions";
@@ -14,7 +15,6 @@ import { parseModelJson } from "./model-json";
 import { interviewTrace } from "./atlas-interview-trace";
 import { askUserQuestion } from "./ask-user-question";
 
-const refreshDirections = "换一批方向";
 const directionSearchTool = {
   type: "function",
   function: {

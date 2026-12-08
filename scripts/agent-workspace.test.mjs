@@ -8,6 +8,7 @@ import { transpiledRequire } from "./helpers/transpile.mjs";
 const { require, restore } = transpiledRequire(import.meta.url);
 const { AgentWorkspace } = require("../components/agent/agent-workspace.tsx");
 const { AgentComposer } = require("../components/agent/agent-composer.tsx");
+const { interviewQuestions } = require("../components/atlas/atlas-interview.tsx");
 const { MessageComments } = require("../components/agent/message-comments.tsx");
 const { MessageQuoteDisclosure } = require("../components/agent/message-quotes.tsx");
 const { reduceAgentTurn } = require("../lib/client/agent-turn.ts");
@@ -156,12 +157,34 @@ test("a choice can be answered in the user's own words without selecting a prese
 
   const markup = renderToStaticMarkup(createElement(AgentComposer, {
     draft: "", onDraftChange() {}, onSubmitAnswers() {}, models: [], onChangeSelection() {},
-    questions: { id: "self-answer", items, answers, onChange() {} },
+    questions: { id: "self-answer", items, answers, layout: "inline", onChange() {} },
   }));
+  assert.match(markup, /class="agent-composer-question-cue">选一项<\/span>/);
+  assert.match(markup, /<legend>你最想问什么？<\/legend>/);
   assert.match(markup, /aria-expanded="true"[^>]*>[\s\S]*自己填写/);
   assert.match(markup, /textarea[^>]*>  那段时间怎么和同伴商量？  <\/textarea>/);
   assert.doesNotMatch(markup, /<input[^>]*checked/);
   assert.match(markup, /<button class="primary send-button" type="submit" aria-label="发送 1 项回答"/);
+});
+
+test("interview directions keep the full answer while displaying the title, details and refresh separately", () => {
+  const question = "下面这几件小事，哪件你最想先做出来一个？";
+  const option = "编个竹编杯垫：网购竹篾，一晚能出一个成品";
+  const refresh = "换一批方向";
+  const group = interviewQuestions({ id: "directions", reply: { text: "先挑一件小事。", options: [], questions: [
+    { label: "方向", question, type: "single_choice", options: [option, "捏几个黏土小摆件：不用烧窑，晾干就能摆", refresh] },
+    { label: "条件", question: "你能留出多长时间？", type: "text" },
+  ] } });
+  const markup = renderToStaticMarkup(createElement(AgentComposer, {
+    draft: "", onDraftChange() {}, models: [], onChangeSelection() {},
+    questions: { ...group, answers: [], onChange() {} },
+  }));
+  const directions = markup.match(/class="agent-composer-question-options" data-detailed="true">(.*?)<\/div>/s)?.[1];
+  assert.ok(directions);
+  assert.ok(directions.includes(`aria-label="${option}"`));
+  assert.match(directions, /<span>编个竹编杯垫<\/span><small>网购竹篾，一晚能出一个成品<\/small>/);
+  assert.ok(!directions.includes(refresh));
+  assert.match(markup, /class="agent-composer-question-actions"><label[^>]*data-secondary="true">.*换一批方向.*自己填写/s);
 });
 
 test("submitted Agent answers render as a question card both while sending and after restoring interview history", () => {

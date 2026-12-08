@@ -8,6 +8,7 @@ export const interviewAnswerLimit = 600;
 export const interviewAnswerTimeoutMs = 75_000;
 export const interviewMinRounds = 3;
 export const interviewMaxRounds = 5;
+export const interviewRefreshDirections = "换一批方向";
 
 export type InterviewPhase = "interview" | "recommended";
 

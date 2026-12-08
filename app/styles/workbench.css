@@ -522,8 +522,7 @@
   max-width: var(--measure);
   min-width: 0;
   color: #2a2825;
-  font-size: .98rem;
-  line-height: 1.85;
+  font: var(--assistant-text-font);
   overflow-wrap: anywhere;
 }
 .assistant-message > * + * { margin-top: .85em; }

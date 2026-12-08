@@ -6,6 +6,7 @@
   --font-hand: "Kaiti SC", "STKaiti", "KaiTi", "BiauKai", var(--font-serif-cn);
   --font-display: var(--font-instrument-serif), var(--font-serif-cn);
   --font-mono: var(--font-plex-mono), "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --assistant-text-font: 400 .98rem/1.85 var(--font-sans);
 
   --paper: #f6f3ec;
   --paper-raised: #fffdf8;

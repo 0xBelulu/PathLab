@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { AgentComposer } from "@/components/agent/agent-composer";
 import { AgentConversation, type AgentConversationProps } from "@/components/agent/agent-conversation";
+import type { ComposerQuestionGroup } from "@/components/agent/composer-questions";
 import { AssistantMessage } from "@/components/agent/conversation-body";
 import { SearchToolCall } from "@/components/agent/search-tool-call";
 import { AgentToolCall } from "@/components/agent/tool-call";
@@ -14,7 +15,7 @@ import { KanshanGreeting } from "@/components/ui/kanshan";
 import { RevertDialog } from "@/components/agent/turn-revert-dialog";
 import type { useAtlasInterview } from "@/hooks/use-atlas-interview";
 import {
-  interviewAnswerLimit, interviewOpening, interviewOpeningText, interviewProgress, interviewQuestionGroup,
+  interviewAnswerLimit, interviewOpening, interviewOpeningText, interviewProgress, interviewQuestionGroup, interviewRefreshDirections,
   type InterviewRecommendation, type InterviewTurn,
 } from "@/lib/atlas-interview";
 import { agentQuestionReplyExtra, askUserQuestionName, type AgentQuestion, type AgentQuestionAnswer,
@@ -26,9 +27,9 @@ import { toolNames } from "@/lib/tool-names";
 
 export type Interview = ReturnType<typeof useAtlasInterview>;
 
-export function interviewQuestions(turn?: InterviewTurn) {
+export function interviewQuestions(turn?: InterviewTurn): ComposerQuestionGroup | undefined {
   const { items } = interviewQuestionGroup(turn?.reply ?? interviewOpening);
-  return items.length ? { id: turn?.id ?? "opening", items } : undefined;
+  return items.length ? { id: turn?.id ?? "opening", items, layout: "inline", secondaryOption: interviewRefreshDirections } : undefined;
 }
 
 const interviewTool: AgentToolRenderer = (call, { ended }) => {

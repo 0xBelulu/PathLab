@@ -16,6 +16,13 @@
 }
 .atlas-interview-scroll { flex: 1; }
 .atlas-interview-compose { flex: none; padding: 0 clamp(14px, 3vw, 25px) clamp(14px, 3vw, 25px); }
+.atlas-interview-dialog:not([data-tutorial-scope]) .atlas-interview-scroll:has(+ .atlas-interview-compose [data-layout="inline"]) {
+  min-block-size: min(14dvh, 6rem);
+}
+.atlas-interview-dialog:not([data-tutorial-scope]) .atlas-interview-compose:has([data-layout="inline"]) {
+  display: flex; flex: 0 1 auto; flex-direction: column; min-block-size: 0;
+}
+.atlas-interview-compose > .composer-dock { flex: none; }
 .atlas-interview-destinations {
   border-inline-start: 1px solid var(--line);
   background:
@@ -149,4 +156,12 @@
   .atlas-interview-compose :is(.model-picker-wrap, .reasoning-picker) { position: static; }
   .atlas-interview-compose .model-menu { left: 10px; min-width: 0; }
   .atlas-interview-compose .reasoning-popover { right: 10px; }
+}
+
+@media (max-width: 500px), (max-height: 500px) {
+  .atlas-interview-dialog:not([data-tutorial-scope]) .atlas-interview-layout { display: block; overflow-y: auto; }
+  .atlas-interview-dialog:not([data-tutorial-scope]) .atlas-interview-scroll { max-block-size: min(42dvh, 260px); }
+  .atlas-interview-dialog:not([data-tutorial-scope]) .atlas-interview-destinations {
+    max-block-size: none; border-inline-start: 0; border-block-start: 1px solid var(--line);
+  }
 }

@@ -1112,7 +1112,8 @@ test("each tutorial waits on its completed map until the user exits to the real 
     assert.equal(propsOf(renderInterview(), "TutorialNote").title, expectedRoundTitles[round][0]);
     const composer = composerForInterview();
     assert.equal(composer.sendDisabled, true);
-    const { guidedOption, items, onChange } = composer.questions;
+    const { guidedOption, items, layout, onChange } = composer.questions;
+    assert.equal(layout, "inline");
     assert.equal(guidedOption, answer);
     assert(items[0].options.includes(answer), "the choice is a genuine option in this round's question");
     composer.onSubmitAnswers();
