@@ -279,7 +279,7 @@
 .person-card-link { display: inline-flex; align-items: center; gap: 7px; }
 .group-page { --page-enter-y: 8px; animation: paper-page-in var(--dur-page) var(--ease-page); }
 .group-page-nav { margin-bottom: clamp(20px, 4cqw, 40px); }
-.group-page-nav .text-button { padding-left: 0; color: var(--ink-faint); font-size: 12px; }
+.group-page-nav .text-button { font-size: 12px; }
 .group-page .people-heading h1 { max-width: 18em; overflow-wrap: anywhere; }
 .person-postcard-content {
   display: grid;
@@ -412,9 +412,39 @@
 }
 .letter-nav-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .letter-consult-action { min-height: 30px; }
-.letter-nav .text-button { padding-left: 0; color: var(--ink-faint); font-size: 12.5px; }
+.letter-nav .text-button { font-size: 12.5px; }
 .back-arrow { display: inline-flex; transform: rotate(180deg); transition: transform var(--dur-2) var(--ease-out); }
-.letter-nav .text-button:is(:hover, :focus-visible) .back-arrow { transform: rotate(180deg) translateX(2px); }
+/* 返回小签：方角细线，与右侧的纸签动作同一形制；箭头只做方向提示，不抢纸签的边。 */
+:is(.group-page-nav, .letter-nav) .text-button {
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 11px 0 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  color: var(--ink-soft);
+  font-weight: 550;
+  letter-spacing: .02em;
+  white-space: nowrap;
+}
+:is(.group-page-nav, .letter-nav) .back-arrow {
+  display: inline-flex;
+  flex: none;
+  color: var(--ink-ghost);
+  transition: transform var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out);
+}
+:is(.group-page-nav, .letter-nav) .text-button:is(:hover, :focus-visible):not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--paper-raised);
+  box-shadow: var(--shadow-xs);
+  color: var(--ink);
+}
+:is(.group-page-nav, .letter-nav) .text-button:is(:hover, :focus-visible):not(:disabled) .back-arrow {
+  color: var(--ink-soft);
+  transform: rotate(180deg) translateX(2px);
+}
+@media (hover: none) {
+  :is(.group-page-nav, .letter-nav) .text-button { min-height: 40px; padding-inline-end: 13px; }
+}
 .letter-folio {
   display: flex;
   flex-wrap: wrap;
