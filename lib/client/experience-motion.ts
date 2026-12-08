@@ -229,8 +229,27 @@ export function createExperienceMotion() {
             }
           }
           animate(desk, [{ opacity: .2, translate: "0 -5px" }, {}], pageTurn);
-          const card = cardIn(workspace, movement.cardId);
-          if (card) animate(card, [{ translate: "0 -6px" }, {}], deal);
+          // 返回类别总览时也接上类别页的入场节奏：页眉先轻落，画布上的卡片依次落回桌面。
+          desk.querySelectorAll(":scope > .people-heading").forEach((element, index) => {
+            animate(element, [{ opacity: 0, translate: "0 -6px" }, {}], { ...pageTurn, delay: index * 24 });
+          });
+          desk.querySelectorAll<HTMLElement>(".canvas-card-grid > *").forEach((entry, index) => {
+            // 刘看山的座位随桌面淡入，不参与卡片的错峰落位。
+            if (entry.classList.contains("canvas-finished-kanshan")) return;
+            const delay = 48 + index * 48;
+            if (entry.classList.contains("group-postcard")) {
+              animate(entry, [
+                { opacity: 0, transform: "translateY(-12px) rotate(calc(var(--card-tilt) + .6deg)) perspective(900px) rotateX(7deg)" },
+                {},
+              ], { ...deal, delay });
+              // 刚打开过的类别卡再多沉一点，落定后标出返回的位置。
+              if (entry.id === movement.cardId) animate(entry, [{ translate: "0 -6px" }, {}], { ...deal, delay });
+            } else if (entry.classList.contains("canvas-section-break")) {
+              animate(entry, [{ opacity: 0, translate: "0 -6px" }, {}], { ...pageTurn, delay });
+            } else {
+              animate(entry, [{ opacity: 0, translate: "0 -12px" }, {}], { ...deal, delay });
+            }
+          });
         }
       } else if (movement.kind === "pair" && article) {
         const direction = movement.direction;
