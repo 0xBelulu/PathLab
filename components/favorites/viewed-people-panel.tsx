@@ -28,6 +28,10 @@ const phaseLabels = {
   general: { label: "经历" },
 };
 
+function readerMotionPage(layout: RevisitLayout, person: ViewedPerson, cardId: string) {
+  return JSON.stringify([layout, personVisitKey(person.visit), cardId]);
+}
+
 export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, onRead, onSync, onOpenExploration, onFavorite, isSaved,
   consultationOpen, onConsult, tutorialGuide, onReaderChange, toneSource, hasMore, loadingMore, totalCount, onLoadMore }: {
   people: ViewedPerson[]; loading: boolean; error: string; layout: RevisitLayout;
@@ -58,6 +62,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
   const pendingFocusRecentIndex = useRef<number | undefined>(undefined);
   const [motion] = useState(() => createExperienceMotion({
     letter: ".revisit-reader", closeSurface: ".revisit-rail", openSurface: ".revisit-reader",
+    pairSurface: ".revisit-preview-scroll > .experience-letter",
   }));
   const listId = useId();
   const readerId = useId();
@@ -103,7 +108,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
   const card = person && ((selected && person.cards.find(({ item }) => item.id === selection?.cardId)) || recentCard(person));
   const activeKey = person && personVisitKey(person.visit);
   const activeCardId = card?.item.id;
-  const motionPage = !split && person ? `person:${personVisitKey(person.visit)}` : split ? `split:${selectedKey ?? ""}` : "people";
+  const motionPage = person && card ? readerMotionPage(layout, person, card.item.id) : "people";
   const author = card?.item.source.author?.trim();
   const authorSource = card && consultationSourceUrl(card.item.source.url);
   const consult = person && card && author && authorSource && onConsult
@@ -170,7 +175,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
     if (focus && !split) {
       postcardScroll.current = content.current?.scrollTop ?? 0;
       pendingScroll.current = "top";
-      motion.prepare(content.current, `person:${personVisitKey(target.visit)}`, {
+      motion.prepare(content.current, readerMotionPage(layout, target, cardId), {
         kind: "open", cardId: `${listId}person-${cardId}`,
       });
     }
@@ -209,7 +214,15 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
     if (target.cards.length < 2) return;
     return <PaperSwitch label="经历段落" value={current.item.id}
       options={target.cards.map(({ item, role }) => ({ value: item.id, ...phaseLabels[role] }))}
-      onChange={(id) => { if (id !== current.item.id) read(target, id, false); }} />;
+      onChange={(id) => {
+        if (id === current.item.id) return;
+        const currentIndex = target.cards.indexOf(current);
+        const nextIndex = target.cards.findIndex(({ item }) => item.id === id);
+        motion.prepare(content.current, readerMotionPage(layout, target, id), {
+          kind: "pair", direction: nextIndex > currentIndex ? 1 : -1,
+        });
+        read(target, id, false);
+      }} />;
   }
 
   function renderPersonList(items: ViewedPerson[], pinned: boolean, listRef?: RefObject<HTMLUListElement | null>) {

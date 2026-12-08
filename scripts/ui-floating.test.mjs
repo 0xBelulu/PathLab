@@ -861,6 +861,7 @@ test("canvas navigation keeps both fold faces on one rigid turn and hands off un
     cloneNode: () => fakeNode(rect),
   });
   const group = { querySelectorAll: () => [{ animate }] };
+  const studioBody = { animate, querySelector: () => null };
   const letter = {
     ...fakeNode(bounds),
     querySelectorAll: (selector) => selector.startsWith(".letter-heading") ? [fakeNode()] : [],
@@ -871,6 +872,7 @@ test("canvas navigation keeps both fold faces on one rigid turn and hands off un
     ".experience-letter": letter,
     ".revisit-reader": letter,
     ".revisit-rail": group,
+    ".revisit-preview-scroll > .experience-letter": studioBody,
     "#person-one": fakeNode({ x: 50, y: 60, left: 50, top: 60, right: 290, bottom: 340, width: 240, height: 280 }),
   };
   const workspace = {
@@ -960,6 +962,7 @@ test("canvas navigation keeps both fold faces on one rigid turn and hands off un
     // 工作室的阅读页嵌在预览窗里：整张阅读页作为翻页的纸背，返回时落回人物卡片。
     const studioMotion = createExperienceMotion({
       letter: ".revisit-reader", closeSurface: ".revisit-rail", openSurface: ".revisit-reader",
+      pairSurface: ".revisit-preview-scroll > .experience-letter",
     });
     studioMotion.prepare(workspace, "person-studio", { kind: "open", cardId: "person-one" });
     const stopOpen = studioMotion.play(workspace, fakeNode(), "person-studio");
@@ -969,6 +972,19 @@ test("canvas navigation keeps both fold faces on one rigid turn and hands off un
     const stopClose = studioMotion.play(workspace, fakeNode(), "people");
     assert.equal(effects.splice(0).length, 8);
     stopClose?.();
+    for (const [direction, translate] of [[1, "11px 0"], [-1, "-11px 0"]]) {
+      studioMotion.prepare(workspace, "studio-phase", { kind: "pair", direction });
+      const stopPair = studioMotion.play(workspace, fakeNode(), "studio-phase");
+      const [slide, ...otherEffects] = effects.splice(0);
+      assert.deepEqual(otherEffects, []);
+      assert.equal(slide.frames[0].translate, translate);
+      assert.equal(slide.options.duration, 300);
+      stopPair?.();
+    }
+    preference.matches = true;
+    studioMotion.prepare(workspace, "studio-phase", { kind: "pair", direction: 1 });
+    assert.equal(studioMotion.play(workspace, fakeNode(), "studio-phase"), undefined);
+    assert.deepEqual(effects, []);
   } finally {
     Object.assign(globalThis, previous);
   }

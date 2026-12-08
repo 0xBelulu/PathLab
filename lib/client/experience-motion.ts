@@ -17,6 +17,8 @@ type ExperienceMotionOptions = {
   closeSurface?: string;
   /** 翻开信笺时要一起藏到纸面落定的阅读页容器；不填时只藏信笺本身。 */
   openSurface?: string;
+  /** 切换同一人物的经历时要滑入的内容；默认沿用信笺。 */
+  pairSurface?: string;
 };
 
 function intersection(a: DOMRect, b: DOMRect) {
@@ -262,14 +264,17 @@ export function createExperienceMotion(options: ExperienceMotionOptions = {}) {
             }
           });
         }
-      } else if (movement.kind === "pair" && article) {
-        const direction = movement.direction;
-        animate(article, [{ opacity: .12, translate: `${direction * 11}px 0` }, {}], pageTurn);
-        const heading = article.querySelector(".letter-heading");
-        if (heading) animate(heading, [
-          { transform: `perspective(1000px) rotateY(${direction * -4}deg)`, transformOrigin: direction > 0 ? "right center" : "left center" },
-          { transform: "none" },
-        ], pageTurn);
+      } else if (movement.kind === "pair") {
+        const surface = options.pairSurface ? workspace.querySelector(options.pairSurface) : article;
+        if (surface) {
+          const direction = movement.direction;
+          animate(surface, [{ opacity: .12, translate: `${direction * 11}px 0` }, {}], pageTurn);
+          const heading = surface.querySelector(".letter-heading");
+          if (heading) animate(heading, [
+            { transform: `perspective(1000px) rotateY(${direction * -4}deg)`, transformOrigin: direction > 0 ? "right center" : "left center" },
+            { transform: "none" },
+          ], pageTurn);
+        }
       } else if (movement.kind === "open" && article) {
         const { postcard } = transition;
         const letter = postcard && captureLetter(article, viewport);
