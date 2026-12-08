@@ -34,18 +34,18 @@
   to { opacity: 1; translate: 0; }
 }
 
-@media (min-width: 1080px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+@media (prefers-reduced-motion: no-preference) {
   /* 播放完毕后，面板还有一小段固定在原位的滚动距离。 */
-  :global([data-pathlab][data-stage-scroll="on"]) .playback {
+  :global([data-pathlab][data-scroll-motion="on"]) .playback {
     --playback-progress: clamp(0, calc(var(--pl-scene-p, 0) / var(--playback-end)), 1);
     --p: var(--playback-progress);
   }
 
-  :global([data-pathlab][data-stage-scroll="on"]) .interview {
+  :global([data-pathlab][data-scroll-motion="on"]) .interview {
     --p: clamp(0, calc(var(--playback-progress) / var(--interview-progress-end)), 1);
   }
 
-  :global([data-pathlab][data-stage-scroll="on"]) .recommendationCard {
+  :global([data-pathlab][data-scroll-motion="on"]) .recommendationCard {
     --card-progress: clamp(0, calc((var(--p) - var(--from)) / var(--span)), 1);
     --card-delay: calc(-1 * var(--card-progress) * var(--dur-4));
     --lift-x: -10px;
@@ -54,73 +54,13 @@
     animation: recommendation-land var(--dur-4) linear var(--card-delay) both paused;
   }
 
-  :global([data-pathlab][data-stage-scroll="on"]) .recommendationCard + .recommendationCard {
+  :global([data-pathlab][data-scroll-motion="on"]) .recommendationCard + .recommendationCard {
     --lift-x: 6px;
     --lift-angle: 2deg;
     transform-origin: 78% 85%;
   }
 
-  :global([data-pathlab][data-stage-scroll="on"]) .recommendationArrow {
+  :global([data-pathlab][data-scroll-motion="on"]) .recommendationArrow {
     animation: recommendation-arrow-in var(--dur-4) var(--ease-paper-settle) var(--card-delay) both paused;
   }
-}
-
-.spread {
-  display: grid;
-  grid-template-columns: minmax(0, .74fr) minmax(0, 1.66fr);
-  gap: clamp(24px, 3.4vw, 58px);
-  align-items: center;
-}
-
-.copy { container-type: inline-size; min-inline-size: 0; }
-
-.eyebrow {
-  color: var(--accent);
-  font-family: var(--font-sans);
-  font-size: clamp(.94rem, 1.2vw, 1.08rem);
-  font-weight: 600;
-  letter-spacing: .12em;
-}
-
-.eyebrow::before {
-  content: "";
-  display: inline-block;
-  width: 22px;
-  margin-inline-end: 9px;
-  border-block-start: 1.5px solid currentColor;
-  vertical-align: .3em;
-}
-
-.copy h3 {
-  margin-block: 14px clamp(15px, 2.35vw, 26px);
-  color: var(--ink);
-  font: 600 clamp(1.75rem, 11cqi, 3.6rem)/1.18 var(--font-serif-cn);
-  letter-spacing: -.022em;
-}
-
-.copy > p:not(.eyebrow) {
-  max-width: 26em;
-  color: var(--ink-soft);
-  font-size: clamp(1rem, 1.35vw, 1.09rem);
-  line-height: 1.84;
-  text-wrap: pretty;
-}
-/* 玩法结尾的落点：动词用印章红，和解法章三张卡的说法一致。 */
-.copy > p.take {
-  margin-block-start: clamp(18px, 2.2vw, 26px);
-  padding-block-start: 14px;
-  border-block-start: 1px solid var(--line-strong);
-  max-width: 26em;
-  color: var(--ink);
-  font-size: clamp(1rem, 1.35vw, 1.09rem);
-  line-height: 1.7;
-}
-.copy > p.take b {
-  margin-inline-end: .55em;
-  color: var(--accent);
-  font-weight: 600;
-}
-
-@media (width < 1080px) {
-  .spread { grid-template-columns: minmax(0, 1fr); }
 }

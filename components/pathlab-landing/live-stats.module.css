@@ -239,7 +239,7 @@
 }
 
 @media (max-width: 919px) {
-  .spread {
+  :global([data-pathlab]:not([data-scroll-motion="on"])) .spread {
     grid-template-columns: minmax(0, 1fr);
     gap: 28px;
   }
@@ -276,7 +276,7 @@
   }
 }
 
-@media (min-width: 920px) and (min-height: 600px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+@media (prefers-reduced-motion: no-preference) {
   :global([data-pathlab][data-scroll-motion="on"]) .section.section {
     display: block;
     padding-block: 0;

@@ -469,46 +469,46 @@
 
 .paperLink { color: var(--paper-pencil); text-decoration: underline; text-underline-offset: 3px; }
 
-@media (min-width: 1080px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  :global([data-pathlab][data-stage-scroll="on"]) .dialogue {
+@media (prefers-reduced-motion: no-preference) {
+  :global([data-pathlab][data-scroll-motion="on"]) .dialogue {
     display: block;
     min-block-size: calc(100svh + var(--dialogue-travel));
     overflow-x: clip;
   }
 
-  :global([data-pathlab][data-stage-scroll="on"]) .pin {
+  :global([data-pathlab][data-scroll-motion="on"]) .pin {
     position: sticky;
     top: 0;
     block-size: 100svh;
     align-content: center;
   }
 
-  :global([data-pathlab][data-stage-scroll="on"]) .view { --p: var(--pl-scene-p, 0); }
-  :global([data-pathlab][data-stage-scroll="on"]) .panel { block-size: min(78svh, 690px); }
+  :global([data-pathlab][data-scroll-motion="on"]) .view { --p: var(--pl-scene-p, 0); }
+  :global([data-pathlab][data-scroll-motion="on"]) .panel { block-size: min(78svh, 690px); }
   /* 用暂停的网格动画采样滚动进度，直接对 fr 做 calc 在浏览器中无效。 */
-  :global([data-pathlab][data-stage-scroll="on"]) .reveal {
+  :global([data-pathlab][data-scroll-motion="on"]) .reveal {
     animation: reveal-size var(--dur-3) linear calc(-1 * var(--in) * var(--dur-3)) both paused;
   }
-  :global([data-pathlab][data-stage-scroll="on"]) .reveal[data-dismiss] { display: grid; }
-  :global([data-pathlab][data-stage-scroll="on"]) .fadeOut { display: block; opacity: calc(1 - var(--t)); }
+  :global([data-pathlab][data-scroll-motion="on"]) .reveal[data-dismiss] { display: grid; }
+  :global([data-pathlab][data-scroll-motion="on"]) .fadeOut { display: block; opacity: calc(1 - var(--t)); }
 
-  :global([data-pathlab][data-stage-scroll="on"]) .thread {
+  :global([data-pathlab][data-scroll-motion="on"]) .thread {
     justify-content: flex-end;
     overflow: clip;
     mask-image: linear-gradient(to bottom, transparent, #000 22px);
   }
 
   /* 有空位时从上往下长，写满后才随新增的行向上跟进。 */
-  :global([data-pathlab][data-stage-scroll="on"]) .threadFlow { min-block-size: 100%; }
-  :global([data-pathlab][data-stage-scroll="on"]) .paperBody { overflow: auto; scrollbar-gutter: stable; }
+  :global([data-pathlab][data-scroll-motion="on"]) .threadFlow { min-block-size: 100%; }
+  :global([data-pathlab][data-scroll-motion="on"]) .paperBody { overflow: auto; scrollbar-gutter: stable; }
 }
 
-@media (min-width: 1080px) and (max-height: 720px) {
-  :global([data-pathlab][data-stage-scroll="on"]) .panel { block-size: 82svh; }
-  :global([data-pathlab][data-stage-scroll="on"]) .thread { --thread-gap: 10px; padding-block: 12px; }
-  :global([data-pathlab][data-stage-scroll="on"]) .paperBody { font-size: .82rem; line-height: 1.66; }
-  :global([data-pathlab][data-stage-scroll="on"]) .msg { font-size: .84rem; line-height: 1.62; }
-  :global([data-pathlab][data-stage-scroll="on"]) .ask { padding: 9px 11px; }
+@media (max-height: 720px) {
+  :global([data-pathlab][data-scroll-motion="on"]) .panel { block-size: 82svh; }
+  :global([data-pathlab][data-scroll-motion="on"]) .thread { --thread-gap: 10px; padding-block: 12px; }
+  :global([data-pathlab][data-scroll-motion="on"]) .paperBody { font-size: .82rem; line-height: 1.66; }
+  :global([data-pathlab][data-scroll-motion="on"]) .msg { font-size: .84rem; line-height: 1.62; }
+  :global([data-pathlab][data-scroll-motion="on"]) .ask { padding: 9px 11px; }
 }
 
 /* 窄屏把两栏改成上下阅读，去掉左右分栏的边线。 */
@@ -578,5 +578,11 @@
 }
 
 @media (width < 1080px) {
-  .spread { grid-template-columns: minmax(0, 1fr); }
+  :global([data-pathlab]:not([data-scroll-motion="on"])) .spread { grid-template-columns: minmax(0, 1fr); }
+  :global([data-pathlab][data-scroll-motion="on"]) .pin { padding-block-start: var(--pl-header-height); }
+  :global([data-pathlab][data-scroll-motion="on"]) .spread {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+    gap: clamp(16px, 2.5vw, 28px);
+    padding-block: 0;
+  }
 }

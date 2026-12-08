@@ -123,10 +123,10 @@
 .artNote { color: var(--ink-faint); font-size: .8rem; text-align: end; margin-top: 15px; }
 
 @media (max-width: 850px) {
-  .plate { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  .copy { grid-area: 1 / 1; }
+  :global([data-pathlab]:not([data-scroll-motion="on"])) .plate { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  :global([data-pathlab]:not([data-scroll-motion="on"])) .copy { grid-area: 1 / 1; }
   .copy h2 { font-size: clamp(1.7rem, 10.6cqi, 3.1rem); }
-  .stage { grid-area: 2 / 1; }
+  :global([data-pathlab]:not([data-scroll-motion="on"])) .stage { grid-area: 2 / 1; }
   .composition { max-width: 620px; margin-inline: auto; }
   .paper:nth-child(n) { width: min(94%, 29rem); }
 }
@@ -144,7 +144,7 @@
   }
 }
 
-@media (min-width: 1080px) and (min-height: 640px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+@media (prefers-reduced-motion: no-preference) {
   :global([data-pathlab][data-scroll-motion="on"]) .zhihu.zhihu {
     display: block;
     min-block-size: calc(100svh + clamp(420px, 58svh, 640px));

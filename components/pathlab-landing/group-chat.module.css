@@ -7,7 +7,7 @@
   --p: 1;
 }
 
-/* 左侧三步随滚路标：默认全部以平铺阅读态呈现，桌面滚动态按当前幕点亮。 */
+/* 左侧三步随滚路标：默认全部平铺，滚动态按当前幕点亮。 */
 .steps {
   display: grid;
   gap: 8px;
@@ -592,59 +592,60 @@
   color: color-mix(in srgb, #fff calc(var(--active-send) * 100%), var(--ink-ghost));
 }
 
-/* ── 桌面滚动态：开启三幕同框叠放与连续进度绑定 ── */
-@media (min-width: 1080px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  :global([data-pathlab][data-stage-scroll="on"]) .playback {
+/* ── 滚动态：三幕同框叠放与连续进度绑定 ── */
+@media (prefers-reduced-motion: no-preference) {
+  :global([data-pathlab][data-scroll-motion="on"]) .playback {
     --p: clamp(0, calc(var(--pl-scene-p, 0) / var(--playback-end)), 1);
   }
 
   /* 左侧三步路标随进度亮灯 */
-  :global([data-pathlab][data-stage-scroll="on"]) .step {
+  :global([data-pathlab][data-scroll-motion="on"]) .step {
     border-inline-start-color: color-mix(in srgb, var(--accent) calc(var(--on) * 100%), var(--line));
   }
-  :global([data-pathlab][data-stage-scroll="on"]) .stepCode {
+  :global([data-pathlab][data-scroll-motion="on"]) .stepCode {
     color: color-mix(in srgb, var(--accent) calc(var(--on) * 100%), var(--ink-ghost));
   }
-  :global([data-pathlab][data-stage-scroll="on"]) .stepTitle {
+  :global([data-pathlab][data-scroll-motion="on"]) .stepTitle {
     color: color-mix(in srgb, var(--ink) calc(var(--on) * 100%), var(--ink-faint));
   }
-  :global([data-pathlab][data-stage-scroll="on"]) .stepHint {
+  :global([data-pathlab][data-scroll-motion="on"]) .stepHint {
     color: color-mix(in srgb, var(--ink-soft) calc(var(--on) * 100%), var(--ink-ghost));
   }
 
-  :global([data-pathlab][data-stage-scroll="on"]) .step[data-step="1"] {
+  :global([data-pathlab][data-scroll-motion="on"]) .step[data-step="1"] {
     --on: clamp(0, calc((.285 - var(--p)) * 32), 1);
   }
-  :global([data-pathlab][data-stage-scroll="on"]) .step[data-step="2"] {
+  :global([data-pathlab][data-scroll-motion="on"]) .step[data-step="2"] {
     --on: clamp(0, min(calc((var(--p) - .255) * 32), calc((.505 - var(--p)) * 32)), 1);
   }
-  :global([data-pathlab][data-stage-scroll="on"]) .step[data-step="3"] {
+  :global([data-pathlab][data-scroll-motion="on"]) .step[data-step="3"] {
     --on: clamp(0, calc((var(--p) - .475) * 32), 1);
   }
 
   /* 同框切换第一幕（选人）与第二/三幕（群聊室） */
-  :global([data-pathlab][data-stage-scroll="on"]) .stageDeck {
+  :global([data-pathlab][data-scroll-motion="on"]) .stageDeck {
     display: grid;
+    container-type: inline-size;
     grid-template-areas: "deck";
     flex: 1;
     min-block-size: 0;
   }
 
-  :global([data-pathlab][data-stage-scroll="on"]) .stageCard {
+  :global([data-pathlab][data-scroll-motion="on"]) .stageCard {
     grid-area: deck;
     display: flex;
     flex-direction: column;
     min-block-size: 0;
   }
 
-  :global([data-pathlab][data-stage-scroll="on"]) .stagePicker {
+  :global([data-pathlab][data-scroll-motion="on"]) .stagePicker {
     --exit: clamp(0, calc((var(--p) - .263) / .022), 1);
     opacity: calc(1 - var(--exit));
     translate: 0 calc(var(--exit) * -10px);
     visibility: visible;
   }
 
-  :global([data-pathlab][data-stage-scroll="on"]) .stageRoom {
+  :global([data-pathlab][data-scroll-motion="on"]) .stageRoom {
     --enter: clamp(0, calc((var(--p) - .275) / .024), 1);
     border-block-start: 0;
     opacity: var(--enter);
@@ -652,25 +653,25 @@
   }
 
   /* 选人卡片动态 */
-  :global([data-pathlab][data-stage-scroll="on"]) .candidateCard[data-pick-at] {
+  :global([data-pathlab][data-scroll-motion="on"]) .candidateCard[data-pick-at] {
     --picked: clamp(0, calc((var(--p) - var(--pick-at)) / .034), 1);
   }
 
-  :global([data-pathlab][data-stage-scroll="on"]) .seatOccupied {
+  :global([data-pathlab][data-scroll-motion="on"]) .seatOccupied {
     --seat-in: clamp(0, calc((var(--p) - var(--seat-at)) / .034), 1);
   }
 
-  :global([data-pathlab][data-stage-scroll="on"]) .confirmBtn {
+  :global([data-pathlab][data-scroll-motion="on"]) .confirmBtn {
     --ready: clamp(0, calc((var(--p) - .175) / .022), 1);
     --guide-p: clamp(0, calc((var(--p) - .205) / .058), 1);
   }
 
-  :global([data-pathlab][data-stage-scroll="on"]) .candidateTarget {
+  :global([data-pathlab][data-scroll-motion="on"]) .candidateTarget {
     --guide-p: clamp(0, calc((var(--p) - .135) / .068), 1);
   }
 
   /* 写入分身设定卡片 + 演讲高亮同步 */
-  :global([data-pathlab][data-stage-scroll="on"]) .identityCard {
+  :global([data-pathlab][data-scroll-motion="on"]) .identityCard {
     --card-in: clamp(0, calc((var(--p) - var(--appear-at)) / .026), 1);
     --done: clamp(0, calc((var(--p) - var(--saved-at)) / .022), 1);
     --speaking: clamp(0, max(
@@ -682,20 +683,20 @@
     background: color-mix(in srgb, var(--paper-sage, #eef3eb) calc(var(--speaking) * 70%), var(--paper-raised));
   }
 
-  :global([data-pathlab][data-stage-scroll="on"]) .badgeWriting {
+  :global([data-pathlab][data-scroll-motion="on"]) .badgeWriting {
     display: inline-flex;
     opacity: calc(1 - var(--done));
   }
 
-  :global([data-pathlab][data-stage-scroll="on"]) .badgeSaved {
+  :global([data-pathlab][data-scroll-motion="on"]) .badgeSaved {
     opacity: var(--done);
   }
 
-  :global([data-pathlab][data-stage-scroll="on"]) .startChatPill {
+  :global([data-pathlab][data-scroll-motion="on"]) .startChatPill {
     --pill-ready: clamp(0, calc((var(--p) - .468) / .022), 1);
   }
 
-  :global([data-pathlab][data-stage-scroll="on"]) .sendButton {
+  :global([data-pathlab][data-scroll-motion="on"]) .sendButton {
     --active-send: clamp(0, min(calc((var(--p) - .768) / .018), calc((.838 - var(--p)) / .014)), 1);
     --guide-p: clamp(0, calc((var(--p) - .775) / .062), 1);
   }
@@ -718,6 +719,25 @@
     font-size: .72rem;
     line-height: 1.42;
   }
+}
+
+@container (max-width: 640px) {
+  .pickerScene { padding-inline: 14px; }
+  .pickerGrid {
+    grid-template-columns: minmax(0, 1fr) minmax(150px, .48fr);
+    gap: 12px;
+  }
+  .candidateCard {
+    --gc-avatar: 30px;
+    gap: 6px;
+    padding: 10px 8px;
+  }
+  .checkCircle { inline-size: 17px; block-size: 17px; }
+  .tableBox { padding: 10px; }
+  .seatsRow { gap: 6px; }
+  .seatSlot { inline-size: 26px; block-size: 26px; }
+  .rosterCol { padding: 10px 12px; gap: 7px; }
+  .identityCard { --gc-avatar: 28px; }
 }
 
 @media (max-width: 760px) {

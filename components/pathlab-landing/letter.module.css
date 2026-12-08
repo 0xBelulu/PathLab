@@ -119,73 +119,13 @@
   scale: calc(1 - var(--press) * .04);
 }
 
-@media (min-width: 1080px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  :global([data-pathlab][data-stage-scroll="on"]) .playback { --p: calc(var(--pl-scene-p, 0) * var(--letter-end)); }
-  :global([data-pathlab][data-stage-scroll="on"]) .revisedText {
+@media (prefers-reduced-motion: no-preference) {
+  :global([data-pathlab][data-scroll-motion="on"]) .playback { --p: calc(var(--pl-scene-p, 0) * var(--letter-end)); }
+  :global([data-pathlab][data-scroll-motion="on"]) .revisedText {
     --ink-in: clamp(0, calc((var(--p) - var(--rewrite-done)) / .012), 1);
     --ink-out: clamp(0, calc((var(--p) - var(--reply-start)) / (var(--reply-end) - var(--reply-start) + .02)), 1);
     background-color: color-mix(in srgb, var(--draft-update-ink) calc(var(--ink-in) * (1 - var(--ink-out)) * 100%), transparent);
   }
-  :global([data-pathlab][data-stage-scroll="on"]) :is(.selectionInk, .selectionPointer:not([hidden])) { display: block; }
-  :global([data-pathlab][data-stage-scroll="on"]) .annotation { display: grid; }
-}
-
-.spread {
-  display: grid;
-  grid-template-columns: minmax(0, .74fr) minmax(0, 1.66fr);
-  gap: clamp(24px, 3.4vw, 58px);
-  align-items: center;
-}
-
-.copy { container-type: inline-size; min-inline-size: 0; }
-
-.eyebrow {
-  color: var(--accent);
-  font-family: var(--font-sans);
-  font-size: clamp(.94rem, 1.2vw, 1.08rem);
-  font-weight: 600;
-  letter-spacing: .12em;
-}
-
-.eyebrow::before {
-  content: "";
-  display: inline-block;
-  width: 22px;
-  margin-inline-end: 9px;
-  border-block-start: 1.5px solid currentColor;
-  vertical-align: .3em;
-}
-
-.copy h3 {
-  margin-block: 14px clamp(15px, 2.35vw, 26px);
-  color: var(--ink);
-  font: 600 clamp(1.75rem, 11cqi, 3.6rem)/1.18 var(--font-serif-cn);
-  letter-spacing: -.022em;
-}
-
-.copy > p:not(.eyebrow) {
-  max-width: 26em;
-  color: var(--ink-soft);
-  font-size: clamp(1rem, 1.35vw, 1.09rem);
-  line-height: 1.84;
-  text-wrap: pretty;
-}
-/* 玩法结尾的落点：动词用印章红，和解法章三张卡的说法一致。 */
-.copy > p.take {
-  margin-block-start: clamp(18px, 2.2vw, 26px);
-  padding-block-start: 14px;
-  border-block-start: 1px solid var(--line-strong);
-  max-width: 26em;
-  color: var(--ink);
-  font-size: clamp(1rem, 1.35vw, 1.09rem);
-  line-height: 1.7;
-}
-.copy > p.take b {
-  margin-inline-end: .55em;
-  color: var(--accent);
-  font-weight: 600;
-}
-
-@media (width < 1080px) {
-  .spread { grid-template-columns: minmax(0, 1fr); }
+  :global([data-pathlab][data-scroll-motion="on"]) :is(.selectionInk, .selectionPointer:not([hidden])) { display: block; }
+  :global([data-pathlab][data-scroll-motion="on"]) .annotation { display: grid; }
 }

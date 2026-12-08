@@ -380,7 +380,7 @@
 .referencePage .referenceReading { font-size: 1rem; }
 .referencePage .referenceBack { display: inline-block; margin-block-end: 16px; color: var(--paper-pencil); text-underline-offset: 3px; }
 
-@media (min-width: 1080px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+@media (prefers-reduced-motion: no-preference) {
   :global([data-scroll-motion="on"]) .reference {
     block-size: min(calc(100svh - var(--pl-header-height) - 20px), var(--reference-height, 505px));
   }
@@ -458,7 +458,7 @@
     padding-block-start: calc(var(--reveal) * 10px);
   }
 }
-@media (min-width: 1080px) and (min-height: 620px) and (max-height: 720px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+@media (max-height: 720px) {
   :global([data-scroll-motion="on"]) .body { padding-block: 11px; }
   :global([data-scroll-motion="on"]) .titleRow { margin-block-end: 8px; }
   :global([data-scroll-motion="on"]) .dispatch { margin-block-end: 6px; }

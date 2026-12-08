@@ -86,12 +86,12 @@ export default function Letter() {
   return (
     <section data-pl-stage="letter" data-pl-pin data-pl-dialogue className={`${chapter.chapter} ${panel.dialogue} ${s.section}`} style={{ '--letter-end': playbackEnd } as CSSProperties} aria-labelledby="letter-title">
       <div className={panel.pin}>
-        <div className={`${chapter.rail} ${chapter.body} ${s.spread}`}>
-          <div className={s.copy}>
-            <p className={s.eyebrow}>给作者写信</p>
+        <div className={`${chapter.rail} ${chapter.body} ${panel.spread}`}>
+          <div className={panel.copy}>
+            <p className={panel.eyebrow}>给作者写信</p>
             <h3 id="letter-title">读到一个人，<br />把想问的话写下来。</h3>
             <p>说清想问哪一段、自己的经历写多少，小山会帮你起草。不满意的段落，可以划出来请它改。写好后，复制草稿，自己去知乎发送。</p>
-            <p className={s.take}><b>带走</b>一条可复制的请教消息</p>
+            <p className={panel.take}><b>带走</b>一条可复制的请教消息</p>
           </div>
 
           <div className={panel.view} data-pl-view>

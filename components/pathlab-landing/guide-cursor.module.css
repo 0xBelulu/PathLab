@@ -36,5 +36,5 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :global([data-pathlab][data-stage-scroll="on"]) .guide { display: block; }
+  :global([data-pathlab][data-scroll-motion="on"]) .guide { display: block; }
 }

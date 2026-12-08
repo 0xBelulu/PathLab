@@ -4,9 +4,8 @@ import { useEffect, useRef } from 'react';
 import { createLetterSelection } from './letter-selection';
 import { clampProgress, easeToward, sceneProgress } from './scroll-physics';
 
-const DESKTOP = '(min-width: 920px) and (min-height: 600px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)';
+const CHAPTERS = '(min-width: 768px) and (min-height: 600px) and (prefers-reduced-motion: no-preference)';
 const ATLAS = '(min-width: 851px) and (min-height: 500px) and (prefers-reduced-motion: no-preference)';
-const JOURNEY = '(min-width: 1080px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)';
 /** 原本就 pin 住的章节；新章节在标记上写 data-pl-pin 即可。 */
 const PINNED = new Set(['hero', 'zhihu', 'problem', 'journey']);
 type Scene = { element: HTMLElement; hero: boolean; pinned: boolean; dialogue: boolean; value: number; target: number };
@@ -18,10 +17,10 @@ export default function ScrollChoreography() {
   useEffect(() => {
     const root = anchor.current?.closest<HTMLElement>('[data-pathlab]');
     if (!root || !window.matchMedia) return;
-    const desktop = window.matchMedia(DESKTOP);
+    const chapters = window.matchMedia(CHAPTERS);
     const atlas = window.matchMedia(ATLAS);
-    const journey = window.matchMedia(JOURNEY);
     const journeyStage = root.querySelector<HTMLElement>('[data-pl-stage="journey"]');
+    const journeyVisual = journeyStage?.querySelector<HTMLElement>('[data-journey-view]');
     const letterStage = root.querySelector<HTMLElement>('[data-pl-stage="letter"]');
     const letterSelection = letterStage && createLetterSelection(letterStage);
     // 每个带多步视觉的章节各自一组，journey 用 data-journey-view，新章节用 data-pl-view。
@@ -97,7 +96,7 @@ export default function ScrollChoreography() {
         for (const scene of scenes) {
           const rect = scene.element.getBoundingClientRect();
           const span = scene.element === journeyStage
-            ? Math.max(0, rect.height - viewport)
+            ? rect.height - (journeyVisual?.clientHeight ?? viewport)
             : scene.pinned ? rect.height - (scene.element.firstElementChild?.clientHeight ?? rect.height) : 0;
           scene.target = scene.pinned && span > 0
             ? clampProgress(-rect.top / span)
@@ -112,7 +111,7 @@ export default function ScrollChoreography() {
           : easeToward(scene.value, scene.target, delta, scene.hero ? 82 : 74);
         if (scene.value !== next || immediate) {
           if (visualsByStage.has(scene.element)) {
-            if (journey.matches) updateStage(scene.element, next);
+            if (chapters.matches) updateStage(scene.element, next);
           } else scene.element.style.setProperty('--pl-scene-p', next.toFixed(5));
           scene.value = next;
         }
@@ -172,14 +171,12 @@ export default function ScrollChoreography() {
 
     function reconcile() {
       if (!root) return;
-      if (desktop.matches) root.dataset.scrollMotion = 'on';
+      // 进度写入与章节样式共用同一套尺寸门槛，触屏也可用。
+      if (chapters.matches) root.dataset.scrollMotion = 'on';
       else delete root.dataset.scrollMotion;
       if (atlas.matches) root.dataset.atlasScroll = 'on';
       else delete root.dataset.atlasScroll;
-      // 多步章节的 sticky 与进度写入共用同一套门控，避免 sticky 生效而进度不动。
-      if (journey.matches) root.dataset.stageScroll = 'on';
-      else delete root.dataset.stageScroll;
-      if (journey.matches) {
+      if (chapters.matches) {
         for (const list of visualsByStage.values()) {
           for (const visual of list) {
             const style = getComputedStyle(visual.element);
@@ -194,7 +191,7 @@ export default function ScrollChoreography() {
         }
       } else resetStages();
       // Sample after the layout flags are set so the pin distance is accurate.
-      if (desktop.matches || atlas.matches) {
+      if (chapters.matches || atlas.matches) {
         if (started) onLayout();
         else start();
       } else stop();
@@ -222,7 +219,7 @@ export default function ScrollChoreography() {
     if (navigation?.type === 'navigate' && initialHash) {
       const target = document.getElementById(initialHash.slice(1));
       if (target && root.contains(target)) {
-        if (journey.matches && journeyStage?.contains(target)) {
+        if (chapters.matches && journeyStage?.contains(target)) {
           // Let the new sticky grid render once before correcting the native fragment scroll.
           deepLinkFrame = window.requestAnimationFrame(() => {
             deepLinkFrame = window.requestAnimationFrame(() => {
@@ -235,17 +232,14 @@ export default function ScrollChoreography() {
         } else target.scrollIntoView({ block: 'start', behavior: 'instant' });
       }
     }
-    desktop.addEventListener('change', reconcile);
+    chapters.addEventListener('change', reconcile);
     atlas.addEventListener('change', reconcile);
-    journey.addEventListener('change', reconcile);
     return () => {
-      desktop.removeEventListener('change', reconcile);
+      chapters.removeEventListener('change', reconcile);
       atlas.removeEventListener('change', reconcile);
-      journey.removeEventListener('change', reconcile);
       if (deepLinkFrame) window.cancelAnimationFrame(deepLinkFrame);
       delete root.dataset.scrollMotion;
       delete root.dataset.atlasScroll;
-      delete root.dataset.stageScroll;
       resetStages();
       stop();
     };

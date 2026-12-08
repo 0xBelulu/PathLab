@@ -106,12 +106,12 @@ export default function NextStop() {
   return (
     <section data-pl-stage="next-stop" data-pl-pin data-pl-dialogue className={`${chapter.chapter} ${panel.dialogue} ${s.section}`} aria-labelledby="next-stop-title">
       <div className={panel.pin}>
-        <div className={`${chapter.rail} ${chapter.body} ${s.spread}`}>
-          <div className={s.copy}>
-            <p className={s.eyebrow}>聊出一个方向</p>
+        <div className={`${chapter.rail} ${chapter.body} ${panel.spread}`}>
+          <div className={panel.copy}>
+            <p className={panel.eyebrow}>聊出一个方向</p>
             <h3 id="next-stop-title">没有具体问题，<br />就先聊两句。</h3>
             <p>说说你在意什么、想试什么。它问几句，把方向收成两道题。</p>
-            <p className={s.take}><b>出发</b>两道点一下就能开始探索的问题</p>
+            <p className={panel.take}><b>出发</b>两道点一下就能开始探索的问题</p>
           </div>
 
           <div className={panel.view} data-pl-view>

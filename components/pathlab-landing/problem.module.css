@@ -227,7 +227,7 @@
   }
 }
 
-@media (min-width: 1000px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+@media (prefers-reduced-motion: no-preference) {
   :global([data-pathlab][data-scroll-motion="on"]) .problem.problem {
     display: block;
     min-block-size: calc(100svh + clamp(320px, 48svh, 500px));
@@ -659,7 +659,7 @@
 
 /* 这一章也被 pin 住：核心主干先立住，随后显出支线、路线与收尾。
    门控和 sticky 用同一套条件，避免 sticky 生效而进度不动；其余情况直接是最终状态。 */
-@media (min-width: 1000px) and (min-height: 620px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+@media (prefers-reduced-motion: no-preference) {
   :global([data-pathlab][data-scroll-motion="on"]) .solving.solving {
     display: block;
     min-block-size: calc(100svh + clamp(480px, 80svh, 820px));
@@ -682,6 +682,7 @@
     translate: 0 calc((1 - var(--in)) * 16px);
     will-change: transform, opacity;
   }
+  :global([data-pathlab][data-scroll-motion="on"]) .play:focus-visible { opacity: 1; }
   :global([data-pathlab][data-scroll-motion="on"]) :is([data-spine-role="core"], [data-hint-role="core"]) { --at: .04; }
   :global([data-pathlab][data-scroll-motion="on"]) :is([data-spine-role="letter"], [data-hint-role="letter"]) { --at: .16; }
   :global([data-pathlab][data-scroll-motion="on"]) [data-spine-role="group"] { --at: .25; }
@@ -703,9 +704,13 @@
 }
 
 @media (max-width: 1000px) {
-  .spineStage { padding-inline-start: 30px; }
-  .spineGrid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  .spineEntryCol, .spineCoreCol, .spineForkCol { grid-column: 1; grid-row: auto; }
+  :global([data-pathlab]:not([data-scroll-motion="on"])) .spineStage { padding-inline-start: 30px; }
+  :global([data-pathlab]:not([data-scroll-motion="on"])) .spineGrid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  :global([data-pathlab]:not([data-scroll-motion="on"])) :is(.spineEntryCol, .spineCoreCol, .spineForkCol) {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  :global([data-pathlab][data-scroll-motion="on"]) .spineGrid { column-gap: clamp(22px, 3.2vw, 34px); }
 }
 
 @media (max-width: 720px) {
