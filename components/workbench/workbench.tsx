@@ -21,6 +21,7 @@ import { applyReplayStep, reduceChat } from "@/lib/client/chat-state";
 export { applyReplayStep };
 import { ConversationWorkspace, useTurnPresentation } from "@/components/workbench/conversation-workspace";
 import { createDebugSession, debugEnabled, isDebugConversation, type DebugSession } from "@/lib/client/debug-probe";
+import { nextDeskMotion, type DeskMotionState, type DeskSection } from "@/lib/client/desk-motion";
 import { runFirstSendTransition } from "@/lib/client/motion";
 import { DebugPanel } from "@/components/agent/debug-panel";
 import { ComposerPanel } from "@/components/workbench/composer-panel";
@@ -79,6 +80,10 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const activeTab = section === "start" || section === "map" ? section : undefined;
   const [atlasError, setAtlasError] = useState("");
   const [atlasLaunchFlash, setAtlasLaunchFlash] = useState(false);
+  const [mapBadge, setMapBadge] = useState(false);
+  const [studioBadge, setStudioBadge] = useState(false);
+  const knownHistoryIds = useRef<Set<string> | undefined>(undefined);
+  const workbenchLayoutRef = useRef<HTMLDivElement>(null);
   const [opening, setOpening] = useState(false);
   const [revisitEntry, setRevisitEntry] = useState<{ conversationId: string; branchId: string; serial: number; landing: RevisitLanding }>();
   const revisitSerial = useRef(0);
@@ -205,6 +210,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       window.requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
     } : undefined,
     onShareExploration: (id) => setSharePanel({ type: "publish", id }),
+    onStudioInflow: () => setStudioBadge(true),
     onOpenExploration: (id, onOpened, onError, target) => {
       if (!target) {
         void sync.openConversation(id, "atlas", { onOpened, onError });
@@ -291,6 +297,54 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     if (previous === undefined && new URLSearchParams(window.location.search).has("conversation")) return;
     if (window.matchMedia("(prefers-reduced-motion: no-preference)").matches) setLetterEntering(true);
   }, [section]);
+
+  useEffect(() => {
+    if (section === "map" && !favorites.open && !aboutOpen) setMapBadge(false);
+  }, [section, favorites.open, aboutOpen]);
+
+  useEffect(() => {
+    if (favorites.open && !aboutOpen) setStudioBadge(false);
+  }, [favorites.open, aboutOpen]);
+
+  useEffect(() => {
+    if (!historyReady) return;
+    if (!knownHistoryIds.current) {
+      knownHistoryIds.current = new Set(historyItems.map(({ id }) => id));
+      if (viewId.current) knownHistoryIds.current.add(viewId.current);
+      return;
+    }
+    let hasNew = false;
+    for (const { id } of historyItems) {
+      if (!knownHistoryIds.current.has(id)) {
+        knownHistoryIds.current.add(id);
+        hasNew = true;
+      }
+    }
+    if (liveChat.conversationId && !isDebugConversation(liveChat.conversationId) &&
+        liveChat.turns.length > 0 && !knownHistoryIds.current.has(liveChat.conversationId)) {
+      knownHistoryIds.current.add(liveChat.conversationId);
+      hasNew = true;
+    }
+    if (hasNew && !(section === "map" && !favorites.open && !aboutOpen)) {
+      setMapBadge(true);
+    }
+  }, [historyReady, historyItems, liveChat.conversationId, liveChat.turns.length, section, favorites.open, aboutOpen]);
+
+  const deskSection: DeskSection = aboutOpen ? "about" : favorites.open ? "studio" : atlasOpen ? "map" : "start";
+  const deskRef = useRef<DeskMotionState>({ section: deskSection, fromAbout: false, seq: 0 });
+  deskRef.current = nextDeskMotion(deskRef.current, deskSection);
+  const desk = deskRef.current;
+
+  useLayoutEffect(() => {
+    const node = workbenchLayoutRef.current;
+    if (!node || !desk.fromAbout || desk.section === "about") return;
+    if (typeof node.animate !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const animation = node.animate(
+      [{ opacity: 0.45, transform: "translateX(-22px)" }, { opacity: 1, transform: "translateX(0)" }],
+      { duration: 280, easing: "cubic-bezier(.22, .86, .34, 1)" },
+    );
+    return () => animation.cancel();
+  }, [desk.seq, desk.fromAbout, desk.section]);
 
   useEffect(() => {
     setDebugMode(debugEnabled());
@@ -781,6 +835,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
         <WorkspaceTabs active={aboutOpen ? "about" : favorites.open ? undefined : activeTab} startRef={startNav}
           aboutRef={aboutNav} onAbout={() => setAboutOpen(true)}
           favorites={!aboutOpen && favorites.open} favoritesRef={favorites.tabRef}
+          mapBadge={mapBadge} studioBadge={studioBadge}
           onFavorites={() => {
             setAboutOpen(false);
             if (!aboutOpen || !favorites.open) favorites.toggle();
@@ -795,7 +850,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
           highlightTutorialEntry={tutorialInvitationVisible}
           onTutorial={() => setTutorialDialog("catalog")} />
       </WorkspaceHeader>
-      <div className="workbench-layout" hidden={aboutOpen}>
+      <div className="workbench-layout" ref={workbenchLayoutRef} hidden={aboutOpen}
+        data-desk-motion={desk.fromAbout ? undefined : desk.motion}>
         {historyOpen && <button type="button" className={historyClosing ? "drawer-scrim is-closing" : "drawer-scrim"} tabIndex={-1} aria-label="关闭记录管理" onClick={closeHistory} />}
         {favorites.panel}
         {atlasOpen && !favorites.open && <ExplorationAtlas items={historyView} accountId={accountId} headingRef={atlasHeading}

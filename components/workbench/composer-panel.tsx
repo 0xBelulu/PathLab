@@ -134,7 +134,7 @@ export function ComposerPanel({
   return <>
     {!inResearch && !opening && <div className="empty-intro">
       <h1>从你最近在想的事说起</h1>
-      <p className="empty-sub">看看有过类似经历的人当时怎么想、后来怎么做。</p>
+      <p className="empty-sub">每次探索从这里出发，借真实亲历对照自己的处境。</p>
     </div>}
     <section className="compose-area" aria-label="发送消息">
       {opening && !inResearch && <p className="load-notice muted" role="status"><span className="ink-loader" aria-hidden="true" />正在打开探索记录…</p>}

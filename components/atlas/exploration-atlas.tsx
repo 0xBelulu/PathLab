@@ -374,7 +374,10 @@ export function ExplorationAtlas({
     }}>
     <div className="atlas-content">
       <header className="atlas-heading">
-        <h1 id="atlas-title" ref={headingRef} tabIndex={-1}>我的探索地图</h1>
+        <div className="atlas-heading-main">
+          <h1 id="atlas-title" ref={headingRef} tabIndex={-1}>我的探索地图</h1>
+          <p className="atlas-heading-sub">走过的地方，都会落在这里</p>
+        </div>
         {onManage && <button className="toolbar-button atlas-manage" type="button" ref={manageRef}
           aria-haspopup="dialog" aria-expanded={managing} aria-controls={managing ? "research-history" : undefined}
           disabled={opening || Boolean(guide)} onClick={() => { setSelectedTopic(undefined); onManage(); }}>
@@ -393,9 +396,6 @@ export function ExplorationAtlas({
             })} /> : <AtlasTopics {...topicProps} />}
         <section className="atlas-map" aria-label="已走过的地方" aria-busy={opening || (loading && !loaded && !hasPlaces)}>
           <div className="atlas-canvas-tools">
-            <p id="atlas-canvas-help">拖动空白处平移，滚轮或双指捏合缩放，把便签拖到一起可叠成文件夹。<span className="visually-hidden">
-              聚焦画布后可用方向键平移，用加号和减号缩放。聚焦卡片后可按住 Shift 再用方向键移动卡片。
-            </span></p>
             <div className="atlas-view-actions">
               <CanvasZoom label="探索地图" scale={scale} zoom={zoom} />
               <button className="toolbar-button atlas-reset-view" type="button" onClick={resetView}><Icon name="compass" />回到起点</button>
@@ -410,6 +410,12 @@ export function ExplorationAtlas({
               if (label) revealOnCanvas(label, card.querySelector<HTMLElement>(".atlas-place-detail") ?? undefined);
             }}>
             <div className="atlas-pan-surface" aria-hidden="true"><div className="atlas-terrain-detail" /></div>
+            <p id="atlas-canvas-help" className="atlas-viewport-hint">
+              拖动空白处平移 · 滚轮缩放 · 拖到一起可叠成文件夹
+              <span className="visually-hidden">
+                聚焦画布后可用方向键平移，用加号和减号缩放。聚焦卡片后可按住 Shift 再用方向键移动卡片。
+              </span>
+            </p>
             <div className="atlas-world canvas-viewport-world">
               {visibleRegions.map(([regionId, region], index) => {
                 const lastSlot = index === visibleRegions.length - 1 ? region.lastSlot : atlasPositions.length - 1;

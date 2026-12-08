@@ -28,6 +28,41 @@
   background: var(--sage-wash);
 }
 .workspace-sections .toolbar-button { position: relative; z-index: 1; }
+.workspace-tabs-divider {
+  flex: none;
+  width: 1px;
+  height: 15px;
+  margin-inline: 3px;
+  background: var(--line);
+}
+.workspace-tab-dot {
+  position: absolute;
+  top: 6px;
+  inset-inline-end: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0;
+  transform: scale(.4);
+  pointer-events: none;
+  transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-spring);
+}
+.workspace-tab-dot[data-active="true"] {
+  opacity: 1;
+  transform: scale(1);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-tab-dot[data-active="true"] {
+    animation: workspace-dot-inflow 440ms var(--ease-spring) both;
+  }
+}
+@keyframes workspace-dot-inflow {
+  0% { transform: scale(.4); }
+  50% { transform: scale(1.45); }
+  100% { transform: scale(1); }
+}
 .workspace-more { position: relative; }
 .workspace-more > button > svg { transform: rotate(90deg); }
 .workspace-more-options {
@@ -927,6 +962,7 @@
   .workspace-nav .wordmark { font-size: 1.34rem; }
   .workspace-sections .toolbar-button { min-width: 44px; }
   .workspace-sections svg { display: none; }
+  .workspace-tabs-divider { height: 13px; margin-inline: 1px; }
   .workspace-more-options { inset-inline: auto 0; }
   .example-button {
     display: grid;

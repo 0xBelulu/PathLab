@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useReducer, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type FormEvent } from "react";
 import { AboutPage, type ChangelogEntry } from "@/components/about/about-page";
 import { ExplorationAtlas } from "@/components/atlas/exploration-atlas";
 import { ExperienceGallery } from "@/components/experiences/experience-gallery";
@@ -25,6 +25,7 @@ import type { CanvasAction } from "@/lib/canvas-interactions";
 import type { Chat } from "@/lib/client/chat-state";
 import { experiencePage, type ExperienceView } from "@/lib/client/experience-view";
 import { emptyAtlasLayout } from "@/lib/client/local-history";
+import { nextDeskMotion, type DeskMotionState, type DeskSection } from "@/lib/client/desk-motion";
 import { tutorialAccountId, tutorialTimeId, type TutorialChapter, type TutorialExplorationId, type TutorialTrackId } from "@/lib/client/tutorial";
 import { applyTutorialAtlasChange, tutorialAtlasTargets } from "@/lib/client/tutorial-atlas";
 import {
@@ -417,6 +418,22 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
   const staged = guidedCanvas ? staging.stagedItems : [];
   const sidebarCue = cue?.kind === "expand-sidebar" || cue?.kind === "collapse-sidebar" || cue?.kind === "conversation" ? cue.kind : undefined;
   const orienting = cue?.kind === "workspace-split" && phase === "orient";
+  const deskSection: DeskSection = aboutOpen ? "about" : favorites.open ? "studio" : atlasOpen ? "map" : "start";
+  const deskRef = useRef<DeskMotionState>({ section: deskSection, fromAbout: false, seq: 0 });
+  deskRef.current = nextDeskMotion(deskRef.current, deskSection);
+  const desk = deskRef.current;
+  const workbenchLayoutRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const node = workbenchLayoutRef.current;
+    if (!node || !desk.fromAbout || desk.section === "about") return;
+    if (typeof node.animate !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const animation = node.animate(
+      [{ opacity: 0.45, transform: "translateX(-22px)" }, { opacity: 1, transform: "translateX(0)" }],
+      { duration: 280, easing: "cubic-bezier(.22, .86, .34, 1)" },
+    );
+    return () => animation.cancel();
+  }, [desk.seq, desk.fromAbout, desk.section]);
   return <div
     className={`workbench paper-desk tutorial-workbench${inResearch ? " canvas-workbench experience-workbench" : ""}`}
     data-tutorial-scope=""
@@ -453,7 +470,9 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
         highlightFavorites={!aboutOpen && revisitChapter && revisitStudioAvailable && !favorites.open}
         onOpenHelp={() => setHelpOpen(true)} />
     </WorkspaceHeader>
-    <div className="workbench-layout" hidden={aboutOpen} data-tutorial-opening={(!inResearch && !atlasOpen && !favorites.open) || undefined}>
+    <div className="workbench-layout" ref={workbenchLayoutRef} hidden={aboutOpen}
+      data-desk-motion={desk.fromAbout ? undefined : desk.motion}
+      data-tutorial-opening={(!inResearch && !atlasOpen && !favorites.open) || undefined}>
       {historyOpen && <button type="button" className={historyClosing ? "drawer-scrim is-closing" : "drawer-scrim"}
         tabIndex={-1} aria-label="关闭记录管理" onClick={() => setHistoryClosing(true)} />}
       {favorites.panel}

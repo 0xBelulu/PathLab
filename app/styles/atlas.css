@@ -11,25 +11,41 @@
   container: atlas-content / inline-size;
   width: min(100%, 1260px);
   margin-inline: auto;
-  padding: clamp(24px, 5vw, 64px) clamp(16px, 4vw, 48px) 64px;
+  padding: clamp(24px, 3.8vh, 44px) clamp(16px, 4vw, 48px) 64px;
 }
 
 .atlas-heading {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px 20px;
-  margin-bottom: clamp(18px, 3vw, 34px);
+  gap: 12px 20px;
+  margin-bottom: clamp(18px, 2.8vh, 28px);
+}
+.atlas-heading-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  min-width: 0;
+  flex: 1 1 20rem;
 }
 .atlas-heading h1 {
   color: var(--ink-heading);
   font-family: var(--font-serif-cn);
-  font-size: clamp(1.85rem, 4.2vw, 3.45rem);
+  font-size: clamp(1.85rem, 3.2vw, 2.65rem);
   font-weight: 600;
-  letter-spacing: -.055em;
+  line-height: 1.2;
+  letter-spacing: -.04em;
+  white-space: nowrap;
 }
 .atlas-heading h1:focus { outline: none; }
+.atlas-heading-sub {
+  margin: 0;
+  color: var(--ink-faint);
+  font-size: .88rem;
+  line-height: 1.5;
+}
 /* 展开态也保持白纸按钮：抽屉关闭时按钮会随遮罩一起露出，避免闪出一块强调红。 */
 .atlas-manage,
 .toolbar-button.atlas-manage[aria-expanded="true"] {
@@ -57,7 +73,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 4px 12px;
   margin-bottom: 8px;
   color: var(--ink-soft);
@@ -77,6 +93,21 @@
   border: 1px solid #d8cebc;
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
+}
+.atlas-viewport-hint {
+  position: absolute;
+  z-index: 1;
+  left: 14px;
+  bottom: 12px;
+  max-width: calc(100% - 88px);
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--paper) 74%, transparent);
+  color: var(--ink-faint);
+  font-size: .73rem;
+  line-height: 1.5;
+  pointer-events: none;
+  backdrop-filter: blur(4px);
 }
 .atlas-pan-surface {
   --pan-x: var(--canvas-x, 0px);

@@ -209,15 +209,18 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
       ? `共 ${groups.length} 组探索 · ${entries.length} 条收藏`
       : "在画布或工作室里收藏的内容，会按所属探索收在这里";
 
-  return <section id="favorites-page" className="favorites-page paper-desk" aria-labelledby={opened ? "favorite-reader-title" : "favorites-title"}
+  return <section id="favorites-page" className="favorites-page paper-desk" aria-labelledby={opened ? "favorite-reader-title" : "studio-page-title"}
     onKeyDown={(event) => {
       if (!opened || event.defaultPrevented || event.key !== "Escape") return;
       event.stopPropagation();
       back();
     }}>
     <div className="favorites-desk studio-layout" ref={desk} hidden={Boolean(opened)} data-directory-open={directoryExpanded}>
-      <header className="studio-mobile-bar">
-        <span className="studio-mobile-brand">工作室</span>
+      <header className="studio-page-head">
+        <div className="studio-page-head-main">
+          <h1 id="studio-page-title" ref={headingRef} tabIndex={-1}>工作室</h1>
+          <p className="studio-page-sub">把旅途中带回来的收获，留在这张桌上细究</p>
+        </div>
         <button type="button" className="studio-directory-toggle" ref={directoryToggle}
           aria-label={`工作室栏目：${currentSection.label}`} aria-controls={directoryId} aria-expanded={directoryExpanded}
           onClick={() => setDirectoryOpen(!directoryOpen)}>
@@ -226,10 +229,6 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
       </header>
       <nav id={directoryId} ref={directoryRef} className="studio-directory" aria-label="工作室栏目" data-tutorial-note="studio-directory">
         <span ref={directoryIndicator} className="sliding-tab-indicator studio-directory-indicator" aria-hidden="true" />
-        <div className="studio-directory-brand" aria-hidden="true">
-          <span className="studio-directory-rule" />
-          <p className="studio-directory-title">工作室</p>
-        </div>
         <div className="studio-directory-group" role="group" aria-label="档案">
           <span aria-hidden="true">档案</span>
           {archiveSections.map(renderSection)}
@@ -243,7 +242,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
         <div className="studio-content" key={section}>
           {section === "people" ? people : section === "letters" ? letters : section === "group-chat" ?
             (groupChat ?? <GroupChatDemo key={accountId} storageScope={`account:${accountId}`} ephemeral={ephemeral} />) : <>
-          <StudioSectionHeader kicker="01 · 档案" title="已收藏" subtitle={favoritesSubtitle} />
+          <StudioSectionHeader title="已收藏" subtitle={favoritesSubtitle} />
           {listNotice && <p className="favorite-status" role="status">{listNotice}</p>}
         <div className="favorites-body" ref={listScroll}>
           {groups.length === 0 ? <div className="favorites-empty" data-category="exploration" role="status">

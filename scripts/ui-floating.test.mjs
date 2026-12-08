@@ -21,6 +21,9 @@ const { FavoritesPanel } = require("../components/favorites/favorites-panel.tsx"
 const { LettersPanel } = require("../components/favorites/letters-panel.tsx");
 const { GroupChatPicker, GroupChatRoomView, GroupChatSurface } = require("../components/favorites/group-chat-view.tsx");
 const { startPaperReveal } = require("../lib/client/motion.ts");
+const { deskDirection, nextDeskMotion } = require("../lib/client/desk-motion.ts");
+const { WorkspaceTabs } = require("../components/workbench/workspace-tabs.tsx");
+const { ExplorationAtlas } = require("../components/atlas/exploration-atlas.tsx");
 const { createExperienceMotion } = require("../lib/client/experience-motion.ts");
 const { partitionViewedPeople, revisitPersonTones } = require("../lib/revisit.ts");
 const { groupFavoritesByExploration, favoriteNoteFilename, favoriteNoteMarkdown } = require("../lib/favorites.ts");
@@ -621,10 +624,11 @@ test("FavoritesPanel exposes the letters tab and LettersPanel renders uniform ti
       items: [], loading: false, error: "", connected: true, onOpen() {},
     }),
   }));
-  assert.match(panelHtml, /studio-directory-title">工作室/);
+  assert.match(panelHtml, /id="studio-page-title"[^>]*>工作室<\/h1>[\s\S]*?把旅途中带回来的收获，留在这张桌上细究/);
   assert.match(panelHtml, /工作室栏目"[\s\S]*?档案[\s\S]*?已收藏[\s\S]*?我看过的人[\s\S]*?我的信稿[\s\S]*?实验[\s\S]*?分身群聊/);
   assert.match(panelHtml, /class="studio-directory-link" aria-current="page">我的信稿/);
-  assert.match(panelHtml, /studio-section-kicker[\s\S]*?03 · 档案[\s\S]*?<h1 id="favorites-title"[^>]*>我的信稿<\/h1>/);
+  assert.doesNotMatch(panelHtml, /studio-section-kicker/);
+  assert.match(panelHtml, /studio-section-header[\s\S]*?<h2 id="favorites-title"[^>]*>我的信稿<\/h2>/);
   assert.doesNotMatch(panelHtml, /paper-switch-indicator/);
   assert.match(panelHtml, /写过的信会集中留在这里/);
 
@@ -644,7 +648,7 @@ test("FavoritesPanel exposes the letters tab and LettersPanel renders uniform ti
       showDescription: true,
     }, React.createElement("div", null, "room-body")),
   }));
-  assert.match(studioGroupChatHtml, /studio-section-kicker[\s\S]*?01 · 实验[\s\S]*?<h1 id="favorites-title"[^>]*>分身群聊<\/h1>/);
+  assert.match(studioGroupChatHtml, /studio-section-header[\s\S]*?<h2 id="favorites-title"[^>]*>分身群聊<\/h2>/);
   assert.doesNotMatch(studioGroupChatHtml, /class="group-chat-heading"/);
 
   // Style 3A exploration grouping + Style C right docks
@@ -1181,4 +1185,69 @@ test("useTutorialHighlight syncs highlight visibility, opacity, and settling sta
       else delete globalThis[key];
     }
   }
+});
+
+test("workspace tabs, narrative copy, and deskDirection express the unified flow", () => {
+  assert.equal(deskDirection(undefined, "start"), undefined);
+  assert.equal(deskDirection("start", "start"), undefined);
+  assert.equal(deskDirection("start", "map"), "forward");
+  assert.equal(deskDirection("map", "studio"), "forward");
+  assert.equal(deskDirection("studio", "about"), "forward");
+  assert.equal(deskDirection("studio", "start"), "back");
+  assert.equal(deskDirection("about", "map"), "back");
+  const initialDesk = { section: "start", fromAbout: false, seq: 0 };
+  const toMap = nextDeskMotion(initialDesk, "map");
+  assert.deepEqual(toMap, { section: "map", motion: "forward", fromAbout: false, seq: 1 });
+  assert.equal(nextDeskMotion(toMap, "map"), toMap);
+  const toAbout = nextDeskMotion(toMap, "about");
+  assert.deepEqual(toAbout, { section: "about", motion: "forward", fromAbout: false, seq: 2 });
+  assert.deepEqual(nextDeskMotion(toAbout, "studio"), { section: "studio", motion: "back", fromAbout: true, seq: 3 });
+
+  const tabsHtml = renderToStaticMarkup(React.createElement(WorkspaceTabs, {
+    active: "start",
+    startRef: () => {},
+    favoritesRef: () => {},
+    mapBadge: true,
+    studioBadge: true,
+    onFavorites() {},
+    onSelect() {},
+    onAbout() {},
+  }));
+  assert.doesNotMatch(tabsHtml, /workspace-tab-step/);
+  assert.match(tabsHtml, />探索<[\s\S]*?>地图[\s\S]*?workspace-tab-dot" data-active="true"[\s\S]*?>工作室[\s\S]*?workspace-tab-dot" data-active="true"[\s\S]*?workspace-tabs-divider[\s\S]*?>关于</);
+
+  const atlasHtml = renderToStaticMarkup(React.createElement(ExplorationAtlas, {
+    items: [],
+    accountId: "acc-1",
+    headingRef: { current: null },
+    managing: false,
+    loading: false,
+    loaded: true,
+    opening: false,
+    error: "",
+    offline: false,
+    onLoadDetail: async () => ({ id: "p", title: "p", messages: [] }),
+    onOpen() {},
+    onRename: async () => {},
+    onDelete: async () => {},
+  }));
+  assert.doesNotMatch(atlasHtml, /atlas-heading-kicker/);
+  assert.match(atlasHtml, /<h1 id="atlas-title"[^>]*>我的探索地图<\/h1>[\s\S]*?走过的地方，都会落在这里/);
+  assert.match(atlasHtml, /class="atlas-viewport"[\s\S]*?id="atlas-canvas-help"/);
+
+  const studioHtml = renderToStaticMarkup(React.createElement(FavoritesPanel, {
+    entries: [],
+    accountId: "acc-1",
+    connected: true,
+    loading: false,
+    error: "",
+    onRemove: async () => {},
+    onOpenExploration() {},
+    headingRef: { current: null },
+    section: "favorites",
+    onSection() {},
+    peopleView: "cards:false",
+  }));
+  assert.doesNotMatch(studioHtml, /studio-directory-kicker|studio-section-kicker/);
+  assert.match(studioHtml, /<h1 id="studio-page-title"[^>]*>工作室<\/h1>[\s\S]*?把旅途中带回来的收获，留在这张桌上细究[\s\S]*?<h2 id="favorites-title"[^>]*>已收藏<\/h2>/);
 });

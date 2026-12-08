@@ -3,7 +3,7 @@
 import { createContext, useContext, type ReactNode, type RefObject } from "react";
 
 export type StudioSectionContextValue = {
-  headingRef: RefObject<HTMLHeadingElement | null>;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
   titleId: string;
 };
 
@@ -22,28 +22,24 @@ export function useStudioSection() {
 
 /** 工作室各栏目的统一页眉，沿用「关于」的红线眉题、衬线标题、单行说明与固定右侧操作区排版。 */
 export function StudioSectionHeader({
-  kicker,
   title,
   subtitle,
   compact,
   children,
 }: {
-  kicker: string;
+  kicker?: string;
   title: string;
   subtitle?: ReactNode;
   compact?: boolean;
   children?: ReactNode;
 }) {
   const studio = useStudioSection();
+  const Heading = studio ? "h2" : "h1";
   return (
     <header className={`studio-section-header${compact ? " is-compact" : ""}`}>
-      <p className="studio-section-kicker">
-        <span className="studio-kicker-rule" aria-hidden="true" />
-        <span>{kicker}</span>
-      </p>
       <div className="studio-section-title-row">
         <div className="studio-section-title-main">
-          <h1 id={studio?.titleId} ref={studio?.headingRef} tabIndex={-1}>{title}</h1>
+          <Heading id={studio?.titleId} tabIndex={-1}>{title}</Heading>
           {subtitle && <p className="studio-section-sub">{subtitle}</p>}
         </div>
         {children && <div className="studio-section-actions">{children}</div>}

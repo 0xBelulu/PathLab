@@ -54,11 +54,23 @@
   html[data-motion-fallback] :is(.experience-pane, .workspace-sidebar) {
     animation: fade-in 320ms var(--ease-out) both;
   }
-  /* 板块切换：首帧绘制后由组件挂上 data-reveal="playing" 再淡入，
+  .workbench-layout[data-desk-motion="forward"] { --desk-enter-x: 22px; }
+  .workbench-layout[data-desk-motion="back"] { --desk-enter-x: -22px; }
+  /* 板块切换：首帧绘制后由组件挂上 data-reveal="playing" 再依三联工位方向滑入，
      这样反复切换时动画不会被地图挂载耗时吃掉。 */
   .exploration-atlas[data-reveal="pending"] { opacity: 0; }
-  .exploration-atlas[data-reveal="playing"] { animation: fade-in var(--dur-2) var(--ease-out); }
-  .workbench-main:not([hidden]) { animation: fade-in var(--dur-2) var(--ease-out); }
+  .exploration-atlas[data-reveal="playing"] {
+    --page-enter-x: var(--desk-enter-x, 0px);
+    animation: paper-page-in var(--dur-page) var(--ease-page);
+  }
+  .workbench-main:not([hidden]) {
+    --page-enter-x: var(--desk-enter-x, 0px);
+    animation: paper-page-in var(--dur-page) var(--ease-page);
+  }
+  .favorites-page {
+    --page-enter-x: var(--desk-enter-x, 0px);
+    animation: paper-page-in var(--dur-page) var(--ease-page);
+  }
 }
 
 /* 首轮发送只做一次短淡入淡出；没有任何缩放、模糊或跨屏位移。 */

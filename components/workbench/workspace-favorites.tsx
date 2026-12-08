@@ -25,7 +25,7 @@ import { tutorialModel, tutorialReasoningTarget } from "@/lib/client/tutorial-le
 
 export function useWorkspaceFavorites({
   accountId, connected, enabled, conversationId, branchId = "original", experiences, title, question, ephemeral, suspended, deleted,
-  demoPreview, demoConsultation, demoGroupChat, onOpenExploration, onShareExploration, consultation, onQuoteToExploration,
+  demoPreview, demoConsultation, demoGroupChat, onOpenExploration, onShareExploration, consultation, onQuoteToExploration, onStudioInflow,
 }: {
   accountId: string; connected: boolean; enabled: boolean; conversationId?: string;
   experiences?: ExperienceCollection; title: string; question?: string;
@@ -36,6 +36,7 @@ export function useWorkspaceFavorites({
   consultation?: { modelCatalog: ModelCatalog; defaultSelection?: ModelSelection; onModelUse: () => void };
   onQuoteToExploration?: (quote: MessageQuote) => void;
   onShareExploration?: (id: string) => void;
+  onStudioInflow?: () => void;
   onOpenExploration: (id: string, onOpened: () => void, onError: (message: string) => void, target?: RevisitTarget) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -47,6 +48,7 @@ export function useWorkspaceFavorites({
     open: boolean; incomingQuote?: ConsultationQuote }>();
   const tabRef = useRef<HTMLButtonElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const notifiedViews = useRef(new Set<string>());
   const favorites = useFavorites(accountId, connected, open, { ephemeral, suspended });
   const favoritePersonTargets = useMemo(() => new Set(
     favorites.entries.filter((entry) => entry.kind === "person")
@@ -67,7 +69,13 @@ export function useWorkspaceFavorites({
   const letterConsultation = ephemeral ? demoConsultation && demoPerson && {
     modelCatalog: { models: [tutorialModel] }, defaultSelection: { modelId: tutorialModel.id, reasoningLevel: tutorialReasoningTarget },
     tutorial: demoConsultation.onComplete,
-  } : consultation;
+  } : consultation ? {
+    ...consultation,
+    onModelUse: () => {
+      if (!open) onStudioInflow?.();
+      consultation.onModelUse();
+    },
+  } : undefined;
   const people = demoConsultation ? demoPerson ? [demoPerson] : [] : viewed.people;
   const demoGuide = demoPerson ? layout === "split" || readingDemoPerson ? "author" : "person" : undefined;
   const revisitStep: "revisit" | "people" | "loading" | "person" | "author" = !open ? "revisit"
@@ -124,6 +132,7 @@ export function useWorkspaceFavorites({
       return;
     }
     const added = await favorites.add(entry);
+    if (added && !open) onStudioInflow?.();
     setNotice(added ? { text: entry.kind === "quote" ? "摘录已收藏" : "已收藏", added: added.id } : { text: "这条内容已收藏" });
   }
 
@@ -132,7 +141,14 @@ export function useWorkspaceFavorites({
     if (!enabled || !conversationId || !item) return;
     const visit = { conversationId, cardId, personKey: experiencePersonKey(item.source.ref, item.personRef), viewedAt: 0 };
     const person = viewedPerson(visit, title || newExplorationTitle, branchId, experiences);
-    if (person) viewed.record(person, cardId);
+    if (person) {
+      viewed.record(person, cardId);
+      const visitKey = `${conversationId}:${cardId}`;
+      if (!open && !notifiedViews.current.has(visitKey)) {
+        notifiedViews.current.add(visitKey);
+        onStudioInflow?.();
+      }
+    }
   }
 
   function openOriginal(id: string, onError: (message: string) => void, target?: RevisitTarget) {
