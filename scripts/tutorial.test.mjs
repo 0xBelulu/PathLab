@@ -546,10 +546,11 @@ test("ViewedPeoplePanel keeps unpinned items stable, toggles pinned section, and
   assert.match(html, /aria-label="已收藏的人物"[\s\S]*?阿19/);
   assert.match(html, /加载更多（还有 14 位）/);
 
-  // Collapse pinned group
+  // Collapse pinned group: the panel stays mounted so its height can animate shut
   propsWhere(render(), ({ props }) => props.className === "revisit-group-toggle", "pinned toggle").onClick();
   html = renderToStaticMarkup(render());
-  assert.doesNotMatch(html, /aria-label="已收藏的人物"/);
+  assert.match(html, /class="disclosure-panel"[^>]*data-open="false"[^>]*aria-hidden="true"/);
+  assert.match(html, /aria-label="已收藏的人物"/);
 
   // Expand pinned group back and un-favorite card-19 while open -> stays visible in recent stream
   propsWhere(render(), ({ props }) => props.className === "revisit-group-toggle", "pinned toggle").onClick();

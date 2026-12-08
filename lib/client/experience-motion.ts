@@ -10,6 +10,15 @@ type Animate = (element: Element, frames: Keyframe[], timing: KeyframeAnimationO
 const letterSelector = ":scope > .experience-letter";
 const reducedMotion = "(prefers-reduced-motion: reduce)";
 
+type ExperienceMotionOptions = {
+  /** 阅读页信笺在当前容器里的选择器。画布直接挂在工作区下，工作室嵌在预览窗里。 */
+  letter?: string;
+  /** 关闭信笺时要落回的表面，用来查找目标卡片并做没有卡片时的整体淡出。 */
+  closeSurface?: string;
+  /** 翻开信笺时要一起藏到纸面落定的阅读页容器；不填时只藏信笺本身。 */
+  openSurface?: string;
+};
+
 function intersection(a: DOMRect, b: DOMRect) {
   const x = Math.max(a.left, b.left);
   const y = Math.max(a.top, b.top);
@@ -160,7 +169,9 @@ function foldPaper(frame: HTMLElement, viewport: DOMRect, postcard: Postcard, le
 }
 
 // 导航仍同步提交。只在同一次导航的目标视图就绪后接上动效。
-export function createExperienceMotion() {
+export function createExperienceMotion(options: ExperienceMotionOptions = {}) {
+  const letter = options.letter ?? letterSelector;
+  const closeSurface = options.closeSurface ?? ":scope > .group-page";
   let pending: { page: string; movement: Movement; postcard?: Postcard; letter?: Letter } | undefined;
   let cancelActive: (() => void) | undefined;
 
@@ -173,7 +184,7 @@ export function createExperienceMotion() {
       if (movement.kind === "open") {
         pending.postcard = capturePostcard(cardIn(workspace, movement.cardId), viewportOf(workspace));
       } else if (movement.kind === "close") {
-        const article = workspace.querySelector<HTMLElement>(letterSelector);
+        const article = workspace.querySelector<HTMLElement>(letter);
         if (article) pending.letter = captureLetter(article, viewportOf(workspace));
       }
     },
@@ -206,8 +217,8 @@ export function createExperienceMotion() {
       const animate: Animate = (element, frames, timing) => {
         animations.push(element.animate(frames, { fill: "both", ...timing }));
       };
-      const article = workspace.querySelector<HTMLElement>(letterSelector);
-      const group = workspace.querySelector<HTMLElement>(":scope > .group-page");
+      const article = workspace.querySelector<HTMLElement>(letter);
+      const group = workspace.querySelector<HTMLElement>(closeSurface);
 
       if (movement.kind === "group" && group) {
         group.querySelectorAll(":scope > :is(.group-page-nav, .people-heading, .people-shelf-label)").forEach((element, index) => {
@@ -262,11 +273,13 @@ export function createExperienceMotion() {
       } else if (movement.kind === "open" && article) {
         const { postcard } = transition;
         const letter = postcard && captureLetter(article, viewport);
+        // 工作室的信笺和页眉、底栏是分开的两层：整页一起等纸面落定，避免只剩下正文在翻。
+        const shown = (options.openSurface && workspace.querySelector<HTMLElement>(options.openSurface)) || article;
         if (postcard && letter) {
           frame = addMotionFrame(origin, viewport, postcard.box);
           foldPaper(frame, viewport, postcard, letter, true, animate, fold);
         }
-        animate(article, frame ? [{ opacity: 0 }, { opacity: 0 }] : [{ opacity: 0 }, {}], frame ? hold : reveal);
+        animate(shown, frame ? [{ opacity: 0 }, { opacity: 0 }] : [{ opacity: 0 }, {}], frame ? hold : reveal);
       } else if (movement.kind === "close" && group) {
         const { letter } = transition;
         const card = cardIn(workspace, movement.cardId);

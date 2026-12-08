@@ -441,6 +441,12 @@
 .revisit-group-chevron { transition: transform var(--dur-2) var(--ease-out); transform: rotate(90deg); }
 .revisit-group-toggle[aria-expanded="false"] .revisit-group-chevron { transform: rotate(0deg); }
 .revisit-group-body { display: grid; gap: 6px; min-width: 0; }
+.revisit-group.is-pinned { row-gap: 0; }
+.revisit-group.is-pinned > .disclosure-panel { min-width: 0; }
+.revisit-group.is-pinned .revisit-group-body { padding-block-start: 6px; }
+.revisit-content { position: relative; }
+.revisit-content > .experience-motion-origin { width: 0; height: 0; margin: 0; }
+.revisit-pinned-tickets .favorite-ticket { --card-tilt: 0deg; --postcard-pitch: 0deg; }
 .revisit-list:not(.postcard-grid) { display: grid; align-content: start; gap: 7px; padding: 2px 5px 8px; }
 .revisit-people[data-layout="cards"] .revisit-list.postcard-grid { padding-inline: 0; }
 .revisit-list > li { min-width: 0; }

@@ -7,10 +7,12 @@ import { BackButton, PersonCard, Portrait } from "@/components/experiences/exper
 import { FavoriteButton } from "@/components/favorites/favorite-button";
 import { FavoriteSelection } from "@/components/favorites/favorite-selection";
 import { StudioSectionHeader } from "@/components/favorites/studio-section-header";
+import { Reveal } from "@/components/ui/disclosure";
 import { Icon } from "@/components/ui/icons";
 import { PaperSwitch } from "@/components/ui/paper-switch";
 import { SyncNotice } from "@/components/ui/sync-notice";
 import { experienceName, type Experience } from "@/lib/experiences";
+import { createExperienceMotion } from "@/lib/client/experience-motion";
 import {
   partitionViewedPeople, personVisitKey, recentCard, revisitInitialLimits, revisitPersonTones,
   type PersonVisit, type ViewedCard, type ViewedPerson,
@@ -50,8 +52,13 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
   const reader = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const recentListRef = useRef<HTMLUListElement>(null);
+  const motionOrigin = useRef<HTMLDivElement>(null);
+  const pendingScroll = useRef<"top" | "restore" | undefined>(undefined);
   const postcardScroll = useRef(0);
   const pendingFocusRecentIndex = useRef<number | undefined>(undefined);
+  const [motion] = useState(() => createExperienceMotion({
+    letter: ".revisit-reader", closeSurface: ".revisit-rail", openSurface: ".revisit-reader",
+  }));
   const listId = useId();
   const readerId = useId();
   const pinnedGroupId = useId();
@@ -96,6 +103,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
   const card = person && ((selected && person.cards.find(({ item }) => item.id === selection?.cardId)) || recentCard(person));
   const activeKey = person && personVisitKey(person.visit);
   const activeCardId = card?.item.id;
+  const motionPage = !split && person ? `person:${personVisitKey(person.visit)}` : split ? `split:${selectedKey ?? ""}` : "people";
   const author = card?.item.source.author?.trim();
   const authorSource = card && consultationSourceUrl(card.item.source.url);
   const consult = person && card && author && authorSource && onConsult
@@ -131,6 +139,16 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
     if (content.current) content.current.scrollTop = 0;
   }, [layout]);
 
+  // 开信笺或折回列表时，先把滚动位置放好，动效才能量到落定后的卡片与信笺。
+  useLayoutEffect(() => {
+    const mode = pendingScroll.current;
+    if (!mode) return;
+    pendingScroll.current = undefined;
+    if (content.current) content.current.scrollTop = mode === "top" ? 0 : postcardScroll.current;
+  }, [selection, split]);
+
+  useLayoutEffect(() => motion.play(content.current, motionOrigin.current, motionPage), [motion, motionPage]);
+
   function switchLayout(next: RevisitLayout) {
     if (next === layout) return;
     setSelection((current) => current?.postcardOpen ? { ...current, postcardOpen: false } : current);
@@ -149,24 +167,31 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
   }
 
   function read(target: ViewedPerson, cardId = recentCard(target).item.id, focus = true) {
-    if (focus && !split) postcardScroll.current = content.current?.scrollTop ?? 0;
+    if (focus && !split) {
+      postcardScroll.current = content.current?.scrollTop ?? 0;
+      pendingScroll.current = "top";
+      motion.prepare(content.current, `person:${personVisitKey(target.visit)}`, {
+        kind: "open", cardId: `${listId}person-${cardId}`,
+      });
+    }
     setSelection({ key: personVisitKey(target.visit), cardId, postcardOpen: !split });
     setOpenError("");
     onReaderChange?.(true);
     onRead(target, cardId);
-    if (focus && !split) requestAnimationFrame(() => {
-      if (content.current) content.current.scrollTop = 0;
-      heading.current?.focus({ preventScroll: true });
-    });
+    if (focus && !split) requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }));
   }
 
   function back() {
     const key = selection?.key;
+    const target = key ? people.find(({ visit }) => personVisitKey(visit) === key) : undefined;
+    if (!split && target) {
+      pendingScroll.current = "restore";
+      motion.prepare(content.current, "people", { kind: "close", cardId: `${listId}person-${recentCard(target).item.id}` });
+    }
     setSelection(undefined);
     setOpenError("");
     onReaderChange?.(false);
     requestAnimationFrame(() => {
-      if (content.current) content.current.scrollTop = postcardScroll.current;
       const row = [...(root.current?.querySelectorAll<HTMLElement>("[data-revisit-person]") ?? [])]
         .find((slot) => slot.dataset.revisitPerson === key);
       row?.querySelector("button")?.focus({ preventScroll: true });
@@ -211,7 +236,8 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
           data-paper={tones.get(target.visit.personKey)} data-revisit-person={key}
           data-tutorial-note={!split && tutorialGuide === "person" ? "revisit-person" : undefined}
           style={split ? undefined : { "--revisit-index": index < 6 ? Math.min(index, 3) : 0 } as CSSProperties}>
-          {asPinnedTickets ? <div className="favorite-ticket paper-tone" data-paper={tones.get(target.visit.personKey)}>
+          {asPinnedTickets ? <div className="favorite-ticket paper-tone" id={`${listId}person-${item.id}`}
+            data-paper={tones.get(target.visit.personKey)}>
             <button type="button" className="favorite-entry-main" onClick={() => read(target)}>
               <span className="favorite-entry-icon"><Portrait item={item} className="" /></span>
               <span className="favorite-entry-text">
@@ -302,18 +328,20 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
                 <Icon name="chevron" size={12} className="revisit-group-chevron" />
               </button>
             </div>
-            {pinnedOpen && <div id={pinnedGroupId} className="revisit-group-body">
-              {renderPersonList(partition.pinned, true)}
-              {(partition.hiddenPinnedCount > 0 || pinnedExpanded) &&
-                partition.allPinnedCount > limits.pinned + limits.pinnedGrace && (
-                <div className="revisit-group-more">
-                  <button type="button" className="paper-action is-quiet revisit-more-button"
-                    onClick={() => setPinnedExpanded((expanded) => !expanded)}>
-                    {pinnedExpanded ? "收起部分收藏" : `展开其余 ${partition.hiddenPinnedCount} 位收藏`}
-                  </button>
-                </div>
-              )}
-            </div>}
+            <Reveal id={pinnedGroupId} open={pinnedOpen}>
+              <div className="revisit-group-body">
+                {renderPersonList(partition.pinned, true)}
+                {(partition.hiddenPinnedCount > 0 || pinnedExpanded) &&
+                  partition.allPinnedCount > limits.pinned + limits.pinnedGrace && (
+                  <div className="revisit-group-more">
+                    <button type="button" className="paper-action is-quiet revisit-more-button"
+                      onClick={() => setPinnedExpanded((expanded) => !expanded)}>
+                      {pinnedExpanded ? "收起部分收藏" : `展开其余 ${partition.hiddenPinnedCount} 位收藏`}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </Reveal>
           </div>}
           {(partition.recent.length > 0 || partition.hasMoreRecent) && <div className="revisit-group is-recent">
             {partition.allPinnedCount > 0 && <div className="revisit-group-head">
@@ -362,6 +390,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
             highlightConsult={tutorialGuide === "author"} onOpenExploration={() => openExploration(person, card.item.id)} />
         </section>}
       </div>}
+      <div className="experience-motion-origin" ref={motionOrigin} aria-hidden="true" inert />
     </div>
     <SyncNotice message={error} onRetry={onSync} />
     {consult && !consultationOpen && <FavoriteSelection key={JSON.stringify([activeKey, activeCardId])}

@@ -861,13 +861,17 @@ test("canvas navigation keeps both fold faces on one rigid turn and hands off un
     cloneNode: () => fakeNode(rect),
   });
   const group = { querySelectorAll: () => [{ animate }] };
+  const letter = {
+    ...fakeNode(bounds),
+    querySelectorAll: (selector) => selector.startsWith(".letter-heading") ? [fakeNode()] : [],
+  };
   const nodes = {
     ":scope > .group-page": group,
+    ":scope > .experience-letter": letter,
+    ".experience-letter": letter,
+    ".revisit-reader": letter,
+    ".revisit-rail": group,
     "#person-one": fakeNode({ x: 50, y: 60, left: 50, top: 60, right: 290, bottom: 340, width: 240, height: 280 }),
-    ":scope > .experience-letter": {
-      ...fakeNode(bounds),
-      querySelectorAll: (selector) => selector.startsWith(".letter-heading") ? [fakeNode()] : [],
-    },
   };
   const workspace = {
     ...fakeNode(), parentElement: root, clientLeft: 0, clientTop: 0,
@@ -953,6 +957,18 @@ test("canvas navigation keeps both fold faces on one rigid turn and hands off un
       }
       assert.equal(origin.children.length, 0);
     }
+    // 工作室的阅读页嵌在预览窗里：整张阅读页作为翻页的纸背，返回时落回人物卡片。
+    const studioMotion = createExperienceMotion({
+      letter: ".revisit-reader", closeSurface: ".revisit-rail", openSurface: ".revisit-reader",
+    });
+    studioMotion.prepare(workspace, "person-studio", { kind: "open", cardId: "person-one" });
+    const stopOpen = studioMotion.play(workspace, fakeNode(), "person-studio");
+    assert.equal(effects.splice(0).length, 8);
+    stopOpen?.();
+    studioMotion.prepare(workspace, "people", { kind: "close", cardId: "person-one" });
+    const stopClose = studioMotion.play(workspace, fakeNode(), "people");
+    assert.equal(effects.splice(0).length, 8);
+    stopClose?.();
   } finally {
     Object.assign(globalThis, previous);
   }
