@@ -1458,15 +1458,15 @@ test("each tutorial waits on its completed map until the user exits to the real 
   const composerHtml = renderComposer();
   assert.match(composerHtml, /class="home-letter"[\s\S]*?class="composer-options"[\s\S]*?<\/form>[\s\S]*?class="home-shortcuts"[\s\S]*?class="home-sticker-shelf"><div class="home-stickers"[^>]*><div class="home-sticker-slot"><div class="home-sticker-position"><button class="paper-card home-sticker" type="button"/);
   assert.match(composerHtml, /class="home-sticker-photo"[^>]*src="\/pathlab\/group-chat\/avatars\/beanie\.webp"[^>]*><\/span><span class="home-sticker-caption">我的小像/);
-  assert.doesNotMatch(composerHtml, /上次画布|current-canvas/);
+  assert.doesNotMatch(composerHtml, /上次探索|current-canvas/);
   const canvas = { hasCanvas: true, homeCanvas: { title: "我为什么总在同一处卡住", pending: false } };
   const runningCanvas = { ...canvas, homeCanvas: { ...canvas.homeCanvas, pending: true } };
   const canvasHtml = renderComposer(canvas);
-  assert.match(canvasHtml, /class="home-sticker-canvas-title">我为什么总在同一处卡住<\/span>[\s\S]*?class="home-sticker-caption">上次画布/);
+  assert.match(canvasHtml, /class="home-sticker-canvas-title">我为什么总在同一处卡住<\/span>[\s\S]*?class="home-sticker-caption">上次探索/);
   assert.doesNotMatch(canvasHtml, /current-canvas/);
   assert.match(renderComposer(runningCanvas), /class="home-sticker-caption">查看进度/);
   const hiddenHtml = renderComposer({ ...canvas, homeStickersVisible: false });
-  assert.doesNotMatch(hiddenHtml, /home-sticker|上次画布|返回你刚才看过的画布/);
+  assert.doesNotMatch(hiddenHtml, /home-sticker|上次探索|返回你刚才看过的画布/);
   assert.equal(hiddenHtml, renderComposer({ homeStickersVisible: false }));
   assert.equal(hiddenHtml, renderComposer({ ...runningCanvas, homeStickersVisible: false }));
   homeComposer.props.onOpenAvatar({ isConnected: true, focus: quiet });

@@ -226,7 +226,7 @@ export function ComposerPanel({
             <Image className="home-sticker-photo" src={kanshanAvatarSrc(avatar)} alt="" width={256} height={256} unoptimized draggable={false} />
           </HomeSticker>
           {homeCanvas && <HomeSticker storageKey={`pathlab:home-canvas-position:${accountId}`} title={homeCanvas.title}
-            label={homeCanvas.pending ? "查看进度" : "上次画布"} onOpen={onShowCurrentCanvas}>
+            label={homeCanvas.pending ? "查看进度" : "上次探索"} onOpen={onShowCurrentCanvas}>
             <span className="home-sticker-canvas">
               <Icon name="document" size={13} />
               <span className="home-sticker-canvas-title">{homeCanvas.title}</span>
