@@ -30,7 +30,9 @@ import { useDailyQuota } from "@/hooks/use-daily-quota";
 import { useAtlasInterview } from "@/hooks/use-atlas-interview";
 import { quotaNotice as dailyQuotaNotice } from "@/lib/daily-quota";
 import { examples } from "@/lib/client/examples";
-import { replaceActiveConversation } from "@/lib/client/conversation-url";
+import {
+  readWorkbenchLocation, recentConversation, rememberRecentConversation, replaceActiveConversation, replaceWorkbenchTab,
+} from "@/lib/client/conversation-url";
 import { useCanvasStaging } from "@/hooks/use-canvas-staging";
 import { useConversationSync } from "@/hooks/use-conversation-sync";
 import { useProbeRunner, type LocalRun, type RetryProbeSubmission } from "@/hooks/use-probe-runner";
@@ -69,6 +71,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
   const replayToggle = useRef<HTMLButtonElement>(null);
   const replayControl = useRef<HTMLButtonElement>(null);
   const [homeDraft, setHomeDraft] = useState("");
+  const [recentConversationId, setRecentConversationId] = useState<string>();
   const [homeStickersVisible, setHomeStickersVisible] = useState(true);
   const homeStickersKey = `pathlab:home-stickers:${accountId}`;
   const [canvasDraft, setCanvasDraft] = useState("");
@@ -80,8 +83,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
   const [historyClosing, setHistoryClosing] = useState(false);
   const [sharePanel, setSharePanel] = useState<{ type: "manage" } | { type: "publish"; id: string }>();
   const [helpOpen, setHelpOpen] = useState(false);
-  const [aboutOpen, setAboutOpen] = useState(false);
-  const [section, setSection] = useState<"start" | "map" | "canvas">("start");
+  const [initialTab] = useState(() => readWorkbenchLocation().tab);
+  const [aboutOpen, setAboutOpen] = useState(initialTab === "about");
+  const [section, setSection] = useState<"start" | "map" | "canvas">(initialTab === "map" ? "map" : "start");
   const atlasOpen = section === "map";
   const activeTab = section === "start" || section === "map" ? section : undefined;
   const [atlasError, setAtlasError] = useState("");
@@ -209,13 +213,18 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
   const explorationTitle = titleInfo && (!historyItem || titleInfo.revision >= historyItem.revision)
     ? titleInfo.title : historyItem?.title ?? newExplorationTitle;
   const canvasTitle = playback.view ? chat.titleInfo?.title ?? newExplorationTitle : explorationTitle;
+  const recentCanvas = historyItems.find(({ id }) => id === recentConversationId && !deletedConversations.current.has(id));
+  const homeCanvas = hasCanvas ? { title: canvasTitle, pending } : recentCanvas && {
+    title: recentCanvas.title, pending: recentCanvas.status === "running",
+  };
   const staging = useCanvasStaging({
     liveExperiences, readOnly, canStage, busy, sending, quoteScope: JSON.stringify([liveChat.conversationId, liveChat.branchId ?? "original"]),
     hasReplaySession: () => Boolean(playback.session.current),
     setAnswerError, setSidebarView, setSidebarOpen, setCanvasDraft,
   });
   const favorites = useWorkspaceFavorites({
-    accountId, avatar, savingAvatar, onSaveAvatar, connected, suspended, enabled: favoritesEnabled && !opening, deleted: deletedConversations,
+    accountId, avatar, savingAvatar, onSaveAvatar, initiallyOpen: initialTab === "studio",
+    connected, suspended, enabled: favoritesEnabled && !opening, deleted: deletedConversations,
     consultation: debugMode ? undefined : { modelCatalog, defaultSelection: browserSelection.current, onModelUse: refreshQuota },
     conversationId: liveChat.conversationId, branchId: liveChat.branchId, experiences: liveExperiences, title: explorationTitle,
     question: historyItem?.atlas?.question || liveExperiences?.query || liveChat.turns[0]?.message,
@@ -304,6 +313,16 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
     catch { setHomeStickersVisible(true); }
   }, [homeStickersKey]);
 
+  useLayoutEffect(() => {
+    setRecentConversationId(recentConversation(accountId));
+  }, [accountId]);
+
+  useLayoutEffect(() => {
+    if (!historyConversationId || tutorialEntry) return;
+    rememberRecentConversation(accountId, historyConversationId);
+    setRecentConversationId(historyConversationId);
+  }, [accountId, historyConversationId, tutorialEntry]);
+
   // 信纸动画不只在首次挂载时播放：每次回到「探索」页都重新触发，
   // 而不是依赖 workbench 重新挂载。
   const previousSection = useRef<typeof section | undefined>(undefined);
@@ -316,9 +335,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
     }
     if (previous === "start") return;
     // 首次进入且链接直接指向某条对话时，首页只是过渡，不播信纸动画。
-    if (previous === undefined && new URLSearchParams(window.location.search).has("conversation")) return;
+    if (previous === undefined && (initialTab !== "start" || readWorkbenchLocation().conversationId)) return;
     if (window.matchMedia("(prefers-reduced-motion: no-preference)").matches) setLetterEntering(true);
-  }, [section]);
+  }, [section, initialTab]);
 
   useEffect(() => {
     if (!historyReady) return;
@@ -327,6 +346,13 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
   }, [historyReady, historyItems, recordExploration]);
 
   const deskSection: DeskSection = aboutOpen ? "about" : favorites.open ? "studio" : atlasOpen ? "map" : "start";
+  useLayoutEffect(() => {
+    if (tutorialEntry) return;
+    // 探索链接加载期间仍显示开始页，保留地址中的会话供同步逻辑读取。
+    const conversationId = section === "canvas" ? historyConversationId : readWorkbenchLocation().conversationId;
+    replaceWorkbenchTab(deskSection, conversationId);
+  }, [deskSection, section, historyConversationId, tutorialEntry]);
+
   useLayoutEffect(() => {
     visibleDesk.current = deskSection;
     if (deskSection === "map") setMapBadge(false);
@@ -362,7 +388,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
     }
     if (tutorialEntry || tutorialDialog || tutorialShownOnStart.current || tutorialOptedOut.current ||
       busy || historyOpen || helpOpen || sharePanel || debugEnabled()) return;
-    const linked = new URLSearchParams(window.location.search).get("conversation");
+    const linked = readWorkbenchLocation().conversationId;
     if (linked && linked !== liveChat.conversationId) return;
     tutorialShownOnStart.current = true;
     if (shouldInviteToTutorial(accountId)) setTutorialDialog("invitation");
@@ -421,7 +447,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
     setAnswerError("");
     setSidebarView("conversation");
     follow.current = true;
-    if (!suspended.current) replaceActiveConversation(conversation.id);
   }
 
   function closeHistory() {
@@ -453,6 +478,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
   }
 
   function showStart() {
+    if (opening && pendingAtlasDetail.current === undefined) {
+      ++detailRequest.current;
+      setOpening(false);
+    }
+    replaceWorkbenchTab("start");
     setSidebarView("conversation");
     closeAtlas();
   }
@@ -460,6 +490,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
   function showCurrentCanvas() {
     setSection("canvas");
     window.requestAnimationFrame(() => workspaceMain.current?.focus());
+  }
+
+  function openHomeCanvas() {
+    if (hasCanvas) showCurrentCanvas();
+    else if (recentCanvas) void sync.openConversation(recentCanvas.id, "atlas", { onError: setLoadError });
   }
 
   function toggleHomeStickers() {
@@ -763,8 +798,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
     suspended.current = false;
     setTutorialEntry(undefined);
     const resetToStart = tutorialEntry === "intro" && outcome === "completed";
-    const returnId = resetToStart ? undefined : viewId.current;
-    if ((new URLSearchParams(window.location.search).get("conversation") ?? undefined) !== returnId) replaceActiveConversation(returnId);
     if (resetToStart) {
       favorites.hide();
       setHomeDraft("");
@@ -927,8 +960,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
               } }}>
             <ComposerPanel
               accountId={accountId} inResearch={inResearch} atlasOpen={atlasOpen} opening={opening} readOnly={readOnly}
-              busy={busy} hasCanvas={hasCanvas} canvasTitle={canvasTitle}
-              pending={pending} homeStickersVisible={homeStickersVisible} connected={connected}
+              busy={busy} hasCanvas={hasCanvas} homeCanvas={homeCanvas}
+              homeStickersVisible={homeStickersVisible} connected={connected}
               checkingConnection={checkingConnection} connectionError={connectionError}
               loadError={editing && !recovering ? "" : loadError} hasConversation={Boolean(chat.conversationId)} recovering={recovering}
               canSend={canSend && !editing} canStop={canStop} visibleStopping={visibleStopping} sendBlockedReason={sendBlockedReason}
@@ -956,7 +989,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
                 openAgentStatus();
                 window.requestAnimationFrame(() => conversationCollapse.current?.focus());
               }}
-              onShowCurrentCanvas={showCurrentCanvas} onOpenNextStops={() => showAtlas("", true)}
+              onShowCurrentCanvas={openHomeCanvas} onOpenNextStops={() => showAtlas("", true)}
               onReconnect={onReconnect} />
           </ConversationWorkspace>
         </main>

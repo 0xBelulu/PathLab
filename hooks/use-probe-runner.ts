@@ -10,7 +10,6 @@ import type { ModelSelection } from "@/lib/model-options";
 import type { MessageQuote } from "@/lib/message-quotes";
 import type { PendingComposerSend } from "@/hooks/use-canvas-staging";
 import { clearPendingModel } from "@/lib/client/model-preferences";
-import { replaceActiveConversation } from "@/lib/client/conversation-url";
 import { api, ProbeRequestError, probeRecovery, readProbeTurn, shouldRecoverProbeError, type ProbeRecoveryPlan } from "@/lib/client/client-api";
 import { playDebugProbe } from "@/lib/client/debug-probe";
 
@@ -152,7 +151,6 @@ export function useProbeRunner({
             setAnswerSubmitting(false);
             viewId.current = update.conversationId;
             if (!payload.resume && (!answering || update.message !== undefined) && selection) clearPendingModel(update.conversationId, selection);
-            if (!suspended?.current) replaceActiveConversation(update.conversationId);
             void refreshHistory();
           }
         }
@@ -207,7 +205,6 @@ export function useProbeRunner({
         request.recovery.duplicate = error instanceof ProbeRequestError && error.code === "operation_duplicate";
         recoveryPlan.current = request.recovery;
         viewId.current = target;
-        if (!suspended?.current) replaceActiveConversation(target);
         dispatch({ type: "recover", conversationId: target });
         setRemoteRunning(true);
         setRecovering(true);

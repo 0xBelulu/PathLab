@@ -1149,7 +1149,12 @@ test("home stickers remember separate drops per account while keeping tap and ke
 test("workbench badges track new content once and clear on entering each desk", (t) => {
   const quiet = () => {};
   const browser = {
-    window: { location: { href: "https://pathlab.test/app", search: "" }, matchMedia: () => ({ matches: true }), requestAnimationFrame: quiet },
+    window: {
+      location: new URL("https://pathlab.test/app"),
+      history: { replaceState: (_state, _title, url) => { browser.window.location = url; } },
+      matchMedia: () => ({ matches: true }),
+      requestAnimationFrame: quiet,
+    },
     document: { documentElement: { dataset: {} } },
   };
   for (const [key, value] of Object.entries(browser)) {
@@ -1193,6 +1198,7 @@ test("workbench badges track new content once and clear on entering each desk", 
   const old = { id: "existing", title: "已有探索" };
   const created = { id: "confirmed", title: "刚保存的探索" };
   assert.equal(tabs().mapBadge, false);
+  assert.equal(browser.window.location.search, "?tab=explore");
   explorationCreated(created.id);
   assert.equal(tabs().mapBadge, true);
   tabs().onSelect("map");
@@ -1230,6 +1236,136 @@ test("workbench badges track new content once and clear on entering each desk", 
   assert.equal(tabs().studioBadge, false);
 });
 
+test("workbench tabs restore after reload and Explore keeps the last canvas available", async (t) => {
+  const quiet = () => {};
+  const summary = { id: "canvas", title: "上次的问题", status: "ready", revision: 1, updatedAt: 1 };
+  const detail = { ...summary, turns: [{ message: "上次的问题", events: [{ type: "run.end" }] }] };
+  const session = new Map();
+  const reads = [];
+  const browser = {
+    window: {
+      location: new URL("https://pathlab.test/app?conversation=canvas&extra=1"),
+      history: { replaceState: (_state, _title, url) => { browser.window.location = url; } },
+      sessionStorage: {
+        getItem: (key) => session.get(key) ?? null,
+        setItem: (key, value) => session.set(key, value),
+      },
+      matchMedia: () => ({ matches: false }),
+      addEventListener: quiet, removeEventListener: quiet, requestAnimationFrame: quiet,
+    },
+    document: { documentElement: { dataset: {} } },
+  };
+  t.after(() => harness.unmount());
+  for (const [key, value] of Object.entries(browser)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => { if (previous) Object.defineProperty(globalThis, key, previous); else delete globalThis[key]; });
+  }
+  const deletedConversations = { current: new Set() };
+  const harness = hookHarness("../components/workbench/workbench.tsx", {
+    hooks: ["../components/workbench/conversation-workspace.tsx", "../components/workbench/workspace-favorites.tsx",
+      "../hooks/use-conversation-sync.ts"],
+    mocks: {
+      "@/hooks/use-probe-runner": { useProbeRunner: () => ({ cancelCurrentRequests: quiet }) },
+      "@/hooks/use-favorites": { useFavorites: () => ({ entries: [] }) },
+      "@/hooks/use-viewed-people": { useViewedPeople: () => ({ people: [] }) },
+      "@/hooks/use-group-chat-index": { useGroupChatIndex: quiet },
+      "@/hooks/use-consultations": { useConsultations: () => ({}) },
+      "@/hooks/use-history-sync": {
+        useHistorySync: () => ({
+          historyItems: [summary], historyReady: true, deletedConversations,
+          refreshHistory: quiet, invalidateHistory: quiet, clearHistoryError: quiet,
+        }),
+      },
+      "@/hooks/use-replay": { useReplay: () => ({ session: { current: null }, exit: quiet }) },
+      "@/hooks/use-daily-quota": { useDailyQuota: () => ({ refreshQuota: quiet }) },
+      "@/hooks/use-atlas-interview": { useAtlasInterview: quiet },
+      "@/hooks/use-canvas-staging": {
+        useCanvasStaging: () => ({ stagedItems: [], quotes: [], clearStaging: quiet, pendingComposerSend: { current: undefined } }),
+      },
+      "@/lib/client/local-history": {
+        ...localHistory,
+        async localConversation(_account, id) { reads.push(id); return detail; },
+        async saveLocalConversation() {},
+      },
+      "@/lib/client/client-api": { ...clientApi, async api(path) {
+        assert.equal(path, clientApi.conversationPath(summary.id));
+        return { conversation: detail };
+      } },
+    },
+  });
+  const account = { accountId: "first", modelCatalog: { models: [] }, connected: true, zhihuReady: true };
+  const render = () => harness.render(() => harness.exports.Workbench(account));
+  const composer = () => propsOf(render(), "ComposerPanel");
+  const tabs = () => propsOf(render(), "WorkspaceTabs");
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const tabInUrl = () => browser.window.location.searchParams.get("tab");
+  const conversationInUrl = () => browser.window.location.searchParams.get("conversation");
+
+  render();
+  await settle();
+  assert.equal(composer().inResearch, true);
+  assert.equal(tabInUrl(), "explore");
+  assert.equal(conversationInUrl(), summary.id);
+  tabs().onAbout();
+  assert.equal(tabs().active, "about");
+  assert.equal(tabInUrl(), "about");
+  assert.equal(conversationInUrl(), null);
+  render().props.onKeyDown({ key: "Escape" });
+  assert.equal(composer().inResearch, true);
+  assert.equal(tabInUrl(), "explore");
+  assert.equal(conversationInUrl(), summary.id);
+  tabs().onSelect("start");
+  assert.equal(composer().inResearch, false);
+  assert.equal(tabInUrl(), "explore");
+  assert.equal(conversationInUrl(), null);
+  assert.deepEqual(composer().homeCanvas, { title: summary.title, pending: false });
+  account.connected = false;
+  render();
+  account.connected = true;
+  render();
+  await settle();
+  assert.equal(composer().inResearch, false);
+  assert.equal(conversationInUrl(), null);
+
+  harness.unmount();
+  reads.length = 0;
+  render();
+  await settle();
+  assert.equal(composer().inResearch, false);
+  assert.deepEqual(composer().homeCanvas, { title: summary.title, pending: false });
+  assert.deepEqual(reads, []);
+  composer().onShowCurrentCanvas();
+  await settle();
+  assert.equal(composer().inResearch, true);
+  assert.equal(conversationInUrl(), summary.id);
+  assert.deepEqual(reads, [summary.id]);
+
+  for (const [tab, select, active] of [
+    ["map", () => tabs().onSelect("map"), () => tabs().active === "map"],
+    ["studio", () => tabs().onFavorites(), () => tabs().favorites],
+    ["about", () => tabs().onAbout(), () => tabs().active === "about"],
+  ]) {
+    select();
+    assert.ok(active());
+    assert.equal(tabInUrl(), tab);
+    assert.equal(conversationInUrl(), null);
+    harness.unmount();
+    browser.window.location.searchParams.set("conversation", summary.id);
+    reads.length = 0;
+    render();
+    await settle();
+    assert.ok(active());
+    assert.equal(tabInUrl(), tab);
+    assert.equal(conversationInUrl(), null);
+    assert.deepEqual(reads, []);
+  }
+  tabs().onSelect("start");
+  assert.equal(tabs().active, "start");
+  assert.equal(tabInUrl(), "explore");
+  assert.equal(browser.window.location.searchParams.get("extra"), "1");
+});
+
 test("each tutorial waits on its completed map until the user exits to the real workbench", async (t) => {
   const history = { version: 1, conversations: [{ id: "real", title: "已有探索", status: "ready", revision: 1, updatedAt: 1,
     atlas: { slot: 0, question: "已有问题" } }] };
@@ -1247,8 +1383,11 @@ test("each tutorial waits on its completed map until the user exits to the real 
   const quiet = () => {};
   const browser = {
     window: {
-      location: { href: "https://pathlab.test/app", search: "" },
-      history: { replaceState: () => assert.fail("tutorial must not change the conversation URL") },
+      location: new URL("https://pathlab.test/app"),
+      history: { replaceState: (_state, _title, url) => {
+        assert.equal(url.searchParams.get("conversation"), null, "tutorial must not change the conversation URL");
+        browser.window.location = url;
+      } },
       matchMedia: (query) => ({ matches: query === "(max-width: 850px)", addEventListener: quiet, removeEventListener: quiet }),
       requestAnimationFrame: quiet, cancelAnimationFrame: quiet,
       setInterval: quiet, clearInterval: quiet, setTimeout: quiet, clearTimeout: quiet,
@@ -1320,15 +1459,16 @@ test("each tutorial waits on its completed map until the user exits to the real 
   assert.match(composerHtml, /class="home-letter"[\s\S]*?class="composer-options"[\s\S]*?<\/form>[\s\S]*?class="home-shortcuts"[\s\S]*?class="home-sticker-shelf"><div class="home-stickers"[^>]*><div class="home-sticker-slot"><div class="home-sticker-position"><button class="paper-card home-sticker" type="button"/);
   assert.match(composerHtml, /class="home-sticker-photo"[^>]*src="\/pathlab\/group-chat\/avatars\/beanie\.webp"[^>]*><\/span><span class="home-sticker-caption">我的小像/);
   assert.doesNotMatch(composerHtml, /上次画布|current-canvas/);
-  const canvas = { hasCanvas: true, canvasTitle: "我为什么总在同一处卡住", pending: false };
+  const canvas = { hasCanvas: true, homeCanvas: { title: "我为什么总在同一处卡住", pending: false } };
+  const runningCanvas = { ...canvas, homeCanvas: { ...canvas.homeCanvas, pending: true } };
   const canvasHtml = renderComposer(canvas);
   assert.match(canvasHtml, /class="home-sticker-canvas-title">我为什么总在同一处卡住<\/span>[\s\S]*?class="home-sticker-caption">上次画布/);
   assert.doesNotMatch(canvasHtml, /current-canvas/);
-  assert.match(renderComposer({ ...canvas, pending: true }), /class="home-sticker-caption">查看进度/);
+  assert.match(renderComposer(runningCanvas), /class="home-sticker-caption">查看进度/);
   const hiddenHtml = renderComposer({ ...canvas, homeStickersVisible: false });
   assert.doesNotMatch(hiddenHtml, /home-sticker|上次画布|返回你刚才看过的画布/);
   assert.equal(hiddenHtml, renderComposer({ homeStickersVisible: false }));
-  assert.equal(hiddenHtml, renderComposer({ ...canvas, pending: true, homeStickersVisible: false }));
+  assert.equal(hiddenHtml, renderComposer({ ...runningCanvas, homeStickersVisible: false }));
   homeComposer.props.onOpenAvatar({ isConnected: true, focus: quiet });
   assert.equal(propsOf(renderLive(), "FavoritesPanel").section, "my-avatar");
   assert.equal(propsOf(renderLive(), "WorkspaceTabs").favorites, true);
@@ -2347,6 +2487,9 @@ test("each tutorial waits on its completed map until the user exits to the real 
   assert.deepEqual({ history, notebook: existingNotes }, accountBefore);
   live.unmount();
 
+  renderLive();
+  assert.equal(propsOf(renderLive(), "WorkspaceTabs").favorites, true);
+  propsOf(renderLive(), "WorkspaceTabs").onSelect("start");
   renderLive();
   buttonWithText(invitation().props.actions, "不再提示").onClick();
   assert.equal(storedPreferences.get("pathlab:tutorial:existing"), "opted-out");

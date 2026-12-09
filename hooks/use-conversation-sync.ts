@@ -9,7 +9,7 @@ import { api, ApiRequestError, conversationPath, recoveryRunId } from "@/lib/cli
 import { localConversation, saveLocalConversation } from "@/lib/client/local-history";
 import { resolveRevisit, type RevisitLanding, type RevisitTarget } from "@/lib/client/experience-view";
 import { isDebugConversation } from "@/lib/client/debug-probe";
-import { replaceActiveConversation } from "@/lib/client/conversation-url";
+import { readWorkbenchLocation, replaceActiveConversation } from "@/lib/client/conversation-url";
 
 export type ConversationEntry = "link" | "atlas";
 export type ReconcileResult =
@@ -77,7 +77,6 @@ export function useConversationSync({
   cancelCurrentRequests: () => void;
 }) {
   const paused = Boolean(suspended?.current);
-  const wasPaused = useRef(false);
   const lastFocusSyncAt = useRef(0);
   const [progressCheck, setProgressCheck] = useState(0);
 
@@ -268,18 +267,14 @@ export function useConversationSync({
   }
 
   useEffect(() => {
-    if (paused) {
-      wasPaused.current = true;
-      return;
-    }
-    const linked = new URL(window.location.href).searchParams.get("conversation");
-    const id = linked ?? (wasPaused.current && liveConversationId === viewId.current ? liveConversationId : undefined);
-    wasPaused.current = false;
+    if (paused) return;
+    const linked = readWorkbenchLocation().conversationId;
+    const id = linked ?? viewId.current;
     if (id && connected && !sending.current && recoveryPlan.current?.conversationId === id && viewId.current === id) {
       setOpening(false);
       retryProgress(id);
-    } else if (id && !sending.current && (viewId.current !== id || (connected && liveConversationId !== id))) {
-      void openConversation(id, "link");
+    } else if (linked && !sending.current && (viewId.current !== linked || (connected && liveConversationId !== linked))) {
+      void openConversation(linked, "link");
     } else {
       setOpening(false);
       if (id && connected && !sending.current) void reconcile(id);
@@ -291,7 +286,7 @@ export function useConversationSync({
       invalidateHistory();
     }
     return cancelPendingSync;
-    // 与原工作台一致：连接状态变化时重新核对地址栏中的会话。
+    // 连接状态变化时核对已加载的会话，只有地址栏明确指向会话时才自动打开。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected, paused]);
 
@@ -307,7 +302,6 @@ export function useConversationSync({
     if (id) {
       viewId.current = id;
       dispatch({ type: "recover", conversationId: id });
-      if (!suspended?.current) replaceActiveConversation(id);
     }
     if (id || (plan && viewId.current === plan.conversationId)) {
       setLoadError("当前离线，联网后会自动检查本轮进度。仍可新建或删除对话。");

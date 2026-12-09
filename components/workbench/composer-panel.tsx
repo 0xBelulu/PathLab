@@ -64,7 +64,7 @@ export function ComposerStaging({ items, unavailableItems, error, busy, onRemove
 export { ComposerSendButton } from "@/components/agent/agent-composer";
 
 export function ComposerPanel({
-  accountId, inResearch, atlasOpen, opening, readOnly, busy, hasCanvas, canvasTitle, pending, homeStickersVisible, connected, checkingConnection,
+  accountId, inResearch, atlasOpen, opening, readOnly, busy, hasCanvas, homeCanvas, homeStickersVisible, connected, checkingConnection,
   connectionError, loadError, hasConversation, recovering, canSend, canStop, visibleStopping,
   sendBlockedReason, composerNotice, preferencesReady, zhihuReady, letterEntering, modelCatalog, model,
   invalidReasoning, selection, selectionLocked, draft, stagedItems, unavailableItems, canvasSendError, modelUsage,
@@ -78,8 +78,7 @@ export function ComposerPanel({
   readOnly: boolean;
   busy: boolean;
   hasCanvas: boolean;
-  canvasTitle: string;
-  pending: boolean;
+  homeCanvas?: { title: string; pending: boolean };
   homeStickersVisible: boolean;
   connected: boolean;
   checkingConnection: boolean;
@@ -226,11 +225,11 @@ export function ComposerPanel({
           <HomeSticker storageKey={`pathlab:home-avatar-position:${accountId}`} label="我的小像" onOpen={onOpenAvatar}>
             <Image className="home-sticker-photo" src={kanshanAvatarSrc(avatar)} alt="" width={256} height={256} unoptimized draggable={false} />
           </HomeSticker>
-          {hasCanvas && <HomeSticker storageKey={`pathlab:home-canvas-position:${accountId}`} title={canvasTitle}
-            label={pending ? "查看进度" : "上次画布"} onOpen={onShowCurrentCanvas}>
+          {homeCanvas && <HomeSticker storageKey={`pathlab:home-canvas-position:${accountId}`} title={homeCanvas.title}
+            label={homeCanvas.pending ? "查看进度" : "上次画布"} onOpen={onShowCurrentCanvas}>
             <span className="home-sticker-canvas">
               <Icon name="document" size={13} />
-              <span className="home-sticker-canvas-title">{canvasTitle}</span>
+              <span className="home-sticker-canvas-title">{homeCanvas.title}</span>
             </span>
           </HomeSticker>}
         </HomeStickerShelf>}

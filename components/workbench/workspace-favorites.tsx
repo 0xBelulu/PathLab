@@ -27,11 +27,12 @@ import { viewedPerson, type ViewedPerson } from "@/lib/revisit";
 import { tutorialModel, tutorialReasoningTarget } from "@/lib/client/tutorial-lesson";
 
 export function useWorkspaceFavorites({
-  accountId, avatar, savingAvatar, onSaveAvatar,
+  accountId, avatar, savingAvatar, onSaveAvatar, initiallyOpen = false,
   connected, enabled, conversationId, branchId = "original", experiences, title, question, ephemeral, suspended, deleted,
   demoPreview, demoConsultation, demoGroupChat, onOpenExploration, onShareExploration, consultation, onQuoteToExploration, onStudioInflow,
 }: {
   accountId: string; connected: boolean; enabled: boolean; conversationId?: string;
+  initiallyOpen?: boolean;
   avatar?: KanshanAvatarVariant; savingAvatar?: boolean; onSaveAvatar?: (avatar: KanshanAvatarVariant) => Promise<void> | void;
   experiences?: ExperienceCollection; title: string; question?: string;
   branchId?: string; ephemeral?: boolean; suspended?: RefObject<boolean>; deleted?: RefObject<ReadonlySet<string>>;
@@ -44,7 +45,7 @@ export function useWorkspaceFavorites({
   onStudioInflow?: () => void;
   onOpenExploration: (id: string, onOpened: () => void, onError: (message: string) => void, target?: RevisitTarget) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initiallyOpen);
   const [section, setSection] = useState<RevisitSection>("favorites");
   const [layout, setLayout] = useState<RevisitLayout>(demoConsultation ? "split" : "cards");
   const [readingDemoPerson, setReadingDemoPerson] = useState(false);
