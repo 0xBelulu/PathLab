@@ -6,7 +6,7 @@ Cloudflare Pages Functions 为工作台提供同源 `/api/*` 接口。请求体�
 
 | 路径 | 调用方式 |
 | --- | --- |
-| `/api/session` | `POST {"username":"…","password":"…"}` 为已开通账号签发 Cookie。冷却时返回 `429`、`login_cooldown` 和 `Retry-After` 秒数。`GET` 返回当前账号摘要、模型配置和知乎可用状态。已设头像的账号摘要含 `avatar`。登录后 `PATCH {"avatar":"scarf"}` 保存内置小像并返回 `{avatar}`，支持 `plain`、`glasses`、`headphones`、`scarf`、`beanie`、`beret`。`DELETE {}` 退出。 |
+| `/api/session` | `POST {"username":"…","password":"…"}` 为已开通账号签发 Cookie。冷却时返回 `429`、`login_cooldown` 和 `Retry-After` 秒数。`GET` 返回当前账号摘要、模型配置和知乎可用状态。已设头像的账号摘要含 `avatar`。登录后 `PATCH {"avatar":"scarf-wave"}` 保存内置小像并返回 `{avatar}`。可选标识见[小像目录](../lib/person-avatars.ts)，原有标识如 `scarf` 对应各角色的原图。`DELETE {}` 退出。 |
 | `/api/auth/zhihu` | `GET` 返回 `{ready}`，表示当前部署是否配置知乎登录。`POST {}` 建立有效期十分钟的一次性授权请求，设置短期 Cookie 并返回 `{url}`。 |
 | `/api/auth/zhihu/callback` | `GET` 校验知乎返回的 `state` 和发起授权的浏览器，原子消费授权请求，再交换 `authorization_code`（兼容 `code`）。成功时签发同一个 PathLab 会话 Cookie 并重定向到 `/app`。失败时带简短状态返回登录页，`token` 表示交换令牌失败，`profile` 表示读取身份失败。 |
 | `/api/quota` | 登录后 `GET` 返回当前账号额度的 `remainingPercent`、北京时间下次零点的 `resetAt`（Unix 毫秒）和 `status`（`available`、`busy` 或 `exhausted`）。知乎账号额外收到 `shared: {remainingPercent,status,searchExhausted}`。 |

@@ -325,18 +325,18 @@ test("知乎 OAuth 校验回调、复用账号且拒绝重新开通停用账号"
   assert.equal((await changeAvatar("/any/image.png")).status, 400);
   assert.equal((await changeAvatar("scarf", "old")).status, 401);
   assert.equal((await changeAvatar("glasses", first.id, false)).status, 401);
-  for (const avatar of ["scarf", "plain", "plain"]) {
+  for (const avatar of ["scarf", "plain", "scarf-wave", "scarf-wave"]) {
     const response = await changeAvatar(avatar);
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { avatar });
   }
   assert.equal(sqlite.prepare("SELECT avatar FROM accounts WHERE id = 'old'").get().avatar, null);
   const sessionSnapshot = await environment.run(env, () => route.GET(new Request(sessionUrl, { headers: { Cookie: cookie } })));
-  assert.deepEqual((await sessionSnapshot.json()).account, { id: first.id, name: first.name, avatar: "plain" });
+  assert.deepEqual((await sessionSnapshot.json()).account, { id: first.id, name: first.name, avatar: "scarf-wave" });
 
   profile = { ...profile, fullname: "改名后" };
   tokenPayload = { code: 20000, data: { access_token: "fixture-token" } };
-  assert.deepEqual(await loggedIn(await callback(await start())), { id: first.id, name: "改名后", publicExperience: true, avatar: "plain" });
+  assert.deepEqual(await loggedIn(await callback(await start())), { id: first.id, name: "改名后", publicExperience: true, avatar: "scarf-wave" });
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS total FROM accounts").get().total, 2);
 
   const cancelled = await start();

@@ -434,6 +434,33 @@ function findProps(tree, predicate) {
   }
 }
 
+test("the avatar studio offers the original portrait alongside four poses and saves the selected image", async (t) => {
+  const harness = hookHarness("../components/favorites/studio-avatar.tsx");
+  t.after(() => harness.unmount());
+  let avatar = "scarf";
+  const render = () => harness.render(() => harness.exports.StudioAvatar({
+    avatar, connected: true, onSave: (next) => { avatar = next; },
+  }));
+  const choices = (label) => findProps(render(), ({ props }) => props["aria-label"] === label).children;
+
+  const characters = choices("角色");
+  assert.equal(characters.length, 6);
+  assert.equal(characters[3].props["aria-pressed"], true);
+  const scarfPoses = choices("苔苔的姿势");
+  assert.equal(scarfPoses.length, 5);
+  assert.equal(scarfPoses[0].props.children[0].props.src, "/pathlab/group-chat/avatars/scarf.webp");
+  assert.equal(scarfPoses[0].props["aria-pressed"], true);
+
+  characters[2].props.onClick();
+  choices("四拍的姿势")[3].props.onClick();
+  assert.equal(choices("四拍的姿势")[3].props["aria-pressed"], true);
+  assert.equal(propsOf(render(), "UserAvatar").variant, "headphones-immersed");
+  buttonWithText(render(), "设为头像").onClick();
+  await Promise.resolve();
+  assert.equal(avatar, "headphones-immersed");
+  assert.equal(buttonWithText(render(), "已设为头像")["aria-disabled"], true);
+});
+
 function findElement(tree, predicate) {
   const nodes = [tree];
   for (const node of nodes) {
@@ -1681,11 +1708,11 @@ test("each tutorial waits on its completed map until the user exits to the real 
   assert.equal(tutorialAvatar.ephemeral, true);
   assert.equal(avatarStudio.highlightGroupChat, false);
   assert.equal(findProps(renderGroup(), (node) => node.type?.name === "TutorialNote"), undefined);
-  await tutorialAvatar.onSave("scarf");
-  assert.equal(propsOf(renderGroup(), "UserAvatarProvider").avatar, "scarf");
+  await tutorialAvatar.onSave("scarf-wave");
+  assert.equal(propsOf(renderGroup(), "UserAvatarProvider").avatar, "scarf-wave");
   avatarStudio.onSection("group-chat");
   assert.deepEqual(room().room.messages, completeMessages);
-  assert.match(renderRoomWithAvatar(), /class="user-avatar group-chat-user-avatar"[^>]*src="\/pathlab\/group-chat\/avatars\/scarf\.webp"/);
+  assert.match(renderRoomWithAvatar(), /class="user-avatar group-chat-user-avatar"[^>]*src="\/pathlab\/group-chat\/avatars\/taitai\/scarf-wave\.webp"/);
   const groupComplete = propsOf(renderGroup(), "TutorialNote");
   assert.equal(groupComplete.title, "一桌不同处境的对话先聊到这里");
   assert.equal(groupComplete.completed, true);

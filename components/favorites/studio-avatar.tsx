@@ -7,16 +7,7 @@ import { StudioSectionHeader } from "@/components/favorites/studio-section-heade
 import { Icon } from "@/components/ui/icons";
 import { defaultUserAvatar, UserAvatar } from "@/components/ui/user-avatar";
 import { ApiRequestError } from "@/lib/client/client-api";
-import { kanshanAvatarSrc, type KanshanAvatarVariant } from "@/lib/person-avatars";
-
-const accessories = [
-  { variant: "glasses", label: "眼镜" },
-  { variant: "headphones", label: "耳机" },
-  { variant: "scarf", label: "围巾" },
-  { variant: "beanie", label: "毛线帽" },
-  { variant: "beret", label: "贝雷帽" },
-] as const;
-const portraits = ["plain", ...accessories.map(({ variant }) => variant)] as const;
+import { kanshanAvatarCharacters, kanshanAvatarSrc, type KanshanAvatarVariant } from "@/lib/person-avatars";
 
 export function StudioAvatar({ avatar, connected, saving, ephemeral, onSave }: {
   avatar?: KanshanAvatarVariant;
@@ -27,14 +18,23 @@ export function StudioAvatar({ avatar, connected, saving, ephemeral, onSave }: {
 }) {
   const [trial, setTrial] = useState<KanshanAvatarVariant>();
   const [error, setError] = useState("");
-  const variant = trial ?? avatar ?? defaultUserAvatar;
-  const accessory = accessories.find((item) => item.variant === variant);
+  const selection = trial ?? avatar ?? defaultUserAvatar;
+  const character = kanshanAvatarCharacters.find(({ poses }) => poses.some(({ id }) => id === selection))
+    ?? kanshanAvatarCharacters[0];
+  const pose = character.poses.find(({ id }) => id === selection) ?? character.poses[0];
+  const variant = pose.id;
   const saved = variant === avatar;
   const canSave = connected && !saved && !saving;
 
-  function tryOn(next: KanshanAvatarVariant) {
+  function choosePortrait(next: KanshanAvatarVariant) {
     setTrial(next);
     setError("");
+  }
+
+  function chooseCharacter(next: typeof character) {
+    if (next === character) return;
+    const previousAvatar = next.poses.find(({ id }) => id === avatar);
+    choosePortrait(previousAvatar?.id ?? next.poses[0].id);
   }
 
   async function save() {
@@ -49,29 +49,31 @@ export function StudioAvatar({ avatar, connected, saving, ephemeral, onSave }: {
   }
 
   return <>
-    <StudioSectionHeader title="我的小像" subtitle="给看山戴点什么，试试做你的头像。" />
+    <StudioSectionHeader title="我的小像" subtitle="选个角色，再挑一张喜欢的相片。" />
     <div className="favorites-body">
       <div className="studio-avatar-desk">
         <div className="studio-avatar-fitting">
+          <div className="studio-avatar-choices studio-avatar-characters" role="group" aria-label="角色">
+            {kanshanAvatarCharacters.map((item) => <button key={item.directory} type="button" className="studio-avatar-choice"
+              aria-pressed={character === item} onClick={() => chooseCharacter(item)}>
+              <Image src={kanshanAvatarSrc(item.poses[0].id)} alt="" width={48} height={48} unoptimized />
+              <span>{item.name}</span>
+            </button>)}
+          </div>
           <div className="studio-avatar-frame paper-card">
-            <div className="studio-avatar-portrait" role="img" aria-label={accessory ? `戴着${accessory.label}的看山` : "未佩戴道具的看山"}>
-              {portraits.map((portrait) => <Image key={portrait} src={kanshanAvatarSrc(portrait)}
-                data-active={portrait === variant || undefined}
+            <div className="studio-avatar-portrait" role="img" aria-label={`${character.name} · ${pose.label}`}>
+              {character.poses.map(({ id }) => <Image key={id} src={kanshanAvatarSrc(id)}
+                data-active={id === variant || undefined}
                 loading="eager" unoptimized width={256} height={256} alt="" />)}
             </div>
           </div>
-          <div className="studio-avatar-tray" role="group" aria-label="试戴道具">
-            {accessories.map((item) => <button key={item.variant} type="button" className="studio-avatar-prop"
-              data-prop={item.variant} aria-pressed={variant === item.variant}
-              onClick={() => tryOn(variant === item.variant ? "plain" : item.variant)}>
-              <Image src={kanshanAvatarSrc(item.variant)} alt="" width={80} height={40} unoptimized />
-              <span>{item.label}</span>
+          <div className="studio-avatar-choices studio-avatar-poses" role="group" aria-label={`${character.name}的姿势`}>
+            {character.poses.map(({ id, label }) => <button key={id} type="button" className="studio-avatar-choice"
+              aria-pressed={variant === id} onClick={() => choosePortrait(id)}>
+              <Image src={kanshanAvatarSrc(id)} alt="" width={72} height={72} unoptimized />
+              <span>{label}</span>
             </button>)}
           </div>
-          <button type="button" className="studio-avatar-remove paper-action is-quiet" aria-disabled={variant === "plain"}
-            onClick={() => { if (variant !== "plain") tryOn("plain"); }}>
-            <Icon name="undo" size={14} />取下道具
-          </button>
         </div>
         <div className="studio-avatar-preview">
           <section className="studio-avatar-chat paper-card" aria-label="群聊预览">
