@@ -934,6 +934,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
                 runner.resendSubmission(retrySubmission);
               } : undefined}
               onChangeSelection={changeSelection}
+              onOpenAvatar={section === "start" ? favorites.openAvatar : undefined}
               onOpenAgentStatus={() => {
                 openAgentStatus();
                 window.requestAnimationFrame(() => conversationCollapse.current?.focus());

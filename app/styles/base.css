@@ -1,6 +1,7 @@
 /* 共享纸签控件：暖纸浮层、面板标题、纸签动作、空状态与骨架屏。 */
 
 :root {
+  --user-avatar-size: 34px;
   --scrim-ink: 45 38 28;
   --scrim-glass: blur(2.5px) saturate(105%);
   --scrim-strong: rgb(var(--scrim-ink) / .38);
@@ -19,8 +20,8 @@
 .user-avatar {
   display: block;
   flex: none;
-  inline-size: var(--user-avatar-size, 34px);
-  block-size: var(--user-avatar-size, 34px);
+  inline-size: var(--user-avatar-size);
+  block-size: var(--user-avatar-size);
   border-radius: var(--radius-pill);
   background: var(--paper-sunken);
   object-fit: cover;

@@ -392,7 +392,7 @@
 .group-chat-message[data-speaker="user"] .group-chat-message-heading { flex-direction: row-reverse; }
 .group-chat-user-avatar { margin-block-start: 2px; }
 .group-chat-message:has(> .group-chat-user-avatar) .group-chat-message-content {
-  max-width: min(540px, calc(100% - 42px));
+  max-width: min(540px, calc(100% - var(--user-avatar-size) - 8px));
 }
 .group-chat-message-content { min-width: 0; max-width: min(540px, 85%); }
 .group-chat-message-content:has(.group-chat-work-details [aria-expanded="true"]) { width: min(540px, 85%); }

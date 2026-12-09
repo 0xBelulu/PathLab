@@ -1105,6 +1105,8 @@ test("each tutorial waits on its completed map until the user exits to the real 
       if (path === "/api/favorites" || path.startsWith("/api/favorites?version=")) return existingNotes;
       if (path === "/api/quota") return { status: "available", resetAt: Date.now() + 10000 };
       if (path === "/api/atlas/interview") return { revision: 0, rounds: 0, phase: "interview", turns: [], recommendations: [] };
+      if (path.startsWith("/api/revisit")) return { visits: [], people: [] };
+      if (path === "/api/group-chat") return { rooms: [], catalog: { models: [] } };
       assert.fail(`Unexpected account request: ${path}`);
     } },
   };
@@ -1114,11 +1116,27 @@ test("each tutorial waits on its completed map until the user exits to the real 
   });
   const existingModel = { id: "existing-model", name: "已有模型", reasoningLevels: [{ id: "low", label: "低" }] };
   const account = { accountId: "existing", connected: true, modelCatalog: { models: [existingModel] }, zhihuReady: true,
+    avatar: "beanie", onSaveAvatar: async () => {},
     checkingConnection: false, connectionError: "", cacheError: "", onReconnect: quiet, onLogout: quiet,
     changelog: [{ date: "2026-09-01", title: "更新记录", items: [] }] };
   const renderLive = () => live.render(() => live.exports.Workbench(account));
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   const invitation = () => TutorialInvitation(propsOf(renderLive(), "TutorialInvitation"));
+  const homeDraft = "想先弄清我为什么总在同一处卡住。";
+  propsOf(renderLive(), "ComposerPanel").onDraftChange(homeDraft);
+  const home = renderLive();
+  const provider = findElement(home, (node) => node.type?.name === "UserAvatarProvider");
+  const homeComposer = findElement(home, (node) => node.type?.name === "ComposerPanel");
+  const composerHtml = renderToStaticMarkup(createElement(provider.type, { avatar: provider.props.avatar }, homeComposer));
+  assert.match(composerHtml, /class="home-writing"><div class="home-letter"[\s\S]*?class="composer-options"[\s\S]*?<\/form><\/div><div class="home-stickers"[^>]*><button class="paper-card home-sticker" type="button"/);
+  assert.match(composerHtml, /class="home-sticker-photo"[^>]*src="\/pathlab\/group-chat\/avatars\/beanie\.webp"[^>]*><span class="home-sticker-caption">我的小像/);
+  homeComposer.props.onOpenAvatar({ isConnected: true, focus: quiet });
+  assert.equal(propsOf(renderLive(), "FavoritesPanel").section, "my-avatar");
+  assert.equal(propsOf(renderLive(), "WorkspaceTabs").favorites, true);
+  propsOf(renderLive(), "WorkspaceTabs").onSelect("start");
+  assert.equal(propsOf(renderLive(), "ComposerPanel").draft, homeDraft);
+  assert.equal(propsOf(renderLive(), "WorkspaceTabs").active, "start");
+  await settle();
   renderLive();
   const invitationHtml = renderToStaticMarkup(invitation());
   assert.match(invitationHtml, /<aside class="tutorial-card tutorial-invitation"/);

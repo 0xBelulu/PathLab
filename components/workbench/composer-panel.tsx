@@ -1,9 +1,12 @@
 "use client";
 
+import Image from "next/image";
 import { useState, type FormEvent, type RefObject } from "react";
 import type { ModelCatalog, ModelOptions, ModelSelection } from "@/lib/model-options";
 import { formatCost, formatK, type UsageSummary } from "@/lib/client/usage-stats";
 import { Icon } from "@/components/ui/icons";
+import { defaultUserAvatar, useUserAvatar } from "@/components/ui/user-avatar";
+import { kanshanAvatarSrc } from "@/lib/person-avatars";
 import { KanshanGreeting } from "@/components/ui/kanshan";
 import { AgentComposer } from "@/components/agent/agent-composer";
 import { MessageComments } from "@/components/agent/message-comments";
@@ -65,7 +68,7 @@ export function ComposerPanel({
   sendBlockedReason, composerNotice, preferencesReady, zhihuReady, letterEntering, modelCatalog, model,
   invalidReasoning, selection, selectionLocked, draft, stagedItems, unavailableItems, canvasSendError, modelUsage,
   lastContext, inputRef, onDraftChange, onSubmit, onStop, onLetterSettled, onReconcile, onRetry, onResume, onResend, onChangeSelection,
-  onOpenAgentStatus, onShowCurrentCanvas, onOpenNextStops, onReconnect, onRemoveItem, quotes, onRemoveQuote,
+  onOpenAgentStatus, onShowCurrentCanvas, onOpenNextStops, onOpenAvatar, onReconnect, onRemoveItem, quotes, onRemoveQuote,
 }: {
   inResearch: boolean;
   atlasOpen: boolean;
@@ -112,12 +115,14 @@ export function ComposerPanel({
   onOpenAgentStatus: () => void;
   onShowCurrentCanvas: () => void;
   onOpenNextStops: () => void;
+  onOpenAvatar?: (trigger: HTMLButtonElement) => void;
   onReconnect: () => void;
   onRemoveItem: (id: string) => void;
   quotes: MessageQuote[];
   onRemoveQuote: (index?: number) => void;
 }) {
   const [exampleIndex, setExampleIndex] = useState(0);
+  const avatar = useUserAvatar() ?? defaultUserAvatar;
   const example = examples[exampleIndex];
   const hasStaged = !readOnly && inResearch && stagedItems.length > 0;
   const hasQuotes = !readOnly && inResearch && quotes.length > 0;
@@ -131,6 +136,31 @@ export function ComposerPanel({
       : onRetry ? { label: "立刻重试", click: onRetry }
         : !busy && onResume ? { label: "继续本轮", click: onResume }
           : { label: "检查进度", click: onReconcile };
+  const composer = (inResearch || !opening) && <AgentComposer
+    letter={{ inResearch, entering: letterEntering, onSettled: onLetterSettled,
+      greeting: (paused) => <KanshanGreeting pose="home" active={!atlasOpen} paused={paused} />,
+      staged: hasStaged ? <ComposerStaging items={stagedItems} unavailableItems={unavailableItems} busy={busy}
+        error={canvasSendError} onRemove={(id) => {
+          onRemoveItem(id);
+          inputRef.current?.focus({ preventScroll: true });
+        }} /> : undefined }}
+    onSubmit={onSubmit}
+    leading={hasQuotes && <div className="composer-message-attachments">
+      <MessageComments quotes={quotes} disabled={busy} onRemove={onRemoveQuote} />
+    </div>}
+    draft={readOnly ? "" : draft} inputRef={inputRef} inputDisabled={opening || readOnly}
+    inputRequired={!hasAttachments} onDraftChange={onDraftChange}
+    placeholder={hasAttachments ? "补充一句（选填）" : inResearch ? "接着说，或换个话题…" : "可以从发生了什么写起…"}
+    models={modelCatalog.models} selection={selection} preferencesReady={preferencesReady}
+    selectionLocked={selectionLocked} onChangeSelection={onChangeSelection}
+    action={inResearch && canStop ? <button className="send-button stop-button" type="button" onClick={onStop}
+      disabled={visibleStopping || readOnly} aria-label={visibleStopping ? "正在停止" : "停止本轮"} title={visibleStopping ? "正在停止" : "停止本轮"}>
+      <Icon name="stop" size={18} />
+    </button> : undefined}
+    sendDisabled={busy || !canSend || !hasContent || unavailable}
+    sendDescription={sendBlockedReason ? "message-send-status" : undefined}
+    disabledReason={sendBlockedReason || (unavailable ? "请先处理已变化的卡片" : !hasContent ? "请输入消息" : "发送消息")}
+  />;
   return <>
     {!inResearch && !opening && <div className="empty-intro">
       <h1>从你最近在想的事说起</h1>
@@ -144,31 +174,15 @@ export function ComposerPanel({
         <button className="secondary" type="button" disabled={progressAction.disabled} onClick={progressAction.click}>
           {progressAction.label}
         </button>}
-      {(inResearch || !opening) && <AgentComposer
-        letter={{ inResearch, entering: letterEntering, onSettled: onLetterSettled,
-          greeting: (paused) => <KanshanGreeting pose="home" active={!atlasOpen} paused={paused} />,
-          staged: hasStaged ? <ComposerStaging items={stagedItems} unavailableItems={unavailableItems} busy={busy}
-            error={canvasSendError} onRemove={(id) => {
-              onRemoveItem(id);
-              inputRef.current?.focus({ preventScroll: true });
-            }} /> : undefined }}
-        onSubmit={onSubmit}
-        leading={hasQuotes && <div className="composer-message-attachments">
-          <MessageComments quotes={quotes} disabled={busy} onRemove={onRemoveQuote} />
-        </div>}
-        draft={readOnly ? "" : draft} inputRef={inputRef} inputDisabled={opening || readOnly}
-        inputRequired={!hasAttachments} onDraftChange={onDraftChange}
-        placeholder={hasAttachments ? "补充一句（选填）" : inResearch ? "接着说，或换个话题…" : "可以从发生了什么写起…"}
-        models={modelCatalog.models} selection={selection} preferencesReady={preferencesReady}
-        selectionLocked={selectionLocked} onChangeSelection={onChangeSelection}
-        action={inResearch && canStop ? <button className="send-button stop-button" type="button" onClick={onStop}
-          disabled={visibleStopping || readOnly} aria-label={visibleStopping ? "正在停止" : "停止本轮"} title={visibleStopping ? "正在停止" : "停止本轮"}>
-          <Icon name="stop" size={18} />
-        </button> : undefined}
-        sendDisabled={busy || !canSend || !hasContent || unavailable}
-        sendDescription={sendBlockedReason ? "message-send-status" : undefined}
-        disabledReason={sendBlockedReason || (unavailable ? "请先处理已变化的卡片" : !hasContent ? "请输入消息" : "发送消息")}
-      />}
+      {composer && !inResearch && onOpenAvatar ? <div className="home-writing">
+        {composer}
+        <div className="home-stickers" role="group" aria-label="贴纸">
+          <button className="paper-card home-sticker" type="button" onClick={(event) => onOpenAvatar(event.currentTarget)}>
+            <Image className="home-sticker-photo" src={kanshanAvatarSrc(avatar)} alt="" width={256} height={256} unoptimized />
+            <span className="home-sticker-caption">我的小像<Icon name="chevron" size={13} className="arrow-nudge" /></span>
+          </button>
+        </div>
+      </div> : composer}
       {!readOnly && !(!inResearch && opening) && <div className="composer-hint">
         <span className="keyboard-hint">Enter 发送 · Shift + Enter 换行</span>
         {inResearch && <button className="composer-usage" type="button" aria-controls="agent-status-panel"

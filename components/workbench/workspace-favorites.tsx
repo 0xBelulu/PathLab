@@ -53,6 +53,7 @@ export function useWorkspaceFavorites({
     open: boolean; incomingQuote?: ConsultationQuote }>();
   const tabRef = useRef<HTMLButtonElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const opener = useRef<HTMLButtonElement | undefined>(undefined);
   const favorites = useFavorites(accountId, connected, open, { ephemeral, suspended });
   const favoritePersonTargets = useMemo(() => new Set(
     favorites.entries.filter((entry) => entry.kind === "person")
@@ -87,10 +88,23 @@ export function useWorkspaceFavorites({
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  function close() {
+  function hide() {
     setOpen(false);
     setReadingDemoPerson(false);
-    window.requestAnimationFrame(() => tabRef.current?.focus());
+    opener.current = undefined;
+  }
+
+  function close() {
+    const trigger = opener.current;
+    hide();
+    window.requestAnimationFrame(() => (trigger?.isConnected ? trigger : tabRef.current)?.focus({ preventScroll: true }));
+  }
+
+  function show(next: RevisitSection, trigger?: HTMLButtonElement) {
+    opener.current = trigger;
+    setSection(next);
+    setOpen(true);
+    window.requestAnimationFrame(() => headingRef.current?.focus({ preventScroll: true }));
   }
 
   async function capture(target: FavoriteTarget, quote?: string, from?: { id: string; title: string; person: Experience }) {
@@ -205,14 +219,11 @@ export function useWorkspaceFavorites({
       const sourceUrl = item.source.author?.trim() ? consultationSourceUrl(item.source.url) : undefined;
       if (sourceUrl) openLetter({ conversationId, branchId, cardId: item.id }, sourceUrl);
     } : undefined,
-    hide: () => { setOpen(false); setReadingDemoPerson(false); },
+    hide,
+    openAvatar: onSaveAvatar && ((trigger: HTMLButtonElement) => show("my-avatar", trigger)),
     toggle: () => {
       if (open) close();
-      else {
-        setSection("favorites");
-        setOpen(true);
-        window.requestAnimationFrame(() => headingRef.current?.focus());
-      }
+      else show("favorites");
     },
     exploration: explorationTarget && canSave ? {
       saved: saved.has(explorationTarget), onToggle: () => { void capture(explorationTarget); },
