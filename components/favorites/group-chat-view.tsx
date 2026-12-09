@@ -87,7 +87,7 @@ export function GroupChatSurface({ showDescription, actions, children }: {
   </section>;
 }
 
-export function GroupChatPicker({ rooms, candidates, selected, caption, location, busy, canCreate = true, guidedPeople, empty, more, confirmButton,
+export function GroupChatPicker({ rooms, candidates, selected, caption, location, busy, canCreate = true, staggeredEntrance = true, guidedPeople, empty, more, confirmButton,
   onToggle, onOpen, onCreate, onDelete }: {
   rooms: GroupChatListItem[];
   candidates: (GroupChatPerson & { available: boolean; paper?: string })[];
@@ -96,6 +96,7 @@ export function GroupChatPicker({ rooms, candidates, selected, caption, location
   location: string;
   busy?: boolean;
   canCreate?: boolean;
+  staggeredEntrance?: boolean;
   guidedPeople?: readonly string[];
   empty?: ReactNode;
   more?: ReactNode;
@@ -119,10 +120,11 @@ export function GroupChatPicker({ rooms, candidates, selected, caption, location
   const pendingRoom = rooms.find(({ id }) => id === deleting);
   const seated = selected.flatMap((id) => candidates.find((candidate) => candidate.id === id) ?? []);
   const canStart = canCreate && seated.filter(({ available }) => available).length >= groupChatMinimumMembers;
-
-  useLayoutEffect(() => startPaperReveal(pickerRef.current), []);
-  useCollectionReveal(candidatesRef, candidates.length > 0);
-  useCollectionReveal(savedRef, rooms.length > 0);
+  useLayoutEffect(() => {
+    if (staggeredEntrance) return startPaperReveal(pickerRef.current);
+  }, [staggeredEntrance]);
+  useCollectionReveal(candidatesRef, staggeredEntrance && candidates.length > 0);
+  useCollectionReveal(savedRef, staggeredEntrance && rooms.length > 0);
 
   useEffect(() => {
     if (!focusAfterDelete.current) return;

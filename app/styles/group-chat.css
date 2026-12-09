@@ -121,6 +121,7 @@
 .group-chat-section-heading { margin-bottom: 12px; }
 .group-chat-section-heading :is(h2, h3) { font: 600 .98rem/1.4 var(--font-serif-cn); color: var(--ink-heading); }
 .group-chat-section-heading > span, .group-chat-feedback { color: var(--ink-faint); font-size: .78rem; }
+.group-chat-index-status { display: inline-flex; align-items: center; min-height: 34px; }
 .group-chat-candidates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .group-chat-person {
   display: grid;

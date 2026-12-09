@@ -1431,6 +1431,9 @@ button.favorite-bundle-fold:hover { background: rgb(226 220 206 / .46); color: v
     --page-enter-y: 6px;
     animation: paper-page-in var(--dur-page) var(--ease-page) 40ms backwards;
   }
+  .studio-content[data-entrance="quick"] {
+    animation: studio-quick-in var(--dur-2) var(--ease-page);
+  }
   .favorites-desk[data-revisit-reveal="pending"] .favorites-body { opacity: 0; }
   .favorites-desk[data-revisit-reveal="playing"] .favorites-body {
     animation: fade-in var(--dur-paper-reveal) ease-out;
@@ -1484,6 +1487,9 @@ button.favorite-bundle-fold:hover { background: rgb(226 220 206 / .46); color: v
   :is(.favorite-entry-action, .paper-action)[data-done="true"] svg { animation: favorite-mark 240ms var(--ease-out); }
 }
 
+@keyframes studio-quick-in {
+  from { opacity: .9; transform: translateY(4px); }
+}
 @keyframes favorite-spine-grow {
   from { opacity: 0; transform: scaleY(0); }
   to { opacity: 1; transform: scaleY(1); }

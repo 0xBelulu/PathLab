@@ -16,12 +16,13 @@ function sorted(people: Iterable<ViewedPerson>) {
 }
 
 export function useViewedPeople(accountId: string, connected: boolean, visible: boolean, {
-  ephemeral, suspended, deleted, favoritePersonTargets,
+  ephemeral, suspended, deleted, favoritePersonTargets, preload,
 }: {
   ephemeral?: boolean;
   suspended?: RefObject<boolean>;
   deleted?: RefObject<ReadonlySet<string>>;
   favoritePersonTargets?: ReadonlySet<string>;
+  preload?: boolean;
 }) {
   const [people, setPeople] = useState<ViewedPerson[]>([]);
   const [loading, setLoading] = useState(!ephemeral);
@@ -42,7 +43,10 @@ export function useViewedPeople(accountId: string, connected: boolean, visible: 
   const loadingMoreRef = useRef(false);
   const favoriteTargets = useRef(favoritePersonTargets);
   favoriteTargets.current = favoritePersonTargets;
+  const polling = useRef(visible);
+  polling.current = visible;
   const paused = Boolean(suspended?.current);
+  const readPeople = visible || Boolean(preload);
 
   useEffect(() => {
     fetchLimit.current = initialFetchLimit;
@@ -80,7 +84,7 @@ export function useViewedPeople(accountId: string, connected: boolean, visible: 
         pendingRefresh.current = false;
         try {
           const local = await commit((state) => state);
-          if (visible && (!loaded.current || !connected)) {
+          if (readPeople && (!loaded.current || !connected)) {
             const visits = newerVisits(local.visits, local.pending)
               .filter(({ conversationId }) => !deleted?.current.has(conversationId));
             const favTargets = favoriteTargets.current;
@@ -172,7 +176,7 @@ export function useViewedPeople(accountId: string, connected: boolean, visible: 
                 acknowledged.branchId !== visit.branchId;
             }) }));
           }
-          if (visible && !suspended?.current) {
+          if (readPeople && !suspended?.current) {
             const query = fetchLimit.current <= maxWindowLimit ? `${revisitPath}?limit=${fetchLimit.current}` : revisitPath;
             const snapshot = await api<RevisitSnapshot>(query, undefined, "GET", accountId);
             const { pending } = await commit((state) => ({ ...state, visits: snapshot.visits }));
@@ -197,7 +201,7 @@ export function useViewedPeople(accountId: string, connected: boolean, visible: 
           setSyncFailure("");
         } catch {
           if (loadingMoreRef.current) setError("暂时读不到更早的记录，请稍后重试。");
-          else if (visible && !loaded.current && !current.current.visits.length && !current.current.pending.length) {
+          else if (readPeople && !loaded.current && !current.current.visits.length && !current.current.pending.length) {
             setError("暂时读不到浏览记录，请稍后重试。");
           } else {
             setSyncFailure(memoryOnly.current && current.current.pending.length
@@ -205,14 +209,14 @@ export function useViewedPeople(accountId: string, connected: boolean, visible: 
               : "正在显示这台设备上的浏览记录，稍后会再同步。");
           }
         } finally {
-          if (visible) setLoading(false);
+          if (readPeople) setLoading(false);
         }
       } while (pendingRefresh.current && !suspended?.current);
     };
     const task = run().finally(() => { syncing.current = undefined; });
     syncing.current = task;
     return task;
-  }, [accountId, commit, connected, deleted, ephemeral, suspended, visible]);
+  }, [accountId, commit, connected, deleted, ephemeral, suspended, readPeople]);
 
   const latest = useRef(refresh);
   latest.current = refresh;
@@ -228,14 +232,14 @@ export function useViewedPeople(accountId: string, connected: boolean, visible: 
     sync();
     window.addEventListener("focus", sync);
     document.addEventListener("visibilitychange", sync);
-    const timer = window.setInterval(() => { if (visible || current.current.pending.length) sync(); }, 25_000);
+    const timer = window.setInterval(() => { if (polling.current || current.current.pending.length) sync(); }, 25_000);
     return () => {
       active = false;
       window.clearInterval(timer);
       window.removeEventListener("focus", sync);
       document.removeEventListener("visibilitychange", sync);
     };
-  }, [ephemeral, paused, refresh, visible]);
+  }, [ephemeral, paused, refresh]);
 
   async function record(person: ViewedPerson, cardId: string, viewedAt = Date.now()) {
     if (suspended?.current || deleted?.current.has(person.visit.conversationId)) return false;

@@ -1013,7 +1013,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
   }
   const sharedHooks = [
     "../components/workbench/conversation-workspace.tsx", "../components/workbench/workspace-favorites.tsx",
-    "../hooks/use-favorites.ts", "../hooks/use-viewed-people.ts", "../hooks/use-consultations.ts",
+    "../hooks/use-favorites.ts", "../hooks/use-viewed-people.ts", "../hooks/use-consultations.ts", "../hooks/use-group-chat-index.ts",
     "../hooks/use-canvas-staging.ts",
     ...syncFailureHooks,
   ];
@@ -2408,6 +2408,54 @@ test("group filing reveals saved portraits when animationend is missing", (t) =>
   assert.equal((final.match(/class="group-card-portrait"/g) ?? []).length, 2);
   assert.doesNotMatch(final, /group-draft-pocket-tab/);
   group.unmount();
+});
+
+test("studio preloads the group chat index, reuses it on entry, and keeps room writes ahead of stale reads", async (t) => {
+  const requests = [];
+  const catalog = { models: [] };
+  const firstRoom = { id: "first", members: [], ready: false, count: 0 };
+  const harness = hookHarness("../hooks/use-group-chat-index.ts", { mocks: {
+    "@/lib/client/client-api": { api(path, _body, method, account, { signal }) {
+      assert.equal(path, "/api/group-chat");
+      assert.equal(method, "GET");
+      const request = Promise.withResolvers();
+      requests.push({ account, signal, ...request });
+      return request.promise;
+    } },
+  } });
+  t.after(harness.unmount);
+  const view = (open, visible, account = "first-account") =>
+    harness.render(() => harness.exports.useGroupChatIndex(account, true, open, visible));
+
+  view(false, false);
+  assert.equal(requests.length, 0);
+  view(true, false);
+  assert.equal(requests.length, 1);
+  assert.equal(view(true, true).index, undefined);
+  assert.equal(requests.length, 1);
+  requests[0].resolve({ catalog, rooms: [firstRoom] });
+  await requests[0].promise;
+  view(true, false);
+  assert.deepEqual(view(true, true).index.rooms, [firstRoom]);
+  assert.equal(requests.length, 1);
+
+  const { refresh, updateRooms } = view(true, true);
+  const refreshPending = refresh();
+  updateRooms((rooms) => rooms.filter(({ id }) => id !== firstRoom.id));
+  assert.equal(requests[1].signal.aborted, true);
+  requests[1].resolve({ catalog, rooms: [firstRoom] });
+  await refreshPending;
+  assert.deepEqual(view(true, true).index.rooms, []);
+
+  const retry = refresh();
+  requests[2].reject(new Error("服务暂不可用"));
+  await retry;
+  assert.equal(view(true, true).error, "服务暂不可用");
+  assert.deepEqual(view(true, true).index.rooms, []);
+
+  assert.equal(view(true, true, "second-account").index, undefined);
+  assert.equal(view(true, true, "second-account").error, undefined);
+  assert.equal(requests[3].account, "second-account");
 });
 
 test("useConsultations loads, coalesces refreshes, surfaces errors, and filters deleted conversations", async () => {

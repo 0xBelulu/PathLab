@@ -71,6 +71,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
   const doneTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const idPrefix = useId();
   const groups = useMemo(() => groupFavoritesByExploration(entries), [entries]);
+  const quickChatEntry = section === "group-chat" && !ephemeral;
   const favoritesView = `favorites:${entries.length > 0}`;
   const view = section === "people" ? peopleView : section === "letters" ? (lettersView ?? section) : section === "group-chat" ? section : favoritesView;
   const previousView = useRef("");
@@ -80,8 +81,8 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
   useLayoutEffect(() => {
     if (previousView.current === view) return;
     previousView.current = view;
-    return startPaperReveal(desk.current, "revisitReveal");
-  }, [view]);
+    if (!quickChatEntry) return startPaperReveal(desk.current, "revisitReveal");
+  }, [quickChatEntry, view]);
 
   function flashDone(id: string, label: string) {
     clearTimeout(doneTimer.current);
@@ -239,7 +240,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
         </div>
       </nav>
       <StudioSectionProvider value={studioSection}>
-        <div className="studio-content" key={section}>
+        <div className="studio-content" key={section} data-entrance={quickChatEntry ? "quick" : undefined}>
           {section === "people" ? people : section === "letters" ? letters : section === "group-chat" ?
             (groupChat ?? <GroupChatDemo key={accountId} storageScope={`account:${accountId}`} ephemeral={ephemeral} />) : <>
           <StudioSectionHeader title="已收藏" subtitle={favoritesSubtitle} />

@@ -4,16 +4,16 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ReasoningPicker } from "@/components/agent/model-pickers";
 import { DetailDialog, GroupChatPicker, GroupChatRoomView, GroupChatSurface } from "@/components/favorites/group-chat-view";
 import { Icon } from "@/components/ui/icons";
+import type { useGroupChatIndex } from "@/hooks/use-group-chat-index";
 import { api, ApiRequestError, readAgentTurnResult } from "@/lib/client/client-api";
 import {
   groupChatCallTimeoutMs, groupChatCandidate, groupChatMemberLimit, groupChatPath, groupChatSpeaker, groupChatStages,
-  type GroupChatEvent, type GroupChatIdentityProcess, type GroupChatListItem, type GroupChatSettings,
+  type GroupChatEvent, type GroupChatIdentityProcess, type GroupChatSettings,
   type GroupChatStage, type GroupChatThought, type LiveGroupChatRoom,
 } from "@/lib/group-chat";
 import { defaultReasoning, type ModelCatalog, type ModelOptions } from "@/lib/model-options";
 import type { ViewedPerson } from "@/lib/revisit";
 
-type Index = { rooms: GroupChatListItem[]; catalog: ModelCatalog };
 type Work = { key: string; stage: GroupChatStage; member?: string; round?: string; step?: number };
 type Writing = NonNullable<LiveGroupChatRoom["writing"]>;
 type TurnProcess = GroupChatIdentityProcess & { sending?: boolean };
@@ -37,12 +37,13 @@ function nextWork(room: LiveGroupChatRoom, runningRound?: string): Work | undefi
     member: next.id, round: round.id, step: round.tried.length };
 }
 
-export function GroupChat({ accountId, connected, people, loadingPeople, peopleError, onRefreshPeople, onLoadMore,
+export function GroupChat({ accountId, connected, indexState, people, loadingPeople, peopleError, onRefreshPeople, onLoadMore,
   loadingMore, preferredModelId, onModelUse }: {
-  accountId: string; connected: boolean; people: ViewedPerson[]; loadingPeople: boolean; peopleError: string;
+  accountId: string; connected: boolean; indexState: ReturnType<typeof useGroupChatIndex>;
+  people: ViewedPerson[]; loadingPeople: boolean; peopleError: string;
   onRefreshPeople: () => void; onLoadMore?: () => void; loadingMore?: boolean; preferredModelId?: string; onModelUse?: () => void;
 }) {
-  const [index, setIndex] = useState<Index>();
+  const { index, error: indexError, refresh: refreshIndex, updateRooms } = indexState;
   const [room, setRoom] = useState<LiveGroupChatRoom>();
   const [selected, setSelected] = useState<string[]>([]);
   const [draftSettings, setDraftSettings] = useState<GroupChatSettings>();
@@ -77,9 +78,9 @@ export function GroupChat({ accountId, connected, people, loadingPeople, peopleE
     if (roomRef.current?.id !== next.id || roomRef.current.revision > next.revision) return;
     roomRef.current = next;
     setRoom(next);
-    setIndex((current) => current && { ...current, rooms: [{ id: next.id, members: next.members,
+    updateRooms((rooms) => [{ id: next.id, members: next.members,
       ready: next.members.every(({ identity }) => identity), count: next.messages.length },
-    ...current.rooms.filter(({ id }) => id !== next.id)] });
+    ...rooms.filter(({ id }) => id !== next.id)]);
   }
 
   function display(next?: LiveGroupChatRoom) {
@@ -92,20 +93,6 @@ export function GroupChat({ accountId, connected, people, loadingPeople, peopleE
     setBlocked(failed ? { key: work.key, message: last.error ?? "上次生成失败，请重试。" } : undefined);
     setRunningRound(undefined);
   }
-
-  async function refreshIndex(signal?: AbortSignal) {
-    setError("");
-    try { setIndex(await api<Index>(groupChatPath, undefined, "GET", accountId, { signal })); }
-    catch (error) { if (!signal?.aborted) setError(errorMessage(error)); }
-  }
-
-  const loadIndex = useEffectEvent((signal: AbortSignal) => { void refreshIndex(signal); });
-  useEffect(() => {
-    if (!connected) return;
-    const controller = new AbortController();
-    loadIndex(controller.signal);
-    return () => controller.abort();
-  }, [connected]);
 
   useEffect(() => () => { activeCall.current?.abort(); activeCall.current = undefined; }, []);
 
@@ -241,7 +228,7 @@ export function GroupChat({ accountId, connected, people, loadingPeople, peopleE
         display();
         window.requestAnimationFrame(() => confirmButton.current?.focus());
       }
-      setIndex((current) => current && { ...current, rooms: current.rooms.filter((entry) => entry.id !== id) });
+      updateRooms((rooms) => rooms.filter((entry) => entry.id !== id));
     });
   }
 
@@ -287,17 +274,21 @@ export function GroupChat({ accountId, connected, people, loadingPeople, peopleE
     return true;
   }
 
-  const notice = error || (!room && (peopleError || catalog?.error));
-  return <GroupChatSurface showDescription={!room} actions={connected && settings && catalog &&
+  const notice = error || (!room && (indexError || peopleError || catalog?.error));
+  const settingsAction = settings && catalog ? (
     <button type="button" className="paper-action group-chat-effort" aria-haspopup="dialog"
       onClick={() => setSettingsOpen(true)} aria-label={`思考强度 · ${stageLabel}${level ? " · " + level : ""}`}>
       <Icon name="thinking" size={16} /><span>{stageLabel}{level && ` · ${level}`}</span>
-    </button>}>
+    </button>
+  ) : !index && !indexError && <span className="group-chat-feedback group-chat-index-status" role="status">正在读取群聊…</span>;
+
+  return <GroupChatSurface showDescription={!room} actions={connected && settingsAction}>
     {!connected ? <p className="group-chat-feedback" role="status">联网后可以打开你的群聊。</p> : <>
       {notice && <div className="group-chat-notice" role="alert">
         <span>{notice}</span>
         <button type="button" className="paper-action" disabled={busy} onClick={() => {
-          if (room) { setError(""); setBlocked(undefined); }
+          setError("");
+          if (room) setBlocked(undefined);
           else { onRefreshPeople(); void refreshIndex(); }
         }}>重试</button>
       </div>}
@@ -323,10 +314,10 @@ export function GroupChat({ accountId, connected, people, loadingPeople, peopleE
         onPause={() => { void changeRoom("pause", {}, true); }}
         onEdit={(member, text) => changeRoom("edit", { member: member.id, version: member.version, text }, true)}
         onRollback={(seq) => changeRoom("rollback", { seq }, true)} /> :
-        <GroupChatPicker rooms={index?.rooms ?? []} candidates={candidates} selected={selected} location="账号内可见"
-          busy={busy || !index} canCreate={modelReady} confirmButton={confirmButton} onToggle={toggle} onCreate={create}
+        <GroupChatPicker rooms={index?.rooms ?? []} candidates={candidates} selected={selected} location="账号内可见" staggeredEntrance={false}
+          busy={busy} canCreate={modelReady} confirmButton={confirmButton} onToggle={toggle} onCreate={create}
           onOpen={(id) => { void mutate(() => requestRoom(id), display); }} onDelete={(id) => { void remove(id); }}
-          empty={<p className="group-chat-feedback" role="status">{loadingPeople ? "正在读取看过的人…" : "打开人物经历后，这里就会出现可选的人。"}</p>}
+          empty={!peopleError && <p className="group-chat-feedback" role="status">{loadingPeople ? "正在读取看过的人…" : "打开人物经历后，这里就会出现可选的人。"}</p>}
           more={onLoadMore && <button type="button" className="paper-action group-chat-more" disabled={loadingMore}
             onClick={onLoadMore}>{loadingMore ? "正在加载…" : "加载更多"}</button>} />}
     </>}

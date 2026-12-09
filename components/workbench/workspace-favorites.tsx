@@ -9,6 +9,7 @@ import { ViewedPeoplePanel, type RevisitLayout } from "@/components/favorites/vi
 import { GroupChat } from "@/components/favorites/group-chat";
 import { useConsultations } from "@/hooks/use-consultations";
 import { useFavorites } from "@/hooks/use-favorites";
+import { useGroupChatIndex } from "@/hooks/use-group-chat-index";
 import { useViewedPeople } from "@/hooks/use-viewed-people";
 import type { CanvasSharePreview } from "@/lib/canvas-shares";
 import { api, ApiRequestError } from "@/lib/client/client-api";
@@ -53,9 +54,11 @@ export function useWorkspaceFavorites({
     favorites.entries.filter((entry) => entry.kind === "person")
       .map(({ conversationId, target }) => `${conversationId}\0${target.slice("person:".length)}`),
   ), [favorites.entries]);
+  const groupChatVisible = open && section === "group-chat";
   const viewed = useViewedPeople(accountId, connected, open && (section === "people" || section === "group-chat"), {
-    ephemeral, suspended, deleted, favoritePersonTargets,
+    ephemeral, suspended, deleted, favoritePersonTargets, preload: open && connected && !ephemeral,
   });
+  const groupChatIndex = useGroupChatIndex(accountId, connected && !ephemeral && !suspended?.current, open, groupChatVisible);
   const consultations = useConsultations(accountId, connected, open && section === "letters", {
     ephemeral, suspended, deleted,
   });
@@ -227,7 +230,8 @@ export function useWorkspaceFavorites({
       peopleView={`${layout}:${people.length > 0}`} lettersView={`letters:${consultations.items.length > 0}`}
       highlightPeople={Boolean(demoConsultation && section !== "people")}
       highlightGroupChat={Boolean(demoGroupChat && section !== "group-chat")}
-      groupChat={section === "group-chat" ? (demoGroupChat?.(viewed.people) ?? (!ephemeral ? <GroupChat key={accountId} accountId={accountId} connected={connected}
+      groupChat={groupChatVisible ? (demoGroupChat?.(viewed.people) ?? (!ephemeral ? <GroupChat key={accountId} accountId={accountId} connected={connected}
+        indexState={groupChatIndex}
         people={viewed.people} loadingPeople={viewed.loading} peopleError={viewed.error}
         onRefreshPeople={viewed.refresh} onLoadMore={viewed.hasMore ? viewed.loadMore : undefined} loadingMore={viewed.loadingMore}
         preferredModelId={consultation?.defaultSelection?.modelId} onModelUse={consultation?.onModelUse} /> : undefined)) : undefined}
