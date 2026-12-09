@@ -985,8 +985,9 @@ test("the home photo remembers a drop per account while keeping tap and keyboard
     getBoundingClientRect: () => ({ left: 0, top: 64 }),
   };
   const area = { getBoundingClientRect: () => ({ bottom: 764 }) };
+  const defaultSlot = { left: 130, top: 260 };
   const slot = {
-    offsetWidth: 100, offsetHeight: 120, getBoundingClientRect: () => ({ left: 130, top: 260 }),
+    offsetWidth: 100, offsetHeight: 120, getBoundingClientRect: () => defaultSlot,
     closest: (selector) => selector === ".conversation.is-empty" ? desk : area,
   };
   const target = { setPointerCapture() {}, hasPointerCapture: () => false };
@@ -1033,15 +1034,16 @@ test("the home photo remembers a drop per account while keeping tap and keyboard
   assert.equal([...storage.values()][0], drop);
   photo.unmount();
 
+  Object.assign(defaultSlot, { left: 80, top: 192 });
   const reloaded = mount("first");
   reloaded.button();
-  assert.equal(reloaded.position(), "958px -130px");
+  assert.equal(reloaded.position(), "1008px -62px");
   desk.clientWidth = 650;
   resize();
-  assert.equal(reloaded.position(), "408px -130px");
+  assert.equal(reloaded.position(), "458px -62px");
   assert.equal([...storage.values()][0], drop);
   reloaded.button().onKeyDown({ key: "ArrowLeft", preventDefault() {} });
-  assert.equal(reloaded.position(), "392px -130px");
+  assert.equal(reloaded.position(), "442px -62px");
   assert.notEqual([...storage.values()][0], drop);
   reloaded.button().onClick({ detail: 0, currentTarget: target });
   assert.equal(opens, 2);

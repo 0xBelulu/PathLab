@@ -346,7 +346,6 @@
   clip-path: polygon(0 100%, 9% var(--envelope-fold), calc(9% + 2px) var(--envelope-fold), 2px 100%,
     calc(100% - 2px) 100%, calc(91% - 2px) var(--envelope-fold), 91% var(--envelope-fold), 100% 100%);
 }
-.home-writing { position: relative; }
 .home-stickers { display: flex; flex-wrap: wrap; gap: 14px; }
 .home-sticker-slot, .home-sticker-position { pointer-events: none; }
 .home-sticker-position { position: relative; z-index: 2; }
@@ -387,10 +386,12 @@
 .home-sticker:focus-visible { outline: 2px solid var(--sage); outline-offset: 3px; }
 .home-sticker[data-dragging] { cursor: grabbing; box-shadow: var(--paper-shadow-lift); }
 @media (min-width: 1120px) {
+  .conversation.is-empty:has(.home-stickers) { position: relative; }
   .home-stickers {
     position: absolute;
-    inset-block-end: 4px;
-    inset-inline-end: calc(100% + clamp(10px, 1vw, 16px));
+    inset-block-start: 35%;
+    inset-inline-start: 12.7%;
+    translate: -50% -50%;
   }
   .home-sticker { inline-size: clamp(92px, 7.4vw, 100px); }
 }
