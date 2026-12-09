@@ -5,6 +5,7 @@ import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useStat
 import { StudioSectionHeader, useStudioSection } from "@/components/favorites/studio-section-header";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Icon } from "@/components/ui/icons";
+import { defaultUserAvatar, UserAvatar, useUserAvatar } from "@/components/ui/user-avatar";
 import { startPaperReveal } from "@/lib/client/motion";
 import {
   groupChatIdentityForPrompt, groupChatName, groupChatMemberLimit, groupChatMentionAt, groupChatMinimumMembers,
@@ -16,7 +17,7 @@ import { splitGraphemes } from "@/lib/text-graphemes";
 import { elapsedLabel } from "@/lib/client/call-utils";
 import { formatCost, formatTokens } from "@/lib/client/usage-stats";
 
-function Avatar({ src }: { src: string }) {
+export function Avatar({ src }: { src: string }) {
   return <Image className="group-chat-avatar" src={src} unoptimized loading="eager" alt="" width={64} height={64} />;
 }
 
@@ -272,6 +273,7 @@ export function GroupChatRoomView({ room, speaking, activeSpeech, loadSpeechThou
   onEdit?: (member: GroupChatMember, text: string) => Promise<boolean>;
   onRollback?: (seq: number) => Promise<boolean>;
 }) {
+  const userAvatar = useUserAvatar() ?? defaultUserAvatar;
   const [draft, setDraft] = useState("");
   const [quote, setQuote] = useState<GroupChatMessage>();
   const [mention, setMention] = useState<GroupChatMention>();
@@ -505,6 +507,7 @@ export function GroupChatRoomView({ room, speaking, activeSpeech, loadSpeechThou
                   ? <LongChatMessage text={message.text} /> : <p>{message.text}</p>}
               </div>}
             </div>
+            {fromUser && <UserAvatar variant={userAvatar} className="group-chat-user-avatar" />}
           </article>;
         })}
       </div> : <RoomIdentities room={room} preparedCount={preparedCount} writing={identityWriting}

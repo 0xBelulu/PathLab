@@ -2,6 +2,7 @@
 
 import { useRef, type ReactNode } from "react";
 import { Icon } from "@/components/ui/icons";
+import { UserAvatar, useUserAvatar } from "@/components/ui/user-avatar";
 import type { TurnVersions } from "@/lib/probe-events";
 import type { TurnBranch } from "@/lib/turn-branches";
 
@@ -44,11 +45,11 @@ export function TurnMessage({ message, children, context, controls, actionsOpen,
   actionsOpen?: boolean; onToggleActions?: () => void;
 }) {
   const { editing, edit, revert, versions } = controls ?? {};
+  const avatar = useUserAvatar();
   const canSubmit = Boolean(editing?.canSubmit && !editing.busy && editing.draft.trim() && editing.draft.trim() !== message.trim());
 
-  return <TurnUser actionsOpen={actionsOpen} onToggleActions={controls && onToggleActions}>
-    {context}
-    {editing ? <form className="turn-edit" onSubmit={(event) => { event.preventDefault(); if (canSubmit) editing.onSubmit(); }}
+  const body = editing ? (
+    <form className="turn-edit" onSubmit={(event) => { event.preventDefault(); if (canSubmit) editing.onSubmit(); }}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
@@ -71,27 +72,33 @@ export function TurnMessage({ message, children, context, controls, actionsOpen,
         </button>
       </div>
       {editing.error && <p className="call-error" role="alert">{editing.error}</p>}
-    </form> : <>
-      {children ?? (message && <p className="user-message">{message}</p>)}
-      {(edit || revert || versions) && <div className="turn-actions" role="group" aria-label="消息操作">
-        {versions && <div className="turn-versions" role="group" aria-label={`消息版本 ${versions.value.index + 1}/${versions.value.ids.length}`}>
-          {([-1, 1] as const).map((step) => {
-            const { index, ids } = versions.value;
-            const id = ids[index + step];
-            const label = step < 0 ? "上一个版本" : "下一个版本";
-            return <button type="button" key={step} aria-label={label} aria-disabled={!versions.enabled || !id}
-              title={`${label}（${index + 1}/${ids.length}）`}
-              onClick={versions.enabled && id ? () => versions.onSelect(id) : undefined}>
-              <Icon name="chevron" size={15} className={step < 0 ? "turn-prev" : undefined} />
-            </button>;
-          })}
-        </div>}
-        {edit && <button type="button" aria-label="编辑消息" title="编辑消息" aria-disabled={!edit.enabled}
-          aria-description={edit.enabled ? undefined : edit.hint}
-          onClick={edit.enabled ? edit.onEdit : undefined}><Icon name="edit" size={16} /></button>}
-        {revert && <TurnRevertButton {...revert} />}
+    </form>
+  ) : children ?? (message && <p className="user-message">{message}</p>);
+
+  return <TurnUser actionsOpen={actionsOpen} onToggleActions={controls && onToggleActions}>
+    {context}
+    {avatar && body ? <div className="turn-user-line">
+      {body}
+      <UserAvatar variant={avatar} />
+    </div> : body}
+    {!editing && (edit || revert || versions) && <div className="turn-actions" role="group" aria-label="消息操作">
+      {versions && <div className="turn-versions" role="group" aria-label={`消息版本 ${versions.value.index + 1}/${versions.value.ids.length}`}>
+        {([-1, 1] as const).map((step) => {
+          const { index, ids } = versions.value;
+          const id = ids[index + step];
+          const label = step < 0 ? "上一个版本" : "下一个版本";
+          return <button type="button" key={step} aria-label={label} aria-disabled={!versions.enabled || !id}
+            title={`${label}（${index + 1}/${ids.length}）`}
+            onClick={versions.enabled && id ? () => versions.onSelect(id) : undefined}>
+            <Icon name="chevron" size={15} className={step < 0 ? "turn-prev" : undefined} />
+          </button>;
+        })}
       </div>}
-    </>}
+      {edit && <button type="button" aria-label="编辑消息" title="编辑消息" aria-disabled={!edit.enabled}
+        aria-description={edit.enabled ? undefined : edit.hint}
+        onClick={edit.enabled ? edit.onEdit : undefined}><Icon name="edit" size={16} /></button>}
+      {revert && <TurnRevertButton {...revert} />}
+    </div>}
   </TurnUser>;
 }
 

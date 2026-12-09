@@ -30,12 +30,14 @@ const archiveSections = [
   { value: "letters", label: "我的信稿" },
 ] as const;
 const chatSection = { value: "group-chat", label: "分身群聊" } as const;
-export type RevisitSection = typeof archiveSections[number]["value"] | typeof chatSection.value;
+const avatarSection = { value: "my-avatar", label: "我的小像" } as const;
+const studioSections = [...archiveSections, chatSection, avatarSection];
+export type RevisitSection = typeof studioSections[number]["value"];
 const collectedDate = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", timeZone: "Asia/Shanghai" });
 
 export function FavoritesPanel({ entries, accountId, connected, demoPreview, loading, error, onSync, onRemove, onOpenExploration,
   onConsultFavorite, onShareExploration, isExplorationDeleted, headingRef, section, onSection,
-  people, letters, onLettersIntent, groupChat, highlightPeople, highlightGroupChat, ephemeral, lockSection }: {
+  people, letters, onLettersIntent, groupChat, myAvatar, highlightPeople, highlightGroupChat, ephemeral, lockSection }: {
   entries: FavoriteEntry[]; accountId: string; connected: boolean;
   demoPreview?: (id: string) => CanvasSharePreview | undefined;
   loading: boolean; error: string; onSync?: () => void;
@@ -46,7 +48,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
   isExplorationDeleted?: (conversationId: string) => boolean;
   headingRef: RefObject<HTMLHeadingElement | null>;
   section: RevisitSection; onSection: (value: RevisitSection) => void;
-  people?: ReactNode; letters?: ReactNode; onLettersIntent?: () => void; groupChat?: ReactNode;
+  people?: ReactNode; letters?: ReactNode; onLettersIntent?: () => void; groupChat?: ReactNode; myAvatar?: ReactNode;
   highlightPeople?: boolean; highlightGroupChat?: boolean; ephemeral?: boolean;
   lockSection?: boolean;
 }) {
@@ -177,7 +179,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
     `${section}:${directoryExpanded}`,
     "vertical",
   );
-  const currentSection = section === chatSection.value ? chatSection : (archiveSections.find(({ value }) => value === section) ?? archiveSections[0]);
+  const currentSection = studioSections.find(({ value }) => value === section) ?? archiveSections[0];
   const directoryId = `${idPrefix}-studio-directory`;
   function renderSection(item: { value: RevisitSection; label: string }) {
     const onIntent = item.value === "letters" ? onLettersIntent : undefined;
@@ -227,12 +229,13 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
         <div className="studio-directory-group" role="group" aria-label="实验">
           <span aria-hidden="true">实验</span>
           {renderSection(chatSection)}
+          {myAvatar && renderSection(avatarSection)}
         </div>
       </nav>
       <StudioSectionProvider value={studioSection}>
         <div className="studio-content" key={section}>
           {section === "people" ? people : section === "letters" ? letters : section === "group-chat" ?
-            (groupChat ?? <GroupChatDemo key={accountId} storageScope={`account:${accountId}`} ephemeral={ephemeral} />) : <>
+            (groupChat ?? <GroupChatDemo key={accountId} storageScope={`account:${accountId}`} ephemeral={ephemeral} />) : section === "my-avatar" ? myAvatar : <>
           <StudioSectionHeader title="已收藏" subtitle={favoritesSubtitle} />
           {listNotice && <p className="favorite-status" role="status">{listNotice}</p>}
         <div className="favorites-body" ref={listScroll}>

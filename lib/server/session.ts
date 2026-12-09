@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { AccountStatus } from "@/lib/account";
+import { isKanshanAvatarVariant } from "@/lib/person-avatars";
 import { serverEnvironment } from "./environment";
 import { ApiError } from "./http";
 import { normalizePassword, verifyPassword } from "./passwords.cjs";
@@ -9,9 +10,13 @@ const sessionCookie = "pathlab_session";
 const sessionSeconds = 8 * 60 * 60;
 
 type AccountRow = {
-  id: string; name: string; session_version: number; status: AccountStatus;
+  id: string; name: string; session_version: number; status: AccountStatus; avatar: string | null;
 };
-const sessionFields = "id, name, session_version, status";
+const sessionFields = "id, name, session_version, status, avatar";
+
+function accountSummary({ id, name, avatar }: AccountRow) {
+  return { id, name, ...(isKanshanAvatarVariant(avatar) && { avatar }) };
+}
 
 function sign(payload: string) {
   return createHmac("sha256", sessionSigningSecret()).update(payload).digest("base64url");
@@ -41,7 +46,7 @@ export function issueSession(row: AccountRow) {
   if (row.status !== "active") throw new ApiError(403, "account_disabled", "账号已停用，请联系管理员。");
   const expires = Math.floor(Date.now() / 1000) + sessionSeconds;
   const payload = `${row.id}.${row.session_version}.${expires}`;
-  return { value: `${payload}.${sign(payload)}`, maxAge: sessionSeconds, account: { id: row.id, name: row.name } };
+  return { value: `${payload}.${sign(payload)}`, maxAge: sessionSeconds, account: accountSummary(row) };
 }
 
 export async function currentSession(request: Request) {
@@ -53,7 +58,7 @@ export async function currentSession(request: Request) {
   const row = await serverEnvironment().DB.prepare(`SELECT ${sessionFields}, zhihu_subject IS NOT NULL AS public_account
     FROM accounts WHERE id = ?`).bind(id).first<AccountRow & { public_account: number }>();
   if (row?.status === "active" && row.session_version === Number(version)) {
-    return { id, name: row.name, publicExperience: Boolean(row.public_account) };
+    return { ...accountSummary(row), publicExperience: Boolean(row.public_account) };
   }
 }
 

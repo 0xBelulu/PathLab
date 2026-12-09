@@ -19,11 +19,12 @@ const consultationLib = require("../lib/consultation.ts");
 const conversationCodec = require("../lib/server/agent/conversation-codec.ts");
 const messageQuotes = require("../lib/message-quotes.ts");
 const readMessageQuotes = require("../lib/server/message-quotes.ts");
-const { environment } = require("../lib/server/environment.ts");
+const { environment, serverEnvironment } = require("../lib/server/environment.ts");
 const zhihuOAuth = require("../lib/server/routes/zhihu-oauth.ts");
 const publicStatsLib = require("../lib/public-stats.ts");
 const publicStatsRoute = require("../lib/server/routes/public-stats.ts");
-const { currentSession } = require("../lib/server/session.ts");
+const { currentSession, requireAccount } = require("../lib/server/session.ts");
+const personAvatars = require("../lib/person-avatars.ts");
 restore();
 
 // Load a route module with its direct imports replaced by test doubles. The
@@ -161,14 +162,17 @@ test("probe releases the claimed lease via interrupt when its initial save fails
 
 // --- session route ---------------------------------------------------------
 
-function sessionRoute({ currentSession = async () => undefined, createSession, header = () => "cleared" } = {}) {
+function sessionRoute({ currentSession = async () => undefined, createSession, requireAccount, header = () => "cleared" } = {}) {
   return loadRoute("../lib/server/routes/session.ts", {
     "../session": {
       currentSession,
+      requireAccount,
       createSession: createSession ?? (async () => ({ account: { id: "acct", name: "测试" }, value: "v", maxAge: 60 })),
       sessionHeader: header,
     },
     "../http": http,
+    "../environment": { serverEnvironment },
+    "@/lib/person-avatars": personAvatars,
     "../auth-rate-limit": { limitAuth: async () => {}, withLoginCooldown: async (_username, authenticate) => authenticate() },
     "../passwords.cjs": { normalizeUsername: (value) => value },
     "../llm": { llmOptions: () => ({ models: [{ id: "m", name: "模型", reasoningLevels: [] }], defaultId: "m" }) },
@@ -218,6 +222,7 @@ test("知乎 OAuth 校验回调、复用账号且拒绝重新开通停用账号"
     sqlite.exec(readFileSync(new URL(`../migrations/${migration}.sql`, import.meta.url), "utf8"));
   }
   sqlite.exec("INSERT INTO accounts (id, username, name, status) VALUES ('old', 'password-user', '同名用户', 'active')");
+  sqlite.exec(readFileSync(new URL("../migrations/0031_account_avatar.sql", import.meta.url), "utf8"));
   const env = {
     SESSION_SECRET: "test-session-key-that-is-at-least-32-characters",
     ZHIHU_OAUTH_APP_ID: "1095",
@@ -302,11 +307,36 @@ test("知乎 OAuth 校验回调、复用账号且拒绝重新开通停用账号"
   const first = await loggedIn(accepted);
   assert.equal(first.name, "同名用户");
   assert.notEqual(first.id, "old");
+  assert.equal(first.avatar, undefined);
   assert.equal(calls.mock.callCount(), 2);
+
+  const route = sessionRoute({ currentSession, requireAccount });
+  const cookie = accepted.headers.getSetCookie().find((value) => value.startsWith("pathlab_session=")).split(";")[0];
+  const sessionUrl = origin + "/api/session";
+  function changeAvatar(avatar, account = first.id, signedIn = true) {
+    const request = new Request(sessionUrl, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", "Sec-Fetch-Site": "same-origin", "X-PathLab-Account": account,
+        ...(signedIn && { Cookie: cookie }) },
+      body: JSON.stringify({ avatar }),
+    });
+    return environment.run(env, () => route.PATCH(request));
+  }
+  assert.equal((await changeAvatar("/any/image.png")).status, 400);
+  assert.equal((await changeAvatar("scarf", "old")).status, 401);
+  assert.equal((await changeAvatar("glasses", first.id, false)).status, 401);
+  for (const avatar of ["scarf", "plain", "plain"]) {
+    const response = await changeAvatar(avatar);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { avatar });
+  }
+  assert.equal(sqlite.prepare("SELECT avatar FROM accounts WHERE id = 'old'").get().avatar, null);
+  const sessionSnapshot = await environment.run(env, () => route.GET(new Request(sessionUrl, { headers: { Cookie: cookie } })));
+  assert.deepEqual((await sessionSnapshot.json()).account, { id: first.id, name: first.name, avatar: "plain" });
 
   profile = { ...profile, fullname: "改名后" };
   tokenPayload = { code: 20000, data: { access_token: "fixture-token" } };
-  assert.deepEqual(await loggedIn(await callback(await start())), { id: first.id, name: "改名后", publicExperience: true });
+  assert.deepEqual(await loggedIn(await callback(await start())), { id: first.id, name: "改名后", publicExperience: true, avatar: "plain" });
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS total FROM accounts").get().total, 2);
 
   const cancelled = await start();

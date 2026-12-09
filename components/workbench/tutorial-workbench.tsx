@@ -16,6 +16,8 @@ import { useInterviewTutorial } from "@/components/workbench/tutorial-interview"
 import { useTutorialRevisit } from "@/components/workbench/tutorial-revisit";
 import { TutorialNote } from "@/components/ui/tutorial-note";
 import { useWorkspaceFavorites } from "@/components/workbench/workspace-favorites";
+import { UserAvatarProvider } from "@/components/ui/user-avatar";
+import type { KanshanAvatarVariant } from "@/lib/person-avatars";
 import { WorkspaceHeader, WorkspaceTabs } from "@/components/workbench/workspace-tabs";
 import { useCanvasStaging } from "@/hooks/use-canvas-staging";
 import type { SidebarView } from "@/hooks/use-replay";
@@ -84,6 +86,7 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
   const [reverting, setReverting] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [avatar, setAvatar] = useState<KanshanAvatarVariant>("beret");
   const follow = useRef(true);
   const memoryLayout = useRef(emptyAtlasLayout);
   const startNav = useRef<HTMLButtonElement>(null);
@@ -151,6 +154,7 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
   });
   const favorites = useWorkspaceFavorites({
     accountId, connected: true, ephemeral: true, enabled: inResearch && Boolean(chat.conversationId),
+    avatar, onSaveAvatar: setAvatar,
     conversationId: chat.conversationId, experiences, title, question: script?.starterPrompt,
     demoConsultation: letterChapter ? { cardId: revisit.scene?.people[0]?.id, onComplete: () => exit("completed") } : undefined,
     demoGroupChat: groupChatChapter ? groupChat.renderSurface : undefined,
@@ -165,6 +169,7 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
       else onError("这条示例已移除。");
     },
   });
+  const tryingAvatar = favorites.open && favorites.section === "my-avatar";
 
   const atlasStep = lesson.step === "atlas" ? lesson.progress : undefined;
   const tutorialAtlasOpen = atlasOpen && Boolean(atlasStep) && !favorites.open;
@@ -444,7 +449,7 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
       } else if (favorites.open) favorites.close();
       else if (atlasOpen) selectSection("start");
       else if (inResearch && sidebarOpen) collapseSidebar();
-    }}>
+    }}><UserAvatarProvider avatar={avatar}>
     <WorkspaceHeader inert={historyOpen} actions={<>
       {(aboutOpen || cue?.kind === "return") && <button type="button" className="toolbar-button" onClick={resume}
         data-tutorial-highlight={aboutOpen ? undefined : "target"}>继续引导</button>}
@@ -541,22 +546,22 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
             }} />}
         </ConversationWorkspace>
       </main>
-      {!historyOpen && cue && <TutorialInstruction chapter={chapter}
+      {!historyOpen && !tryingAvatar && cue && <TutorialInstruction chapter={chapter}
         cue={cue} track={guidedId} headingRef={guideHeading} docked={tutorialAtlasOpen && cue.kind === "atlas"} onAcknowledge={acknowledge}
         error={homeSample?.status === "failed" ? replay.error : undefined} />}
-      {!historyOpen && interviewChapter && interview.note}
-      {!historyOpen && revisitChapter && revisit.renderNote({
+      {!historyOpen && !tryingAvatar && interviewChapter && interview.note}
+      {!historyOpen && !tryingAvatar && revisitChapter && revisit.renderNote({
         canvas: revisitReading, inGroup: revisitGroupOpen, onResume: resumeRevisit,
         onNextPerson: (id) => galleryRef.current?.readPerson(id),
       })}
-      {!historyOpen && letterChapter && revisit.step === "studio" && !favorites.consultationOpen && <TutorialNote
+      {!historyOpen && !tryingAvatar && letterChapter && revisit.step === "studio" && !favorites.consultationOpen && <TutorialNote
         pageKey={favorites.revisitStep}
         chapter={letterSteps[favorites.revisitStep].chapter}
         title={letterSteps[favorites.revisitStep].title}
         targetSelector="[data-tutorial-highlight]:not(:disabled), [data-tutorial-note='revisit-person'], [data-tutorial-note='studio-directory']">
         {letterSteps[favorites.revisitStep].paragraphs.map((text, index) => <p key={index}>{text}</p>)}
       </TutorialNote>}
-      {!historyOpen && groupChatChapter && revisit.step === "studio" && groupChat.renderNote({ open: favorites.open, section: favorites.section })}
+      {!historyOpen && !tryingAvatar && groupChatChapter && revisit.step === "studio" && groupChat.renderNote({ open: favorites.open, section: favorites.section })}
       {historyOpen && <HistoryPanel items={historyItems} activeId={activeId} loading={false} error="" disabled={false} readOnly={false}
         notice="本次演示的临时探索"
         closing={historyClosing} onClose={() => setHistoryClosing(true)} onClosed={() => {
@@ -571,5 +576,5 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
     {helpOpen && <QaDialog onClose={() => setHelpOpen(false)} />}
     {reverting && <RevertDialog turnIndex={turn - 1} laterTurns={0} submitting={false} error=""
       onClose={() => setReverting(false)} onConfirm={confirmRevert} />}
-  </div>;
+  </UserAvatarProvider></div>;
 }

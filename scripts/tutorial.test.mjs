@@ -959,6 +959,97 @@ test("the tutorial slider commits clicks and drags on pointerup and supports key
   harness.unmount();
 });
 
+test("the home photo remembers a drop per account while keeping tap and keyboard activation separate", (t) => {
+  const listeners = new Map();
+  const storage = new Map();
+  let resize;
+  const browser = {
+    window: {
+      addEventListener: (name, handler) => listeners.set(name, handler),
+      removeEventListener: (name) => listeners.delete(name),
+    },
+    localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
+    ResizeObserver: class {
+      constructor(callback) { resize = callback; }
+      observe() {}
+      disconnect() {}
+    },
+  };
+  for (const [key, value] of Object.entries(browser)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => { if (previous) Object.defineProperty(globalThis, key, previous); else delete globalThis[key]; });
+  }
+  const desk = {
+    clientWidth: 1200, clientHeight: 700, clientLeft: 0, clientTop: 0, scrollLeft: 0, scrollTop: 0,
+    getBoundingClientRect: () => ({ left: 0, top: 64 }),
+  };
+  const area = { getBoundingClientRect: () => ({ bottom: 764 }) };
+  const defaultSlot = { left: 130, top: 260 };
+  const slot = {
+    offsetWidth: 100, offsetHeight: 120, getBoundingClientRect: () => defaultSlot,
+    closest: (selector) => selector === ".conversation.is-empty" ? desk : area,
+  };
+  const target = { setPointerCapture() {}, hasPointerCapture: () => false };
+  const pointer = (x, y) => ({ currentTarget: target, clientX: x, clientY: y, pointerId: 1,
+    pointerType: "mouse", button: 0, buttons: 1, isPrimary: true });
+  let opens = 0;
+  function mount(accountId) {
+    const harness = hookHarness("../components/workbench/home-avatar-sticker.tsx", {
+      hooks: ["../hooks/use-drag-gesture.ts"],
+      mocks: { "@/components/ui/user-avatar": { useUserAvatar: () => "beanie" } },
+    });
+    t.after(() => harness.unmount());
+    const render = () => harness.render(() => {
+      const view = harness.exports.HomeAvatarSticker({ accountId, onOpen: () => { opens += 1; } });
+      view.props.ref.current = slot;
+      return view;
+    });
+    const button = () => propsWhere(render(), (node) => node.type === "button", "sticker");
+    const position = () => propsWhere(render(), (node) => node.props.className === "home-sticker-position", "sticker position").style?.translate;
+    return { button, position, unmount: () => harness.unmount() };
+  }
+
+  const photo = mount("first");
+  photo.button().onPointerDown(pointer(150, 280));
+  listeners.get("pointerup")(pointer(152, 280));
+  photo.button().onClick({ detail: 1, currentTarget: target });
+  assert.equal(opens, 1);
+  assert.equal(storage.size, 0);
+
+  photo.button().onPointerDown(pointer(150, 280));
+  listeners.get("pointermove")(pointer(1400, 150));
+  assert.equal(photo.position(), "958px -130px");
+  assert.equal(storage.size, 0);
+  listeners.get("pointerup")(pointer(1400, 150));
+  photo.button().onClick({ detail: 1, currentTarget: target });
+  assert.equal(opens, 1);
+  const drop = [...storage.values()][0];
+  assert.ok(drop);
+
+  photo.button().onPointerDown(pointer(1100, 150));
+  listeners.get("pointermove")(pointer(600, 240));
+  listeners.get("pointercancel")(pointer(600, 240));
+  assert.equal(photo.position(), "958px -130px");
+  assert.equal([...storage.values()][0], drop);
+  photo.unmount();
+
+  Object.assign(defaultSlot, { left: 80, top: 192 });
+  const reloaded = mount("first");
+  reloaded.button();
+  assert.equal(reloaded.position(), "1008px -62px");
+  desk.clientWidth = 650;
+  resize();
+  assert.equal(reloaded.position(), "458px -62px");
+  assert.equal([...storage.values()][0], drop);
+  reloaded.button().onKeyDown({ key: "ArrowLeft", preventDefault() {} });
+  assert.equal(reloaded.position(), "442px -62px");
+  assert.notEqual([...storage.values()][0], drop);
+  reloaded.button().onClick({ detail: 0, currentTarget: target });
+  assert.equal(opens, 2);
+  assert.equal(mount("other").position(), undefined);
+});
+
 test("workbench badges track new content once and clear on entering each desk", (t) => {
   const quiet = () => {};
   const browser = {
@@ -1105,6 +1196,8 @@ test("each tutorial waits on its completed map until the user exits to the real 
       if (path === "/api/favorites" || path.startsWith("/api/favorites?version=")) return existingNotes;
       if (path === "/api/quota") return { status: "available", resetAt: Date.now() + 10000 };
       if (path === "/api/atlas/interview") return { revision: 0, rounds: 0, phase: "interview", turns: [], recommendations: [] };
+      if (path.startsWith("/api/revisit")) return { visits: [], people: [] };
+      if (path === "/api/group-chat") return { rooms: [], catalog: { models: [] } };
       assert.fail(`Unexpected account request: ${path}`);
     } },
   };
@@ -1114,11 +1207,27 @@ test("each tutorial waits on its completed map until the user exits to the real 
   });
   const existingModel = { id: "existing-model", name: "已有模型", reasoningLevels: [{ id: "low", label: "低" }] };
   const account = { accountId: "existing", connected: true, modelCatalog: { models: [existingModel] }, zhihuReady: true,
+    avatar: "beanie", onSaveAvatar: async () => {},
     checkingConnection: false, connectionError: "", cacheError: "", onReconnect: quiet, onLogout: quiet,
     changelog: [{ date: "2026-09-01", title: "更新记录", items: [] }] };
   const renderLive = () => live.render(() => live.exports.Workbench(account));
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   const invitation = () => TutorialInvitation(propsOf(renderLive(), "TutorialInvitation"));
+  const homeDraft = "想先弄清我为什么总在同一处卡住。";
+  propsOf(renderLive(), "ComposerPanel").onDraftChange(homeDraft);
+  const home = renderLive();
+  const provider = findElement(home, (node) => node.type?.name === "UserAvatarProvider");
+  const homeComposer = findElement(home, (node) => node.type?.name === "ComposerPanel");
+  const composerHtml = renderToStaticMarkup(createElement(provider.type, { avatar: provider.props.avatar }, homeComposer));
+  assert.match(composerHtml, /class="home-writing"><div class="home-letter"[\s\S]*?class="composer-options"[\s\S]*?<\/form><\/div><div class="home-stickers"[^>]*><div class="home-sticker-slot"><div class="home-sticker-position"><button class="paper-card home-sticker" type="button"/);
+  assert.match(composerHtml, /class="home-sticker-photo"[^>]*src="\/pathlab\/group-chat\/avatars\/beanie\.webp"[^>]*><span class="home-sticker-caption">我的小像/);
+  homeComposer.props.onOpenAvatar({ isConnected: true, focus: quiet });
+  assert.equal(propsOf(renderLive(), "FavoritesPanel").section, "my-avatar");
+  assert.equal(propsOf(renderLive(), "WorkspaceTabs").favorites, true);
+  propsOf(renderLive(), "WorkspaceTabs").onSelect("start");
+  assert.equal(propsOf(renderLive(), "ComposerPanel").draft, homeDraft);
+  assert.equal(propsOf(renderLive(), "WorkspaceTabs").active, "start");
+  await settle();
   renderLive();
   const invitationHtml = renderToStaticMarkup(invitation());
   assert.match(invitationHtml, /<aside class="tutorial-card tutorial-invitation"/);
@@ -1527,6 +1636,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
   assert.equal(propsOf(renderGroup(), "WorkspaceTabs").highlightFavorites, false);
   assert.equal(groupFavorites.section, "favorites");
   assert.equal(groupFavorites.highlightGroupChat, true);
+  assert.equal(propsOf(groupFavorites.myAvatar, "StudioAvatar").avatar, "beret");
   assert.equal(propsOf(renderGroup(), "TutorialNote").title, "打开「实验」下的分身群聊");
   groupFavorites.onSection("group-chat");
   const groupStudio = propsOf(renderGroup(), "FavoritesPanel");
@@ -1556,6 +1666,26 @@ test("each tutorial waits on its completed map until the user exits to the real 
   assert.equal(propsOf(renderGroup(), "TutorialNote").title, "把这句追问发到群里");
   room().onSend("@米春 那天要是没拍照片，你还会想把摘豆角这件事写下来吗？");
   await settle();
+  const completeMessages = room().room.messages;
+  const renderRoomWithAvatar = () => {
+    const view = renderGroup();
+    const provider = findElement(view, (node) => node.type?.name === "UserAvatarProvider");
+    const { groupChat } = propsOf(view, "FavoritesPanel");
+    const roomView = findElement(groupChat, (node) => node.type?.name === "GroupChatRoomView");
+    return renderToStaticMarkup(createElement(provider.type, { avatar: provider.props.avatar }, roomView));
+  };
+  assert.match(renderRoomWithAvatar(), /class="user-avatar group-chat-user-avatar"[^>]*src="\/pathlab\/group-chat\/avatars\/beret\.webp"/);
+  groupStudio.onSection("my-avatar");
+  const avatarStudio = propsOf(renderGroup(), "FavoritesPanel");
+  const tutorialAvatar = propsOf(avatarStudio.myAvatar, "StudioAvatar");
+  assert.equal(tutorialAvatar.ephemeral, true);
+  assert.equal(avatarStudio.highlightGroupChat, false);
+  assert.equal(findProps(renderGroup(), (node) => node.type?.name === "TutorialNote"), undefined);
+  await tutorialAvatar.onSave("scarf");
+  assert.equal(propsOf(renderGroup(), "UserAvatarProvider").avatar, "scarf");
+  avatarStudio.onSection("group-chat");
+  assert.deepEqual(room().room.messages, completeMessages);
+  assert.match(renderRoomWithAvatar(), /class="user-avatar group-chat-user-avatar"[^>]*src="\/pathlab\/group-chat\/avatars\/scarf\.webp"/);
   const groupComplete = propsOf(renderGroup(), "TutorialNote");
   assert.equal(groupComplete.title, "一桌不同处境的对话先聊到这里");
   assert.equal(groupComplete.completed, true);

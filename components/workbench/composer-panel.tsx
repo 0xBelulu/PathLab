@@ -12,6 +12,7 @@ import { canvasItemTitle, isQuestionGroupSubmission, type CanvasItemSubmission }
 import type { StagedCanvasItem } from "@/lib/client/canvas-submissions";
 import { CanvasItemDetails } from "@/components/canvas/canvas-submission";
 import type { MessageQuote } from "@/lib/message-quotes";
+import { HomeAvatarSticker } from "@/components/workbench/home-avatar-sticker";
 
 const stagedKindLabels: Record<CanvasItemSubmission["type"], string> = {
   thought: "念头",
@@ -60,13 +61,14 @@ export function ComposerStaging({ items, unavailableItems, error, busy, onRemove
 export { ComposerSendButton } from "@/components/agent/agent-composer";
 
 export function ComposerPanel({
-  inResearch, atlasOpen, opening, readOnly, busy, hasCanvas, pending, connected, checkingConnection,
+  accountId, inResearch, atlasOpen, opening, readOnly, busy, hasCanvas, pending, connected, checkingConnection,
   connectionError, loadError, hasConversation, recovering, canSend, canStop, visibleStopping,
   sendBlockedReason, composerNotice, preferencesReady, zhihuReady, letterEntering, modelCatalog, model,
   invalidReasoning, selection, selectionLocked, draft, stagedItems, unavailableItems, canvasSendError, modelUsage,
   lastContext, inputRef, onDraftChange, onSubmit, onStop, onLetterSettled, onReconcile, onRetry, onResume, onResend, onChangeSelection,
-  onOpenAgentStatus, onShowCurrentCanvas, onOpenNextStops, onReconnect, onRemoveItem, quotes, onRemoveQuote,
+  onOpenAgentStatus, onShowCurrentCanvas, onOpenNextStops, onOpenAvatar, onReconnect, onRemoveItem, quotes, onRemoveQuote,
 }: {
+  accountId: string;
   inResearch: boolean;
   atlasOpen: boolean;
   opening: boolean;
@@ -112,6 +114,7 @@ export function ComposerPanel({
   onOpenAgentStatus: () => void;
   onShowCurrentCanvas: () => void;
   onOpenNextStops: () => void;
+  onOpenAvatar?: (trigger: HTMLButtonElement) => void;
   onReconnect: () => void;
   onRemoveItem: (id: string) => void;
   quotes: MessageQuote[];
@@ -131,6 +134,31 @@ export function ComposerPanel({
       : onRetry ? { label: "立刻重试", click: onRetry }
         : !busy && onResume ? { label: "继续本轮", click: onResume }
           : { label: "检查进度", click: onReconcile };
+  const composer = (inResearch || !opening) && <AgentComposer
+    letter={{ inResearch, entering: letterEntering, onSettled: onLetterSettled,
+      greeting: (paused) => <KanshanGreeting pose="home" active={!atlasOpen} paused={paused} />,
+      staged: hasStaged ? <ComposerStaging items={stagedItems} unavailableItems={unavailableItems} busy={busy}
+        error={canvasSendError} onRemove={(id) => {
+          onRemoveItem(id);
+          inputRef.current?.focus({ preventScroll: true });
+        }} /> : undefined }}
+    onSubmit={onSubmit}
+    leading={hasQuotes && <div className="composer-message-attachments">
+      <MessageComments quotes={quotes} disabled={busy} onRemove={onRemoveQuote} />
+    </div>}
+    draft={readOnly ? "" : draft} inputRef={inputRef} inputDisabled={opening || readOnly}
+    inputRequired={!hasAttachments} onDraftChange={onDraftChange}
+    placeholder={hasAttachments ? "补充一句（选填）" : inResearch ? "接着说，或换个话题…" : "可以从发生了什么写起…"}
+    models={modelCatalog.models} selection={selection} preferencesReady={preferencesReady}
+    selectionLocked={selectionLocked} onChangeSelection={onChangeSelection}
+    action={inResearch && canStop ? <button className="send-button stop-button" type="button" onClick={onStop}
+      disabled={visibleStopping || readOnly} aria-label={visibleStopping ? "正在停止" : "停止本轮"} title={visibleStopping ? "正在停止" : "停止本轮"}>
+      <Icon name="stop" size={18} />
+    </button> : undefined}
+    sendDisabled={busy || !canSend || !hasContent || unavailable}
+    sendDescription={sendBlockedReason ? "message-send-status" : undefined}
+    disabledReason={sendBlockedReason || (unavailable ? "请先处理已变化的卡片" : !hasContent ? "请输入消息" : "发送消息")}
+  />;
   return <>
     {!inResearch && !opening && <div className="empty-intro">
       <h1>从你最近在想的事说起</h1>
@@ -144,31 +172,12 @@ export function ComposerPanel({
         <button className="secondary" type="button" disabled={progressAction.disabled} onClick={progressAction.click}>
           {progressAction.label}
         </button>}
-      {(inResearch || !opening) && <AgentComposer
-        letter={{ inResearch, entering: letterEntering, onSettled: onLetterSettled,
-          greeting: (paused) => <KanshanGreeting pose="home" active={!atlasOpen} paused={paused} />,
-          staged: hasStaged ? <ComposerStaging items={stagedItems} unavailableItems={unavailableItems} busy={busy}
-            error={canvasSendError} onRemove={(id) => {
-              onRemoveItem(id);
-              inputRef.current?.focus({ preventScroll: true });
-            }} /> : undefined }}
-        onSubmit={onSubmit}
-        leading={hasQuotes && <div className="composer-message-attachments">
-          <MessageComments quotes={quotes} disabled={busy} onRemove={onRemoveQuote} />
-        </div>}
-        draft={readOnly ? "" : draft} inputRef={inputRef} inputDisabled={opening || readOnly}
-        inputRequired={!hasAttachments} onDraftChange={onDraftChange}
-        placeholder={hasAttachments ? "补充一句（选填）" : inResearch ? "接着说，或换个话题…" : "可以从发生了什么写起…"}
-        models={modelCatalog.models} selection={selection} preferencesReady={preferencesReady}
-        selectionLocked={selectionLocked} onChangeSelection={onChangeSelection}
-        action={inResearch && canStop ? <button className="send-button stop-button" type="button" onClick={onStop}
-          disabled={visibleStopping || readOnly} aria-label={visibleStopping ? "正在停止" : "停止本轮"} title={visibleStopping ? "正在停止" : "停止本轮"}>
-          <Icon name="stop" size={18} />
-        </button> : undefined}
-        sendDisabled={busy || !canSend || !hasContent || unavailable}
-        sendDescription={sendBlockedReason ? "message-send-status" : undefined}
-        disabledReason={sendBlockedReason || (unavailable ? "请先处理已变化的卡片" : !hasContent ? "请输入消息" : "发送消息")}
-      />}
+      {composer && !inResearch && onOpenAvatar ? <div className="home-writing">
+        {composer}
+        <div className="home-stickers" role="group" aria-label="贴纸">
+          <HomeAvatarSticker accountId={accountId} onOpen={onOpenAvatar} />
+        </div>
+      </div> : composer}
       {!readOnly && !(!inResearch && opening) && <div className="composer-hint">
         <span className="keyboard-hint">Enter 发送 · Shift + Enter 换行</span>
         {inResearch && <button className="composer-usage" type="button" aria-controls="agent-status-panel"

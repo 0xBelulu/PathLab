@@ -1179,10 +1179,6 @@ button.tutorial-model:hover:not(:disabled) {
   min-height: 100%;
   padding: 18px 18px 14px;
 }
-.tutorial-split-query {
-  display: flex;
-  justify-content: flex-end;
-}
 .tutorial-split-stage {
   flex: 1;
   display: flex;
