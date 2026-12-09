@@ -7,6 +7,7 @@ import { AccessForm, EntryShowcase, type Login } from "@/components/auth/auth";
 import { api, ApiRequestError } from "@/lib/client/client-api";
 import { activeAccount, activeAccountKey, clearLocalSignOut, forgetSession, lockLocalAccount, readSession, rememberSession, signedOut } from "@/lib/client/local-history";
 import { Workbench } from "@/components/workbench/workbench";
+import type { KanshanAvatarVariant } from "@/lib/person-avatars";
 
 const offlineNotice = "当前离线，联网后可发送消息。";
 const zhihuLoginMessages = new Map([
@@ -34,6 +35,8 @@ export default function WorkbenchPage({ changelog }: { changelog: readonly Chang
   const invalidateSessionCheck = useCallback(() => { ++generation.current; }, []);
   const logout = useRef<Promise<unknown> | undefined>(undefined);
   const loggingIn = useRef(false);
+  const [savingAvatar, setSavingAvatar] = useState(false);
+  const avatarUpdate = useRef<{ id: string; avatar: KanshanAvatarVariant }>(undefined);
 
   function accept(data: SessionView) {
     setSession(data);
@@ -48,6 +51,23 @@ export default function WorkbenchPage({ changelog }: { changelog: readonly Chang
   function signOutRequest() {
     return logout.current ??= api("/api/session", {}, "DELETE")
       .catch(() => undefined).finally(() => { logout.current = undefined; });
+  }
+
+  async function saveAvatar(avatar: KanshanAvatarVariant) {
+    if (!session || savingAvatar) return;
+    const { id } = session.account;
+    setSavingAvatar(true);
+    try {
+      const saved = await api<{ avatar: KanshanAvatarVariant }>("/api/session", { avatar }, "PATCH", id);
+      avatarUpdate.current = { id, avatar: saved.avatar };
+      setSession((current) => current?.account.id === id ? { ...current, account: { ...current.account, ...saved } } : current);
+      if (activeAccount() === id) {
+        void rememberSession({ ...session, account: { ...session.account, ...saved } })
+          .catch(() => setCacheError("当前浏览器无法保存本地历史。"));
+      }
+    } finally {
+      setSavingAvatar(false);
+    }
   }
 
   function signOut() {
@@ -87,9 +107,13 @@ export default function WorkbenchPage({ changelog }: { changelog: readonly Chang
         }
         if (online) {
           try {
+            const previousAvatarUpdate = avatarUpdate.current;
             const data = await api<SessionView>("/api/session");
             if (attempt === generation.current) {
               failures = 0;
+              // 会话检查可能在头像保存前读到旧值，但在保存之后才送达。
+              const latest = avatarUpdate.current;
+              if (latest !== previousAvatarUpdate && latest?.id === data.account.id) data.account.avatar = latest.avatar;
               accept(data);
             }
             return;
@@ -158,7 +182,8 @@ export default function WorkbenchPage({ changelog }: { changelog: readonly Chang
   }, [invalidateSessionCheck]);
 
   if (session) return <Workbench key={session.account.id} accountId={session.account.id} changelog={changelog}
-    accountName={session.account.name} modelCatalog={session.modelCatalog} zhihuReady={session.zhihuReady}
+    accountName={session.account.name} avatar={session.account.avatar} savingAvatar={savingAvatar} onSaveAvatar={saveAvatar}
+    modelCatalog={session.modelCatalog} zhihuReady={session.zhihuReady}
     connected={connected} checkingConnection={checkingConnection} connectionError={connectionError}
     onReconnect={() => reconnect.current()} cacheError={cacheError} onLogout={signOut} onTutorialChange={onTutorialChange} />;
 

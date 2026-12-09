@@ -392,6 +392,17 @@
 .turn + .turn .turn-index { top: 41px; }
 .turn-user { display: flex; flex-direction: column; min-width: 0; pointer-events: none; }
 .turn-user > * { pointer-events: auto; }
+.turn-user:has(> .turn-user-line) { --user-avatar-size: 28px; --turn-user-gap: 8px; }
+.turn-user > .turn-user-line {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: var(--turn-user-gap);
+  pointer-events: none;
+}
+.turn-user-line > * { align-self: auto; min-width: 0; pointer-events: auto; }
+.turn-user-line > .user-avatar { margin-block-start: 4px; }
+.turn-user-line + .turn-actions { margin-inline-end: calc(var(--user-avatar-size) + var(--turn-user-gap)); }
 .turn-actions, .turn-edit-actions {
   display: flex;
   align-items: center;

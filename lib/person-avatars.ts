@@ -1,6 +1,11 @@
 const variants = ["glasses", "beanie", "headphones", "scarf", "beret", "plain"] as const;
+export type KanshanAvatarVariant = typeof variants[number];
 
-export function kanshanAvatarSrc(variant: typeof variants[number]) {
+export function isKanshanAvatarVariant(value: unknown): value is KanshanAvatarVariant {
+  return variants.some((variant) => variant === value);
+}
+
+export function kanshanAvatarSrc(variant: KanshanAvatarVariant) {
   return `/pathlab/group-chat/avatars/${variant}.webp`;
 }
 

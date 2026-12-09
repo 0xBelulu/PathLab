@@ -337,20 +337,22 @@ test("a reverted detail replaces the canvas and invalidates earlier replay write
 
 test("message actions use named icons, respect available versions, and are hidden in replay", () => {
   const { ConversationTurns } = require("../components/workbench/conversation-turns.tsx");
+  const { UserAvatarProvider } = require("../components/ui/user-avatar.tsx");
   const turns = [
     { id: 1, message: "旧消息", status: "done", entries: [], revertible: false,
       versions: { index: 0, ids: ["original", "fork"] } },
     { id: 2, message: "画布提交", status: "done", entries: [], revertible: true,
       canvasSubmission: { type: "question", id: "question", version: 1, question: "去哪？", questionType: "text", answer: "回家" } },
   ];
-  const render = (options = {}) => renderToStaticMarkup(React.createElement(ConversationTurns,
-    { turns, connected: true, canRevert: true, onEdit() {}, onSwitchBranch() {}, ...options }));
+  const render = (options = {}) => renderToStaticMarkup(React.createElement(UserAvatarProvider, { avatar: "headphones" },
+    React.createElement(ConversationTurns, { turns, connected: true, canRevert: true, onEdit() {}, onSwitchBranch() {}, ...options })));
   const markup = render();
   assert.match(markup, /aria-label="上一个版本" aria-disabled="true"[^>]*><svg/);
   assert.match(markup, /aria-label="下一个版本" aria-disabled="false"[^>]*><svg/);
   assert.match(markup, /aria-label="编辑消息"[^>]*aria-disabled="true"[^>]*><svg/);
   assert.match(markup, /class="turn-revert"[^>]*aria-disabled="true"[^>]*title="该轮次缺少画布快照，暂不支持撤回"><svg/);
   assert.match(markup, /class="canvas-submission"[\s\S]*?<button[^>]*aria-disabled="false"[^>]*title="撤回至此"><svg/);
+  assert.equal([...markup.matchAll(/<img[^>]*class="user-avatar"[^>]*src="\/pathlab\/group-chat\/avatars\/headphones\.webp"/g)].length, 2);
   assert.doesNotMatch(markup, />该轮次缺少画布快照，暂不支持撤回</);
   assert.doesNotMatch(render({ canRevert: false }), /aria-disabled="false"/);
   assert.doesNotMatch(render({ playbackView: true }), /class="turn-actions"/);

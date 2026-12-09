@@ -7,6 +7,7 @@ import { ConsultationDialog } from "@/components/favorites/consultation-dialog";
 import { LettersPanel } from "@/components/favorites/letters-panel";
 import { ViewedPeoplePanel, type RevisitLayout } from "@/components/favorites/viewed-people-panel";
 import { GroupChat } from "@/components/favorites/group-chat";
+import { StudioAvatar } from "@/components/favorites/studio-avatar";
 import { useConsultations } from "@/hooks/use-consultations";
 import { useFavorites } from "@/hooks/use-favorites";
 import { useGroupChatIndex } from "@/hooks/use-group-chat-index";
@@ -20,15 +21,18 @@ import { experienceAvatar, experiencePersonKey, newExplorationTitle, type Experi
 import { favoriteBodyLimit, favoriteQuoteLimit, type FavoriteCapture, type FavoriteEntry, type FavoriteTarget } from "@/lib/favorites";
 import type { ModelCatalog, ModelSelection } from "@/lib/model-options";
 import type { ConversationDetail } from "@/lib/probe-events";
+import type { KanshanAvatarVariant } from "@/lib/person-avatars";
 import type { RevisitTarget } from "@/lib/client/experience-view";
 import { viewedPerson, type ViewedPerson } from "@/lib/revisit";
 import { tutorialModel, tutorialReasoningTarget } from "@/lib/client/tutorial-lesson";
 
 export function useWorkspaceFavorites({
-  accountId, connected, enabled, conversationId, branchId = "original", experiences, title, question, ephemeral, suspended, deleted,
+  accountId, avatar, savingAvatar, onSaveAvatar,
+  connected, enabled, conversationId, branchId = "original", experiences, title, question, ephemeral, suspended, deleted,
   demoPreview, demoConsultation, demoGroupChat, onOpenExploration, onShareExploration, consultation, onQuoteToExploration, onStudioInflow,
 }: {
   accountId: string; connected: boolean; enabled: boolean; conversationId?: string;
+  avatar?: KanshanAvatarVariant; savingAvatar?: boolean; onSaveAvatar?: (avatar: KanshanAvatarVariant) => Promise<void> | void;
   experiences?: ExperienceCollection; title: string; question?: string;
   branchId?: string; ephemeral?: boolean; suspended?: RefObject<boolean>; deleted?: RefObject<ReadonlySet<string>>;
   demoPreview?: (id: string) => CanvasSharePreview | undefined;
@@ -228,13 +232,15 @@ export function useWorkspaceFavorites({
       onShareExploration={!ephemeral ? onShareExploration : undefined}
       isExplorationDeleted={(id) => Boolean(deleted?.current.has(id))}
       onLettersIntent={!ephemeral && connected ? consultations.preload : undefined}
-      highlightPeople={Boolean(demoConsultation && section !== "people")}
-      highlightGroupChat={Boolean(demoGroupChat && section !== "group-chat")}
+      highlightPeople={Boolean(demoConsultation && section !== "people" && section !== "my-avatar")}
+      highlightGroupChat={Boolean(demoGroupChat && section !== "group-chat" && section !== "my-avatar")}
       groupChat={groupChatVisible ? (demoGroupChat?.(viewed.people) ?? (!ephemeral ? <GroupChat key={accountId} accountId={accountId} connected={connected}
         indexState={groupChatIndex}
         people={viewed.people} loadingPeople={viewed.loading} peopleError={viewed.error}
         onRefreshPeople={viewed.refresh} onLoadMore={viewed.hasMore ? viewed.loadMore : undefined} loadingMore={viewed.loadingMore}
         preferredModelId={consultation?.defaultSelection?.modelId} onModelUse={consultation?.onModelUse} /> : undefined)) : undefined}
+      myAvatar={onSaveAvatar && <StudioAvatar avatar={avatar} connected={connected}
+        saving={savingAvatar} ephemeral={ephemeral} onSave={onSaveAvatar} />}
       letters={section === "letters" && <LettersPanel items={consultations.items} loading={consultations.loading}
         error={consultations.error} connected={connected}
         onOpen={(entry) => openLetter(entry.target, entry.sourceUrl)}

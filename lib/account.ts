@@ -1,9 +1,10 @@
 import type { ModelCatalog } from "./model-options";
+import type { KanshanAvatarVariant } from "./person-avatars";
 
 export type AccountStatus = "pending" | "active" | "rejected" | "disabled";
 export type AccountDecision = "approve" | "reject" | "disable";
 export type AccountAction = AccountDecision | "delete";
-export type AccountSummary = { id: string; name: string };
+export type AccountSummary = { id: string; name: string; avatar?: KanshanAvatarVariant };
 export type SessionView = { account: AccountSummary; modelCatalog: ModelCatalog; zhihuReady: boolean };
 
 export type ManagedAccount = {

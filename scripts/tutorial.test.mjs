@@ -1527,6 +1527,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
   assert.equal(propsOf(renderGroup(), "WorkspaceTabs").highlightFavorites, false);
   assert.equal(groupFavorites.section, "favorites");
   assert.equal(groupFavorites.highlightGroupChat, true);
+  assert.equal(propsOf(groupFavorites.myAvatar, "StudioAvatar").avatar, "beret");
   assert.equal(propsOf(renderGroup(), "TutorialNote").title, "打开「实验」下的分身群聊");
   groupFavorites.onSection("group-chat");
   const groupStudio = propsOf(renderGroup(), "FavoritesPanel");
@@ -1556,6 +1557,26 @@ test("each tutorial waits on its completed map until the user exits to the real 
   assert.equal(propsOf(renderGroup(), "TutorialNote").title, "把这句追问发到群里");
   room().onSend("@米春 那天要是没拍照片，你还会想把摘豆角这件事写下来吗？");
   await settle();
+  const completeMessages = room().room.messages;
+  const renderRoomWithAvatar = () => {
+    const view = renderGroup();
+    const provider = findElement(view, (node) => node.type?.name === "UserAvatarProvider");
+    const { groupChat } = propsOf(view, "FavoritesPanel");
+    const roomView = findElement(groupChat, (node) => node.type?.name === "GroupChatRoomView");
+    return renderToStaticMarkup(createElement(provider.type, { avatar: provider.props.avatar }, roomView));
+  };
+  assert.match(renderRoomWithAvatar(), /class="user-avatar group-chat-user-avatar"[^>]*src="\/pathlab\/group-chat\/avatars\/beret\.webp"/);
+  groupStudio.onSection("my-avatar");
+  const avatarStudio = propsOf(renderGroup(), "FavoritesPanel");
+  const tutorialAvatar = propsOf(avatarStudio.myAvatar, "StudioAvatar");
+  assert.equal(tutorialAvatar.ephemeral, true);
+  assert.equal(avatarStudio.highlightGroupChat, false);
+  assert.equal(findProps(renderGroup(), (node) => node.type?.name === "TutorialNote"), undefined);
+  await tutorialAvatar.onSave("scarf");
+  assert.equal(propsOf(renderGroup(), "UserAvatarProvider").avatar, "scarf");
+  avatarStudio.onSection("group-chat");
+  assert.deepEqual(room().room.messages, completeMessages);
+  assert.match(renderRoomWithAvatar(), /class="user-avatar group-chat-user-avatar"[^>]*src="\/pathlab\/group-chat\/avatars\/scarf\.webp"/);
   const groupComplete = propsOf(renderGroup(), "TutorialNote");
   assert.equal(groupComplete.title, "一桌不同处境的对话先聊到这里");
   assert.equal(groupComplete.completed, true);

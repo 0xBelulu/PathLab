@@ -16,6 +16,16 @@
   background-blend-mode: normal, normal, multiply;
 }
 
+.user-avatar {
+  display: block;
+  flex: none;
+  inline-size: var(--user-avatar-size, 34px);
+  block-size: var(--user-avatar-size, 34px);
+  border-radius: var(--radius-pill);
+  background: var(--paper-sunken);
+  object-fit: cover;
+}
+
 :where(.paper-tone[data-paper], .postcard-grid > .paper-tone) {
   --card-paper: var(--postcard-sage-paper);
   --card-edge: var(--postcard-sage-edge);

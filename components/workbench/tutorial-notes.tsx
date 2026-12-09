@@ -1,6 +1,7 @@
 "use client";
 
 import type { Ref } from "react";
+import { TurnMessage } from "@/components/agent/turn-user";
 import { Icon } from "@/components/ui/icons";
 import { TutorialNote } from "@/components/ui/tutorial-note";
 import { tutorialRiemannId, type TutorialTrackId } from "@/lib/client/tutorial";
@@ -405,7 +406,7 @@ export function TutorialSplitPane({ zone, question }: { zone: "canvas" | "agent"
   if (zone === "canvas") return stage;
   return (
     <div className="tutorial-split-agent">
-      {question && <div className="tutorial-split-query"><p className="user-message">{question}</p></div>}
+      {question && <TurnMessage message={question} />}
       {stage}
     </div>
   );

@@ -44,9 +44,13 @@ import { TutorialCatalog, TutorialInvitation } from "@/components/workbench/tuto
 import { TutorialWorkbench } from "@/components/workbench/tutorial-workbench";
 import type { TutorialChapter } from "@/lib/client/tutorial";
 import { AboutPage, type ChangelogEntry } from "@/components/about/about-page";
+import { defaultUserAvatar, UserAvatarProvider } from "@/components/ui/user-avatar";
+import type { KanshanAvatarVariant } from "@/lib/person-avatars";
 
-export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, connected, checkingConnection, connectionError, onReconnect, cacheError, onLogout, onTutorialChange, changelog }: {
+export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, avatar, savingAvatar, onSaveAvatar,
+  connected, checkingConnection, connectionError, onReconnect, cacheError, onLogout, onTutorialChange, changelog }: {
   modelCatalog: ModelCatalog; zhihuReady: boolean; accountId: string; accountName?: string; connected: boolean;
+  avatar?: KanshanAvatarVariant; savingAvatar: boolean; onSaveAvatar: (avatar: KanshanAvatarVariant) => Promise<void>;
   checkingConnection: boolean; connectionError: string; onReconnect: () => void;
   cacheError: string; onLogout: () => void; onTutorialChange?: (active: boolean) => void;
   changelog: readonly ChangelogEntry[];
@@ -208,7 +212,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     setAnswerError, setSidebarView, setSidebarOpen, setCanvasDraft,
   });
   const favorites = useWorkspaceFavorites({
-    accountId, connected, suspended, enabled: favoritesEnabled && !opening, deleted: deletedConversations,
+    accountId, avatar, savingAvatar, onSaveAvatar, connected, suspended, enabled: favoritesEnabled && !opening, deleted: deletedConversations,
     consultation: debugMode ? undefined : { modelCatalog, defaultSelection: browserSelection.current, onModelUse: refreshQuota },
     conversationId: liveChat.conversationId, branchId: liveChat.branchId, experiences: liveExperiences, title: explorationTitle,
     question: historyItem?.atlas?.question || liveExperiences?.query || liveChat.turns[0]?.message,
@@ -807,7 +811,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       else if (atlasOpen) showStart();
       else if (agentStatusOpen || (sidebarOpen && inResearch)) collapseSidebar();
       else if (readOnly) playback.exit();
-    }}>
+    }}><UserAvatarProvider avatar={avatar ?? defaultUserAvatar}>
       <WorkspaceHeader inert={historyOpen} actions={<>
         {(inResearch || atlasOpen) && <button className="toolbar-button new-chat" type="button" onClick={() => {
           setAboutOpen(false);
@@ -958,6 +962,6 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
         onInterview={() => beginTutorial("interview")} onMessage={() => beginTutorial("message")}
         onGroupChat={() => beginTutorial("group-chat")} onClose={closeTutorialDialog} />}
       {debugMode && !atlasOpen && !aboutOpen && <DebugPanel slow={motionSlow} onSlow={() => setMotionSlow((slow) => !slow)} onRestart={restartDebug} />}
-    </div>
+    </UserAvatarProvider></div>
   );
 }

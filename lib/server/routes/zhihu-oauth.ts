@@ -116,7 +116,7 @@ async function zhihuAccount(settings: OAuthConfig, code: string) {
   const name = typeof displayName === "string" ? Array.from(displayName.trim()).slice(0, 40).join("") : "";
   const account = await serverEnvironment().DB.prepare(`INSERT INTO accounts (id, name, status, created_at, zhihu_subject)
     VALUES (?, ?, 'active', ?, ?) ON CONFLICT(zhihu_subject) DO UPDATE SET name = COALESCE(?, accounts.name)
-    WHERE accounts.status = 'active' RETURNING id, name, status, session_version`)
+    WHERE accounts.status = 'active' RETURNING id, name, status, session_version, avatar`)
     .bind(randomUUID(), name || "知乎用户", Date.now(), digest(settings.appId, subject), name || null)
     .first<Parameters<typeof issueSession>[0]>();
   if (!account) throw new ApiError(403, "account_disabled", "账号已停用，请联系管理员。");
