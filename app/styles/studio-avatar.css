@@ -48,7 +48,8 @@
 .studio-avatar-characters { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 
 .studio-avatar-poses {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: min(100%, 350px);
   padding-block: 9px;
   border-block: 1px solid var(--paper-rule);
 }

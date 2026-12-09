@@ -6,7 +6,7 @@ import { normalizeUsername } from "../passwords.cjs";
 import { llmOptions } from "../llm";
 import { zhihuConfigured } from "../zhihu";
 import type { AccountSummary } from "@/lib/account";
-import { isKanshanAvatarVariant } from "@/lib/person-avatars";
+import { normalizeKanshanAvatarVariant } from "@/lib/person-avatars";
 
 function bootstrap(account: AccountSummary, publicExperience = false) {
   return { account, modelCatalog: llmOptions(publicExperience), zhihuReady: zhihuConfigured() };
@@ -34,8 +34,9 @@ export function POST(request: Request) {
 export function PATCH(request: Request) {
   return guard(async () => {
     const { id } = await requireAccount(request);
-    const { avatar } = await readJson(request);
-    if (!isKanshanAvatarVariant(avatar)) throw new ApiError(400, "invalid_avatar", "这款小像暂不可用，请重新选择。");
+    const body = await readJson(request);
+    const avatar = normalizeKanshanAvatarVariant(body.avatar);
+    if (!avatar) throw new ApiError(400, "invalid_avatar", "这款小像暂不可用，请重新选择。");
     const saved = await serverEnvironment().DB.prepare("UPDATE accounts SET avatar = ? WHERE id = ? AND status = 'active' RETURNING avatar")
       .bind(avatar, id).first<{ avatar: typeof avatar }>();
     if (!saved) throw new ApiError(401, "session_required", "请先登录。");

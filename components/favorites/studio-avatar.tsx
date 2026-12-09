@@ -7,9 +7,9 @@ import { StudioSectionHeader } from "@/components/favorites/studio-section-heade
 import { Icon } from "@/components/ui/icons";
 import { defaultUserAvatar, UserAvatar } from "@/components/ui/user-avatar";
 import { ApiRequestError } from "@/lib/client/client-api";
-import { kanshanAvatarCharacters, kanshanAvatarSrc, type KanshanAvatarVariant } from "@/lib/person-avatars";
+import { kanshanAvatarCharacters, kanshanAvatarSrc, normalizeKanshanAvatarVariant, type KanshanAvatarVariant } from "@/lib/person-avatars";
 
-export function StudioAvatar({ avatar, connected, saving, ephemeral, onSave }: {
+export function StudioAvatar({ avatar: storedAvatar, connected, saving, ephemeral, onSave }: {
   avatar?: KanshanAvatarVariant;
   connected: boolean;
   saving?: boolean;
@@ -18,6 +18,7 @@ export function StudioAvatar({ avatar, connected, saving, ephemeral, onSave }: {
 }) {
   const [trial, setTrial] = useState<KanshanAvatarVariant>();
   const [error, setError] = useState("");
+  const avatar = normalizeKanshanAvatarVariant(storedAvatar);
   const selection = trial ?? avatar ?? defaultUserAvatar;
   const character = kanshanAvatarCharacters.find(({ poses }) => poses.some(({ id }) => id === selection))
     ?? kanshanAvatarCharacters[0];

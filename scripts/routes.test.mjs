@@ -325,6 +325,13 @@ test("知乎 OAuth 校验回调、复用账号且拒绝重新开通停用账号"
   assert.equal((await changeAvatar("/any/image.png")).status, 400);
   assert.equal((await changeAvatar("scarf", "old")).status, 401);
   assert.equal((await changeAvatar("glasses", first.id, false)).status, 401);
+  sqlite.prepare("UPDATE accounts SET avatar = ? WHERE id = ?").run("scarf-sit", first.id);
+  const legacySession = await environment.run(env, () => route.GET(new Request(sessionUrl, { headers: { Cookie: cookie } })));
+  assert.equal((await legacySession.json()).account.avatar, "scarf");
+  const legacySave = await changeAvatar("scarf-sit");
+  assert.equal(legacySave.status, 200);
+  assert.deepEqual(await legacySave.json(), { avatar: "scarf" });
+  assert.equal(sqlite.prepare("SELECT avatar FROM accounts WHERE id = ?").get(first.id).avatar, "scarf");
   for (const avatar of ["scarf", "plain", "scarf-wave", "scarf-wave"]) {
     const response = await changeAvatar(avatar);
     assert.equal(response.status, 200);

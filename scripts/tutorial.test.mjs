@@ -434,7 +434,7 @@ function findProps(tree, predicate) {
   }
 }
 
-test("the avatar studio offers the original portrait alongside four poses and saves the selected image", async (t) => {
+test("the avatar studio offers four distinct choices and uses the original portrait for a saved sitting pose", async (t) => {
   const harness = hookHarness("../components/favorites/studio-avatar.tsx");
   t.after(() => harness.unmount());
   let avatar = "scarf";
@@ -447,13 +447,24 @@ test("the avatar studio offers the original portrait alongside four poses and sa
   assert.equal(characters.length, 6);
   assert.equal(characters[3].props["aria-pressed"], true);
   const scarfPoses = choices("苔苔的姿势");
-  assert.equal(scarfPoses.length, 5);
+  assert.equal(scarfPoses.length, 4);
   assert.equal(scarfPoses[0].props.children[0].props.src, "/pathlab/group-chat/avatars/scarf.webp");
   assert.equal(scarfPoses[0].props["aria-pressed"], true);
 
+  avatar = "scarf-sit";
+  const savedPoses = choices("苔苔的姿势");
+  assert.equal(savedPoses.length, 4);
+  assert.equal(savedPoses[0].props.children[0].props.src, "/pathlab/group-chat/avatars/scarf.webp");
+  assert.equal(savedPoses[0].props["aria-pressed"], true);
+  assert.equal(propsOf(render(), "UserAvatar").variant, "scarf");
+  assert.equal(buttonWithText(render(), "已设为头像")["aria-disabled"], true);
+
   characters[2].props.onClick();
-  choices("四拍的姿势")[3].props.onClick();
-  assert.equal(choices("四拍的姿势")[3].props["aria-pressed"], true);
+  choices("角色")[3].props.onClick();
+  assert.equal(propsOf(render(), "UserAvatar").variant, "scarf");
+  choices("角色")[2].props.onClick();
+  choices("四拍的姿势")[2].props.onClick();
+  assert.equal(choices("四拍的姿势")[2].props["aria-pressed"], true);
   assert.equal(propsOf(render(), "UserAvatar").variant, "headphones-immersed");
   buttonWithText(render(), "设为头像").onClick();
   await Promise.resolve();

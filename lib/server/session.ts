@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { AccountStatus } from "@/lib/account";
-import { isKanshanAvatarVariant } from "@/lib/person-avatars";
+import { normalizeKanshanAvatarVariant } from "@/lib/person-avatars";
 import { serverEnvironment } from "./environment";
 import { ApiError } from "./http";
 import { normalizePassword, verifyPassword } from "./passwords.cjs";
@@ -14,8 +14,9 @@ type AccountRow = {
 };
 const sessionFields = "id, name, session_version, status, avatar";
 
-function accountSummary({ id, name, avatar }: AccountRow) {
-  return { id, name, ...(isKanshanAvatarVariant(avatar) && { avatar }) };
+function accountSummary({ id, name, avatar: storedAvatar }: AccountRow) {
+  const avatar = normalizeKanshanAvatarVariant(storedAvatar);
+  return { id, name, ...(avatar && { avatar }) };
 }
 
 function sign(payload: string) {
