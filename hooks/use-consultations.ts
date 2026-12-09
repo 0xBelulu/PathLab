@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { api } from "@/lib/client/client-api";
 import { consultationPath, type ConsultationList, type ConsultationSummary } from "@/lib/consultation";
 
+const recentMs = 5_000;
+
 /** 读取并刷新当前账号已发起过的作者请教记录。 */
 export function useConsultations(accountId: string, connected: boolean, active: boolean, {
   ephemeral, suspended, deleted,
@@ -15,32 +17,36 @@ export function useConsultations(accountId: string, connected: boolean, active: 
   const [items, setItems] = useState<ConsultationSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const loaded = useRef(false);
+  const loadedAt = useRef<number | undefined>(undefined);
   const syncing = useRef<Promise<void> | undefined>(undefined);
   const pendingRefresh = useRef(false);
-  const paused = Boolean(suspended?.current);
+  const canRead = connected && !ephemeral && !suspended?.current;
 
   useEffect(() => {
     setItems([]);
     setError("");
     setLoading(false);
-    loaded.current = false;
+    loadedAt.current = undefined;
   }, [accountId]);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (reuseRecent = false) => {
     if (ephemeral || suspended?.current || !connected) return;
     if (syncing.current) {
-      pendingRefresh.current = true;
+      if (!reuseRecent) pendingRefresh.current = true;
       return syncing.current;
     }
+    if (reuseRecent && loadedAt.current !== undefined && Date.now() - loadedAt.current < recentMs) return;
     const run = async () => {
       do {
         pendingRefresh.current = false;
-        if (!loaded.current) setLoading(true);
+        if (loadedAt.current === undefined) {
+          setLoading(true);
+          setError("");
+        }
         try {
           const result = await api<ConsultationList>(consultationPath, undefined, "GET", accountId);
           setItems(result.items);
-          loaded.current = true;
+          loadedAt.current = Date.now();
           setError("");
         } catch {
           setError("写信记录暂未读取，请稍后重试。");
@@ -54,14 +60,15 @@ export function useConsultations(accountId: string, connected: boolean, active: 
     return task;
   }, [accountId, connected, ephemeral, suspended]);
 
-  const latest = useRef(refresh);
-  latest.current = refresh;
-
   useEffect(() => {
-    if (!active || ephemeral || paused || !connected) return;
-    void latest.current();
-  }, [active, connected, ephemeral, paused]);
+    if (active && canRead) void refresh(true);
+  }, [active, canRead, refresh]);
 
   const visible = deleted ? items.filter(({ target }) => !deleted.current.has(target.conversationId)) : items;
-  return { items: visible, loading, error, refresh, loaded: loaded.current };
+  const loaded = loadedAt.current !== undefined;
+  const awaitingFirstRead = active && !loaded && !error;
+  return {
+    items: visible, loading: canRead && (loading || awaitingFirstRead), error, refresh, loaded,
+    preload: () => { if (loadedAt.current === undefined) void refresh(true); },
+  };
 }

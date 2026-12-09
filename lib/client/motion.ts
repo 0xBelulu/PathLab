@@ -17,23 +17,23 @@ export function afterNextPaint(callback: () => void) {
 }
 
 /** 在首帧绘制后播放区域入场动效，并在所有有限时长的子动画结束后清理标记。 */
-export function startPaperReveal(element: HTMLElement | null | undefined, attribute = "reveal") {
+export function startPaperReveal(element: HTMLElement | null | undefined) {
   if (!element?.getAnimations || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
   let cancelled = false;
-  element.dataset[attribute] = "pending";
+  element.dataset.reveal = "pending";
   const cancelFrame = afterNextPaint(() => {
-    element.dataset[attribute] = "playing";
+    element.dataset.reveal = "playing";
     const animations = element.getAnimations({ subtree: true }).filter(({ effect }) =>
       effect && Number.isFinite(effect.getComputedTiming().endTime));
     void Promise.allSettled(animations.map(({ finished }) => finished)).then(() => {
-      if (!cancelled) delete element.dataset[attribute];
+      if (!cancelled) delete element.dataset.reveal;
     });
   });
   return () => {
     cancelled = true;
     cancelFrame();
-    delete element.dataset[attribute];
+    delete element.dataset.reveal;
   };
 }
 

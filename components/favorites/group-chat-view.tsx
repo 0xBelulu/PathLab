@@ -87,7 +87,7 @@ export function GroupChatSurface({ showDescription, actions, children }: {
   </section>;
 }
 
-export function GroupChatPicker({ rooms, candidates, selected, caption, location, busy, canCreate = true, staggeredEntrance = true, guidedPeople, empty, more, confirmButton,
+export function GroupChatPicker({ rooms, candidates, selected, caption, location, busy, openingRoomId, canCreate = true, staggeredEntrance = true, guidedPeople, empty, more, confirmButton,
   onToggle, onOpen, onCreate, onDelete }: {
   rooms: GroupChatListItem[];
   candidates: (GroupChatPerson & { available: boolean; paper?: string })[];
@@ -95,6 +95,7 @@ export function GroupChatPicker({ rooms, candidates, selected, caption, location
   caption?: string;
   location: string;
   busy?: boolean;
+  openingRoomId?: string;
   canCreate?: boolean;
   staggeredEntrance?: boolean;
   guidedPeople?: readonly string[];
@@ -118,6 +119,7 @@ export function GroupChatPicker({ rooms, candidates, selected, caption, location
   const focusAfterDelete = useRef(false);
   const atLimit = selected.length >= groupChatMemberLimit;
   const pendingRoom = rooms.find(({ id }) => id === deleting);
+  const openingRoom = rooms.find(({ id }) => id === openingRoomId);
   const seated = selected.flatMap((id) => candidates.find((candidate) => candidate.id === id) ?? []);
   const canStart = canCreate && seated.filter(({ available }) => available).length >= groupChatMinimumMembers;
   useLayoutEffect(() => {
@@ -192,20 +194,29 @@ export function GroupChatPicker({ rooms, candidates, selected, caption, location
       </aside>
       {!!rooms.length && <section className="group-chat-saved" ref={savedRef} aria-label="我的群聊">
         <div className="group-chat-section-heading"><SectionHeading ref={savedHeading} tabIndex={-1}>我的群聊</SectionHeading><span>{location}</span></div>
+        <p className="visually-hidden" role="status">{openingRoom ? `正在打开「${groupChatName(openingRoom)}」…` : ""}</p>
         <ul>
-          {rooms.map((room, index) => <li key={room.id} className="group-chat-saved-row paper-card"
-            style={{ "--group-chat-room-index": Math.min(index, 5) } as CSSProperties}>
-            <button type="button" className="group-chat-saved-room" disabled={busy} onClick={() => onOpen(room.id)}>
-              <span className="group-chat-avatar-stack" aria-hidden="true">{room.members.map(({ id, avatar }) => <Avatar key={id} src={avatar} />)}</span>
-              <strong>{groupChatName(room)}</strong>
-              <span>{room.count ? `${room.count} 条消息` : room.ready ? "还没开聊" : "设定待完成"}</span>
-              <Icon name="chevron" size={14} className="group-chat-saved-chevron" />
-            </button>
-            <button type="button" className="paper-action is-quiet group-chat-saved-delete" aria-haspopup="dialog"
-              aria-label={`删除「${groupChatName(room)}」`} title="删除群聊" disabled={busy} onClick={() => setDeleting(room.id)}>
-              <Icon name="trash" size={16} />
-            </button>
-          </li>)}
+          {rooms.map((room, index) => {
+            const opening = room === openingRoom;
+            const name = groupChatName(room);
+            return <li key={room.id} className="group-chat-saved-row paper-card" data-opening={opening || undefined}
+              style={{ "--group-chat-room-index": Math.min(index, 5) } as CSSProperties}>
+              <button type="button" className="group-chat-saved-room" disabled={busy} aria-disabled={opening || undefined}
+                onClick={opening ? undefined : () => onOpen(room.id)}>
+                <span className="group-chat-avatar-stack" aria-hidden="true">{room.members.map(({ id, avatar }) => <Avatar key={id} src={avatar} />)}</span>
+                <strong>{name}</strong>
+                <span className="group-chat-saved-meta">
+                  <span aria-hidden={opening}>{room.count ? `${room.count} 条消息` : room.ready ? "还没开聊" : "设定待完成"}</span>
+                  <span aria-hidden={!opening}>正在打开…</span>
+                </span>
+                <Icon name="chevron" size={14} className="group-chat-saved-chevron" />
+              </button>
+              <button type="button" className="paper-action is-quiet group-chat-saved-delete" aria-haspopup="dialog"
+                aria-label={`删除「${name}」`} title="删除群聊" disabled={busy} onClick={() => setDeleting(room.id)}>
+                <Icon name="trash" size={16} />
+              </button>
+            </li>;
+          })}
         </ul>
       </section>}
     </div>

@@ -368,6 +368,11 @@ function hookHarness(modulePath, { hooks = [], mocks = {} } = {}) {
       return slot.value;
     },
     useCallback(callback, dependencies) { return react.useMemo(() => callback, dependencies); },
+    useEffectEvent(callback) {
+      const slot = slots[cursor++] ??= { run: (...args) => slot.callback(...args) };
+      slot.callback = callback;
+      return slot.run;
+    },
     useEffect(effect, dependencies) {
       const slot = slots[cursor++] ??= {};
       if (same(slot.dependencies, dependencies)) return;
@@ -776,7 +781,6 @@ test("FavoritesPanel person reader surfaces consult action and shows unavailable
     headingRef: { current: null },
     section: "favorites",
     onSection() {},
-    peopleView: "cards:false",
   }));
 
   // Exploration bundle controls: share dock, jump to unsaved exploration, and fold/expand
@@ -2458,6 +2462,44 @@ test("studio preloads the group chat index, reuses it on entry, and keeps room w
   assert.equal(requests[3].account, "second-account");
 });
 
+test("opening another saved group cancels the earlier read and retry targets the failed group", async (t) => {
+  const requests = [];
+  const members = ["阿甲", "阿乙"].map((name, index) => ({ id: String(index), name, identity: "已整理" }));
+  const rooms = ["first", "second"].map((id) => ({ id, members, ready: true, count: 0 }));
+  const harness = hookHarness("../components/favorites/group-chat.tsx", { mocks: {
+    "@/lib/client/client-api": { api(path, _body, method, _account, { signal }) {
+      assert.equal(method, "GET");
+      const request = Promise.withResolvers();
+      requests.push({ id: new URLSearchParams(path.split("?")[1]).get("id"), signal, ...request });
+      return request.promise;
+    } },
+  } });
+  t.after(harness.unmount);
+  const view = () => harness.render(() => harness.exports.GroupChat({
+    accountId: "acct", connected: true, people: [], loadingPeople: false, peopleError: "", onRefreshPeople() {},
+    indexState: { index: { rooms, catalog: { models: [] } }, refresh() {}, updateRooms() {} },
+  }));
+  const picker = () => propsOf(view(), "GroupChatPicker");
+  picker().onOpen("first");
+  assert.equal(picker().openingRoomId, "first");
+  assert.equal(picker().busy, false);
+  picker().onOpen("second");
+  assert.equal(picker().openingRoomId, "second");
+  assert.equal(requests[0].signal.aborted, true);
+  requests[0].resolve({ ...rooms[0], attempts: [], revision: 1 });
+  await requests[0].promise;
+  assert.equal(picker().openingRoomId, "second");
+
+  requests[1].reject(new Error("暂时读不到消息"));
+  await requests[1].promise.catch(() => {});
+  assert.equal(picker().openingRoomId, undefined);
+  buttonWithText(view(), "重试").onClick();
+  assert.deepEqual(requests.map(({ id }) => id), ["first", "second", "second"]);
+  requests[2].resolve({ ...rooms[1], attempts: [], revision: 1 });
+  await requests[2].promise;
+  assert.equal(propsOf(view(), "GroupChatRoomView").room.id, "second");
+});
+
 test("useConsultations loads, coalesces refreshes, surfaces errors, and filters deleted conversations", async () => {
   const firstFetch = Promise.withResolvers();
   const requests = [];
@@ -2490,8 +2532,10 @@ test("useConsultations loads, coalesces refreshes, surfaces errors, and filters 
     assert.deepEqual(view("acct-1", true, true, true).items, []);
     assert.equal(requests.length, 0);
 
-    // Becomes active: loads and coalesces an overlapping refresh()
-    view("acct-1", true, true, false);
+    // Hover/focus and entering the tab share the first request.
+    view("acct-1", true, false, false).preload();
+    assert.equal(view("acct-1", true, true, false).loading, true);
+    assert.equal(requests.length, 1);
     assert.equal(view("acct-1", true, true, false).loading, true);
     const secondRefresh = view("acct-1", true, true, false).refresh();
     firstFetch.resolve({ items: [items[0]] });
@@ -2499,6 +2543,9 @@ test("useConsultations loads, coalesces refreshes, surfaces errors, and filters 
     assert.equal(requests.length, 2);
     assert.deepEqual(view().items.map((item) => item.personName), ["阿甲"]);
     assert.equal(view().error, "");
+    view("acct-1", true, false, false);
+    assert.equal(view().loading, false);
+    assert.equal(requests.length, 2);
 
     // Error sets localized notice
     failing = true;

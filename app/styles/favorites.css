@@ -1427,51 +1427,12 @@ button.favorite-bundle-fold:hover { background: rgb(226 220 206 / .46); color: v
 @media (prefers-reduced-motion: no-preference) {
   .favorite-selection:has(.quote-comment-form) { animation: fade-up var(--dur-2) var(--ease-out) both; }
   .favorites-page { --page-enter-y: 8px; }
-  .studio-content {
-    --page-enter-y: 6px;
-    animation: paper-page-in var(--dur-page) var(--ease-page) 40ms backwards;
-  }
-  .studio-content[data-entrance="quick"] {
-    animation: studio-quick-in var(--dur-2) var(--ease-page);
-  }
-  .favorites-desk[data-revisit-reveal="pending"] .favorites-body { opacity: 0; }
-  .favorites-desk[data-revisit-reveal="playing"] .favorites-body {
-    animation: fade-in var(--dur-paper-reveal) ease-out;
-  }
-  .favorites-desk[data-revisit-reveal="playing"] .revisit-people[data-layout="split"] .revisit-rail {
-    animation: var(--paper-rail-reveal);
-  }
-  .favorites-desk[data-revisit-reveal="playing"] .revisit-preview-window {
-    animation: var(--paper-detail-reveal);
-  }
-  .favorites-desk[data-revisit-reveal="playing"] :is(.revisit-list.postcard-grid, .revisit-pinned-tickets) > li {
-    animation: var(--paper-card-reveal);
-    animation-delay: calc(var(--paper-card-reveal-delay) + var(--revisit-index, 0) * var(--paper-card-reveal-stagger));
-  }
-  .favorites-desk[data-revisit-reveal="playing"] .favorite-bundle-head {
-    animation: var(--paper-card-reveal);
-    animation-delay: calc(var(--paper-card-reveal-delay) + var(--bundle-index, 0) * 110ms);
-  }
-  .favorites-desk[data-revisit-reveal="playing"] .favorite-bundle:not([data-collapsed="true"]) .favorite-children::before {
-    animation: favorite-spine-grow 380ms var(--ease-page) calc(var(--paper-card-reveal-delay) + var(--bundle-index, 0) * 110ms + 70ms) backwards;
-  }
-  .favorites-desk[data-revisit-reveal="playing"] .favorite-bundle:not([data-collapsed="true"]) .favorite-child {
-    animation: var(--paper-card-reveal);
-    animation-delay: calc(var(--paper-card-reveal-delay) + var(--bundle-index, 0) * 110ms + (var(--favorite-index, 0) + 1) * 95ms);
-  }
-  .favorites-desk[data-revisit-reveal="playing"] .favorite-bundle:not([data-collapsed="true"]) .favorite-child::before {
-    animation: paper-rule-in 240ms var(--ease-out) calc(var(--paper-card-reveal-delay) + var(--bundle-index, 0) * 110ms + (var(--favorite-index, 0) + 1) * 95ms) backwards;
-  }
+  .studio-content { animation: studio-section-in var(--dur-2) var(--ease-page); }
   .favorite-child { transition: transform var(--dur-2) var(--ease-page), opacity var(--dur-2) var(--ease-out); }
   .favorite-bundle[data-collapsed="true"] .favorite-child { opacity: 0; transform: translateY(-6px); }
   .favorite-children-wrap { transition: grid-template-rows 240ms var(--ease-page), opacity 200ms var(--ease-out); }
   .favorite-fold-caret { transition: transform var(--dur-2) var(--ease-out); }
-  .favorites-desk[data-revisit-reveal="playing"] .favorites-list > li {
-    animation: var(--paper-card-reveal);
-    animation-delay: calc(var(--paper-card-reveal-delay) + var(--favorite-index, 0) * var(--paper-card-reveal-stagger));
-  }
-  .favorites-desk[data-revisit-reveal="pending"] .favorites-empty { opacity: 0; }
-  .favorites-desk[data-revisit-reveal="playing"] .favorites-empty, .favorites-reader, .favorite-notice {
+  .favorites-reader, .favorite-notice {
     animation: paper-page-in var(--dur-2) var(--ease-page) backwards;
   }
   .favorite-entry, .favorite-bundle-head, .favorite-bundle-main, .favorite-bundle-action, .favorite-entry-main, .favorite-entry-action, .revisit-postcard-consult {
@@ -1487,11 +1448,7 @@ button.favorite-bundle-fold:hover { background: rgb(226 220 206 / .46); color: v
   :is(.favorite-entry-action, .paper-action)[data-done="true"] svg { animation: favorite-mark 240ms var(--ease-out); }
 }
 
-@keyframes studio-quick-in {
+@keyframes studio-section-in {
   from { opacity: .9; transform: translateY(4px); }
-}
-@keyframes favorite-spine-grow {
-  from { opacity: 0; transform: scaleY(0); }
-  to { opacity: 1; transform: scaleY(1); }
 }
 @keyframes favorite-mark { 50% { transform: scale(1.18); } }

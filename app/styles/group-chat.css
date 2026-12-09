@@ -250,7 +250,7 @@
   background: var(--paper-raised);
   transition: border-color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
 }
-.group-chat-saved-row:has(.group-chat-saved-room:is(:hover, :focus-visible):not(:disabled)) {
+.group-chat-saved-row:is([data-opening], :has(.group-chat-saved-room:is(:hover, :focus-visible):not(:disabled))) {
   border-color: var(--sage-line);
   box-shadow: var(--paper-shadow-lift);
 }
@@ -265,9 +265,11 @@
   text-align: start;
   transition: background-color var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out);
 }
-.group-chat-saved-room:hover:not(:disabled) { background: var(--sage-paper); }
+.group-chat-saved-room:is([aria-disabled="true"], :hover:not(:disabled)) { background: var(--sage-paper); }
 .group-chat-saved-room strong { overflow-wrap: anywhere; line-height: 1.4; }
-.group-chat-saved-room > span:not(.group-chat-avatar-stack) { font-size: .74rem; color: var(--ink-faint); }
+.group-chat-saved-meta { display: grid; justify-items: end; font-size: .74rem; color: var(--ink-faint); white-space: nowrap; }
+.group-chat-saved-meta > span { grid-area: 1 / 1; }
+.group-chat-saved-meta > [aria-hidden="true"] { visibility: hidden; }
 .group-chat-saved-chevron { color: var(--ink-faint); transition: transform var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
 .group-chat-saved-room:is(:hover, :focus-visible):not(:disabled) .group-chat-saved-chevron { color: var(--ink-heading); }
 .group-chat-saved-delete { min-width: 36px; margin-inline: 4px 6px; padding-inline: 0; }

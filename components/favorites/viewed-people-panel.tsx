@@ -1,7 +1,7 @@
 "use client";
 
 import type { RevisitTarget } from "@/lib/client/experience-view";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { ExperienceAuthorFooter, ExperienceDetailContent } from "@/components/experiences/experience-detail";
 import { BackButton, PersonCard, Portrait } from "@/components/experiences/experience-cards";
 import { FavoriteButton } from "@/components/favorites/favorite-button";
@@ -229,7 +229,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
     const ariaLabel = pinned ? "已收藏的人物" : partition.allPinnedCount > 0 ? "最近看过的人物" : "看过的人物";
     const asPinnedTickets = layout === "cards" && pinned && items.length > 0 && items.length < 3;
     return <ul ref={listRef} className={asPinnedTickets ? "revisit-pinned-tickets" : layout === "cards" ? "postcard-grid revisit-list" : "revisit-list"} aria-label={ariaLabel}>
-      {items.map((target, index) => {
+      {items.map((target) => {
         const key = personVisitKey(target.visit);
         const { item } = recentCard(target);
         const time = new Date(target.visit.viewedAt);
@@ -247,8 +247,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
         const ticketNote = item.personLabel || (item.title !== name ? item.title : "");
         return <li key={key} className={`paper-tone${layout === "cards" && !asPinnedTickets ? " revisit-postcard-slot" : ""}`}
           data-paper={tones.get(target.visit.personKey)} data-revisit-person={key}
-          data-tutorial-note={!split && tutorialGuide === "person" ? "revisit-person" : undefined}
-          style={split ? undefined : { "--revisit-index": index < 6 ? Math.min(index, 3) : 0 } as CSSProperties}>
+          data-tutorial-note={!split && tutorialGuide === "person" ? "revisit-person" : undefined}>
           {asPinnedTickets ? <div className="favorite-ticket paper-tone" id={`${listId}person-${item.id}`}
             data-paper={tones.get(target.visit.personKey)}>
             <button type="button" className="favorite-entry-main" onClick={() => read(target)}>

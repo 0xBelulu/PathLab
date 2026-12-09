@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { FavoriteExplorationPreview } from "@/components/favorites/favorite-exploration-preview";
 import { GroupChatDemo } from "@/components/favorites/group-chat-demo";
 import { StudioSectionHeader, StudioSectionProvider } from "@/components/favorites/studio-section-header";
@@ -11,7 +11,6 @@ import { SyncNotice } from "@/components/ui/sync-notice";
 import type { CanvasSharePreview } from "@/lib/canvas-shares";
 import { copyText } from "@/lib/client/clipboard";
 import { downloadTextFile } from "@/lib/client/download";
-import { startPaperReveal } from "@/lib/client/motion";
 import { useSlidingIndicator } from "@/hooks/use-sliding-indicator";
 import { personSnapshotAvatar } from "@/lib/person-avatars";
 import {
@@ -36,7 +35,7 @@ const collectedDate = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "nu
 
 export function FavoritesPanel({ entries, accountId, connected, demoPreview, loading, error, onSync, onRemove, onOpenExploration,
   onConsultFavorite, onShareExploration, isExplorationDeleted, headingRef, section, onSection,
-  people, peopleView, letters, lettersView, groupChat, highlightPeople, highlightGroupChat, ephemeral, lockSection }: {
+  people, letters, onLettersIntent, groupChat, highlightPeople, highlightGroupChat, ephemeral, lockSection }: {
   entries: FavoriteEntry[]; accountId: string; connected: boolean;
   demoPreview?: (id: string) => CanvasSharePreview | undefined;
   loading: boolean; error: string; onSync?: () => void;
@@ -47,7 +46,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
   isExplorationDeleted?: (conversationId: string) => boolean;
   headingRef: RefObject<HTMLHeadingElement | null>;
   section: RevisitSection; onSection: (value: RevisitSection) => void;
-  people?: ReactNode; peopleView: string; letters?: ReactNode; lettersView?: string; groupChat?: ReactNode;
+  people?: ReactNode; letters?: ReactNode; onLettersIntent?: () => void; groupChat?: ReactNode;
   highlightPeople?: boolean; highlightGroupChat?: boolean; ephemeral?: boolean;
   lockSection?: boolean;
 }) {
@@ -63,7 +62,6 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
   const [listNotice, setListNotice] = useState("");
   const [openingExplorationId, setOpeningExplorationId] = useState("");
   const [doneAction, setDoneAction] = useState<{ id: string; label: string }>();
-  const desk = useRef<HTMLDivElement>(null);
   const readerHeading = useRef<HTMLHeadingElement>(null);
   const listScroll = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
@@ -71,18 +69,8 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
   const doneTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const idPrefix = useId();
   const groups = useMemo(() => groupFavoritesByExploration(entries), [entries]);
-  const quickChatEntry = section === "group-chat" && !ephemeral;
-  const favoritesView = `favorites:${entries.length > 0}`;
-  const view = section === "people" ? peopleView : section === "letters" ? (lettersView ?? section) : section === "group-chat" ? section : favoritesView;
-  const previousView = useRef("");
 
   useEffect(() => () => clearTimeout(doneTimer.current), []);
-
-  useLayoutEffect(() => {
-    if (previousView.current === view) return;
-    previousView.current = view;
-    if (!quickChatEntry) return startPaperReveal(desk.current, "revisitReveal");
-  }, [quickChatEntry, view]);
 
   function flashDone(id: string, label: string) {
     clearTimeout(doneTimer.current);
@@ -192,10 +180,12 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
   const currentSection = section === chatSection.value ? chatSection : (archiveSections.find(({ value }) => value === section) ?? archiveSections[0]);
   const directoryId = `${idPrefix}-studio-directory`;
   function renderSection(item: { value: RevisitSection; label: string }) {
+    const onIntent = item.value === "letters" ? onLettersIntent : undefined;
     return <button key={item.value} type="button" className="studio-directory-link"
       aria-current={section === item.value ? "page" : undefined}
       disabled={lockSection && section !== item.value}
       data-tutorial-highlight={(highlightPeople && item.value === "people") || (highlightGroupChat && item.value === "group-chat") ? "target" : undefined}
+      onPointerEnter={onIntent} onFocus={onIntent}
       onClick={() => {
         setDirectoryOpen(false);
         onSection(item.value);
@@ -216,7 +206,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
       event.stopPropagation();
       back();
     }}>
-    <div className="favorites-desk studio-layout" ref={desk} hidden={Boolean(opened)} data-directory-open={directoryExpanded}>
+    <div className="favorites-desk studio-layout" hidden={Boolean(opened)} data-directory-open={directoryExpanded}>
       <header className="studio-page-head">
         <div className="studio-page-head-main">
           <h1 id="studio-page-title" ref={headingRef} tabIndex={-1}>工作室</h1>
@@ -240,7 +230,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
         </div>
       </nav>
       <StudioSectionProvider value={studioSection}>
-        <div className="studio-content" key={section} data-entrance={quickChatEntry ? "quick" : undefined}>
+        <div className="studio-content" key={section}>
           {section === "people" ? people : section === "letters" ? letters : section === "group-chat" ?
             (groupChat ?? <GroupChatDemo key={accountId} storageScope={`account:${accountId}`} ephemeral={ephemeral} />) : <>
           <StudioSectionHeader title="已收藏" subtitle={favoritesSubtitle} />
@@ -258,9 +248,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
               const deleted = Boolean(isExplorationDeleted?.(group.conversationId));
               const openingThis = openingExplorationId === group.conversationId;
 
-              return <section key={group.conversationId} className="favorite-bundle"
-                data-collapsed={folded || undefined}
-                style={{ "--bundle-index": Math.min(groupIndex, 4) } as CSSProperties}>
+              return <section key={group.conversationId} className="favorite-bundle" data-collapsed={folded || undefined}>
                 <div className="favorite-bundle-head" data-saved={Boolean(saved)}>
                   {hasChildren ? <button type="button" className="favorite-bundle-fold"
                     aria-expanded={!folded} aria-controls={childrenId}
@@ -305,11 +293,10 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
                 {hasChildren && <div id={childrenId} className="favorite-children-wrap" data-collapsed={folded || undefined}>
                   <div className="favorite-children-clip" inert={folded || undefined}>
                     <ul className="favorite-children" aria-label={`「${group.title}」下的收藏`}>
-                      {group.children.map((entry, childIndex) => {
+                      {group.children.map((entry) => {
                         const isDone = doneAction?.id === entry.id;
                         const kind = entry.kind as Exclude<FavoriteKind, "exploration">;
-                        return <li key={entry.id} className="favorite-child"
-                          style={{ "--favorite-index": Math.min(childIndex, 5) } as CSSProperties}>
+                        return <li key={entry.id} className="favorite-child">
                           <div className="favorite-ticket" data-category={entry.kind}>
                             <button type="button" className="favorite-entry-main"
                               onClick={(event) => open(entry, event.currentTarget)}>

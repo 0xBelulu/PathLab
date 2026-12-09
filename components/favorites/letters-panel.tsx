@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { StudioSectionHeader } from "@/components/favorites/studio-section-header";
 import { Icon } from "@/components/ui/icons";
 import { SyncNotice } from "@/components/ui/sync-notice";
@@ -44,21 +44,20 @@ export function LettersPanel({ items, loading, error, connected, onOpen, onSync 
     }
   }
 
-  const lettersSubtitle = loading && items.length === 0
-    ? "正在打开写信记录…"
-    : items.length > 0
-      ? `向作者请教的对话与草稿 · ${items.length} 封信稿`
-      : "从人物经历页向作者请教后，对话与草稿会留在这里";
+  const lettersSubtitle = items.length > 0 ? `向作者请教的对话与草稿 · ${items.length} 封信稿`
+    : "从人物经历页向作者请教后，对话与草稿会留在这里";
+  const emptyMessage = loading ? "正在打开写信记录…" : !connected ? "联网后可查看写过的信。"
+    : error ? "" : "在人物经历页点「写消息给作者」，写过的信会集中留在这里。";
 
   return <div className="revisit-letters">
     <StudioSectionHeader kicker="03 · 档案" title="我的信稿" subtitle={lettersSubtitle} />
     {copyNotice && <p className="favorite-status" role="status">{copyNotice}</p>}
     <div className="favorites-body">
-      {items.length === 0 ? <div className="favorites-empty" data-category="letter" role="status">
+      {items.length === 0 ? (emptyMessage && <div className="favorites-empty" data-category="letter" role="status">
         <span className="favorite-entry-icon"><Icon name="edit" size={16} /></span>
-        <p>{loading ? "正在打开写信记录…" : !connected ? "联网后可查看写过的信。" : "在人物经历页点「写消息给作者」，写过的信会集中留在这里。"}</p>
-      </div> : <ul className="favorites-list is-letters" aria-label="我的信稿">
-        {items.map((item, index) => {
+        <p>{emptyMessage}</p>
+      </div>) : <ul className="favorites-list is-letters" aria-label="我的信稿">
+        {items.map((item) => {
           const time = new Date(item.submittedAt);
           const itemKey = JSON.stringify([item.target.conversationId, item.target.branchId, item.target.cardId]);
           const tone = tones.get(`${item.target.conversationId}\0${item.target.cardId}`) ?? "mist";
@@ -66,7 +65,7 @@ export function LettersPanel({ items, loading, error, connected, onOpen, onSync 
           const isDone = doneKey === itemKey;
           const recipient = item.author.trim() === item.personName.trim() ? "致作者" : `致 ${item.author}`;
           const subtitle = [item.exploration, `${item.turnCount} 轮`, item.draftPreview || "暂未生成草稿"].join(" · ");
-          return <li key={itemKey} style={{ "--favorite-index": Math.min(index, 6) } as CSSProperties}>
+          return <li key={itemKey}>
             <div className="favorite-ticket paper-tone is-letter" data-paper={tone}>
               <button type="button" className="favorite-entry-main" aria-haspopup="dialog" onClick={() => onOpen(item)}>
                 <span className="favorite-entry-icon">

@@ -227,7 +227,7 @@ export function useWorkspaceFavorites({
       onOpenExploration={openOriginal} onConsultFavorite={letterConsultation ? consultFavorite : undefined}
       onShareExploration={!ephemeral ? onShareExploration : undefined}
       isExplorationDeleted={(id) => Boolean(deleted?.current.has(id))}
-      peopleView={`${layout}:${people.length > 0}`} lettersView={`letters:${consultations.items.length > 0}`}
+      onLettersIntent={!ephemeral && connected ? consultations.preload : undefined}
       highlightPeople={Boolean(demoConsultation && section !== "people")}
       highlightGroupChat={Boolean(demoGroupChat && section !== "group-chat")}
       groupChat={groupChatVisible ? (demoGroupChat?.(viewed.people) ?? (!ephemeral ? <GroupChat key={accountId} accountId={accountId} connected={connected}

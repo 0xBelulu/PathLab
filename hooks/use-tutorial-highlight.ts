@@ -19,7 +19,7 @@ function effectiveOpacity(target: HTMLElement, scope: Element): number {
 
 function isTargetAnimating(target: HTMLElement, scope: Element): boolean {
   for (let element: Element | null = target; element && element !== scope; element = element.parentElement) {
-    if (element instanceof HTMLElement && (element.dataset.reveal !== undefined || element.dataset.revisitReveal !== undefined)) {
+    if (element instanceof HTMLElement && element.dataset.reveal !== undefined) {
       return true;
     }
     const animations = element.getAnimations?.();
@@ -122,14 +122,14 @@ export function useTutorialHighlight(note: RefObject<HTMLElement | null>) {
     const observer = new MutationObserver((records) => {
       const changes = records.filter(({ target }) => !layer.contains(target));
       if (changes.some(({ attributeName }) =>
-        attributeName !== "style" && attributeName !== "data-reveal" && attributeName !== "data-revisit-reveal")) {
+        attributeName !== "style" && attributeName !== "data-reveal")) {
         syncTargets();
       } else if (changes.length && rings.size) {
         followLayout();
       }
     });
     observer.observe(scope, { subtree: true, childList: true, attributes: true,
-      attributeFilter: ["data-tutorial-highlight", "data-detail-exiting", "data-reveal", "data-revisit-reveal",
+      attributeFilter: ["data-tutorial-highlight", "data-detail-exiting", "data-reveal",
         "open", "hidden", "inert", "disabled", "class", "style"] });
     resize.observe(scope);
     const motionEvents = ["transitionrun", "transitionend", "animationstart", "animationend"];

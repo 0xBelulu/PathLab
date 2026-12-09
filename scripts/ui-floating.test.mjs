@@ -19,6 +19,7 @@ const { ExperienceDetail } = require("../components/experiences/experience-detai
 const { ViewedPeoplePanel } = require("../components/favorites/viewed-people-panel.tsx");
 const { FavoritesPanel } = require("../components/favorites/favorites-panel.tsx");
 const { LettersPanel } = require("../components/favorites/letters-panel.tsx");
+const { useConsultations } = require("../hooks/use-consultations.ts");
 const { GroupChatPicker, GroupChatRoomView, GroupChatSurface } = require("../components/favorites/group-chat-view.tsx");
 const { startPaperReveal } = require("../lib/client/motion.ts");
 const { deskDirection, nextDeskMotion } = require("../lib/client/desk-motion.ts");
@@ -574,6 +575,19 @@ test("ViewedPeoplePanel renders pinned favorites first and caps initial recent l
 });
 
 test("FavoritesPanel exposes the letters tab and LettersPanel renders uniform tickets with copy/source docks", () => {
+  function FirstLettersRender() {
+    const state = useConsultations("acct", true, true, {});
+    return React.createElement(LettersPanel, { ...state, connected: true, onOpen() {} });
+  }
+  const coldHtml = renderToStaticMarkup(React.createElement(FirstLettersRender));
+  assert.match(coldHtml, /正在打开写信记录/);
+  assert.doesNotMatch(coldHtml, /写过的信会集中留在这里/);
+  const failedHtml = renderToStaticMarkup(React.createElement(LettersPanel, {
+    items: [], loading: false, error: "写信记录暂未读取，请稍后重试。", connected: true, onOpen() {}, onSync() {},
+  }));
+  assert.match(failedHtml, /写信记录暂未读取[\s\S]*?>重试<\/button>/);
+  assert.doesNotMatch(failedHtml, /写过的信会集中留在这里/);
+
   const lettersHtml = renderToStaticMarkup(React.createElement(LettersPanel, {
     items: [{
       target: { conversationId: "c1", branchId: "original", cardId: "p1" },
@@ -619,7 +633,6 @@ test("FavoritesPanel exposes the letters tab and LettersPanel renders uniform ti
     headingRef: { current: null },
     section: "letters",
     onSection() {},
-    peopleView: "cards:false",
     letters: React.createElement(LettersPanel, {
       items: [], loading: false, error: "", connected: true, onOpen() {},
     }),
@@ -643,7 +656,6 @@ test("FavoritesPanel exposes the letters tab and LettersPanel renders uniform ti
     headingRef: { current: null },
     section: "group-chat",
     onSection() {},
-    peopleView: "cards:false",
     groupChat: React.createElement(GroupChatSurface, {
       showDescription: true,
     }, React.createElement("div", null, "room-body")),
@@ -698,7 +710,6 @@ test("FavoritesPanel exposes the letters tab and LettersPanel renders uniform ti
     headingRef: { current: null },
     section: "favorites",
     onSection() {},
-    peopleView: "cards:false",
   }));
   // Unsaved exploration shows slim header with 回探索 ↗ and fold toggle, saved exploration shows 分享 dock without redundant pill
   assert.match(groupedHtml, /data-saved="false"[\s\S]*?探索二[\s\S]*?回探索 ↗/);
@@ -750,9 +761,10 @@ test("GroupChatPicker marks stagger indices, seat readiness, and arrow cues for 
   assert.doesNotMatch(emptyPickHtml, /group-chat-selection[^>]*data-ready="true"/);
 
   const readyPickHtml = renderToStaticMarkup(React.createElement(GroupChatPicker, {
-    rooms,
+    rooms: [...rooms, { ...rooms[0], id: "room-2" }],
     candidates,
     selected: ["a", "b"],
+    openingRoomId: "room-1",
     location: "账号内可见",
     confirmButton: { current: null },
     onToggle() {},
@@ -761,6 +773,9 @@ test("GroupChatPicker marks stagger indices, seat readiness, and arrow cues for 
     onDelete() {},
   }));
   assert.match(readyPickHtml, /group-chat-selection paper-card" aria-label="组群进度" data-ready="true"/);
+  assert.match(readyPickHtml, /role="status">正在打开「/);
+  assert.equal((readyPickHtml.match(/class="group-chat-saved-room" aria-disabled="true"/g) ?? []).length, 1);
+  assert.equal((readyPickHtml.match(/class="group-chat-saved-room"(?! aria-disabled| disabled)/g) ?? []).length, 1);
 });
 
 test("group chat setup shows the saved identity once and keeps the active draft visible", () => {
@@ -1248,7 +1263,6 @@ test("workspace tabs, narrative copy, and deskDirection express the unified flow
     headingRef: { current: null },
     section: "favorites",
     onSection() {},
-    peopleView: "cards:false",
   }));
   assert.doesNotMatch(studioHtml, /studio-directory-kicker|studio-section-kicker/);
   assert.match(studioHtml, /<h1 id="studio-page-title"[^>]*>工作室<\/h1>[\s\S]*?把旅途中带回来的收获，留在这张桌上细究[\s\S]*?<h2 id="favorites-title"[^>]*>已收藏<\/h2>/);

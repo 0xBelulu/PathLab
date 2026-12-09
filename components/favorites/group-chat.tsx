@@ -54,9 +54,11 @@ export function GroupChat({ accountId, connected, indexState, people, loadingPeo
   const [error, setError] = useState("");
   const [blocked, setBlocked] = useState<{ key: string; message: string }>();
   const [busy, setBusy] = useState(false);
+  const [roomRead, setRoomRead] = useState<{ id: string; error?: string }>();
   const confirmButton = useRef<HTMLButtonElement>(null);
   const roomRef = useRef<LiveGroupChatRoom | undefined>(undefined);
   const activeCall = useRef<AbortController | undefined>(undefined);
+  const pendingOpen = useRef<{ id: string; controller: AbortController } | undefined>(undefined);
   const pendingMutation = useRef(false);
   const createAttempt = useRef<{ key: string; id: string } | undefined>(undefined);
   const sendAttempt = useRef<{ key: string; id: string } | undefined>(undefined);
@@ -95,6 +97,7 @@ export function GroupChat({ accountId, connected, indexState, people, loadingPeo
   }
 
   useEffect(() => () => { activeCall.current?.abort(); activeCall.current = undefined; }, []);
+  useEffect(() => () => pendingOpen.current?.controller.abort(), [connected]);
 
   function cancelCall() {
     const controller = activeCall.current;
@@ -106,6 +109,28 @@ export function GroupChat({ accountId, connected, indexState, people, loadingPeo
 
   function requestRoom(id: string, signal?: AbortSignal) {
     return api<LiveGroupChatRoom>(`${groupChatPath}?id=${encodeURIComponent(id)}`, undefined, "GET", accountId, { signal });
+  }
+
+  async function openRoom(id: string) {
+    if (!connected || pendingMutation.current || pendingOpen.current?.id === id) return;
+    pendingOpen.current?.controller.abort();
+    const controller = new AbortController();
+    pendingOpen.current = { id, controller };
+    setRoomRead({ id });
+    setError("");
+
+    let failure: string | undefined;
+    try {
+      const next = await requestRoom(id, controller.signal);
+      if (!controller.signal.aborted) display(next);
+    } catch (error) {
+      if (!controller.signal.aborted) failure = errorMessage(error);
+    } finally {
+      if (pendingOpen.current?.controller === controller) {
+        pendingOpen.current = undefined;
+        setRoomRead(failure ? { id, error: failure } : undefined);
+      }
+    }
   }
 
   const requestStage = useEffectEvent(async (id: string, work: Work) => {
@@ -187,6 +212,9 @@ export function GroupChat({ accountId, connected, indexState, people, loadingPeo
 
   async function mutate<T>(run: () => Promise<T>, done: (value: T) => void) {
     if (pendingMutation.current) return false;
+    pendingOpen.current?.controller.abort();
+    pendingOpen.current = undefined;
+    setRoomRead(undefined);
     pendingMutation.current = true;
     setBusy(true);
     setError("");
@@ -274,7 +302,7 @@ export function GroupChat({ accountId, connected, indexState, people, loadingPeo
     return true;
   }
 
-  const notice = error || (!room && (indexError || peopleError || catalog?.error));
+  const notice = error || (!room && (roomRead?.error || indexError || peopleError || catalog?.error));
   const settingsAction = settings && catalog ? (
     <button type="button" className="paper-action group-chat-effort" aria-haspopup="dialog"
       onClick={() => setSettingsOpen(true)} aria-label={`思考强度 · ${stageLabel}${level ? " · " + level : ""}`}>
@@ -289,6 +317,7 @@ export function GroupChat({ accountId, connected, indexState, people, loadingPeo
         <button type="button" className="paper-action" disabled={busy} onClick={() => {
           setError("");
           if (room) setBlocked(undefined);
+          else if (roomRead?.error) void openRoom(roomRead.id);
           else { onRefreshPeople(); void refreshIndex(); }
         }}>重试</button>
       </div>}
@@ -315,8 +344,9 @@ export function GroupChat({ accountId, connected, indexState, people, loadingPeo
         onEdit={(member, text) => changeRoom("edit", { member: member.id, version: member.version, text }, true)}
         onRollback={(seq) => changeRoom("rollback", { seq }, true)} /> :
         <GroupChatPicker rooms={index?.rooms ?? []} candidates={candidates} selected={selected} location="账号内可见" staggeredEntrance={false}
+          openingRoomId={roomRead?.error ? undefined : roomRead?.id}
           busy={busy} canCreate={modelReady} confirmButton={confirmButton} onToggle={toggle} onCreate={create}
-          onOpen={(id) => { void mutate(() => requestRoom(id), display); }} onDelete={(id) => { void remove(id); }}
+          onOpen={(id) => { void openRoom(id); }} onDelete={(id) => { void remove(id); }}
           empty={!peopleError && <p className="group-chat-feedback" role="status">{loadingPeople ? "正在读取看过的人…" : "打开人物经历后，这里就会出现可选的人。"}</p>}
           more={onLoadMore && <button type="button" className="paper-action group-chat-more" disabled={loadingMore}
             onClick={onLoadMore}>{loadingMore ? "正在加载…" : "加载更多"}</button>} />}
