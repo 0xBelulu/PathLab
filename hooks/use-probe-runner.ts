@@ -57,7 +57,7 @@ export function useProbeRunner({
   pendingComposerSend, confirmComposerSend, cancelPendingSend,
   draft, stagedItems,
   downloadConversation, reconcile, restore,
-  chat, stopState, hasReplaySession, onForkAccepted,
+  chat, stopState, hasReplaySession, onExplorationCreated, onForkAccepted,
 }: {
   accountId: string;
   suspended?: RefObject<boolean>;
@@ -95,6 +95,7 @@ export function useProbeRunner({
   chat: Chat;
   stopState: { stopping: boolean };
   hasReplaySession: () => boolean;
+  onExplorationCreated: (id: string) => void;
   onForkAccepted: () => void;
 }) {
   function accountApi<T>(path: string, body?: object, method?: string, options?: { signal?: AbortSignal; timeoutMs?: number }) {
@@ -138,6 +139,7 @@ export function useProbeRunner({
           if (request.stopRequested && update.runId) stopLocalSlice(request, update.runId);
           if (!started) {
             started = true;
+            if (!payload.conversationId) onExplorationCreated(update.conversationId);
             if (composerSend) confirmComposerSend(update.operationId);
             if (update.fork && payload.message) {
               turnId = nextTurn.current = update.fork.turnIndex + 1;

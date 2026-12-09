@@ -48,7 +48,6 @@ export function useWorkspaceFavorites({
     open: boolean; incomingQuote?: ConsultationQuote }>();
   const tabRef = useRef<HTMLButtonElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const notifiedViews = useRef(new Set<string>());
   const favorites = useFavorites(accountId, connected, open, { ephemeral, suspended });
   const favoritePersonTargets = useMemo(() => new Set(
     favorites.entries.filter((entry) => entry.kind === "person")
@@ -69,13 +68,7 @@ export function useWorkspaceFavorites({
   const letterConsultation = ephemeral ? demoConsultation && demoPerson && {
     modelCatalog: { models: [tutorialModel] }, defaultSelection: { modelId: tutorialModel.id, reasoningLevel: tutorialReasoningTarget },
     tutorial: demoConsultation.onComplete,
-  } : consultation ? {
-    ...consultation,
-    onModelUse: () => {
-      if (!open) onStudioInflow?.();
-      consultation.onModelUse();
-    },
-  } : undefined;
+  } : consultation;
   const people = demoConsultation ? demoPerson ? [demoPerson] : [] : viewed.people;
   const demoGuide = demoPerson ? layout === "split" || readingDemoPerson ? "author" : "person" : undefined;
   const revisitStep: "revisit" | "people" | "loading" | "person" | "author" = !open ? "revisit"
@@ -132,7 +125,7 @@ export function useWorkspaceFavorites({
       return;
     }
     const added = await favorites.add(entry);
-    if (added && !open) onStudioInflow?.();
+    if (added) onStudioInflow?.();
     setNotice(added ? { text: entry.kind === "quote" ? "摘录已收藏" : "已收藏", added: added.id } : { text: "这条内容已收藏" });
   }
 
@@ -141,14 +134,9 @@ export function useWorkspaceFavorites({
     if (!enabled || !conversationId || !item) return;
     const visit = { conversationId, cardId, personKey: experiencePersonKey(item.source.ref, item.personRef), viewedAt: 0 };
     const person = viewedPerson(visit, title || newExplorationTitle, branchId, experiences);
-    if (person) {
-      viewed.record(person, cardId);
-      const visitKey = `${conversationId}:${cardId}`;
-      if (!open && !notifiedViews.current.has(visitKey)) {
-        notifiedViews.current.add(visitKey);
-        onStudioInflow?.();
-      }
-    }
+    if (person) void viewed.record(person, cardId).then((added) => {
+      if (added && !deleted?.current.has(conversationId)) onStudioInflow?.();
+    });
   }
 
   function openOriginal(id: string, onError: (message: string) => void, target?: RevisitTarget) {
@@ -256,7 +244,7 @@ export function useWorkspaceFavorites({
         onReaderChange={demoConsultation ? setReadingDemoPerson : undefined}
         consultationOpen={letter?.open} onConsult={letterConsultation ? openLetter : undefined}
         onRead={(person, cardId) => {
-          if (person.visit.cardId !== cardId) viewed.record(person, cardId, person.visit.viewedAt);
+          if (person.visit.cardId !== cardId) void viewed.record(person, cardId, person.visit.viewedAt);
         }}
         onSync={connected && !ephemeral ? () => { void viewed.refresh(); } : undefined}
         isSaved={(person, item) => favorites.entries.some((entry) => entry.kind === "person" &&
@@ -272,6 +260,7 @@ export function useWorkspaceFavorites({
         onQuote={onQuoteToExploration && ((source, text, comment) => onQuoteToExploration({ source, text, comment }))} />}
       {letter && letterConsultation && <ConsultationDialog key={letter.key} target={letter.target}
         open={letter.open} sourceUrl={letter.sourceUrl} incomingQuote={letter.incomingQuote} {...letterConsultation} accountId={accountId}
+        onTurnSaved={onStudioInflow}
         connected={connected} onClose={() => {
           setLetter((previous) => previous && { ...previous, open: false, incomingQuote: undefined });
           if (!ephemeral && open && section === "letters") void consultations.refresh();

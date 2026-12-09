@@ -888,6 +888,90 @@ test("the tutorial slider commits clicks and drags on pointerup and supports key
   harness.unmount();
 });
 
+test("workbench badges track new content once and clear on entering each desk", (t) => {
+  const quiet = () => {};
+  const browser = {
+    window: { location: { href: "https://pathlab.test/app", search: "" }, matchMedia: () => ({ matches: true }), requestAnimationFrame: quiet },
+    document: { documentElement: { dataset: {} } },
+  };
+  for (const [key, value] of Object.entries(browser)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous);
+      else delete globalThis[key];
+    });
+  }
+  let historyItems = [];
+  let historyReady = false;
+  let explorationCreated;
+  let studioInflow;
+  let studioOpen = false;
+  const harness = hookHarness("../components/workbench/workbench.tsx", {
+    hooks: ["../components/workbench/conversation-workspace.tsx"],
+    mocks: {
+      "@/hooks/use-probe-runner": { useProbeRunner: (options) => {
+        explorationCreated = options.onExplorationCreated;
+        return {};
+      } },
+      "@/components/workbench/workspace-favorites": { useWorkspaceFavorites: (options) => {
+        studioInflow = options.onStudioInflow;
+        return { open: studioOpen, toggle: () => { studioOpen = !studioOpen; }, hide: () => { studioOpen = false; }, turnProps: {} };
+      } },
+      "@/hooks/use-history-sync": { useHistorySync: () => ({
+        historyItems, historyReady, refreshHistory: quiet, deletedConversations: { current: new Set() },
+      }) },
+      "@/hooks/use-replay": { useReplay: () => ({ session: { current: null } }) },
+      "@/hooks/use-daily-quota": { useDailyQuota: () => ({ refreshQuota: quiet }) },
+      "@/hooks/use-atlas-interview": { useAtlasInterview: quiet },
+      "@/hooks/use-conversation-sync": { useConversationSync: () => ({}) },
+      "@/hooks/use-canvas-staging": { useCanvasStaging: () => ({ stagedItems: [], quotes: [] }) },
+    },
+  });
+  const props = { accountId: "account", modelCatalog: { models: [] }, connected: true, zhihuReady: true };
+  const render = () => harness.render(() => harness.exports.Workbench(props));
+  const tabs = () => propsOf(render(), "WorkspaceTabs");
+  t.after(() => harness.unmount());
+  const old = { id: "existing", title: "已有探索" };
+  const created = { id: "confirmed", title: "刚保存的探索" };
+  assert.equal(tabs().mapBadge, false);
+  explorationCreated(created.id);
+  assert.equal(tabs().mapBadge, true);
+  tabs().onSelect("map");
+  tabs();
+  assert.equal(tabs().mapBadge, false);
+  explorationCreated("while-map-open");
+  assert.equal(tabs().mapBadge, false);
+  tabs().onSelect("start");
+  historyItems = [old, created];
+  historyReady = true;
+  tabs();
+  assert.equal(tabs().mapBadge, false);
+  historyItems = [...historyItems, { id: "new-from-sync", title: "同步到的探索" }];
+  tabs();
+  assert.equal(tabs().mapBadge, true);
+  tabs().onSelect("map");
+  tabs();
+  tabs().onSelect("start");
+  explorationCreated("new-from-sync");
+  assert.equal(tabs().mapBadge, false);
+
+  studioInflow();
+  assert.equal(tabs().studioBadge, true);
+  tabs().onFavorites();
+  tabs();
+  assert.equal(tabs().studioBadge, false);
+  studioInflow();
+  assert.equal(tabs().studioBadge, false);
+  tabs().onAbout();
+  tabs();
+  studioInflow();
+  assert.equal(tabs().studioBadge, true);
+  tabs().onFavorites();
+  tabs();
+  assert.equal(tabs().studioBadge, false);
+});
+
 test("each tutorial waits on its completed map until the user exits to the real workbench", async (t) => {
   const history = { version: 1, conversations: [{ id: "real", title: "已有探索", status: "ready", revision: 1, updatedAt: 1,
     atlas: { slot: 0, question: "已有问题" } }] };
@@ -2153,6 +2237,96 @@ test("tutorial map and favorites keep edits in memory and reopen with a clean sa
   assert.deepEqual(emptyFavorites.entries, []);
   assert.deepEqual(access, []);
   assert.deepEqual(localStorage, savedStorage);
+});
+
+test("only a first visit to a person adds to the workbench studio", async (t) => {
+  const quiet = () => {};
+  const browser = {
+    window: { setInterval: quiet, clearInterval: quiet, addEventListener: quiet, removeEventListener: quiet },
+    document: { visibilityState: "hidden", addEventListener: quiet, removeEventListener: quiet },
+  };
+  for (const [key, value] of Object.entries(browser)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous);
+      else delete globalThis[key];
+    });
+  }
+  const existing = { conversationId: "exploration", personKey: "existing", cardId: "old", viewedAt: 1 };
+  let saved = { visits: [existing], pending: [] };
+  const harness = hookHarness("../hooks/use-viewed-people.ts", { hooks: syncFailureHooks, mocks: {
+    "@/lib/client/local-history": { ...localHistory, async changeLocalVisits(_account, change) { return saved = change(saved); } },
+  } });
+  try {
+    const { record } = harness.render(() => harness.exports.useViewedPeople("account", false, false, {}));
+    const person = { visit: existing, title: "探索", branchId: "original", cards: [] };
+    assert.equal(await record(person, "existing-second-card"), false);
+    const newcomer = { ...person, visit: { ...existing, personKey: "newcomer" } };
+    const anotherBranch = { ...newcomer, branchId: "other-branch" };
+    assert.deepEqual(await Promise.all([
+      record(newcomer, "first-card", 2),
+      record(anotherBranch, "second-card", 3),
+    ]), [true, false]);
+    assert.equal(saved.pending.find(({ personKey }) => personKey === "newcomer").cardId, "second-card");
+  } finally {
+    harness.unmount();
+  }
+});
+
+test("the consultation only signals a studio update after the saved turn ends", async (t) => {
+  let request;
+  let saved = 0;
+  let quotaRefreshes = 0;
+  const harness = hookHarness("../components/favorites/consultation-dialog.tsx", { mocks: {
+    "@/lib/client/client-api": {
+      ...clientApi,
+      async api() { return { turns: [] }; },
+      readAgentTurnResult(_path, _body, _account, { onEvent, signal }) {
+        return new Promise((resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          request.resolve((event) => { if (onEvent(event)) resolve(event); });
+        });
+      },
+    },
+  } });
+  t.after(() => harness.unmount());
+  const props = {
+    target: { conversationId: "exploration", branchId: "original", cardId: "person" },
+    sourceUrl: "https://www.zhihu.com/question/1/answer/2",
+    open: true, connected: true, accountId: "account", modelCatalog: { models: [tutorialModel] },
+    onClose() {}, onTurnSaved() { saved++; }, onModelUse() { quotaRefreshes++; },
+  };
+  const render = () => harness.render(() => harness.exports.ConsultationDialog(props));
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const send = (text) => {
+    request = Promise.withResolvers();
+    propsOf(render(), "AgentWorkspace").composerProps.onSubmitAnswers(text, []);
+    return request.promise;
+  };
+  render();
+  await settle();
+  assert.equal(saved, 0);
+
+  const fail = await send("第一次请教");
+  fail({ type: "consultation.draft", body: "暂存的信稿" });
+  assert.equal(saved, 0);
+  fail({ type: "run.error", error: { code: "test_failure", message: "保存失败" } });
+  await settle();
+  assert.equal(saved, 0);
+  assert.equal(quotaRefreshes, 1);
+
+  const finish = await send("再请教一次");
+  finish({ type: "run.end", elapsedMs: 1 });
+  await settle();
+  assert.equal(saved, 1);
+  assert.equal(quotaRefreshes, 2);
+
+  await send("取消这轮请教");
+  propsOf(render(), "ShareDialog").onClose();
+  await settle();
+  assert.equal(saved, 1);
+  assert.equal(quotaRefreshes, 3);
 });
 
 test("live favorites retain an undo queued during a duplicate save and use conditional reads", async (t) => {

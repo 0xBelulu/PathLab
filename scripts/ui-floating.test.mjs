@@ -1214,6 +1214,8 @@ test("workspace tabs, narrative copy, and deskDirection express the unified flow
     onAbout() {},
   }));
   assert.doesNotMatch(tabsHtml, /workspace-tab-step/);
+  assert.match(tabsHtml, /aria-label="地图，有新探索"/);
+  assert.match(tabsHtml, /aria-label="工作室，有新内容"/);
   assert.match(tabsHtml, />探索<[\s\S]*?>地图[\s\S]*?workspace-tab-dot" data-active="true"[\s\S]*?>工作室[\s\S]*?workspace-tab-dot" data-active="true"[\s\S]*?workspace-tabs-divider[\s\S]*?>关于</);
 
   const atlasHtml = renderToStaticMarkup(React.createElement(ExplorationAtlas, {

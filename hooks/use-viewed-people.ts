@@ -237,8 +237,8 @@ export function useViewedPeople(accountId: string, connected: boolean, visible: 
     };
   }, [ephemeral, paused, refresh, visible]);
 
-  function record(person: ViewedPerson, cardId: string, viewedAt = Date.now()) {
-    if (suspended?.current || deleted?.current.has(person.visit.conversationId)) return;
+  async function record(person: ViewedPerson, cardId: string, viewedAt = Date.now()) {
+    if (suspended?.current || deleted?.current.has(person.visit.conversationId)) return false;
     const visit = { ...person.visit, cardId, viewedAt };
     const key = personVisitKey(visit);
     setPeople((previous) => {
@@ -246,10 +246,15 @@ export function useViewedPeople(accountId: string, connected: boolean, visible: 
       if (existing && existing.visit.viewedAt > viewedAt) return previous;
       return sorted([...previous.filter((item) => item !== existing), { ...person, visit }]);
     });
-    if (!ephemeral) {
-      void commit((state) => ({ ...state, pending: newerVisits(state.pending, [{ ...visit, branchId: person.branchId }]) }))
-        .then(() => latest.current());
-    }
+    if (ephemeral) return false;
+    let added = false;
+    const next = await commit((state) => {
+      added = !state.visits.some((existing) => personVisitKey(existing) === key) &&
+        !state.pending.some((existing) => personVisitKey(existing) === key);
+      return { ...state, pending: newerVisits(state.pending, [{ ...visit, branchId: person.branchId }]) };
+    });
+    void latest.current();
+    return added && next.pending.some((existing) => personVisitKey(existing) === key);
   }
 
   const loadMore = useCallback(() => {

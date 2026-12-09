@@ -66,6 +66,7 @@ export function WorkspaceTabs({
       </button>
       <button className="toolbar-button" type="button"
         aria-current={active === "map" ? "page" : undefined} aria-controls={active === "map" ? "exploration-atlas" : undefined}
+        aria-label={mapBadge ? "地图，有新探索" : undefined}
         data-tutorial-highlight={highlightMap ? "target" : undefined}
         onClick={() => { if (active !== "map") onSelect("map"); }}>
         <Icon name="map" />地图
@@ -73,6 +74,7 @@ export function WorkspaceTabs({
       </button>
       <button className="toolbar-button" type="button" ref={favoritesRef} disabled={favoritesDisabled}
         aria-current={favorites ? "page" : undefined} aria-controls={favorites ? "favorites-page" : undefined}
+        aria-label={studioBadge ? "工作室，有新内容" : undefined}
         data-tutorial-highlight={highlightFavorites ? "target" : undefined}
         onClick={onFavorites}>
         <Icon name="studio" />工作室

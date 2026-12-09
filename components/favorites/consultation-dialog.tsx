@@ -88,11 +88,12 @@ function stillShowingReceivedDraft(drafts: ConsultationDrafts, turn: Consultatio
   return drafts.versions.length === versions.length && drafts.versions.every((version, index) => version === versions[index]);
 }
 
-export function ConsultationDialog({ target, sourceUrl, open, connected, accountId, modelCatalog, defaultSelection, incomingQuote, onClose, onModelUse, tutorial }: {
+export function ConsultationDialog({ target, sourceUrl, open, connected, accountId, modelCatalog, defaultSelection, incomingQuote,
+  onClose, onModelUse, onTurnSaved, tutorial }: {
   target: ConsultationTarget; sourceUrl: string; open: boolean; connected: boolean; accountId: string;
   modelCatalog: ModelCatalog; defaultSelection?: ModelSelection;
   incomingQuote?: ConsultationQuote;
-  onClose: () => void; onModelUse?: () => void; tutorial?: () => void;
+  onClose: () => void; onModelUse?: () => void; onTurnSaved?: () => void; tutorial?: () => void;
 }) {
   const [turns, setTurns] = useState<ConsultationTurn[]>([]);
   const [branchId, setBranchId] = useState("original");
@@ -387,6 +388,7 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
         if (request.draftBase !== undefined) setDrafts((previous) => ({
           ...previous, bases: { ...previous.bases, [draftsBefore.current]: request.draft },
         }));
+        if (!tutorial) onTurnSaved?.();
       }
       if (event.type === "run.end" || event.type === "run.error") return true;
     }

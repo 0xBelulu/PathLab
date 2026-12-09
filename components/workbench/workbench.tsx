@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useReducer, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import type { ConversationDetail, ConversationRevert } from "@/lib/probe-events";
 import { newExplorationTitle } from "@/lib/experiences";
@@ -82,7 +82,14 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   const [atlasLaunchFlash, setAtlasLaunchFlash] = useState(false);
   const [mapBadge, setMapBadge] = useState(false);
   const [studioBadge, setStudioBadge] = useState(false);
-  const knownHistoryIds = useRef<Set<string> | undefined>(undefined);
+  const knownHistoryIds = useRef(new Set<string>());
+  const hasHistoryBaseline = useRef(false);
+  const visibleDesk = useRef<DeskSection>("start");
+  const recordExploration = useCallback((id: string, notify = true) => {
+    if (knownHistoryIds.current.has(id)) return;
+    knownHistoryIds.current.add(id);
+    if (notify && visibleDesk.current !== "map") setMapBadge(true);
+  }, []);
   const workbenchLayoutRef = useRef<HTMLDivElement>(null);
   const [opening, setOpening] = useState(false);
   const [revisitEntry, setRevisitEntry] = useState<{ conversationId: string; branchId: string; serial: number; landing: RevisitLanding }>();
@@ -210,7 +217,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
       window.requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
     } : undefined,
     onShareExploration: (id) => setSharePanel({ type: "publish", id }),
-    onStudioInflow: () => setStudioBadge(true),
+    onStudioInflow: () => {
+      if (visibleDesk.current !== "studio") setStudioBadge(true);
+    },
     onOpenExploration: (id, onOpened, onError, target) => {
       if (!target) {
         void sync.openConversation(id, "atlas", { onOpened, onError });
@@ -269,6 +278,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
     reconcile: sync.reconcile,
     restore,
     chat, stopState: { stopping },
+    onExplorationCreated: recordExploration,
     onForkAccepted: () => {
       setEditTarget(undefined);
       staging.clearStaging();
@@ -299,38 +309,18 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, co
   }, [section]);
 
   useEffect(() => {
-    if (section === "map" && !favorites.open && !aboutOpen) setMapBadge(false);
-  }, [section, favorites.open, aboutOpen]);
-
-  useEffect(() => {
-    if (favorites.open && !aboutOpen) setStudioBadge(false);
-  }, [favorites.open, aboutOpen]);
-
-  useEffect(() => {
     if (!historyReady) return;
-    if (!knownHistoryIds.current) {
-      knownHistoryIds.current = new Set(historyItems.map(({ id }) => id));
-      if (viewId.current) knownHistoryIds.current.add(viewId.current);
-      return;
-    }
-    let hasNew = false;
-    for (const { id } of historyItems) {
-      if (!knownHistoryIds.current.has(id)) {
-        knownHistoryIds.current.add(id);
-        hasNew = true;
-      }
-    }
-    if (liveChat.conversationId && !isDebugConversation(liveChat.conversationId) &&
-        liveChat.turns.length > 0 && !knownHistoryIds.current.has(liveChat.conversationId)) {
-      knownHistoryIds.current.add(liveChat.conversationId);
-      hasNew = true;
-    }
-    if (hasNew && !(section === "map" && !favorites.open && !aboutOpen)) {
-      setMapBadge(true);
-    }
-  }, [historyReady, historyItems, liveChat.conversationId, liveChat.turns.length, section, favorites.open, aboutOpen]);
+    for (const { id } of historyItems) recordExploration(id, hasHistoryBaseline.current);
+    hasHistoryBaseline.current = true;
+  }, [historyReady, historyItems, recordExploration]);
 
   const deskSection: DeskSection = aboutOpen ? "about" : favorites.open ? "studio" : atlasOpen ? "map" : "start";
+  useLayoutEffect(() => {
+    visibleDesk.current = deskSection;
+    if (deskSection === "map") setMapBadge(false);
+    if (deskSection === "studio") setStudioBadge(false);
+  }, [deskSection]);
+
   const deskRef = useRef<DeskMotionState>({ section: deskSection, fromAbout: false, seq: 0 });
   deskRef.current = nextDeskMotion(deskRef.current, deskSection);
   const desk = deskRef.current;
