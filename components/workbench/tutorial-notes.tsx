@@ -109,8 +109,6 @@ function mathExplorationCopy(cue: TutorialCue): NoteCopy | undefined {
       return ["用课本和作业题开始的四周清单", [
         "你选的是期末考，还有一个月以上，手上有课本和平时作业题。Agent 按这些答案排了一份四周清单，第一周就用手头的题摸底，再分题型练，最后做计时模拟。",
       ]];
-    case "map-entry":
-      return ["第二节的探索快结束了", ["接下来我们去地图。点顶栏高亮的「地图」，看看这场期末复习的探索落在了哪里。"]];
   }
 }
 
@@ -154,8 +152,6 @@ function passionExplorationCopy(cue: TutorialCue): NoteCopy | undefined {
         "你选了先盘点自己不烦和受不了的事。Agent 把它整理成三列：做着不烦的、做完有点小得意的、绝对受不了的。",
         "先想一个具体动作，比如把一堆乱记录理顺。你会把它放在哪一列？",
       ]];
-    case "map-entry":
-      return ["第二节的探索快结束了", ["接下来我们去地图。点顶栏高亮的「地图」，看看这条从寻找热爱走到三列盘点的探索落在了哪里。"]];
   }
 }
 
@@ -338,8 +334,9 @@ function tutorialCopy(cue: TutorialCue, riemann: boolean): NoteCopy {
         ],
       ];
     case "map-entry":
-      if (riemann) return ["第二节的探索快结束了", ["接下来我们去地图。点顶栏高亮的「地图」，看看刚才做出的半年研究计划落在了哪里。"]];
-      return ["去地图整理这条探索", ["点顶栏高亮的「地图」，看看这条探索落在了哪里。"]];
+      return ["探索演示先到这里", [
+        "平时用工作台，你可以沿着同一个问题继续往下问。点顶栏高亮的「地图」，看看刚才这条探索落在了哪儿。",
+      ]];
     case "atlas":
       return tutorialAtlasCopy(cue);
   }
