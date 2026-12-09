@@ -384,6 +384,11 @@ function hookHarness(modulePath, { hooks = [], mocks = {} } = {}) {
     },
   };
   react.useLayoutEffect = react.useEffect;
+  react.useImperativeHandle = (ref, createHandle) => react.useLayoutEffect(() => {
+    if (!ref) return;
+    ref.current = createHandle();
+    return () => { ref.current = null; };
+  });
   const loader = transpiledRequire(import.meta.url);
   const load = Module._load;
   const targets = new Set([modulePath, ...hooks].map((path) => loader.require.resolve(path)));
@@ -457,6 +462,68 @@ function buttonText(children) {
 function buttonWithText(tree, text) {
   return propsWhere(tree, (node) => node.type === "button" && buttonText(node.props.children) === text, text);
 }
+
+test("tutorial note waits for the return fold before scrolling to the next control", (t) => {
+  const frames = new Map();
+  let nextFrame = 0;
+  let onMutation;
+  let folding = true;
+  let scrolls = 0;
+  const motionAttribute = "data-experience-paper-motion";
+  const target = {
+    closest: (selector) => selector === `[${motionAttribute}]` && folding ? canvas : null,
+    getClientRects: () => [{ width: 1 }],
+    scrollIntoView: () => { scrolls++; },
+  };
+  class CanvasElement {
+    matches() { return false; }
+    querySelector() { return target; }
+  }
+  const canvas = new CanvasElement();
+  const scope = { querySelectorAll: () => [target] };
+  const globals = {
+    window: {
+      requestAnimationFrame: (callback) => { frames.set(++nextFrame, callback); return nextFrame; },
+      cancelAnimationFrame: (id) => frames.delete(id),
+    },
+    Element: CanvasElement,
+    MutationObserver: class {
+      constructor(callback) { onMutation = callback; }
+      observe(_scope, { attributeFilter }) { assert.ok(attributeFilter.includes(motionAttribute)); }
+      disconnect() {}
+    },
+    getComputedStyle: () => ({ position: "static" }),
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous);
+      else delete globalThis[key];
+    });
+  }
+  const harness = hookHarness("../components/ui/tutorial-note.tsx", { mocks: {
+    "@/hooks/use-tutorial-highlight": { useTutorialHighlight() {} },
+    "@/hooks/use-drag-gesture": {
+      useDragTransform: () => ({ ref: { current: { closest: () => scope } } }),
+      useDragGesture: () => ({ dragProps: () => ({}) }),
+    },
+  } });
+  const flush = () => {
+    for (const [id, callback] of frames) {
+      frames.delete(id);
+      callback();
+    }
+  };
+  harness.render(() => harness.exports.TutorialNote({ title: "回到总画布", targetSelector: "[data-tutorial-highlight]" }));
+  flush();
+  assert.equal(scrolls, 0);
+  folding = false;
+  onMutation([{ type: "attributes", target: canvas, attributeName: motionAttribute }]);
+  flush();
+  assert.equal(scrolls, 1);
+  harness.unmount();
+});
 
 test("switching from the revisit preview to postcards always shows the card grid", (t) => {
   const browser = { matchMedia: () => ({ matches: true }), requestAnimationFrame() {} };
@@ -1428,13 +1495,32 @@ test("each tutorial waits on its completed map until the user exits to the real 
     },
   });
   const renderGroup = () => group.render(() => group.exports.TutorialWorkbench(groupEntry.props));
+  const readingTransitions = [];
+  const galleryHarness = hookHarness("../components/experiences/experience-gallery.tsx", { mocks: {
+    "@/lib/client/experience-motion": { createExperienceMotion: () => {
+      let pending;
+      return {
+        prepare(_workspace, page, movement) { pending = { page, movement }; },
+        play(_workspace, _origin, page) {
+          if (pending?.page === page) readingTransitions.push(pending);
+          pending = undefined;
+        },
+      };
+    } },
+  } });
+  t.after(() => galleryHarness.unmount());
+  const renderGallery = (props) => galleryHarness.render(() => galleryHarness.exports.ExperienceGallery(props));
   const groupGallery = await startRevisitOpening(renderGroup, "tutorial-passion");
+  renderGallery(groupGallery());
   for (const name of ["阿砚", "杨毅"]) {
     assert.equal(propsOf(renderGroup(), "WorkspaceTabs").favoritesDisabled, true);
+    const before = readingTransitions.length;
     buttonWithText(propsOf(renderGroup(), "TutorialNote").actions, `看下一位 · ${name}`).onClick();
-    const gallery = groupGallery();
-    assert.equal(gallery.collection.items.find(({ id }) => id === gallery.navigation.view.personId).nickname, name);
+    const { item } = propsOf(renderGallery(groupGallery()), "ExperienceDetail");
+    assert.equal(item.nickname, name);
+    assert.deepEqual(readingTransitions.slice(before), [{ page: `person-${item.id}`, movement: { kind: "pair", direction: 1 } }]);
   }
+  galleryHarness.unmount();
   enterRevisitStudio(renderGroup);
   const groupFavorites = propsOf(renderGroup(), "FavoritesPanel");
   assert.equal(propsOf(renderGroup(), "WorkspaceTabs").favorites, true);
@@ -1516,11 +1602,9 @@ test("each tutorial waits on its completed map until the user exits to the real 
     },
   });
   const renderTutorial = () => tutorial.render(() => tutorial.exports.TutorialWorkbench(entry.props));
-  const galleryHarness = hookHarness("../components/experiences/experience-gallery.tsx");
   const continuationHarness = hookHarness("../components/canvas/canvas-interactions.tsx");
   const experimentHarness = hookHarness("../components/canvas/canvas-interactions.tsx");
   const questionHarness = hookHarness("../components/canvas/questions-form.tsx", { hooks: ["../hooks/question-values.ts"] });
-  t.after(() => galleryHarness.unmount());
   t.after(() => continuationHarness.unmount());
   t.after(() => experimentHarness.unmount());
   t.after(() => questionHarness.unmount());
@@ -1528,10 +1612,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
   const tabs = () => propsOf(renderTutorial(), "WorkspaceTabs");
   const guide = () => propsOf(renderTutorial(), "TutorialInstruction");
   const gallery = () => propsOf(renderTutorial(), "ExperienceGallery");
-  const canvasTree = () => {
-    const canvas = gallery();
-    return galleryHarness.render(() => galleryHarness.exports.ExperienceGallery(canvas));
-  };
+  const canvasTree = () => renderGallery(gallery());
   const detailPage = () => findElement(canvasTree(), (node) => node.type?.name === "ExperienceDetail");
   const atlas = () => propsOf(renderTutorial(), "ExplorationAtlas");
   const sidebar = () => propsOf(renderTutorial(), "ConversationWorkspace");
@@ -1670,6 +1751,8 @@ test("each tutorial waits on its completed map until the user exits to the real 
     sidebar().onExpand();
     submit();
     assert.deepEqual(guide().cue, { kind: "watch", turn: 2 });
+    assert.deepEqual(gallery().collection.thoughts.find(({ id }) => id === thought.id).response, { choices: thought.choices });
+    assert.deepEqual(gallery().collection.groups, []);
     finishPlayback();
     await settle();
 
@@ -1713,8 +1796,12 @@ test("each tutorial waits on its completed map until the user exits to the real 
         detailPage().props.onReadPair();
         assert.deepEqual(gallery().navigation.view, step.from);
         detailPage().props.onReadPair();
+        assert.equal(detailPage().props.item.id, early.personId);
+        const before = readingTransitions.length;
         guide().onAcknowledge();
         assert.deepEqual(gallery().navigation.view, step.from);
+        assert.equal(detailPage().props.item.id, step.from.personId);
+        assert.deepEqual(readingTransitions.slice(before), [{ page: `person-${step.from.personId}`, movement: { kind: "pair", direction: 1 } }]);
       }
       assert.equal(renderTutorial().props["data-tutorial-card-step"], true);
       assert.equal(gallery().navigation.highlighted, step.to);
@@ -1765,6 +1852,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
     submit();
     assert.equal(playbacks, alreadyPlayed + 3);
     assert.deepEqual(guide().cue, { kind: "watch", turn: 3 });
+    assert.equal(gallery().collection.continuations.find(({ id }) => id === continuation.id).response.direction.id, continuation.directionId);
     finishPlayback();
     await settle();
     assert.equal(sidebar().highlightedControl, "collapse-sidebar");
@@ -1847,6 +1935,7 @@ test("each tutorial waits on its completed map until the user exits to the real 
       sidebar().onExpand();
       submit();
       assert.deepEqual(guide().cue, { kind: "watch", turn: 4 });
+      assert.deepEqual(gallery().collection.questions.find(({ id }) => id === question.id).answers, question.answers);
       finishPlayback();
       await settle();
       sidebar().onCollapse();

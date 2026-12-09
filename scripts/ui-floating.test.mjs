@@ -940,6 +940,7 @@ test("canvas navigation keeps both fold faces on one rigid turn and hands off un
       motion.prepare(workspace, destination, { kind, cardId: "person-one" });
       const cleanup = motion.play(workspace, origin, destination);
       assert.equal(origin.children.length, 1);
+      assert.equal(workspace.dataset.experiencePaperMotion, "true");
       const foldEffects = effects.splice(0);
       assert.equal(foldEffects.length, 8);
       const [size, shadow, outgoing, incoming, outgoingShade, incomingShade, edge, handoff] = foldEffects;
@@ -977,6 +978,7 @@ test("canvas navigation keeps both fold faces on one rigid turn and hands off un
         await new Promise(setImmediate);
       }
       assert.equal(origin.children.length, 0);
+      assert.equal(workspace.dataset.experiencePaperMotion, undefined);
     }
     // 工作室的阅读页嵌在预览窗里：整张阅读页作为翻页的纸背，返回时落回人物卡片。
     const studioMotion = createExperienceMotion({

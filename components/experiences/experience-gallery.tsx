@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { oppositeExperienceRole, type Experience, type ExperienceBlockRef, type ExperienceCanvasSection, type ExperienceRole,
   type ExperienceDraftPath, type ExperienceGroup } from "@/lib/experiences";
 import type { SharedCanvasContent } from "@/lib/canvas-shares";
@@ -24,6 +24,8 @@ import type { FavoriteTarget } from "@/lib/favorites";
 export { experienceAvatar } from "@/lib/experiences";
 
 const emptyItems: Experience[] = [];
+
+export type ExperienceGalleryHandle = { readPerson: (id: string) => boolean };
 
 function canvasDrafts(collection: SharedCanvasContent, paths: ExperienceDraftPath[] = []) {
   const roles = new Map(collection.groups.map(({ id, role }) => [id, role]));
@@ -67,10 +69,11 @@ function canvasDrafts(collection: SharedCanvasContent, paths: ExperienceDraftPat
 }
 
 export function ExperienceGallery({
-  title, collection, draftPaths, draftFallbacks, draftedTitles, snapshot, paused, activity, finished, failed, canStage, activeInteraction, interactionError, submitting,
+  ref, title, collection, draftPaths, draftFallbacks, draftedTitles, snapshot, paused, activity, finished, failed, canStage, activeInteraction, interactionError, submitting,
   questionDraft, onQuestionDraft, stagedActionFor, onStage, onUnstage, navigation, shared, overviewAction, favorites, onConsultPerson, onReadPerson,
   thoughtGuide, questionGuide, continuationGuide, tutorialNoteId, tutorialExperimentId, orientSlot, showEmptyHint = true, landing,
 }: {
+  ref?: Ref<ExperienceGalleryHandle>;
   title: string; collection: SharedCanvasContent; activity?: string; finished: boolean; failed: boolean; canStage?: boolean;
   shared?: boolean; overviewAction?: ReactNode; orientSlot?: ReactNode; showEmptyHint?: boolean;
   landing?: { view: ExperienceView; notice?: string };
@@ -172,17 +175,21 @@ export function ExperienceGallery({
     positions.current.set(page, scrollRef.current?.scrollTop ?? 0);
   }
 
-  function readPerson(item: Pick<Experience, "id" | "groupId">) {
-    if (navigationDisabled(`person:${item.id}`)) return;
+  function readPerson(id: string) {
+    const item = collection.items.find((entry) => entry.id === id);
+    if (!item || person?.id === id || navigationDisabled(`person:${id}`)) return false;
     rememberPosition();
-    const nextPage = "person-" + item.id;
+    const nextPage = "person-" + id;
     positions.current.delete(nextPage);
     motion.prepare(scrollRef.current, nextPage, person
-      ? { kind: "pair", direction: group?.role === "solution" ? -1 : 1 }
+      ? { kind: "pair", direction: pairedPerson?.id === id && group?.role === "solution" ? -1 : 1 }
       : { kind: "open", cardId: idPrefix + nextPage });
-    changeView({ groupId: item.groupId, personId: item.id });
-    onReadPerson?.(item.id);
+    changeView({ groupId: item.groupId, personId: id });
+    onReadPerson?.(id);
+    return true;
   }
+
+  useImperativeHandle(ref, () => ({ readPerson }));
 
   const blocks = new Map<ExperienceBlockRef, ReactNode>();
   for (const item of questions) {
@@ -360,7 +367,7 @@ export function ExperienceGallery({
     }}>
     {person ? <ExperienceDetail item={person} headingRef={headingRef} favoritesEnabled={Boolean(favorites)}
       pairedPerson={pairedPerson} role={group?.role} groupTitle={group?.title}
-      onReadPair={pairedPerson && !navigationDisabled(`person:${pairedPerson.id}`) ? () => readPerson(pairedPerson) : undefined}
+      onReadPair={pairedPerson && !navigationDisabled(`person:${pairedPerson.id}`) ? () => readPerson(pairedPerson.id) : undefined}
       highlightPair={pairedPerson && navigation?.highlighted === `person:${pairedPerson.id}`}
       backDisabled={navigationDisabled(`path:${person.groupId}`)} highlightBack={navigation?.highlighted === `path:${person.groupId}`}
       saveAction={favorites && <FavoriteButton saved={favorites.saved.has(`person:${person.id}`)} label="收藏经历"
@@ -378,7 +385,7 @@ export function ExperienceGallery({
         returnFocus.current = "category-" + group.id;
         motion.prepare(scrollRef.current, "categories", { kind: "overview", cardId: idPrefix + returnFocus.current });
         changeView({});
-      }} onRead={(id) => readPerson({ id, groupId: group.id })} /> : null}
+      }} onRead={readPerson} /> : null}
     {page === "categories" && orientSlot ? orientSlot : <div className="people-desk" hidden={page !== "categories"}>
       <header className="people-heading">
         <h1 tabIndex={-1} ref={page === "categories" ? headingRef : undefined}>{title}</h1>

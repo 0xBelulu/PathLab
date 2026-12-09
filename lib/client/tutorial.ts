@@ -73,6 +73,29 @@ export function tutorialTurnCanvas(turn: TutorialTurn) {
   return frame.event.experiences;
 }
 
+const receiptCards = {
+  respond_thought: "thoughts",
+  answer: "questions",
+  continue_exploration: "continuations",
+  share_experiment: undefined,
+} as const;
+
+function applyTutorialReceipts(experiences: ExperienceCollection | undefined, submission: CanvasActionBatch | undefined, next: TutorialTurn) {
+  if (!experiences || !submission) return experiences;
+  const recorded = tutorialTurnCanvas(next);
+  let canvas = experiences;
+  for (const { type, id, version } of submission.actions) {
+    const field = receiptCards[type];
+    if (!field) continue;
+    const matches = (card: { id: string; version: number }) => card.id === id && card.version === version;
+    const receipt = recorded[field]?.find(matches);
+    const cards = canvas[field];
+    // 只提前显示已发送卡片的回执，本轮新增内容仍随录制逐步出现。
+    if (receipt && cards) canvas = { ...canvas, [field]: cards.map((card) => matches(card) ? receipt : card) };
+  }
+  return canvas;
+}
+
 type TutorialExploration = {
   script?: TutorialTrackScript;
   slot: number;
@@ -204,10 +227,12 @@ export function reduceTutorial(state: TutorialState, action: TutorialAction): Tu
     case "rename":
       return summary ? update({ ...current, summary: { ...summary, title: action.title, updatedAt: action.at } }) : state;
     case "play": {
-      const next = script?.turns[turn];
-      return phase === "awaiting_submission" && action.turn === turn + 1 && next
-        ? update({ ...current, phase: "playing",
-          chat: reduceChat(chat, { type: "submit", id: action.turn, message: tutorialTurnMessage(next) }) }) : state;
+      if (!script || phase !== "awaiting_submission" || action.turn !== turn + 1) return state;
+      const next = script.turns[turn];
+      if (!next) return state;
+      const experiences = applyTutorialReceipts(chat.experiences, script.turns[turn - 1]?.submission, next);
+      return update({ ...current, phase: "playing",
+        chat: reduceChat({ ...chat, experiences }, { type: "submit", id: action.turn, message: tutorialTurnMessage(next) }) });
     }
     case "frame":
       return phase === "playing" && action.turn === turn

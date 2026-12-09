@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type FormEvent } from "react";
 import { AboutPage, type ChangelogEntry } from "@/components/about/about-page";
 import { ExplorationAtlas } from "@/components/atlas/exploration-atlas";
-import { ExperienceGallery } from "@/components/experiences/experience-gallery";
+import { ExperienceGallery, type ExperienceGalleryHandle } from "@/components/experiences/experience-gallery";
 import { FavoriteButton } from "@/components/favorites/favorite-button";
 import { ConversationWorkspace, useTurnPresentation } from "@/components/workbench/conversation-workspace";
 import { QaDialog } from "@/components/workbench/help-dialog";
@@ -32,7 +32,6 @@ import {
   matchesTutorialSubmission, reduceTutorialLesson, resolveTutorialGuide, tutorialAcknowledgement, tutorialLessonTargets,
 } from "@/lib/client/tutorial-lesson";
 import type { ConversationPreview } from "@/lib/probe-events";
-import type { Experience } from "@/lib/experiences";
 import { shareCanvasSnapshot } from "@/lib/share-snapshot";
 
 const emptyChat: Chat = { turns: [] };
@@ -91,6 +90,7 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
   const aboutNav = useRef<HTMLButtonElement>(null);
   const historyNav = useRef<HTMLButtonElement>(null);
   const atlasHeading = useRef<HTMLHeadingElement>(null);
+  const galleryRef = useRef<ExperienceGalleryHandle>(null);
   const workspaceMain = useRef<HTMLElement>(null);
   const guideHeading = useRef<HTMLHeadingElement>(null);
   const conversationToggle = useRef<HTMLButtonElement>(null);
@@ -216,8 +216,8 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
     else if (action.type === "retry-atlas") {
       if (lesson.step === "atlas") prepareAtlas(lesson.id);
     } else {
-      if (action.type === "ack-checkpoint" && action.checkpoint === "compare" && readingMirror && activeId && cardStep) {
-        setCanvasView(activeId, cardStep.from);
+      if (action.type === "ack-checkpoint" && action.checkpoint === "compare" && readingMirror && cardStep?.from.personId) {
+        if (!galleryRef.current?.readPerson(cardStep.from.personId)) return;
       }
       advance(action);
     }
@@ -282,11 +282,6 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
   function readPerson(cardId: string) {
     favorites.readPerson(cardId);
     if (revisitReading) revisit.read(cardId);
-  }
-
-  function readNextPerson(person: Experience) {
-    changeView({ groupId: person.groupId, personId: person.id });
-    readPerson(person.id);
   }
 
   function resumeRevisit() {
@@ -486,7 +481,7 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
       <main className={`workbench-main${departure ? " tutorial-interview-departure" : ""}`} ref={workspaceMain} id="workbench-main" tabIndex={-1}
         hidden={atlasOpen || favorites.open} aria-busy={busy}>
         {inResearch && <div className="experience-pane" data-tutorial-scroll-center="" data-tutorial-revisit-canvas={revisitReading || undefined}>
-          <ExperienceGallery key={`${activeId}-${chat.revertedAtRevision ?? 0}`}
+          <ExperienceGallery key={`${activeId}-${chat.revertedAtRevision ?? 0}`} ref={galleryRef}
             collection={experiences ?? { query: departure ?? script?.starterPrompt ?? "", revision: 0, groups: [], items: [], order: [] }}
             title={title} activity={canvasActivity} draftPaths={draftPaths} draftFallbacks={chat.canvasDrafts?.kinds}
             draftedTitles={chat.draftedTitles} finished={!playing && progress.latest?.status === "done"} showEmptyHint={!departure}
@@ -551,7 +546,8 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
         error={homeSample?.status === "failed" ? replay.error : undefined} />}
       {!historyOpen && interviewChapter && interview.note}
       {!historyOpen && revisitChapter && revisit.renderNote({
-        canvas: revisitReading, inGroup: revisitGroupOpen, onResume: resumeRevisit, onNextPerson: readNextPerson,
+        canvas: revisitReading, inGroup: revisitGroupOpen, onResume: resumeRevisit,
+        onNextPerson: (id) => galleryRef.current?.readPerson(id),
       })}
       {!historyOpen && letterChapter && revisit.step === "studio" && !favorites.consultationOpen && <TutorialNote
         pageKey={favorites.revisitStep}

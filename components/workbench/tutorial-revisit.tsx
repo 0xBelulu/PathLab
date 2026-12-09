@@ -62,7 +62,7 @@ export function useTutorialRevisit(chapter: TutorialChapter) {
   function renderNote({
     canvas, inGroup, onResume, onNextPerson,
   }: {
-    canvas: boolean; inGroup: boolean; onResume: () => void; onNextPerson: (person: Experience) => void;
+    canvas: boolean; inGroup: boolean; onResume: () => void; onNextPerson: (id: string) => void;
   }) {
     if (step === "studio") return null;
     const next = nextPerson && experienceName(nextPerson);
@@ -80,7 +80,7 @@ export function useTutorialRevisit(chapter: TutorialChapter) {
       }}>重试</button> : step === "read" && !canvas && !readyForStudio
         ? <button type="button" className="tutorial-action" onClick={onResume}>回到画布</button>
         : canvas && readCount > 0 && nextPerson
-          ? <button type="button" className="tutorial-action" onClick={() => onNextPerson(nextPerson)}>看下一位 · {next}</button>
+          ? <button type="button" className="tutorial-action" onClick={() => onNextPerson(nextPerson.id)}>看下一位 · {next}</button>
           : undefined}>
       {step === "send" && <p>{failed ? "示例暂时无法打开。" : scene ? "点发送，看看这道题找到了哪些经历。" : "正在载入示例…"}</p>}
       {readyForStudio && <p>读完后点顶栏「工作室」，找回刚才看过的人。</p>}

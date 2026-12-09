@@ -311,21 +311,27 @@ export function createExperienceMotion(options: ExperienceMotionOptions = {}) {
           view.x !== viewport.x || view.y !== viewport.y || view.width !== viewport.width || view.height !== viewport.height) cancel();
       };
       const resize = new ResizeObserver(layoutChanged);
-      function cancel() {
+      const cancel = () => {
         if (cancelActive !== cancel) return;
         cancelActive = undefined;
-        frame?.parentElement?.remove();
+        if (frame) {
+          frame.parentElement?.remove();
+          delete workspace.dataset.experiencePaperMotion;
+          window.removeEventListener("scroll", layoutChanged, true);
+        }
         for (const animation of animations) animation.cancel();
         resize.disconnect();
         preference.removeEventListener("change", cancel);
         window.removeEventListener("resize", cancel);
-        window.removeEventListener("scroll", layoutChanged, true);
-      }
+      };
       cancelActive = cancel;
       resize.observe(workspace);
       preference.addEventListener("change", cancel);
       window.addEventListener("resize", cancel);
-      if (frame) window.addEventListener("scroll", layoutChanged, { capture: true, passive: true });
+      if (frame) {
+        workspace.dataset.experiencePaperMotion = "true";
+        window.addEventListener("scroll", layoutChanged, { capture: true, passive: true });
+      }
       void Promise.allSettled(animations.map(({ finished }) => finished)).then(cancel);
       return cancel;
     },

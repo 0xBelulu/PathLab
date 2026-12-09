@@ -206,6 +206,8 @@ export function TutorialNote({
         .filter((target) => !target.closest("[hidden], [inert], [data-detail-exiting] .atlas-place-detail") && target.getClientRects().length);
       const next = targets.find((target) => !introduced.has(target));
       if (!next) return;
+      // 翻纸的位置按当前滚动量测算，等动效收尾后再滚到下一步。
+      if (scrollTarget && next.closest("[data-experience-paper-motion]")) return;
       targets.forEach((target) => introduced.add(target));
       if (moving.current) return;
 
@@ -236,7 +238,7 @@ export function TutorialNote({
       })) schedule();
     });
     observer.observe(scope, { subtree: true, childList: true, attributes: true,
-      attributeFilter: ["data-tutorial-highlight", "data-tutorial-note", "open", "hidden", "inert", "disabled"] });
+      attributeFilter: ["data-tutorial-highlight", "data-tutorial-note", "data-experience-paper-motion", "open", "hidden", "inert", "disabled"] });
     schedule();
     return () => {
       observer.disconnect();
