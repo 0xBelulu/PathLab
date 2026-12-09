@@ -1,14 +1,11 @@
 "use client";
 
-import Image from "next/image";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/ui/icons";
-import { defaultUserAvatar, useUserAvatar } from "@/components/ui/user-avatar";
 import { useDragGesture } from "@/hooks/use-drag-gesture";
 import { arrowDelta, clampAxis, type Point } from "@/lib/client/floating-placement";
-import { kanshanAvatarSrc } from "@/lib/person-avatars";
 
-type StickerFrame = { origin: Point; width: number; height: number; photoWidth: number; photoHeight: number };
+type StickerFrame = { origin: Point; width: number; height: number; stickerWidth: number; stickerHeight: number };
 type StickerDrag = { frame: StickerFrame; start: Point; end?: Point };
 
 function readPosition(key: string): Point | undefined {
@@ -25,34 +22,56 @@ function measureSticker(slot: HTMLDivElement | null, desk: HTMLElement | null, a
   const slotRect = slot.getBoundingClientRect();
   const left = deskRect.left + desk.clientLeft - desk.scrollLeft;
   const top = deskRect.top + desk.clientTop - desk.scrollTop;
+  const origin = { x: slotRect.left - left, y: slotRect.top - top };
   return {
-    origin: { x: slotRect.left - left, y: slotRect.top - top },
+    origin,
     width: desk.clientWidth,
-    height: Math.max(desk.clientHeight, area.getBoundingClientRect().bottom - top),
-    photoWidth: slot.offsetWidth,
-    photoHeight: slot.offsetHeight,
+    height: Math.max(desk.clientHeight, area.getBoundingClientRect().bottom - top, origin.y + slot.offsetHeight + 12),
+    stickerWidth: slot.offsetWidth,
+    stickerHeight: slot.offsetHeight,
   };
 }
 
 function clampPoint(point: Point, frame: StickerFrame): Point {
-  return { x: clampAxis(point.x, frame.photoWidth, frame.width), y: clampAxis(point.y, frame.photoHeight, frame.height) };
+  return { x: clampAxis(point.x, frame.stickerWidth, frame.width), y: clampAxis(point.y, frame.stickerHeight, frame.height) };
 }
 
 function displayedPosition(frame: StickerFrame, position?: Point): Point {
   return position ? clampPoint({
-    x: position.x * Math.max(0, frame.width - frame.photoWidth),
-    y: position.y * Math.max(0, frame.height - frame.photoHeight),
+    x: position.x * Math.max(0, frame.width - frame.stickerWidth),
+    y: position.y * Math.max(0, frame.height - frame.stickerHeight),
   }, frame) : frame.origin;
 }
 
-export function HomeAvatarSticker({ accountId, onOpen }: { accountId: string; onOpen: (trigger: HTMLButtonElement) => void }) {
-  const avatar = useUserAvatar() ?? defaultUserAvatar;
+export function HomeStickerShelf({ visible, children }: { visible: boolean; children: ReactNode }) {
+  const shelf = useRef<HTMLDivElement>(null);
+  const [present, setPresent] = useState(visible);
+  if (visible && !present) setPresent(true);
+
+  useEffect(() => {
+    if (visible || !present) return;
+    const animations = shelf.current?.getAnimations?.({ subtree: true }) ?? [];
+    let cancelled = false;
+    void Promise.allSettled(animations.map(({ finished }) => finished)).then(() => {
+      if (!cancelled) setPresent(false);
+    });
+    return () => { cancelled = true; };
+  }, [visible, present]);
+
+  if (!present) return null;
+  return <div className="home-sticker-shelf" ref={shelf} data-closing={!visible || undefined} inert={!visible}>
+    <div className="home-stickers" role="group" aria-label="首页贴纸">{children}</div>
+  </div>;
+}
+
+export function HomeSticker({ storageKey, label, title, children, onOpen }: {
+  storageKey: string; label: string; title?: string; children: ReactNode; onOpen: (trigger: HTMLButtonElement) => void;
+}) {
   const hintId = useId();
   const slot = useRef<HTMLDivElement>(null);
   const desk = useRef<HTMLElement>(null);
   const area = useRef<HTMLElement>(null);
   const suppressClick = useRef(false);
-  const storageKey = `pathlab:home-avatar-position:${accountId}`;
   const [position, setPosition] = useState<Point>();
   const [frame, setFrame] = useState<StickerFrame>();
   const [preview, setPreview] = useState<Point>();
@@ -83,8 +102,8 @@ export function HomeAvatarSticker({ accountId, onOpen }: { accountId: string; on
   function remember(point: Point, current: StickerFrame) {
     // 用可移动范围的比例保存落点，换窗口尺寸时仍能按比例恢复。
     const next = {
-      x: point.x / Math.max(1, current.width - current.photoWidth),
-      y: point.y / Math.max(1, current.height - current.photoHeight),
+      x: point.x / Math.max(1, current.width - current.stickerWidth),
+      y: point.y / Math.max(1, current.height - current.stickerHeight),
     };
     setPosition(next);
     try { localStorage.setItem(storageKey, JSON.stringify(next)); }
@@ -116,7 +135,7 @@ export function HomeAvatarSticker({ accountId, onOpen }: { accountId: string; on
   return <div className="home-sticker-slot" ref={slot}>
     <div className="home-sticker-position" style={translate ? { translate } : undefined}>
       <button className="paper-card home-sticker" type="button" data-dragging={dragging || undefined}
-        aria-describedby={hintId} {...dragProps()}
+        title={title} aria-describedby={hintId} {...dragProps()}
         onClick={(event) => {
           if (event.detail && suppressClick.current) {
             suppressClick.current = false;
@@ -135,10 +154,10 @@ export function HomeAvatarSticker({ accountId, onOpen }: { accountId: string; on
           setFrame(current);
           remember(clampPoint({ x: point.x + delta.x, y: point.y + delta.y }, current), current);
         }}>
-        <Image className="home-sticker-photo" src={kanshanAvatarSrc(avatar)} alt="" width={256} height={256} unoptimized draggable={false} />
-        <span className="home-sticker-caption">我的小像<Icon name="chevron" size={13} className="arrow-nudge" /></span>
+        <span className="home-sticker-face">{children}</span>
+        <span className="home-sticker-caption">{label}<Icon name="chevron" size={13} className="arrow-nudge" /></span>
       </button>
     </div>
-    <span className="visually-hidden" id={hintId}>拖动或用方向键移动便签，按回车打开我的小像。</span>
+    <span className="visually-hidden" id={hintId}>拖动或用方向键移动贴纸，按回车打开。</span>
   </div>;
 }

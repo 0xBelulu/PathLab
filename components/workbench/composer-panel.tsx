@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useState, type FormEvent, type RefObject } from "react";
 import type { ModelCatalog, ModelOptions, ModelSelection } from "@/lib/model-options";
 import { formatCost, formatK, type UsageSummary } from "@/lib/client/usage-stats";
@@ -12,7 +13,9 @@ import { canvasItemTitle, isQuestionGroupSubmission, type CanvasItemSubmission }
 import type { StagedCanvasItem } from "@/lib/client/canvas-submissions";
 import { CanvasItemDetails } from "@/components/canvas/canvas-submission";
 import type { MessageQuote } from "@/lib/message-quotes";
-import { HomeAvatarSticker } from "@/components/workbench/home-avatar-sticker";
+import { HomeSticker, HomeStickerShelf } from "@/components/workbench/home-sticker";
+import { defaultUserAvatar, useUserAvatar } from "@/components/ui/user-avatar";
+import { kanshanAvatarSrc } from "@/lib/person-avatars";
 
 const stagedKindLabels: Record<CanvasItemSubmission["type"], string> = {
   thought: "念头",
@@ -61,7 +64,7 @@ export function ComposerStaging({ items, unavailableItems, error, busy, onRemove
 export { ComposerSendButton } from "@/components/agent/agent-composer";
 
 export function ComposerPanel({
-  accountId, inResearch, atlasOpen, opening, readOnly, busy, hasCanvas, pending, connected, checkingConnection,
+  accountId, inResearch, atlasOpen, opening, readOnly, busy, hasCanvas, canvasTitle, pending, homeStickersVisible, connected, checkingConnection,
   connectionError, loadError, hasConversation, recovering, canSend, canStop, visibleStopping,
   sendBlockedReason, composerNotice, preferencesReady, zhihuReady, letterEntering, modelCatalog, model,
   invalidReasoning, selection, selectionLocked, draft, stagedItems, unavailableItems, canvasSendError, modelUsage,
@@ -75,7 +78,9 @@ export function ComposerPanel({
   readOnly: boolean;
   busy: boolean;
   hasCanvas: boolean;
+  canvasTitle: string;
   pending: boolean;
+  homeStickersVisible: boolean;
   connected: boolean;
   checkingConnection: boolean;
   connectionError: string;
@@ -121,6 +126,7 @@ export function ComposerPanel({
   onRemoveQuote: (index?: number) => void;
 }) {
   const [exampleIndex, setExampleIndex] = useState(0);
+  const avatar = useUserAvatar() ?? defaultUserAvatar;
   const example = examples[exampleIndex];
   const hasStaged = !readOnly && inResearch && stagedItems.length > 0;
   const hasQuotes = !readOnly && inResearch && quotes.length > 0;
@@ -164,7 +170,7 @@ export function ComposerPanel({
       <h1>从你最近在想的事说起</h1>
       <p className="empty-sub">每次探索从这里出发，借真实亲历对照自己的处境。</p>
     </div>}
-    <section className="compose-area" aria-label="发送消息">
+    <section className={inResearch ? "compose-area" : "compose-area home-compose-area"} aria-label="发送消息">
       {opening && !inResearch && <p className="load-notice muted" role="status"><span className="ink-loader" aria-hidden="true" />正在打开探索记录…</p>}
       {!readOnly && loadError && (inResearch || !hasCanvas) && <p className="load-notice call-error" role={recovering ? "status" : "alert"}>{loadError}</p>}
       {hasQuotes && !hasStaged && canvasSendError && <p className="load-notice call-error" role="alert">{canvasSendError}</p>}
@@ -172,12 +178,7 @@ export function ComposerPanel({
         <button className="secondary" type="button" disabled={progressAction.disabled} onClick={progressAction.click}>
           {progressAction.label}
         </button>}
-      {composer && !inResearch && onOpenAvatar ? <div className="home-writing">
-        {composer}
-        <div className="home-stickers" role="group" aria-label="贴纸">
-          <HomeAvatarSticker accountId={accountId} onOpen={onOpenAvatar} />
-        </div>
-      </div> : composer}
+      {composer}
       {!readOnly && !(!inResearch && opening) && <div className="composer-hint">
         <span className="keyboard-hint">Enter 发送 · Shift + Enter 换行</span>
         {inResearch && <button className="composer-usage" type="button" aria-controls="agent-status-panel"
@@ -192,7 +193,7 @@ export function ComposerPanel({
         {(!connected || connectionError) && (!showProgressAction || connected) && (
           <button className="secondary" type="button" disabled={checkingConnection} onClick={onReconnect}>{checkingConnection ? "正在连接…" : "重新连接"}</button>)}
       </div>}
-      {!inResearch && !opening && <>
+      {!inResearch && !opening &&
         <div className="home-shortcuts">
           <div className="example-bar">
             <button className="example-button" type="button"
@@ -214,16 +215,25 @@ export function ComposerPanel({
             <span>让小山帮你找下一站</span>
             <Icon name="arrow" size={15} className="arrow-nudge" />
           </button>
-        </div>
-        {hasCanvas && <button className="toolbar-button current-canvas" type="button" onClick={onShowCurrentCanvas}>
-          {pending ? "查看当前进度" : "返回你刚才看过的画布"}<Icon name="arrow" />
-        </button>}
-      </>}
+        </div>}
       {!readOnly && preferencesReady && (!model || invalidReasoning || !zhihuReady) && <p className="muted setup-hint">
         {!model ? modelCatalog.error ?? (modelCatalog.models.length ? "原来的模型已不可用，请手动选择。" : "模型尚未配置。请在服务端填写模型配置。")
           : invalidReasoning ? "原来的思考档位已不可用，请确认新的配置。" : "搜索尚未配置。请在服务端填写知乎凭证。"}
       </p>}
       {!readOnly && model && Boolean(modelCatalog.warnings?.length) && <p className="muted setup-hint">{modelCatalog.warnings?.join(" ")}</p>}
+      {!opening && !inResearch && onOpenAvatar &&
+        <HomeStickerShelf visible={homeStickersVisible}>
+          <HomeSticker storageKey={`pathlab:home-avatar-position:${accountId}`} label="我的小像" onOpen={onOpenAvatar}>
+            <Image className="home-sticker-photo" src={kanshanAvatarSrc(avatar)} alt="" width={256} height={256} unoptimized draggable={false} />
+          </HomeSticker>
+          {hasCanvas && <HomeSticker storageKey={`pathlab:home-canvas-position:${accountId}`} title={canvasTitle}
+            label={pending ? "查看进度" : "上次画布"} onOpen={onShowCurrentCanvas}>
+            <span className="home-sticker-canvas">
+              <Icon name="document" size={13} />
+              <span className="home-sticker-canvas-title">{canvasTitle}</span>
+            </span>
+          </HomeSticker>}
+        </HomeStickerShelf>}
     </section>
   </>;
 }

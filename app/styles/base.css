@@ -147,6 +147,10 @@ details[open] > summary > .expand-icon,
     transform: translateY(var(--card-drop, 0px)) scale(1) rotate(var(--card-tilt, 0deg));
   }
 }
+@keyframes paper-place-in {
+  from { opacity: 0; transform: translateY(10px) scale(.88); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
 @keyframes paper-rule-in {
   from { opacity: 0; transform: scaleX(0); }
   to { opacity: 1; transform: scaleX(1); }

@@ -99,6 +99,7 @@
   --paper-rail-reveal: paper-rise 440ms var(--ease-paper-rise) 120ms backwards;
   --paper-detail-reveal: paper-rise 460ms var(--ease-paper-rise) 210ms backwards;
   --paper-card-reveal: paper-settle 620ms var(--ease-paper-settle) backwards;
+  --paper-place-reveal: paper-place-in 440ms var(--ease-spring) backwards;
   --paper-card-reveal-delay: 140ms;
   --paper-card-reveal-stagger: 120ms;
 

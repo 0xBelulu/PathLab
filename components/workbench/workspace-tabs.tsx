@@ -19,6 +19,7 @@ export function WorkspaceHeader({ inert, children, actions }: { inert: boolean; 
 export function WorkspaceTabs({
   active, startRef, favorites, favoritesRef, favoritesDisabled, mapBadge, studioBadge, onFavorites, onSelect, aboutRef, onAbout,
   onTutorial, tutorialDialog, highlightTutorialEntry, highlightMap, highlightFavorites, onManageShares, onOpenHelp, moreTriggerRef,
+  homeStickersVisible, onToggleHomeStickers,
 }: {
   active?: "start" | "map" | "about";
   startRef: Ref<HTMLButtonElement>;
@@ -36,6 +37,8 @@ export function WorkspaceTabs({
   highlightFavorites?: boolean;
   onManageShares?: () => void;
   onOpenHelp?: () => void;
+  homeStickersVisible?: boolean;
+  onToggleHomeStickers?: () => void;
   moreTriggerRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const navRef = useRef<HTMLElement>(null);
@@ -86,7 +89,7 @@ export function WorkspaceTabs({
         aria-controls={active === "about" ? "workbench-about" : undefined} onClick={onAbout}>
         <Icon name="info" />关于
       </button>
-      {(onManageShares || onTutorial || onOpenHelp) && <div className="workspace-more" ref={moreRef} onBlur={(event) => {
+      {(onManageShares || onTutorial || onOpenHelp || onToggleHomeStickers) && <div className="workspace-more" ref={moreRef} onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setMoreOpen(false);
       }} onKeyDown={(event) => {
         if (event.key !== "Escape" || !moreOpen) return;
@@ -105,6 +108,11 @@ export function WorkspaceTabs({
             setMoreOpen(false);
             onManageShares();
           }}><Icon name="link" />分享管理</button>}
+          {onToggleHomeStickers && <button className="toolbar-button" type="button" onClick={() => {
+            moreButton.current?.focus();
+            setMoreOpen(false);
+            onToggleHomeStickers();
+          }}><Icon name={homeStickersVisible ? "eyeOff" : "eye"} />{homeStickersVisible ? "隐藏首页贴纸" : "显示首页贴纸"}</button>}
           {onTutorial && <button className="toolbar-button" type="button" aria-haspopup={tutorialDialog ? "dialog" : undefined}
             data-tutorial-highlight={highlightTutorialEntry && moreOpen ? "target" : undefined} onClick={() => {
               moreButton.current?.focus();

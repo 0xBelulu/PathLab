@@ -113,17 +113,14 @@
    每张卡片间隔固定，文件夹内的条目数量不影响节奏。 */
 @media (prefers-reduced-motion: no-preference) {
   .exploration-atlas[data-reveal="playing"] .atlas-place:not([data-preview], .atlas-drag-ghost) {
-    animation: atlas-place-in 440ms var(--ease-spring) var(--atlas-place-delay, 0ms) backwards;
+    animation: var(--paper-place-reveal);
+    animation-delay: var(--atlas-place-delay, 0ms);
   }
   .exploration-atlas[data-reveal="playing"] .atlas-place:not([data-preview], .atlas-drag-ghost) .atlas-marker-ping {
     animation: atlas-place-ping 820ms var(--ease-out) calc(var(--atlas-place-delay, 0ms) + 160ms) both;
   }
 }
 
-@keyframes atlas-place-in {
-  0% { opacity: 0; transform: translateY(10px) scale(.88); }
-  100% { opacity: 1; transform: translateY(0) scale(1); }
-}
 @keyframes atlas-place-ping {
   0% { opacity: .5; transform: scale(.5); }
   70% { opacity: .1; }

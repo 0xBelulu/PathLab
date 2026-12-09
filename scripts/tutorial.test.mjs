@@ -997,7 +997,49 @@ test("the tutorial slider commits clicks and drags on pointerup and supports key
   harness.unmount();
 });
 
-test("the home photo remembers a drop per account while keeping tap and keyboard activation separate", (t) => {
+test("home stickers finish exiting together and can reopen before an exit completes", async (t) => {
+  const harness = hookHarness("../components/workbench/home-sticker.tsx");
+  t.after(() => harness.unmount());
+  let animations = [];
+  const shelf = { getAnimations: () => animations };
+  const render = (visible) => harness.render(() => {
+    const view = harness.exports.HomeStickerShelf({ visible, children: "贴纸" });
+    if (view) view.props.ref.current = shelf;
+    return view;
+  });
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const first = Promise.withResolvers();
+  const last = Promise.withResolvers();
+  animations = [{ finished: first.promise }, { finished: last.promise }];
+
+  assert.equal(render(true).props.inert, false);
+  const closing = render(false);
+  assert.equal(closing.props["data-closing"], true);
+  assert.equal(closing.props.inert, true);
+  first.resolve();
+  await settle();
+  assert.ok(render(false));
+  last.resolve();
+  await settle();
+  assert.equal(render(false), null);
+
+  render(true);
+  assert.equal(render(true).props.inert, false);
+  const interrupted = Promise.withResolvers();
+  animations = [{ finished: interrupted.promise }];
+  assert.equal(render(false).props.inert, true);
+  assert.equal(render(true).props.inert, false);
+  interrupted.resolve();
+  await settle();
+  assert.equal(render(true).props["data-closing"], undefined);
+
+  animations = [];
+  render(false);
+  await settle();
+  assert.equal(render(false), null);
+});
+
+test("home stickers remember separate drops per account while keeping tap and keyboard activation separate", (t) => {
   const listeners = new Map();
   const storage = new Map();
   let resize;
@@ -1032,14 +1074,16 @@ test("the home photo remembers a drop per account while keeping tap and keyboard
   const pointer = (x, y) => ({ currentTarget: target, clientX: x, clientY: y, pointerId: 1,
     pointerType: "mouse", button: 0, buttons: 1, isPrimary: true });
   let opens = 0;
-  function mount(accountId) {
-    const harness = hookHarness("../components/workbench/home-avatar-sticker.tsx", {
+  function mount(accountId, sticker = "avatar") {
+    const harness = hookHarness("../components/workbench/home-sticker.tsx", {
       hooks: ["../hooks/use-drag-gesture.ts"],
-      mocks: { "@/components/ui/user-avatar": { useUserAvatar: () => "beanie" } },
     });
     t.after(() => harness.unmount());
     const render = () => harness.render(() => {
-      const view = harness.exports.HomeAvatarSticker({ accountId, onOpen: () => { opens += 1; } });
+      const view = harness.exports.HomeSticker({
+        storageKey: `pathlab:home-${sticker}-position:${accountId}`, label: "贴纸",
+        onOpen: () => { opens += 1; },
+      });
       view.props.ref.current = slot;
       return view;
     });
@@ -1086,6 +1130,20 @@ test("the home photo remembers a drop per account while keeping tap and keyboard
   reloaded.button().onClick({ detail: 0, currentTarget: target });
   assert.equal(opens, 2);
   assert.equal(mount("other").position(), undefined);
+  const canvas = mount("first", "canvas");
+  assert.equal(canvas.position(), undefined);
+  canvas.button().onKeyDown({ key: "ArrowDown", preventDefault() {} });
+  assert.equal(canvas.position(), "0px 16px");
+  assert.equal(reloaded.position(), "442px -62px");
+  canvas.unmount();
+  const reloadedCanvas = mount("first", "canvas");
+  reloadedCanvas.button();
+  assert.equal(reloadedCanvas.position(), "0px 16px");
+
+  defaultSlot.top = 752;
+  const belowComposer = mount("narrow", "canvas");
+  belowComposer.button().onKeyDown({ key: "ArrowUp", preventDefault() {} });
+  assert.equal(belowComposer.position(), "0px -16px");
 });
 
 test("workbench badges track new content once and clear on entering each desk", (t) => {
@@ -1256,9 +1314,21 @@ test("each tutorial waits on its completed map until the user exits to the real 
   const home = renderLive();
   const provider = findElement(home, (node) => node.type?.name === "UserAvatarProvider");
   const homeComposer = findElement(home, (node) => node.type?.name === "ComposerPanel");
-  const composerHtml = renderToStaticMarkup(createElement(provider.type, { avatar: provider.props.avatar }, homeComposer));
-  assert.match(composerHtml, /class="home-writing"><div class="home-letter"[\s\S]*?class="composer-options"[\s\S]*?<\/form><\/div><div class="home-stickers"[^>]*><div class="home-sticker-slot"><div class="home-sticker-position"><button class="paper-card home-sticker" type="button"/);
-  assert.match(composerHtml, /class="home-sticker-photo"[^>]*src="\/pathlab\/group-chat\/avatars\/beanie\.webp"[^>]*><span class="home-sticker-caption">我的小像/);
+  const renderComposer = (overrides) => renderToStaticMarkup(createElement(provider.type,
+    { avatar: provider.props.avatar }, createElement(homeComposer.type, { ...homeComposer.props, ...overrides })));
+  const composerHtml = renderComposer();
+  assert.match(composerHtml, /class="home-letter"[\s\S]*?class="composer-options"[\s\S]*?<\/form>[\s\S]*?class="home-shortcuts"[\s\S]*?class="home-sticker-shelf"><div class="home-stickers"[^>]*><div class="home-sticker-slot"><div class="home-sticker-position"><button class="paper-card home-sticker" type="button"/);
+  assert.match(composerHtml, /class="home-sticker-photo"[^>]*src="\/pathlab\/group-chat\/avatars\/beanie\.webp"[^>]*><\/span><span class="home-sticker-caption">我的小像/);
+  assert.doesNotMatch(composerHtml, /上次画布|current-canvas/);
+  const canvas = { hasCanvas: true, canvasTitle: "我为什么总在同一处卡住", pending: false };
+  const canvasHtml = renderComposer(canvas);
+  assert.match(canvasHtml, /class="home-sticker-canvas-title">我为什么总在同一处卡住<\/span>[\s\S]*?class="home-sticker-caption">上次画布/);
+  assert.doesNotMatch(canvasHtml, /current-canvas/);
+  assert.match(renderComposer({ ...canvas, pending: true }), /class="home-sticker-caption">查看进度/);
+  const hiddenHtml = renderComposer({ ...canvas, homeStickersVisible: false });
+  assert.doesNotMatch(hiddenHtml, /home-sticker|上次画布|返回你刚才看过的画布/);
+  assert.equal(hiddenHtml, renderComposer({ homeStickersVisible: false }));
+  assert.equal(hiddenHtml, renderComposer({ ...canvas, pending: true, homeStickersVisible: false }));
   homeComposer.props.onOpenAvatar({ isConnected: true, focus: quiet });
   assert.equal(propsOf(renderLive(), "FavoritesPanel").section, "my-avatar");
   assert.equal(propsOf(renderLive(), "WorkspaceTabs").favorites, true);
@@ -1296,6 +1366,15 @@ test("each tutorial waits on its completed map until the user exits to the real 
   const renderMenu = () => menu.render(() => menu.exports.WorkspaceTabs(propsOf(renderLive(), "WorkspaceTabs")));
   const moreTrigger = () => propsWhere(renderMenu(), ({ props }) => props["aria-controls"] === "workspace-more-options", "更多");
   const tutorialItem = () => propsWhere(renderMenu(), (node) => node.type === "button" && node.props.children?.includes?.("新手教程"), "新手教程");
+  const stickerItem = (label) => propsWhere(renderMenu(), (node) => node.type === "button" && node.props.children?.includes?.(label), label);
+  moreTrigger().onClick();
+  stickerItem("隐藏首页贴纸").onClick();
+  assert.equal(propsOf(renderLive(), "ComposerPanel").homeStickersVisible, false);
+  assert.equal(storedPreferences.get("pathlab:home-stickers:existing"), "hidden");
+  moreTrigger().onClick();
+  stickerItem("显示首页贴纸").onClick();
+  assert.equal(propsOf(renderLive(), "ComposerPanel").homeStickersVisible, true);
+  assert.equal(propsOf(renderLive(), "ComposerPanel").draft, homeDraft);
   assert.equal(moreTrigger()["data-tutorial-highlight"], "target");
   assert.equal(tutorialItem()["data-tutorial-highlight"], undefined);
   moreTrigger().onClick();

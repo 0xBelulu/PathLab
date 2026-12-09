@@ -69,6 +69,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
   const replayToggle = useRef<HTMLButtonElement>(null);
   const replayControl = useRef<HTMLButtonElement>(null);
   const [homeDraft, setHomeDraft] = useState("");
+  const [homeStickersVisible, setHomeStickersVisible] = useState(true);
+  const homeStickersKey = `pathlab:home-stickers:${accountId}`;
   const [canvasDraft, setCanvasDraft] = useState("");
   const [letterEntering, setLetterEntering] = useState(false);
   const [selection, setSelection] = useState(() => configuredModel ? configuredSelection(configuredModel) : undefined);
@@ -206,6 +208,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
   const titleInfo = liveChat.titleInfo;
   const explorationTitle = titleInfo && (!historyItem || titleInfo.revision >= historyItem.revision)
     ? titleInfo.title : historyItem?.title ?? newExplorationTitle;
+  const canvasTitle = playback.view ? chat.titleInfo?.title ?? newExplorationTitle : explorationTitle;
   const staging = useCanvasStaging({
     liveExperiences, readOnly, canStage, busy, sending, quoteScope: JSON.stringify([liveChat.conversationId, liveChat.branchId ?? "original"]),
     hasReplaySession: () => Boolean(playback.session.current),
@@ -295,6 +298,11 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
     void runner.streamTurn(turnCount, { conversationId, resume: { runId } }, false, remainingAttempts);
   };
   cancelRequestsRef.current = runner.cancelCurrentRequests;
+
+  useLayoutEffect(() => {
+    try { setHomeStickersVisible(localStorage.getItem(homeStickersKey) !== "hidden"); }
+    catch { setHomeStickersVisible(true); }
+  }, [homeStickersKey]);
 
   // 信纸动画不只在首次挂载时播放：每次回到「探索」页都重新触发，
   // 而不是依赖 workbench 重新挂载。
@@ -452,6 +460,13 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
   function showCurrentCanvas() {
     setSection("canvas");
     window.requestAnimationFrame(() => workspaceMain.current?.focus());
+  }
+
+  function toggleHomeStickers() {
+    const visible = !homeStickersVisible;
+    setHomeStickersVisible(visible);
+    try { localStorage.setItem(homeStickersKey, visible ? "visible" : "hidden"); }
+    catch { /* 浏览器拒绝写入时，仍可在当前页面切换。 */ }
   }
 
   function showAtlas(error = "", flashLaunch = false) {
@@ -840,6 +855,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
             if (next === "start") showStart(); else showAtlas();
           }}
           onManageShares={() => setSharePanel({ type: "manage" })}
+          homeStickersVisible={homeStickersVisible} onToggleHomeStickers={startVisible ? toggleHomeStickers : undefined}
           onOpenHelp={() => setHelpOpen(true)} tutorialDialog moreTriggerRef={moreTriggerRef}
           highlightTutorialEntry={tutorialInvitationVisible}
           onTutorial={() => setTutorialDialog("catalog")} />
@@ -868,7 +884,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
             <ExperienceGallery key={playback.view ? "replay-" + playback.view.pass : `live-${chat.conversationId ?? ""}-${chat.branchId ?? "original"}-${chat.revertedAtRevision ?? 0}-${activeRevisit?.serial ?? 0}`}
               landing={activeRevisit?.landing}
               collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [], order: [] }}
-              title={playback.view ? chat.titleInfo?.title ?? newExplorationTitle : explorationTitle}
+              title={canvasTitle}
               draftPaths={draftPaths}
               draftFallbacks={chat.canvasDrafts?.kinds}
               draftedTitles={chat.draftedTitles}
@@ -911,7 +927,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
               } }}>
             <ComposerPanel
               accountId={accountId} inResearch={inResearch} atlasOpen={atlasOpen} opening={opening} readOnly={readOnly}
-              busy={busy} hasCanvas={hasCanvas} pending={pending} connected={connected}
+              busy={busy} hasCanvas={hasCanvas} canvasTitle={canvasTitle}
+              pending={pending} homeStickersVisible={homeStickersVisible} connected={connected}
               checkingConnection={checkingConnection} connectionError={connectionError}
               loadError={editing && !recovering ? "" : loadError} hasConversation={Boolean(chat.conversationId)} recovering={recovering}
               canSend={canSend && !editing} canStop={canStop} visibleStopping={visibleStopping} sendBlockedReason={sendBlockedReason}
