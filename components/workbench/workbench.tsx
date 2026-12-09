@@ -910,7 +910,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
                 onCancel: () => { setEditTarget(undefined); setLoadError(""); }, onSubmit: submitEdit,
               } }}>
             <ComposerPanel
-              inResearch={inResearch} atlasOpen={atlasOpen} opening={opening} readOnly={readOnly}
+              accountId={accountId} inResearch={inResearch} atlasOpen={atlasOpen} opening={opening} readOnly={readOnly}
               busy={busy} hasCanvas={hasCanvas} pending={pending} connected={connected}
               checkingConnection={checkingConnection} connectionError={connectionError}
               loadError={editing && !recovering ? "" : loadError} hasConversation={Boolean(chat.conversationId)} recovering={recovering}

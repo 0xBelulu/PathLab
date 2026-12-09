@@ -1,12 +1,9 @@
 "use client";
 
-import Image from "next/image";
 import { useState, type FormEvent, type RefObject } from "react";
 import type { ModelCatalog, ModelOptions, ModelSelection } from "@/lib/model-options";
 import { formatCost, formatK, type UsageSummary } from "@/lib/client/usage-stats";
 import { Icon } from "@/components/ui/icons";
-import { defaultUserAvatar, useUserAvatar } from "@/components/ui/user-avatar";
-import { kanshanAvatarSrc } from "@/lib/person-avatars";
 import { KanshanGreeting } from "@/components/ui/kanshan";
 import { AgentComposer } from "@/components/agent/agent-composer";
 import { MessageComments } from "@/components/agent/message-comments";
@@ -15,6 +12,7 @@ import { canvasItemTitle, isQuestionGroupSubmission, type CanvasItemSubmission }
 import type { StagedCanvasItem } from "@/lib/client/canvas-submissions";
 import { CanvasItemDetails } from "@/components/canvas/canvas-submission";
 import type { MessageQuote } from "@/lib/message-quotes";
+import { HomeAvatarSticker } from "@/components/workbench/home-avatar-sticker";
 
 const stagedKindLabels: Record<CanvasItemSubmission["type"], string> = {
   thought: "念头",
@@ -63,13 +61,14 @@ export function ComposerStaging({ items, unavailableItems, error, busy, onRemove
 export { ComposerSendButton } from "@/components/agent/agent-composer";
 
 export function ComposerPanel({
-  inResearch, atlasOpen, opening, readOnly, busy, hasCanvas, pending, connected, checkingConnection,
+  accountId, inResearch, atlasOpen, opening, readOnly, busy, hasCanvas, pending, connected, checkingConnection,
   connectionError, loadError, hasConversation, recovering, canSend, canStop, visibleStopping,
   sendBlockedReason, composerNotice, preferencesReady, zhihuReady, letterEntering, modelCatalog, model,
   invalidReasoning, selection, selectionLocked, draft, stagedItems, unavailableItems, canvasSendError, modelUsage,
   lastContext, inputRef, onDraftChange, onSubmit, onStop, onLetterSettled, onReconcile, onRetry, onResume, onResend, onChangeSelection,
   onOpenAgentStatus, onShowCurrentCanvas, onOpenNextStops, onOpenAvatar, onReconnect, onRemoveItem, quotes, onRemoveQuote,
 }: {
+  accountId: string;
   inResearch: boolean;
   atlasOpen: boolean;
   opening: boolean;
@@ -122,7 +121,6 @@ export function ComposerPanel({
   onRemoveQuote: (index?: number) => void;
 }) {
   const [exampleIndex, setExampleIndex] = useState(0);
-  const avatar = useUserAvatar() ?? defaultUserAvatar;
   const example = examples[exampleIndex];
   const hasStaged = !readOnly && inResearch && stagedItems.length > 0;
   const hasQuotes = !readOnly && inResearch && quotes.length > 0;
@@ -177,10 +175,7 @@ export function ComposerPanel({
       {composer && !inResearch && onOpenAvatar ? <div className="home-writing">
         {composer}
         <div className="home-stickers" role="group" aria-label="贴纸">
-          <button className="paper-card home-sticker" type="button" onClick={(event) => onOpenAvatar(event.currentTarget)}>
-            <Image className="home-sticker-photo" src={kanshanAvatarSrc(avatar)} alt="" width={256} height={256} unoptimized />
-            <span className="home-sticker-caption">我的小像<Icon name="chevron" size={13} className="arrow-nudge" /></span>
-          </button>
+          <HomeAvatarSticker accountId={accountId} onOpen={onOpenAvatar} />
         </div>
       </div> : composer}
       {!readOnly && !(!inResearch && opening) && <div className="composer-hint">
