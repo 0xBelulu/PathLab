@@ -54,7 +54,7 @@ export type ProbeEvent =
       quotes?: MessageQuote[]; operationId?: string;
       turnRevision?: number; fork?: { branchId: string; turnIndex: number };
       resume?: { runId: string; discardedModelId?: string; handoff?: true } }
-  | { type: "model.start"; id: string; model: string; input: unknown; reasoning?: ReasoningOption; role?: "main"; contextBytes?: ContextBytes; historyLength?: number }
+  | { type: "model.start"; id: string; model: string; input: unknown; inputPreview?: boolean; reasoning?: ReasoningOption; role?: "main"; contextBytes?: ContextBytes; historyLength?: number }
   | { type: "model.finish"; id: string; output?: unknown; error?: ProbeError; durationMs: number; httpStatus?: number; finishReason?: string; cache?: PromptCache; cost?: ModelCost | null }
   | { type: "assistant.delta"; id: string; text: string }
   | ModelStreamEvent

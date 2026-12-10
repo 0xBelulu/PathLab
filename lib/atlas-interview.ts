@@ -1,5 +1,6 @@
 import type { ModelSelection } from "@/lib/model-options";
 import type { ProbeError, ProbeEvent } from "@/lib/probe-events";
+import type { ModelMessage } from "@/lib/model-messages";
 import type { TurnBranchNavigation } from "@/lib/turn-branches";
 import { agentQuestionTextLimit, type AgentQuestion, type AgentQuestionResponse } from "@/lib/agent-questions";
 
@@ -31,6 +32,7 @@ export type InterviewWork = {
   recommendations?: InterviewRecommendation[];
   recommendationUnchanged?: true;
   events?: InterviewCallEvent[];
+  modelMessages?: ModelMessage[];
 };
 
 export type InterviewTurn = {

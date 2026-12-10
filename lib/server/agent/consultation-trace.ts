@@ -1,6 +1,7 @@
 import { consultationReplayBytes, type ConsultationEvent, type ConsultationFrame } from "@/lib/consultation";
 import { readModelUsage } from "@/lib/model-usage";
 import { asRecord } from "../http";
+import { modelRequestArchive } from "./record-model-request";
 
 const thoughtLimit = 12_000;
 const textLimit = 16_000;
@@ -24,7 +25,8 @@ function modelOutput(output: unknown) {
   const thought = typeof message?.reasoning_content === "string" ? excerpt(message.reasoning_content, thoughtLimit) : undefined;
   return {
     usage: { prompt_tokens: input, completion_tokens: generated, prompt_cache_hit_tokens: hit, prompt_cache_miss_tokens: miss },
-    choices: [{ message: { role: "assistant", content, ...(thought && { reasoning_content: thought }) } }],
+    choices: [{ message: { role: "assistant", content, ...(thought && { reasoning_content: thought }),
+      ...(Array.isArray(message?.tool_calls) && { tool_calls: boundedDetails(message.tool_calls) }) } }],
   };
 }
 
@@ -32,6 +34,7 @@ export function consultationTrace(started: number) {
   const frames: ConsultationFrame[] = [];
   const thoughts = new Map<string, number>();
   const replies = new Map<string, number>();
+  const archiveRequest = modelRequestArchive();
   let previewLength = 0;
 
   function record(event: ConsultationEvent) {
@@ -40,7 +43,7 @@ export function consultationTrace(started: number) {
     switch (event.type) {
       case "model.start":
         previewLength = 0;
-        event = { ...event, input: undefined };
+        event = archiveRequest(event);
         break;
       case "model.finish":
         event = { ...event, output: modelOutput(event.output) };

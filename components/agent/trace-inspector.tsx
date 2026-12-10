@@ -61,9 +61,10 @@ function ContextRow({ segment }: { segment: ContextSegment }) {
 function ContextHistory({ segments }: { segments: ContextSegment[] }) {
   const added = segments.filter(({ diff }) => diff === "added").length;
   const bytes = segments.reduce((sum, segment) => sum + segment.bytes, 0);
+  const count = new Set(segments.map(({ messageIndex }) => messageIndex)).size;
   return (
     <details className="context-row">
-      <ContextRowSummary label="之前轮次" detail={`${segments.length} 条消息`} bytes={bytes}
+      <ContextRowSummary label="之前轮次" detail={`${count} 条消息`} bytes={bytes}
         change={added > 0 ? `新增 ${added} 段` : undefined} />
       <div className="context-history">
         {segments.map((segment) => <ContextRow key={segment.key} segment={segment} />)}
@@ -86,19 +87,22 @@ function ContextChanges({ snapshot, index }: { snapshot: ContextSnapshot; index:
 }
 
 function ContextAssembly({ snapshot }: { snapshot: ContextSnapshot }) {
-  if (!snapshot.segments.length) return <p className="agent-status-empty">本轮没有可用的上下文内容。</p>;
   const groups: (ContextSegment | ContextSegment[])[] = [];
   for (const segment of snapshot.segments) {
     const last = groups.at(-1);
-    if (segment.kind === "history" && Array.isArray(last)) last.push(segment);
-    else if (segment.kind === "history") groups.push([segment]);
+    if (segment.historical && Array.isArray(last)) last.push(segment);
+    else if (segment.historical) groups.push([segment]);
     else groups.push(segment);
   }
-  return <div className="context-stack">
-    {groups.map((group, order) => Array.isArray(group)
-      ? <ContextHistory key={`history-${order}`} segments={group} />
-      : <ContextRow key={group.key} segment={group} />)}
-  </div>;
+  return <>
+    {!groups.length && <p className="agent-status-empty">模型请求未保存。</p>}
+    {(groups.length > 0 || snapshot.output.length > 0) && <div className="context-stack">
+      {groups.map((group, order) => Array.isArray(group)
+        ? <ContextHistory key={`history-${order}`} segments={group} />
+        : <ContextRow key={group.key} segment={group} />)}
+      {snapshot.output.map((segment) => <ContextRow key={segment.key} segment={segment} />)}
+    </div>}
+  </>;
 }
 
 function SnapshotState({ snapshot, calls, initial, summaryItems }: {
@@ -112,12 +116,15 @@ function SnapshotState({ snapshot, calls, initial, summaryItems }: {
   );
   const occupied = contextTokens(snapshot.call);
   const model = record(snapshot.call.output)?.model ?? snapshot.call.name;
-  const requests = calls.filter((call) => call.kind === "model").length;
+  const modelCalls = calls.filter((call) => call.kind === "model");
+  const requests = modelCalls.length;
+  const request = modelCalls.indexOf(snapshot.call) + 1;
   const tools = calls.length - requests;
   return (
     <div className="snapshot-state">
       <span><span className="snapshot-model">{snapshot.call.name}</span>{snapshot.call.reasoning && ` · ${snapshot.call.reasoning.label}`}</span>
       <span>{requests} 次请求 · {tools} 次工具</span>
+      {requests > 1 && snapshot.messages.length > 0 && <span>第 {request} 次请求</span>}
       {summaryItems}
       <span>上下文 {formatK(occupied)}{occupied !== undefined && isDeepSeekFlash(model) && ` / ${formatK(flashContextWindow)}`}</span>
     </div>
@@ -272,7 +279,10 @@ export function AgentStatus<T extends AgentTurn>({ turns, modelUsage, sampledUsa
         <div ref={turnContent} className="agent-turn-content">
           {snapshot && <SnapshotState snapshot={snapshot} calls={calls} initial={index < 0} summaryItems={context?.summaryItems?.(snapshot)} />}
           {turn?.error && <p className="call-error trace-error"><code>{turn.error.code}</code> {turn.error.message}</p>}
-          {snapshot ? <ContextAssembly snapshot={snapshot} /> : <p className="agent-status-empty">
+          {snapshot ? <>
+            {snapshot.call.inputPreview && <p className="agent-status-empty">旧记录只保存了部分模型输入。</p>}
+            <ContextAssembly snapshot={snapshot} />
+          </> : <p className="agent-status-empty">
             {turn?.status === "running" ? "正在等待模型请求…" : turns.length ? "本轮没有可用的上下文记录。" : "发送一条消息后，这里会显示上下文。"}
           </p>}
         </div>

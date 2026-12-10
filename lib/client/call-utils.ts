@@ -72,6 +72,7 @@ export type ModelCall = CallTrace & {
   reasoning?: ReasoningOption;
   contextBytes?: ContextBytes;
   historyLength?: number;
+  inputPreview?: boolean;
   cache?: PromptCache;
   usage?: ModelUsage;
   cost?: ModelCost;
@@ -102,6 +103,17 @@ export function thinkingText(message: ReturnType<typeof responseMessage>) {
 
 export function modelThought(call: ModelCall) {
   return thinkingText(responseMessage(call.output)) ?? call.streamedThought;
+}
+
+export function modelResponseParts(call: ModelCall, entries: readonly (Call | AssistantText)[]) {
+  const message = responseMessage(call.output);
+  const toolCalls = Array.isArray(message?.tool_calls) ? message.tool_calls : undefined;
+  const outputIds = new Set(toolCalls?.map((tool) => record(tool)?.id));
+  const fallbackCalls = entries.filter((entry): entry is ToolCall =>
+    entry.kind === "tool" && entry.modelId === call.id && !outputIds.has(entry.callId));
+  const content = typeof message?.content === "string" && message.content ? message.content
+    : entries.flatMap((entry) => entry.kind === "assistant" && entry.id === call.id ? [entry.text] : []).join("") || undefined;
+  return { thought: modelThought(call), content, toolCalls, fallbackCalls };
 }
 
 export function toolLabel(call: ToolCallView) {

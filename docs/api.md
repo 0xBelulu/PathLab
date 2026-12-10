@@ -41,7 +41,7 @@ Cloudflare Pages Functions 为工作台提供同源 `/api/*` 接口。请求体�
 
 版本冲突返回 `409 interview_changed`，已有一轮正在处理时返回 `409 interview_busy`。推荐题目由工作台确认后作为普通 `message` 进入 `/api/probe`。
 
-回答提交设 `stream:true` 时，新轮使用 NDJSON。采访与 Probe 共用 `model.start`、`model.stream`、`model.finish`、`tool.start` 和 `tool.finish`。新提问保存在 `reply.questions`，已提交的选项与补充文字保存在 `turn.response`。搜索轮的 `work.directionChoices` 为 `true`，第一题可选搜索方向或「换一批方向」，也可直接输入。旧轮次仍可读取 `reply.options`。校验失败可看到带 `error` 的工具回执。推荐工具成功回执在 D1 提交后发送。`interview.end` 返回已保存的 `snapshot`，打开流后整轮失败以 `interview.error {status,error}` 结束。保活帧为空行。`work.events` 保存调用回执和用量，`model.start` 包含系统提示词原文。
+回答提交设 `stream:true` 时，新轮使用 NDJSON。采访与 Probe 共用 `model.start`、`model.stream`、`model.finish`、`tool.start` 和 `tool.finish`。新提问保存在 `reply.questions`，已提交的选项与补充文字保存在 `turn.response`。搜索轮的 `work.directionChoices` 为 `true`，第一题可选搜索方向或「换一批方向」，也可直接输入。旧轮次仍可读取 `reply.options`。校验失败可看到带 `error` 的工具回执。推荐工具成功回执在 D1 提交后发送。`interview.end` 返回已保存的 `snapshot`，打开流后整轮失败以 `interview.error {status,error}` 结束。保活帧为空行。实时 `model.start` 的 `input` 是实际请求，`historyLength` 是首条系统消息与本轮用户消息之间的消息数。`work.events` 归档调用回执、用量和最后一份符合体积上限的完整输入。`work.modelMessages` 可保存本轮原始消息以供同模型续接。
 
 ## 原文作者请教
 
@@ -49,7 +49,7 @@ Cloudflare Pages Functions 为工作台提供同源 `/api/*` 接口。请求体�
 
 服务端在 `run.end` 前保存已完成轮次。相同操作编号和输入的重试直接读回该轮事件。相同编号还在处理时返回 `409 consultation_running`，已用于其他输入时返回 `409 consultation_operation_changed`。省略操作编号时由服务端生成。写信分支通过 `sessionBranchId` 标识，`previousId` 指向同一人物卡下已提交的上一轮。`currentBranch` 传 `{id,headId}` 校验当前写信分支与最后一轮，空分支的 `headId` 为 `null`。
 
-`GET /api/consultation` 不带目标参数时要求登录并返回当前账号各探索当前分支下已写过的作者请教汇总 `{items}`（含目标引用、探索标题、人物名、经历标题、作者、出处链接、头像、轮次数、最近提交时间、最新草稿正文与草稿预览）。携带 `?conversationId=…&branchId=…&cardId=…` 时校验探索归属、当前分支和可请教的经历卡，返回 `{turns,branches?,nextBefore?}`，每页轮次按记录顺序排列，有更多时将 `nextBefore` 作为下页的 `before`。首页的 `branches` 包含 `{id,headId}`，第一项是当前写信分支。每轮记录含提交时间、答题与文字、引用、提交时的工作稿、草稿改动和回放帧 `{atMs,event}`。归档省略原始模型请求，在保留轮次和工具结果的同时节流短时间内的回答片段及草稿预览。
+`GET /api/consultation` 不带目标参数时要求登录并返回当前账号各探索当前分支下已写过的作者请教汇总 `{items}`（含目标引用、探索标题、人物名、经历标题、作者、出处链接、头像、轮次数、最近提交时间、最新草稿正文与草稿预览）。携带 `?conversationId=…&branchId=…&cardId=…` 时校验探索归属、当前分支和可请教的经历卡，返回 `{turns,branches?,nextBefore?}`，每页轮次按记录顺序排列，有更多时将 `nextBefore` 作为下页的 `before`。首页的 `branches` 包含 `{id,headId}`，第一项是当前写信分支。每轮记录含提交时间、答题与文字、引用、提交时的工作稿、草稿改动和回放帧 `{atMs,event}`。归档保留最后一份符合体积上限的完整模型输入，并节流短时间内的回答片段及草稿预览。旧记录可能缺少模型请求。
 
 切换或撤回通过 `POST /api/consultation` 提交同一目标和 `currentBranch`。切换传 `action:"switch_branch"` 及 `targetBranchId`，撤回传 `action:"revert"` 及 `targetTurnId`。返回当前分支的 `{id,headId}`，状态已变化时返回 `409 consultation_context_changed`。
 

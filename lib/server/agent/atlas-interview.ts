@@ -164,22 +164,13 @@ export async function interviewModelTurn(snapshot: InterviewSnapshot, rounds: nu
   const pickedDirection = choosingDirection && !refreshingDirections && direction?.type === "single_choice" && direction.options.includes(directionAnswer);
   const allowRecommendation = !refreshingDirections && (!initial || rounds >= interviewMinRounds);
   const recentTurns = snapshot.turns.slice(-16);
-  const firstIndex = snapshot.turns.length - recentTurns.length + 1;
   const turnNumber = snapshot.turns.length + 1;
   const openingText = interviewOpeningText(snapshot.turns[0]);
   const openingAnswer = response.answers && answerForQuestion(response.answers, interviewOpening.text);
   const openingDirection = turnNumber === 1
     ? interviewOpeningDirections.find(({ label }) => label === (openingAnswer ?? response.text)) : undefined;
   const possibleSources = new Set([turnNumber]);
-  const history = recentTurns.map(({ action, answer: text, reply, response }, index) => {
-    const number = firstIndex + index;
-    if (action === "answer") possibleSources.add(number);
-    return { number, answer: text, reply: reply.text, ...(response?.answers && { answers: response.answers }),
-      ...(reply.options.length && { options: reply.options }), ...(reply.questions && { questions: reply.questions }) };
-  });
-  // DeepSeek 思考模式带工具时只在本轮续传完整的模型和工具交换。旧采访用可见对话组装为带轮次的记录。
   const canSearch = !openingDirection && !pickedDirection;
-  const transcript = thinking && (canSearch || allowRecommendation);
   const acceptsRecommendationJson = thinking && initial && allowRecommendation && rounds >= interviewMaxRounds;
   const prompt = [interviewPrompt, phasePrompt(snapshot, rounds),
     openingDirection ? `用户选了开场方向「${openingDirection.label}」。下一问请从这个方向的一件具体的事聊起。参考问法：${openingDirection.question}`
@@ -188,22 +179,32 @@ export async function interviewModelTurn(snapshot: InterviewSnapshot, rounds: nu
       : pickedDirection ? "用户刚选定一个具体方向。围绕这个选择继续采访或给出下一站。"
         : choosingDirection ? "用户正在回应上一轮的方向选择。判断这条回答是否明确选定了方向。用户说不感兴趣或仍在比较时，继续问或重新搜索。"
           : "",
-    transcript ? "用户消息里有开场、此前对话和当前回答。使用 number 引用用户回答的轮次。" : "",
+    `界面先展示的开场问题：${openingText}`,
+    "根据「第 N 轮的回答」中的编号引用用户回答。旧轮次可能带有当时的采访回复摘要，供参考。",
     acceptsRecommendationJson
       ? "用户已选定方向时，优先调用推荐工具，也可在正文返回带 recommendations 字段的 JSON 对象。用户还在选方向时照常提问。" : "",
   ].filter(Boolean).join("\n\n");
-  const messages: ModelMessage[] = transcript ? [{ role: "user", content: JSON.stringify({ opening: openingText, history,
-    current: { number: turnNumber, answer, ...(response.answers && { answers: response.answers }) } }) }] : [
-    { role: "assistant", content: openingText },
-    ...history.flatMap(({ number, answer: text, reply, options, questions }): ModelMessage[] => [
-      { role: "user", content: `第 ${number} 轮的回答\n${text}` },
-      { role: "assistant", content: questions ? [reply, JSON.stringify(questions)].filter(Boolean).join("\n")
-        : options ? `${reply}\n快捷选项：${JSON.stringify(options)}` : reply },
-    ]),
-    { role: "user", content: `第 ${turnNumber} 轮的回答\n${answer}` },
-  ];
-
-  const trace = interviewTrace(answer, publish);
+  let historyBytes = 0;
+  const history = recentTurns.reverse().map(({ action, answer: text, reply, work }, index): ModelMessage[] => {
+    const number = turnNumber - index - 1;
+    if (action === "answer") possibleSources.add(number);
+    const previous = work?.modelMessages;
+    if (previous && work.modelSelection?.modelId === settings.id &&
+      (!thinking || previous.every((entry) => entry.role !== "assistant" || typeof entry.reasoning_content === "string"))) {
+      const bytes = Buffer.byteLength(JSON.stringify(previous));
+      if (historyBytes + bytes <= 256 * 1024) {
+        historyBytes += bytes;
+        return previous;
+      }
+    }
+    const visible = [reply.text, reply.questions && JSON.stringify(reply.questions),
+      reply.options.length && `快捷选项：${JSON.stringify(reply.options)}`].filter(Boolean).join("\n");
+    return [{ role: "user", content: `第 ${number} 轮的回答\n${text}\n\n当时的采访回复（历史摘要）\n${visible}` }];
+  }).reverse();
+  const previousMessages = profile.previousMessages(history.flat());
+  const messages: ModelMessage[] = [...previousMessages, { role: "user", content: `第 ${turnNumber} 轮的回答\n${answer}` }];
+  let modelMessages: ModelMessage[] | undefined;
+  const trace = interviewTrace(publish);
   let reply: InterviewReply | undefined;
   let recommendations: InterviewRecommendation[] | undefined;
   let searchOutcome: "failed" | "empty" | "found" | undefined;
@@ -274,6 +275,10 @@ export async function interviewModelTurn(snapshot: InterviewSnapshot, rounds: nu
   await runAgentTurn({
     role, settings, messages, owner, reasoning, signal, emit: trace.record, publishStream: publish ? trace.stream : undefined,
     stream: Boolean(publish), streamReply: false, maxModelCalls: 4, timeoutMs: thinking ? profile.modelTimeoutMs : 25_000,
+    onTurnMessages(messages) {
+      const current = messages.slice(1 + previousMessages.length);
+      if (Buffer.byteLength(JSON.stringify(current)) <= 96 * 1024) modelMessages = current;
+    },
     requestOptions: !thinking ? { [settings.tokenField]: 1024 } : undefined,
     retryModel(error, failedAttempt) {
       if (failedAttempt > 1 || !["interview_reply_invalid", "tool_batch_limit", "llm_tool_format", "llm_length",
@@ -285,7 +290,7 @@ export async function interviewModelTurn(snapshot: InterviewSnapshot, rounds: nu
   });
   const work: InterviewWork = {
     elapsedMs: Date.now() - startedAt, modelSelection: { modelId: settings.id, reasoningLevel: reasoning?.id ?? null },
-    modelName: settings.name, reasoningLabel: reasoning?.label, events: trace.events,
+    modelName: settings.name, reasoningLabel: reasoning?.label, events: trace.events, modelMessages,
     ...(turnNumber === 1 && { openingText }),
     ...(searchOutcome && { directionChoices: true }),
   };

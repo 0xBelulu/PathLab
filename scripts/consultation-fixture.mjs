@@ -21,14 +21,16 @@ const draftQuote = { source: "draft", start: originalDraft.lastIndexOf("这段�
 
 export function consultationResponse(input, index) {
   if (!input.messages[0].content.startsWith("你是 PathLab 的请教助手")) return;
-  const seed = JSON.parse(input.messages[1].content);
+  const userInputs = input.messages.filter(({ role, content }) => role === "user" && content.startsWith("{"))
+    .map(({ content }) => JSON.parse(content));
+  const seed = userInputs.find(({ experiences }) => experiences);
   assert.equal(input.stream, true);
   assert.ok(seed.canvasIndex.items.some(({ id }) => id === seed.experiences.selectedCardId));
   assert.ok(seed.experiences.cards[0].sections.length);
   assert.ok(seed.dialogue.recent.some(({ turn }) => turn >= 1));
   assert.doesNotMatch(JSON.stringify(seed.dialogue), /reasoning_content|tool_calls|【画布状态】/);
   const last = lastMessage(input.messages);
-  const current = JSON.parse(input.messages.findLast(({ role }) => role === "user").content).consultation;
+  const current = userInputs.findLast(({ consultation }) => consultation?.action).consultation;
   const { action, message, answers, quotes } = current;
   let call;
   let reply = null;
@@ -50,7 +52,7 @@ export function consultationResponse(input, index) {
   } else if (quotes?.[0]?.comment === draftQuote.comment) {
     assert.deepEqual(quotes, [draftQuote]);
     assert.equal(seed.consultation.draft, originalDraft);
-    assert.deepEqual(seed.consultation.history, [{ message: "", quotes: [quoteOnly] }]);
+    assert.deepEqual(userInputs.find(({ consultation }) => consultation?.history).consultation.history, [{ message: "", quotes: [quoteOnly] }]);
     call = toolCall("edit-selected", "edit_draft", { quote: 1, replacement: "后来你是怎么调整的？" });
   } else if (message === "" && quotes) {
     assert.deepEqual(quotes, [quoteOnly]);
@@ -163,12 +165,14 @@ export async function verifyConsultation({ origin, cookie, otherCookie, target, 
   const history = [{ message: openingMessage, questions: questions.items.map(({ question }) => question) }];
   const answered = await run({ action: "chat", message: "想问得口语一点。", answers: selected, history,
     operationId: answeredId, sessionBranchId: randomUUID(), previousId: openingId });
-  const modelInput = JSON.parse(answered.find(({ type }) => type === "model.start").input.messages[1].content).consultation;
+  const answerStart = answered.find(({ type }) => type === "model.start");
+  const modelInput = JSON.parse(answerStart.input.messages[1 + answerStart.historyLength].content).consultation;
   assert.deepEqual(modelInput.answers, selected);
-  assert.deepEqual(modelInput.history, history);
+  assert.deepEqual(JSON.parse(answerStart.input.messages[1].content).consultation.history, history);
   assert.equal(modelInput.message, "想问得口语一点。");
   const partial = await run({ action: "chat", answers: customOnly, history });
-  assert.deepEqual(JSON.parse(partial.find(({ type }) => type === "model.start").input.messages[1].content).consultation.answers, customOnly);
+  const partialStart = partial.find(({ type }) => type === "model.start");
+  assert.deepEqual(JSON.parse(partialStart.input.messages[1 + partialStart.historyLength].content).consultation.answers, customOnly);
   const focused = await run({ action: "chat", message: "想问每个月的见面频率是怎么定的，帮我写一版。" });
   for (const events of [answered, partial, focused]) {
     assert.deepEqual(events.filter(({ type }) => type === "consultation.draft").map(({ body }) => body), [drafts[1]]);
@@ -221,8 +225,11 @@ export async function verifyConsultation({ origin, cookie, otherCookie, target, 
   for (const { frames } of scripted) {
     assert.equal(frames.at(-1).event.type, "run.end");
     assert.ok(frames.every(({ atMs }, index) => atMs >= (frames[index - 1]?.atMs ?? 0)));
-    assert.ok(frames.every(({ event }) => event.type !== "model.start" || event.input === undefined));
+    const requests = frames.filter(({ event }) => event.type === "model.start");
+    assert.equal(requests.filter(({ event }) => event.input).length, 1);
   }
+  assert.deepEqual(writeTurn.frames.find(({ event }) => event.type === "model.start").event.input, directRequest);
+  assert.equal(editTurn.frames.find(({ event }) => event.type === "model.start").event.historyLength, 1);
   const rewrites = await run({ action: "chat", message: "写两版短一点的草稿", draft: "这是用户自行编辑的正文。",
     ...(multi && { modelId: "backup", reasoningLevel: "high" }) });
   assert.deepEqual(rewrites.filter(({ type }) => type === "consultation.draft").map(({ body }) => body), drafts);

@@ -220,20 +220,21 @@ test("inspector assembles each finished turn and marks what the next turn added"
   const system = { role: "system", content: "规则" };
   const tools = [{ type: "function", function: { name: "search_zhihu", parameters: {} } }];
   const first = { role: "user", content: "第一问" };
-  const firstCall = { role: "assistant", content: null,
+  const firstCall = { role: "assistant", content: "我先查查你提到的方向。",
+    reasoning_content: "先核对来源，再搜索。",
     tool_calls: [{ id: "c1", type: "function", function: { name: "search_zhihu", arguments: "{}" } }] };
   const firstTool = { role: "tool", tool_call_id: "c1", content: "{\"items\":[]}" };
-  const firstAnswer = { role: "assistant", content: "第一答" };
+  const firstAnswer = { role: "assistant", content: "第一答", reasoning_content: "从已查到的经历入手。" };
   const firstModel = { kind: "model", id: "m1", name: "deepseek-flash", historyLength: 0, durationMs: 1,
     input: { messages: [system, first, firstCall, firstTool], tools },
-    output: { choices: [{ message: { content: "第一答" } }] } };
+    output: { choices: [{ message: firstAnswer }] } };
   const second = { role: "user", content: "第二问\n\n【画布状态】{\"revision\":2}" };
-  const secondCall = { role: "assistant", content: null,
+  const secondCall = { role: "assistant", content: null, reasoning_content: "先找出复习表。",
     tool_calls: [{ id: "c2", type: "function", function: { name: "read_canvas", arguments: "{}" } }] };
   const secondTool = { role: "tool", tool_call_id: "c2", content: JSON.stringify({ items: [], notes: [{ id: "note", title: "复习表", version: 1 }] }) };
   const secondModel = { kind: "model", id: "m2", name: "deepseek-flash", historyLength: 4, durationMs: 1,
     input: { messages: [system, first, firstCall, firstTool, firstAnswer, second, secondCall, secondTool], tools },
-    output: { choices: [{ message: { content: "第二答" } }] } };
+    output: { choices: [{ message: { content: "第二答", reasoning_content: "读完回执再回答。" } }] } };
   const turns = [
     { id: 1, message: "第一问", status: "done", entries: [firstModel] },
     { id: 2, message: "第二问", status: "done", entries: [secondModel] },
@@ -241,11 +242,17 @@ test("inspector assembles each finished turn and marks what the next turn added"
 
   const firstSegments = contextSegments(firstModel, turns[0]);
   const secondSegments = contextSegments(secondModel, turns[1]);
-  assert.equal(firstSegments.length, 6);
-  assert.equal(secondSegments.length, 11);
+  assert.equal(firstSegments.length, 7);
+  assert.equal(secondSegments.length, 14);
+  assert.deepEqual(firstSegments.filter(({ messageIndex }) => messageIndex === 2).map(({ kind, content }) => [kind, content]), [
+    ["thought", firstCall.reasoning_content], ["call", firstCall.tool_calls], ["answer", firstCall.content],
+  ]);
+  assert.deepEqual(secondSegments.filter(({ messageIndex }) => messageIndex === 4).map(({ kind, content }) => [kind, content]), [
+    ["thought", firstAnswer.reasoning_content], ["answer", firstAnswer.content],
+  ]);
   assert.match(secondSegments.map(({ label }) => label).join(" "), /历史 · 用户/);
   assert.match(secondSegments.map(({ label }) => label).join(" "), /画布索引/);
-  assert.equal(secondSegments.find(({ kind }) => kind === "tool")?.detail, "1 份参考文档");
+  assert.equal(secondSegments.find(({ kind, historical }) => kind === "tool" && !historical)?.detail, "1 份参考文档");
   const diff = diffSegments(secondSegments, firstSegments, 5);
   assert.equal(diff.filter(({ diff: state }) => state === "added").length, 5);
 
@@ -253,7 +260,7 @@ test("inspector assembles each finished turn and marks what the next turn added"
   assert.equal(start.segments.length, 2);
   assert.equal(start.messages.length, 1);
   const firstDiff = buildSnapshot(firstModel, turns[0], start);
-  assert.equal(firstDiff.segments.filter(({ diff: state }) => state === "added").length, 4);
+  assert.equal(firstDiff.segments.filter(({ diff: state }) => state === "added").length, 5);
 
   const previous = buildSnapshot(firstModel, turns[0]);
   const snapshot = buildSnapshot(secondModel, turns[1], previous);
@@ -265,12 +272,30 @@ test("inspector assembles each finished turn and marks what the next turn added"
   assert.match(markup, /上下文装配/);
   assert.match(markup, /title="相对第 1 轮".*新增 5 段/);
   const summaries = [...markup.matchAll(/<details class="context-row"><summary[^>]*>(.*?)<\/summary>/g)];
-  assert.ok(summaries.some(([, content]) => content.includes("之前轮次")));
+  assert.ok(summaries.some(([, content]) => content.includes("之前轮次") && content.includes("4 条消息")));
   assert.equal(markup.match(/data-added="true"/g)?.length, 6);
   assert.match(markup, /画布索引/);
+  assert.match(markup, /先核对来源，再搜索。/);
+  assert.deepEqual(summaries.slice(-5).map(([, content]) => content.match(/class="context-name">([^<]+)/)[1]),
+    ["模型发起工具调用", "工具结果 · 读取画布", "工具定义", "模型思考", "模型回复"]);
+  assert.match(markup, /读完回执再回答。/);
+  assert.doesNotMatch(markup, /本次请求的模型输出|含模型思考/);
+  assert.equal(markup.match(/class="context-stack"/g)?.length, 1);
   assert.match(markup, /aria-label="第 2 轮，共 2 轮"/);
 });
 
+test("the recorded draft revision keeps thinking, tool call and text in one list without a request snapshot", () => {
+  const { formatTurnDiagnostics } = require("../lib/client/turn-diagnostics.ts");
+  const { reduceAgentTurn } = require("../lib/client/agent-turn.ts");
+  const { consultationTutorialRounds } = require("../lib/client/tutorial-scripts/consultation.ts");
+  const turn = consultationTutorialRounds[2].frames.reduce((view, { event }) => reduceAgentTurn(view, event),
+    { id: 3, message: "润色第一段", status: "running", entries: [] });
+  const markup = renderToStaticMarkup(React.createElement(AgentStatus, { turns: [turn] }));
+  assert.match(markup, /模型请求未保存.*模型思考.*模型发起工具调用.*局部修改草稿.*模型回复.*已经顺好了/s);
+  assert.doesNotMatch(markup, /系统提示词|本轮消息|本次请求的模型输出/);
+  assert.equal(markup.match(/class="context-stack"/g)?.length, 1);
+  assert.equal(JSON.parse(formatTurnDiagnostics(turn, 3)).input, null);
+});
 
 test("model rows keep thoughts and errors while the separate draft area describes live canvas work", () => {
   const call = { kind: "model", id: "model", name: "fixture", input: {} };
@@ -360,17 +385,23 @@ test("interview context shows the full sent prompt and identifies historical pla
     const start = (content) => ({ type: "model.start", id: "call", model: "fixture", input: { messages: [
       { role: "system", content }, { role: "user", content: "我喜欢做的事" },
     ] } });
+    const finish = { type: "model.finish", id: "call", durationMs: 1, output: { choices: [{ message: {
+      reasoning_content: "可以先问一个具体的问题。", content: null,
+      tool_calls: [{ id: "ask", type: "function", function: { name: "ask_user_question", arguments: "{}" } }],
+    } }] } };
     const render = (event) => {
       const turn = restoreInterviewTurn({ id: "first", action: "answer", answer: "我喜欢做的事",
-        reply: { text: "问一件具体的事。", options: [] }, work: { elapsedMs: 1, events: [event] } }, 1);
+        reply: { text: "问一件具体的事。", options: [] }, work: { elapsedMs: 1, events: [event, finish] } }, 1);
       return renderToStaticMarkup(React.createElement(Inspector, { turns: [turn] }));
     };
-    const trace = interviewTrace("我喜欢做的事");
+    const trace = interviewTrace();
     trace.record(start(prompt));
     assert.equal(trace.events[0].input.messages[0].content, prompt);
     assert.ok(render(trace.events[0]).includes(prompt));
     const old = render(start("小山采访提示词（摘要）"));
     assert.match(old, /这次调用的系统提示词未保存/);
+    assert.match(old, /本轮消息.*模型思考.*模型发起工具调用.*对话回复/s);
+    assert.equal(old.match(/class="context-stack"/g)?.length, 1);
     assert.doesNotMatch(old, /小山采访提示词（摘要）|复制系统提示词/);
   } finally { fixture.restore(); }
 });

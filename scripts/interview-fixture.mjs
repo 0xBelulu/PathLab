@@ -50,18 +50,17 @@ export function interviewResponse(input, index) {
   if (!system?.startsWith("你是 PathLab 地图上的小山。")) return;
   const userMessages = input.messages.filter(({ role }) => role === "user");
   const repairedModel = userMessages.at(-1).content.startsWith("上次");
-  const toolResult = input.messages.findLast(({ role }) => role === "tool");
-  const transcript = userMessages[0].content.startsWith("{") ? JSON.parse(userMessages[0].content) : undefined;
-  const answers = transcript ? [...transcript.history, transcript.current].map(({ answer }) => answer)
-    : userMessages.filter(({ content }) => /^第 \d+ 轮的回答\n/.test(content))
-      .map(({ content }) => content.split("\n").slice(1).join("\n"));
+  const isAnswer = ({ role, content }) => role === "user" && /^第 \d+ 轮的回答\n/.test(content);
+  const currentIndex = input.messages.findLastIndex(isAnswer);
+  const toolResult = input.messages.slice(currentIndex + 1).findLast(({ role }) => role === "tool");
+  const answers = userMessages.filter(isAnswer)
+    .map(({ content }) => content.slice(content.indexOf("\n") + 1).split("\n\n当时的采访回复（历史摘要）\n")[0]);
   const lastAnswer = answers.at(-1);
-  const selected = transcript?.current.answers?.find(({ question }) => question === directionQuestion || question === opening)?.answer;
   const typedSelection = [directionQuestion, opening].find((question) => lastAnswer?.startsWith(question + "\n"));
-  const latest = selected ?? (typedSelection ? lastAnswer.split("\n")[1] : lastAnswer);
+  const latest = typedSelection ? lastAnswer.split("\n")[1] : lastAnswer;
   const rounds = answers.length;
   const openingQuestion = rounds === 1 ? openingQuestions.get(latest) : undefined;
-  assert.equal(transcript ? transcript.opening : input.messages[1].content, opening);
+  assert.ok(system.includes(`界面先展示的开场问题：${opening}`));
   if (openingQuestion) {
     assert.ok(system.includes(`用户选了开场方向「${latest}」`));
     assert.ok(system.includes(openingQuestion));
@@ -185,7 +184,9 @@ export async function verifyInterview({ origin, cookie, otherCookie, directionCo
   assert.deepEqual(repaired.map(({ type }) => type), ["model.start", "model.finish", "model.start", "model.finish"]);
   assert.equal(repaired[1].error.code, "upstream_response");
   assert.equal(repaired[3].error, undefined);
-  assert.equal(repaired[2].input.messages[repaired[2].historyLength + 1].content, plainAnswer);
+  assert.equal(repaired[0].input, undefined);
+  assert.equal(repaired[2].input.messages[repaired[2].historyLength + 1].content, `第 2 轮的回答\n${plainAnswer}`);
+  assert.deepEqual(repaired[2].input.messages, calls.at(-1).input.messages);
   if (multi) {
     assert.equal(calls.at(-1).input.model, "generic-chat");
     assert.equal(calls.at(-1).input.reasoning_effort, undefined);
@@ -259,10 +260,15 @@ export async function verifyInterview({ origin, cookie, otherCookie, directionCo
   await saveLegacyFeedback(snapshot.revision);
   assert.deepEqual(await read(), snapshot);
   const initialRecommendations = snapshot.recommendations;
-  snapshot = await data(await submit(snapshot.revision, "谢谢，先这样"));
+  const priorMessages = snapshot.turns.at(-1).work.modelMessages;
+  snapshot = await data(await submit(snapshot.revision, "谢谢，先这样", multi ? { modelId: "deepseek", reasoningLevel: "high" } : undefined));
   assert.equal(snapshot.phase, "recommended");
   assert.equal(snapshot.rounds, 3);
   assert.deepEqual(snapshot.recommendations, initialRecommendations);
+  const chatRequest = snapshot.turns.at(-1).work.events.findLast(({ type }) => type === "model.start");
+  assert.deepEqual(chatRequest.input, calls.at(-1).input);
+  assert.deepEqual(chatRequest.input.messages.slice(1 + chatRequest.historyLength - priorMessages.length, -1), priorMessages);
+  if (multi) assert.ok(priorMessages.some(({ reasoning_content }) => reasoning_content === thought));
   snapshot = await data(await submit(snapshot.revision, correction));
   assert.equal(snapshot.phase, "recommended");
   assert.match(snapshot.recommendations[0].question, /个人网页/);

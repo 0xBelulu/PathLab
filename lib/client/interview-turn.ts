@@ -58,10 +58,12 @@ function restoreCall(event: InterviewCallEvent): InterviewCallEvent {
   const input = record(event.input);
   if (!Array.isArray(input?.messages)) return event;
   const system = record(input.messages[0]);
-  if (system?.role !== "system" || system.content !== "小山采访提示词（摘要）") return event;
-  return { ...event, input: { ...input, messages: [
+  // 旧的采访归档省略了请求配置，并改写了当前回答和工具回执。
+  const inputPreview = typeof input.model !== "string";
+  const placeholder = system?.role === "system" && system.content === "小山采访提示词（摘要）";
+  return { ...event, inputPreview, input: placeholder ? { ...input, messages: [
     { role: "system", contentUnavailable: true }, ...input.messages.slice(1),
-  ] } };
+  ] } : input };
 }
 
 export function restoreInterviewTurn(turn: InterviewTurn, id: number): AgentTurn {

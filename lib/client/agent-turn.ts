@@ -42,7 +42,7 @@ export function reduceAgentTurn<T extends AgentTurn>(turn: T, event: AgentTurnEv
     case "tool.start": {
       const call: Call = event.type === "model.start"
         ? { kind: "model", id: event.id, name: event.model, input: event.input, reasoning: event.reasoning,
-            contextBytes: event.contextBytes, historyLength: event.historyLength }
+            contextBytes: event.contextBytes, historyLength: event.historyLength, inputPreview: event.inputPreview }
         : { kind: "tool", id: event.id, modelId: event.modelId, callId: event.callId, name: event.name, input: event.input,
             ...(event.label !== undefined && { label: event.label }) };
       return { ...turn, entries: [...turn.entries, call] };
