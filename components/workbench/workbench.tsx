@@ -71,6 +71,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
   const replayToggle = useRef<HTMLButtonElement>(null);
   const replayControl = useRef<HTMLButtonElement>(null);
   const [homeDraft, setHomeDraft] = useState("");
+  const [savedHomeDraft, setSavedHomeDraft] = useState("");
+  const homeDraftKey = `pathlab:home-draft:${accountId}`;
   const [recentConversationId, setRecentConversationId] = useState<string>();
   const [homeStickersVisible, setHomeStickersVisible] = useState(true);
   const homeStickersKey = `pathlab:home-stickers:${accountId}`;
@@ -314,6 +316,19 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
   }, [homeStickersKey]);
 
   useLayoutEffect(() => {
+    const read = () => {
+      try { setSavedHomeDraft(localStorage.getItem(homeDraftKey) ?? ""); }
+      catch { setSavedHomeDraft(""); }
+    };
+    const syncDraft = (event: StorageEvent) => {
+      if (event.key === homeDraftKey || event.key === null) read();
+    };
+    read();
+    window.addEventListener("storage", syncDraft);
+    return () => window.removeEventListener("storage", syncDraft);
+  }, [homeDraftKey]);
+
+  useLayoutEffect(() => {
     setRecentConversationId(recentConversation(accountId));
   }, [accountId]);
 
@@ -502,6 +517,32 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
     setHomeStickersVisible(visible);
     try { localStorage.setItem(homeStickersKey, visible ? "visible" : "hidden"); }
     catch { /* 浏览器拒绝写入时，仍可在当前页面切换。 */ }
+  }
+
+  function saveHomeDraft() {
+    if (!homeDraft.trim()) return false;
+    try {
+      localStorage.setItem(homeDraftKey, homeDraft);
+      setSavedHomeDraft(homeDraft);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function clearHomeDraft() {
+    try {
+      const current = localStorage.getItem(homeDraftKey) ?? "";
+      if (current !== savedHomeDraft) {
+        setSavedHomeDraft(current);
+        return false;
+      }
+      localStorage.removeItem(homeDraftKey);
+      setSavedHomeDraft("");
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   function showAtlas(error = "", flashLaunch = false) {
@@ -961,6 +1002,9 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
             <ComposerPanel
               accountId={accountId} inResearch={inResearch} atlasOpen={atlasOpen} opening={opening} readOnly={readOnly}
               busy={busy} hasCanvas={hasCanvas} homeCanvas={homeCanvas}
+              homeDraftTools={section === "start" ? {
+                saved: savedHomeDraft, save: saveHomeDraft, clear: clearHomeDraft,
+              } : undefined}
               homeStickersVisible={homeStickersVisible} connected={connected}
               checkingConnection={checkingConnection} connectionError={connectionError}
               loadError={editing && !recovering ? "" : loadError} hasConversation={Boolean(chat.conversationId)} recovering={recovering}

@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useState, type FormEvent, type RefObject } from "react";
+import { useEffect, useState, type FormEvent, type RefObject } from "react";
 import type { ModelCatalog, ModelOptions, ModelSelection } from "@/lib/model-options";
 import { formatCost, formatK, type UsageSummary } from "@/lib/client/usage-stats";
 import { Icon } from "@/components/ui/icons";
@@ -14,6 +14,7 @@ import type { StagedCanvasItem } from "@/lib/client/canvas-submissions";
 import { CanvasItemDetails } from "@/components/canvas/canvas-submission";
 import type { MessageQuote } from "@/lib/message-quotes";
 import { HomeSticker, HomeStickerShelf } from "@/components/workbench/home-sticker";
+import { ShareDialog } from "@/components/shares/canvas-preview-dialog";
 import { defaultUserAvatar, useUserAvatar } from "@/components/ui/user-avatar";
 import { kanshanAvatarSrc } from "@/lib/person-avatars";
 
@@ -64,7 +65,7 @@ export function ComposerStaging({ items, unavailableItems, error, busy, onRemove
 export { ComposerSendButton } from "@/components/agent/agent-composer";
 
 export function ComposerPanel({
-  accountId, inResearch, atlasOpen, opening, readOnly, busy, hasCanvas, homeCanvas, homeStickersVisible, connected, checkingConnection,
+  accountId, inResearch, atlasOpen, opening, readOnly, busy, hasCanvas, homeCanvas, homeDraftTools, homeStickersVisible, connected, checkingConnection,
   connectionError, loadError, hasConversation, recovering, canSend, canStop, visibleStopping,
   sendBlockedReason, composerNotice, preferencesReady, zhihuReady, letterEntering, modelCatalog, model,
   invalidReasoning, selection, selectionLocked, draft, stagedItems, unavailableItems, canvasSendError, modelUsage,
@@ -79,6 +80,7 @@ export function ComposerPanel({
   busy: boolean;
   hasCanvas: boolean;
   homeCanvas?: { title: string; pending: boolean };
+  homeDraftTools?: { saved: string; save: () => boolean; clear: () => boolean };
   homeStickersVisible: boolean;
   connected: boolean;
   checkingConnection: boolean;
@@ -125,12 +127,18 @@ export function ComposerPanel({
   onRemoveQuote: (index?: number) => void;
 }) {
   const [exampleIndex, setExampleIndex] = useState(0);
+  const [draftSaveFeedback, setDraftSaveFeedback] = useState<{ text: string; ok: boolean }>();
+  const [confirmDraftRestore, setConfirmDraftRestore] = useState(false);
   const avatar = useUserAvatar() ?? defaultUserAvatar;
   const example = examples[exampleIndex];
   const hasStaged = !readOnly && inResearch && stagedItems.length > 0;
   const hasQuotes = !readOnly && inResearch && quotes.length > 0;
   const hasAttachments = hasStaged || hasQuotes;
-  const hasContent = hasAttachments || Boolean(draft.trim());
+  const draftHasText = Boolean(draft.trim());
+  const hasContent = hasAttachments || draftHasText;
+  const savedDraft = homeDraftTools?.saved ?? "";
+  const draftSaved = draftHasText && draft === savedDraft;
+  const showDraftReceipt = draftSaved && draftSaveFeedback?.ok && draftSaveFeedback.text === draft;
   const unavailable = hasStaged && unavailableItems.size > 0;
   const showProgressAction = inResearch && !readOnly && Boolean(loadError) && (hasConversation || onResend) && (recovering || !busy);
   const progressAction = !connected
@@ -139,6 +147,20 @@ export function ComposerPanel({
       : onRetry ? { label: "立刻重试", click: onRetry }
         : !busy && onResume ? { label: "继续本轮", click: onResume }
           : { label: "检查进度", click: onReconcile };
+
+  useEffect(() => {
+    if (!draftSaveFeedback?.ok) return;
+    const timer = window.setTimeout(() => setDraftSaveFeedback(undefined), 1_600);
+    return () => window.clearTimeout(timer);
+  }, [draftSaveFeedback]);
+
+  function restoreHomeDraft() {
+    setConfirmDraftRestore(false);
+    setDraftSaveFeedback(undefined);
+    onDraftChange(savedDraft);
+    window.requestAnimationFrame(() => inputRef.current?.focus());
+  }
+
   const composer = (inResearch || !opening) && <AgentComposer
     letter={{ inResearch, entering: letterEntering, onSettled: onLetterSettled,
       greeting: (paused) => <KanshanGreeting pose="home" active={!atlasOpen} paused={paused} />,
@@ -156,6 +178,15 @@ export function ComposerPanel({
     placeholder={hasAttachments ? "补充一句（选填）" : inResearch ? "接着说，或换个话题…" : "可以从发生了什么写起…"}
     models={modelCatalog.models} selection={selection} preferencesReady={preferencesReady}
     selectionLocked={selectionLocked} onChangeSelection={onChangeSelection}
+    toolbarStart={homeDraftTools && !readOnly && <div className="home-draft-control">
+      <button className="paper-action is-quiet home-draft-save" type="button" data-empty={!draftHasText || undefined}
+        aria-disabled={draftSaved || undefined}
+        onClick={() => { if (!draftSaved) setDraftSaveFeedback({ text: draft, ok: homeDraftTools.save() }); }}>
+        <Icon name="arrowDown" size={16} />
+        {savedDraft ? "更新草稿" : "存草稿"}
+      </button>
+      <span className="home-draft-receipt" role="status">{showDraftReceipt ? "已保存" : ""}</span>
+    </div>}
     action={inResearch && canStop ? <button className="send-button stop-button" type="button" onClick={onStop}
       disabled={visibleStopping || readOnly} aria-label={visibleStopping ? "正在停止" : "停止本轮"} title={visibleStopping ? "正在停止" : "停止本轮"}>
       <Icon name="stop" size={18} />
@@ -178,6 +209,8 @@ export function ComposerPanel({
           {progressAction.label}
         </button>}
       {composer}
+      {homeDraftTools && draftHasText && !draftSaved && draftSaveFeedback?.ok === false &&
+        <p className="composer-status call-error" role="alert">没能保存到此浏览器，文字还在输入框里。</p>}
       {!readOnly && !(!inResearch && opening) && <div className="composer-hint">
         <span className="keyboard-hint">Enter 发送 · Shift + Enter 换行</span>
         {inResearch && <button className="composer-usage" type="button" aria-controls="agent-status-panel"
@@ -220,11 +253,11 @@ export function ComposerPanel({
           : invalidReasoning ? "原来的思考档位已不可用，请确认新的配置。" : "搜索尚未配置。请在服务端填写知乎凭证。"}
       </p>}
       {!readOnly && model && Boolean(modelCatalog.warnings?.length) && <p className="muted setup-hint">{modelCatalog.warnings?.join(" ")}</p>}
-      {!opening && !inResearch && onOpenAvatar &&
+      {!opening && !inResearch && (onOpenAvatar || homeDraftTools) &&
         <HomeStickerShelf visible={homeStickersVisible}>
-          <HomeSticker storageKey={`pathlab:home-avatar-position:${accountId}`} label="我的小像" onOpen={onOpenAvatar}>
+          {onOpenAvatar && <HomeSticker storageKey={`pathlab:home-avatar-position:${accountId}`} label="我的小像" onOpen={onOpenAvatar}>
             <Image className="home-sticker-photo" src={kanshanAvatarSrc(avatar)} alt="" width={256} height={256} unoptimized draggable={false} />
-          </HomeSticker>
+          </HomeSticker>}
           {homeCanvas && <HomeSticker storageKey={`pathlab:home-canvas-position:${accountId}`} title={homeCanvas.title}
             label={homeCanvas.pending ? "查看进度" : "上次探索"} onOpen={onShowCurrentCanvas}>
             <span className="home-sticker-canvas">
@@ -232,7 +265,32 @@ export function ComposerPanel({
               <span className="home-sticker-canvas-title">{homeCanvas.title}</span>
             </span>
           </HomeSticker>}
+          {homeDraftTools && <HomeSticker
+            storageKey={`pathlab:home-draft-position:${accountId}`} label="我的草稿" visible={Boolean(savedDraft)}
+            onClear={() => {
+              if (!homeDraftTools.clear()) return false;
+              setDraftSaveFeedback(undefined);
+              inputRef.current?.focus({ preventScroll: true });
+              return true;
+            }}
+            onOpen={() => {
+              if (draftHasText && !draftSaved) setConfirmDraftRestore(true);
+              else restoreHomeDraft();
+            }}>
+            <span className="home-sticker-draft">
+              <Icon name="edit" size={13} />
+              <span className="home-sticker-draft-text">{savedDraft.trim().replace(/\s+/g, " ").slice(0, 96)}</span>
+            </span>
+          </HomeSticker>}
         </HomeStickerShelf>}
     </section>
+    {confirmDraftRestore && savedDraft && <ShareDialog title="打开草稿" closeLabel="关闭草稿提示" className="revert-dialog"
+      onClose={() => setConfirmDraftRestore(false)}>
+      <div className="revert-dialog-copy"><p>打开已保存的草稿会替换输入框里这段未保存的文字。</p></div>
+      <footer className="share-dialog-footer revert-dialog-actions">
+        <button className="paper-action" type="button" onClick={() => setConfirmDraftRestore(false)}>保留当前文字</button>
+        <button className="paper-action is-primary" type="button" onClick={restoreHomeDraft}>打开草稿</button>
+      </footer>
+    </ShareDialog>}
   </>;
 }

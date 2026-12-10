@@ -152,6 +152,31 @@
 }
 .composer.with-model .send-button { grid-column: 2; margin-top: 8px; }
 
+.composer-toolbar {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.composer-toolbar > .composer-options {
+  grid-column: 2;
+  justify-content: flex-end;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.composer .composer-toolbar > .send-button { grid-column: 3; margin: 0; }
+@media (max-width: 540px) {
+  .composer-toolbar:has(> .composer-options) > :first-child { grid-column: 1 / -1; }
+  .composer-toolbar:has(> .composer-options) > .composer-options {
+    grid-column: 1 / 3;
+  }
+}
+
 .model-picker-wrap { position: relative; min-width: 0; }
 .model-picker {
   display: flex;

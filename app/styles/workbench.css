@@ -306,6 +306,25 @@
 }
 .home-letter textarea { min-height: clamp(57px, 10dvh, 94px); }
 .home-letter textarea::placeholder { color: #827a6e; }
+.home-draft-control { display: flex; align-items: center; gap: 5px; }
+.home-draft-save.paper-action {
+  justify-content: flex-start;
+  min-inline-size: 7.3em;
+  min-block-size: 38px;
+  padding-inline: 6px;
+}
+.home-draft-save[data-empty] { visibility: hidden; }
+.home-draft-save[aria-disabled="true"] { cursor: default; }
+.home-draft-save:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
+.home-draft-receipt {
+  min-inline-size: 3em;
+  color: var(--paper-pencil);
+  font-size: .72rem;
+  white-space: nowrap;
+}
+@media (pointer: coarse) {
+  .home-draft-save.paper-action { min-block-size: 44px; }
+}
 .home-envelope { position: absolute; inset: 0; pointer-events: none; }
 .home-envelope-flap {
   --envelope-flap-overlap: calc(var(--envelope-lip) + 2px);
@@ -353,7 +372,7 @@
 }
 .home-stickers, .home-sticker-slot, .home-sticker-position { pointer-events: none; }
 .home-sticker-position { position: relative; z-index: 2; }
-.home-sticker-position:has(.home-sticker:is(:focus-visible, [data-dragging])) { z-index: 3; }
+.home-sticker-position:has(:focus-visible, [data-dragging]) { z-index: 3; }
 .home-sticker {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -380,7 +399,7 @@
   border-radius: 2px;
 }
 .home-sticker-photo { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
-.home-sticker-canvas {
+:is(.home-sticker-canvas, .home-sticker-draft) {
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -391,8 +410,8 @@
   background: var(--sage-wash);
   text-align: start;
 }
-.home-sticker-canvas > svg { flex: none; color: var(--sage); }
-.home-sticker-canvas-title {
+:is(.home-sticker-canvas, .home-sticker-draft) > svg { flex: none; color: var(--sage); }
+:is(.home-sticker-canvas-title, .home-sticker-draft-text) {
   display: -webkit-box;
   overflow: hidden;
   overflow-wrap: anywhere;
@@ -400,6 +419,8 @@
   -webkit-line-clamp: 3;
   font: 600 .715rem/1.25 var(--font-serif-cn);
 }
+.home-sticker-draft { background: var(--paper-sunken); }
+.home-sticker-draft-text { -webkit-line-clamp: 2; }
 .home-sticker-caption {
   display: flex;
   justify-content: center;
@@ -409,19 +430,80 @@
   line-height: 16px;
   white-space: nowrap;
 }
-.home-sticker:is(:hover, :focus-visible) {
+:where(.home-sticker-position:is(:hover, :has(:focus-visible))) > .home-sticker:enabled {
   border-color: var(--sage-line);
   box-shadow: var(--paper-shadow-lift);
 }
 .home-sticker:focus-visible { outline: 2px solid var(--sage); outline-offset: 3px; }
 .home-sticker[data-dragging] { cursor: grabbing; box-shadow: var(--paper-shadow-lift); }
+.home-sticker[data-confirming] { opacity: 1; cursor: default; }
+.home-sticker[data-confirming] .home-sticker-face { visibility: hidden; }
+.home-sticker-clear {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 7px;
+  inset-inline-end: 7px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ink-faint);
+  opacity: 0;
+  pointer-events: none;
+}
+.home-sticker-position:is(:hover, :has(:focus-visible)) > .home-sticker-clear {
+  opacity: 1;
+  pointer-events: auto;
+}
+.home-sticker-clear:hover { background: var(--paper-deep); color: var(--ink); }
+.home-sticker-clear:focus-visible { outline: 2px solid var(--sage); outline-offset: -2px; }
+.home-sticker-confirm {
+  position: absolute;
+  inset: 7px 7px auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: center;
+  gap: 2px;
+  aspect-ratio: 1;
+  padding: 3px;
+  border-radius: 2px;
+  background: var(--paper-sunken);
+  pointer-events: auto;
+  text-align: center;
+}
+.home-sticker-confirm > span {
+  grid-column: 1 / -1;
+  color: var(--ink-soft);
+  font-size: .71rem;
+  line-height: 1.4;
+}
+.home-sticker-confirm > .paper-action { padding-inline: 1px; }
+@media (pointer: coarse) {
+  .home-sticker-clear { opacity: 1; pointer-events: auto; }
+  .home-sticker-clear::before {
+    content: "";
+    position: absolute;
+    inset-block: -7px -13px;
+    inset-inline: -13px -7px;
+  }
+  .home-sticker-confirm > .paper-action { min-block-size: 44px; }
+}
+.home-sticker-position:has([data-dragging]) > .home-sticker-clear {
+  opacity: 0;
+  pointer-events: none;
+}
 @media (min-width: 1120px) {
   .conversation.is-empty:has(.home-stickers) { position: relative; }
   .home-stickers {
     --home-sticker-size: clamp(92px, 7.4vw, 100px);
     position: absolute;
     flex-direction: column;
-    inset-block-start: calc(35% - (var(--home-sticker-size) + 24px) / 2);
+    inset-block-start: clamp(12px, calc(35% - (var(--home-sticker-size) + 24px) / 2),
+      max(12px, calc(100% - 3 * (var(--home-sticker-size) + 24px) - 40px)));
     inset-inline-start: min(12.7%, calc((100% - 940px) / 2 - 10px));
     translate: -50% 0;
   }
@@ -437,11 +519,18 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .home-sticker-shelf:not([data-closing]) .home-sticker { animation: var(--paper-place-reveal); }
-  .home-sticker-shelf:not([data-closing]) .home-sticker-slot + .home-sticker-slot .home-sticker {
+  .home-sticker-clear {
+    transition: opacity var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out),
+      translate var(--dur-2) var(--ease-paper-settle);
+  }
+  .home-sticker-shelf:not([data-closing]) .home-sticker-slot:not([data-closing]) .home-sticker {
+    animation: var(--paper-place-reveal);
+  }
+  .home-sticker-shelf:not([data-closing]) .home-sticker-slot + .home-sticker-slot:not([data-closing]) .home-sticker {
     animation-delay: var(--paper-card-reveal-stagger);
   }
-  .home-sticker-shelf[data-closing] .home-sticker-position {
+  .home-sticker-shelf[data-closing] .home-sticker-position,
+  .home-sticker-slot[data-closing] .home-sticker-position {
     animation: var(--paper-place-reveal);
     animation-direction: reverse;
     animation-fill-mode: both;
@@ -450,7 +539,7 @@
     opacity: 1 !important;
     transform: none !important;
   }
-  .home-sticker:is(:hover, :focus-visible) { translate: 0 -3px; }
+  :where(.home-sticker-position:is(:hover, :has(:focus-visible))) > :is(.home-sticker:enabled, .home-sticker-clear) { translate: 0 -3px; }
   .home-sticker:active { translate: 0 -1px; }
 }
 .is-empty .composer-hint { margin-inline: var(--envelope-inset); }

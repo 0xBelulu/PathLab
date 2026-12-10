@@ -1153,10 +1153,11 @@ test("workbench badges track new content once and clear on entering each desk", 
       location: new URL("https://pathlab.test/app"),
       history: { replaceState: (_state, _title, url) => { browser.window.location = url; } },
       matchMedia: () => ({ matches: true }),
-      requestAnimationFrame: quiet,
+      addEventListener: quiet, removeEventListener: quiet, requestAnimationFrame: quiet,
     },
     document: { documentElement: { dataset: {} } },
   };
+  t.after(() => harness.unmount());
   for (const [key, value] of Object.entries(browser)) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, key);
     Object.defineProperty(globalThis, key, { value, configurable: true });
@@ -1194,7 +1195,6 @@ test("workbench badges track new content once and clear on entering each desk", 
   const props = { accountId: "account", modelCatalog: { models: [] }, connected: true, zhihuReady: true };
   const render = () => harness.render(() => harness.exports.Workbench(props));
   const tabs = () => propsOf(render(), "WorkspaceTabs");
-  t.after(() => harness.unmount());
   const old = { id: "existing", title: "已有探索" };
   const created = { id: "confirmed", title: "刚保存的探索" };
   assert.equal(tabs().mapBadge, false);
@@ -1241,6 +1241,11 @@ test("workbench tabs restore after reload and Explore keeps the last canvas avai
   const summary = { id: "canvas", title: "上次的问题", status: "ready", revision: 1, updatedAt: 1 };
   const detail = { ...summary, turns: [{ message: "上次的问题", events: [{ type: "run.end" }] }] };
   const session = new Map();
+  const homeDraftKey = "pathlab:home-draft:first";
+  const local = new Map([["pathlab:home-draft:other", "另一个账号的草稿"]]);
+  const timers = new Map();
+  let timerId = 0;
+  let rejectDraftWrite = false;
   const reads = [];
   const browser = {
     window: {
@@ -1252,8 +1257,21 @@ test("workbench tabs restore after reload and Explore keeps the last canvas avai
       },
       matchMedia: () => ({ matches: false }),
       addEventListener: quiet, removeEventListener: quiet, requestAnimationFrame: quiet,
+      setTimeout(callback, delay) {
+        timers.set(++timerId, { callback, delay });
+        return timerId;
+      },
+      clearTimeout: (id) => timers.delete(id),
     },
     document: { documentElement: { dataset: {} } },
+    localStorage: {
+      getItem: (key) => local.get(key) ?? null,
+      setItem: (key, value) => {
+        if (key === homeDraftKey && rejectDraftWrite) throw new Error("storage quota exceeded");
+        local.set(key, value);
+      },
+      removeItem: (key) => local.delete(key),
+    },
   };
   t.after(() => harness.unmount());
   for (const [key, value] of Object.entries(browser)) {
@@ -1364,6 +1382,121 @@ test("workbench tabs restore after reload and Explore keeps the last canvas avai
   assert.equal(tabs().active, "start");
   assert.equal(tabInUrl(), "explore");
   assert.equal(browser.window.location.searchParams.get("extra"), "1");
+
+  await t.test("home drafts are saved, restored, and cleared with the sticker exit", async (t) => {
+    const panel = hookHarness("../components/workbench/composer-panel.tsx", {
+      mocks: { "@/components/ui/user-avatar": { defaultUserAvatar: "plain", useUserAvatar: () => undefined } },
+    });
+    t.after(() => panel.unmount());
+    const renderPanel = () => panel.render(() => panel.exports.ComposerPanel(composer()));
+    const tools = () => propsOf(renderPanel(), "AgentComposer").toolbarStart;
+    const button = () => propsWhere(tools(), (node) => node.type === "button", "save draft");
+    const receipt = () => propsWhere(tools(), (node) => node.props.role === "status", "draft receipt").children;
+    const draftSticker = () => findElement(renderPanel(), (node) => node.props.label === "我的草稿");
+    const sticker = () => {
+      const view = draftSticker();
+      return view.props.visible ? view : undefined;
+    };
+    const text = "  我想再想想要不要离开现在的工作。\n第一次写下这个念头时，我正走在回家的路上。  ";
+    const changed = "另一段正在写的内容。";
+    assert.equal(button()["data-empty"], true);
+    assert.equal(sticker(), undefined);
+    composer().onDraftChange(text);
+    assert.equal(local.has(homeDraftKey), false);
+    assert.equal(button().type, "button");
+    assert.equal(button().children[0].props.name, "arrowDown");
+    assert.equal(button().children[1], "存草稿");
+    rejectDraftWrite = true;
+    button().onClick();
+    assert.equal(sticker(), undefined);
+    assert.match(propsWhere(renderPanel(), (node) => node.props.role === "alert", "save error").children, /没能保存/);
+    rejectDraftWrite = false;
+    button().onClick();
+    assert.equal(local.get(homeDraftKey), text);
+    assert.equal(sticker().props.label, "我的草稿");
+    assert.equal(button().children[1], "更新草稿");
+    assert.equal(receipt(), "已保存");
+    const expiry = [...timers.values()].find(({ delay }) => delay === 1_600);
+    assert.ok(expiry);
+    expiry.callback();
+    assert.equal(receipt(), "");
+
+    const card = hookHarness("../components/workbench/home-sticker.tsx", { hooks: ["../hooks/use-drag-gesture.ts"] });
+    t.after(() => card.unmount());
+    const exit = Promise.withResolvers();
+    let animations = [{ finished: exit.promise }];
+    const stickerSlot = { closest: () => null, getAnimations: () => animations };
+    const renderCard = () => card.render(() => {
+      const view = card.exports.HomeSticker(draftSticker().props);
+      if (view) view.props.ref.current = stickerSlot;
+      return view;
+    });
+    const openClear = () => propsWhere(renderCard(), (node) => node.props["aria-label"] === "清除草稿", "clear draft control").onClick();
+    const clearChoice = (label) => propsWhere(renderCard(), (node) => node.type === "button" && node.props.children === label, label);
+    openClear();
+    assert.ok(findElement(renderCard(), (node) => node.props.role === "group" && node.props["aria-label"] === "确认清除草稿"));
+    assert.equal(findElement(renderCard(), (node) => node.type === "dialog"), undefined);
+    assert.equal(local.get(homeDraftKey), text);
+    clearChoice("取消").onClick();
+    assert.equal(local.get(homeDraftKey), text);
+
+    harness.unmount();
+    render();
+    assert.equal(composer().draft, "");
+    assert.equal(composer().homeDraftTools.saved, text);
+    sticker().props.onOpen();
+    assert.equal(composer().draft, text);
+    assert.equal(receipt(), "");
+    composer().onDraftChange(changed);
+    sticker().props.onOpen();
+    assert.equal(composer().draft, changed);
+    propsWhere(renderPanel(), (node) => node.type === "button" && node.props.children === "保留当前文字", "cancel restore").onClick();
+    assert.equal(composer().draft, changed);
+    sticker().props.onOpen();
+    propsWhere(renderPanel(), (node) => node.type === "button" && node.props.children === "打开草稿", "confirm restore").onClick();
+    assert.equal(composer().draft, text);
+    composer().onDraftChange(changed);
+    button().onClick();
+    assert.equal(local.get(homeDraftKey), changed);
+    assert.equal(sticker().props.children.props.children[1].props.children, changed);
+
+    openClear();
+    const newer = "另一个标签页刚保存的内容。";
+    local.set(homeDraftKey, newer);
+    clearChoice("清除").onClick();
+    assert.equal(local.get(homeDraftKey), newer);
+    assert.equal(propsWhere(renderCard(), (node) => node.props.role === "alert", "clear error").children, "未能清除");
+    clearChoice("取消").onClick();
+    openClear();
+    clearChoice("清除").onClick();
+    assert.equal(local.has(homeDraftKey), false);
+    assert.equal(sticker(), undefined);
+    const exiting = renderCard();
+    assert.equal(exiting.props["data-closing"], true);
+    assert.equal(exiting.props.inert, true);
+    assert.equal(propsWhere(exiting, (node) => node.props.className === "home-sticker-draft-text", "exiting draft text").children, newer);
+    await settle();
+    assert.ok(renderCard());
+    exit.resolve();
+    await settle();
+    assert.equal(renderCard(), null);
+    assert.equal(button().children[1], "存草稿");
+    assert.equal(composer().draft, changed);
+    assert.equal(composer().homeStickersVisible, true);
+    assert.equal(local.get("pathlab:home-draft:other"), "另一个账号的草稿");
+
+    button().onClick();
+    renderCard();
+    openClear();
+    animations = [];
+    clearChoice("清除").onClick();
+    renderCard();
+    await settle();
+    assert.equal(renderCard(), null);
+    harness.unmount();
+    render();
+    assert.equal(sticker(), undefined);
+  });
 });
 
 test("each tutorial waits on its completed map until the user exits to the real workbench", async (t) => {

@@ -49,6 +49,7 @@ export type AgentComposerProps = {
   sendDescription?: string;
   action?: ReactNode;
   leading?: ReactNode;
+  toolbarStart?: ReactNode;
   letter?: Pick<ComponentProps<typeof ComposerLetter>, "inResearch" | "entering" | "onSettled" | "greeting" | "staged">;
 };
 
@@ -56,7 +57,7 @@ export function AgentComposer({ draft, onDraftChange, onSubmitText, onSubmitAnsw
   disabled = false, busy = false, inputDisabled = disabled || busy, readOnlyDraft, inputRequired = true, selectionLocked = disabled || busy,
   sendDisabled: submitDisabled, hasAttachments, preferencesReady, placeholder = "发送消息…", label, maxLength, inputRef,
   quickReplies, quickRepliesLabel = "快捷回答", quickRepliesClassName, hideInput, disabledReason, sendDescription,
-  action, leading, letter = { inResearch: true },
+  action, leading, toolbarStart, letter = { inResearch: true },
 }: AgentComposerProps) {
   const answers = questions?.answers.flatMap(({ question, answer }) => {
     const normalized = normalizeQuestionAnswer(answer);
@@ -87,6 +88,7 @@ export function AgentComposer({ draft, onDraftChange, onSubmitText, onSubmitAnsw
         <ComposerTextarea value={draft} inputRef={inputRef} label={label} maxLength={maxLength} rows={questions ? 1 : undefined} required={inputRequired && !answers.length && !hasAttachments}
           disabled={inputDisabled} readOnly={readOnlyDraft} onChange={onDraftChange} placeholder={placeholder} />
       </>}
+      toolbarStart={toolbarStart}
       options={(open, setOpen) => <ComposerModelOptions models={models} selection={selection} ready={preferencesReady}
         disabled={selectionLocked} open={open} onOpenChange={setOpen} onChange={onChangeSelection} />}
       action={action ?? <ComposerSendButton disabled={sendDisabled} description={sendDescription} label={sendLabel}

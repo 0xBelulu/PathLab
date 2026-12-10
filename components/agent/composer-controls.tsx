@@ -59,7 +59,7 @@ export function ComposerModelOptions({ models, selection, ready = true, disabled
 
 /** 首页信封与探索页输入栏共用的外壳：包层、看山、模型行与发送键的插槽。 */
 export function ComposerLetter({
-  inResearch, entering, onSettled, greeting, input, options, action, staged, formClassName, onSubmit,
+  inResearch, entering, onSettled, greeting, input, options, action, staged, formClassName, onSubmit, toolbarStart,
   reasoningOpen: controlledOpen, onReasoningOpenChange,
 }: {
   inResearch: boolean;
@@ -69,6 +69,7 @@ export function ComposerLetter({
   input: ReactNode;
   options?: (open: boolean, setOpen: (open: boolean) => void) => ReactNode;
   action: ReactNode;
+  toolbarStart?: ReactNode;
   staged?: ReactNode;
   formClassName?: string;
   onSubmit: FormEventHandler<HTMLFormElement>;
@@ -97,8 +98,14 @@ export function ComposerLetter({
         } : undefined}>
         {!inResearch && greeting?.(open)}
         {input}
-        {options?.(open, setOpen)}
-        {action}
+        {toolbarStart ? <div className="composer-toolbar">
+          {toolbarStart}
+          {options?.(open, setOpen)}
+          {action}
+        </div> : <>
+          {options?.(open, setOpen)}
+          {action}
+        </>}
       </form>
     </div>
   );

@@ -1,6 +1,6 @@
 export type IconName =
   | "trace" | "new" | "send" | "stop" | "close" | "search" | "chevron" | "copy" | "check"
-  | "arrow" | "thinking" | "history" | "document" | "question" | "eye" | "eyeOff" | "logout"
+  | "arrow" | "arrowDown" | "thinking" | "history" | "document" | "question" | "eye" | "eyeOff" | "logout"
   | "plus" | "minus" | "fit" | "external" | "clock" | "alert" | "branch" | "spark" | "lock"
   | "user" | "play" | "pause" | "grip" | "map" | "compass" | "edit" | "trash" | "link" | "share" | "folder"
   | "undo" | "info" | "bookmark" | "studio" | "quote" | "comment" | "star" | "download";
@@ -17,6 +17,7 @@ const paths: Record<IconName, string> = {
   copy: "M8 8h12v12H8z M16 4H4v12",
   check: "m5 12 4.5 4.5L19 7",
   arrow: "M5 12h13 M13 7l5 5-5 5",
+  arrowDown: "m6 13 6 6 6-6 M12 19V5",
   history: "M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2",
   document: "M6 3h8l4 4v14H6z m8 0v5h4 M9 12h6m-6 4h6",
   question: "M4 4h16v12H9l-5 4z m5-12a3 3 0 1 1 4 3m-1 2h.01",

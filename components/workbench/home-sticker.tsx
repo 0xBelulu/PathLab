@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Icon } from "@/components/ui/icons";
 import { useDragGesture } from "@/hooks/use-drag-gesture";
 import { arrowDelta, clampAxis, type Point } from "@/lib/client/floating-placement";
@@ -43,35 +43,53 @@ function displayedPosition(frame: StickerFrame, position?: Point): Point {
   }, frame) : frame.origin;
 }
 
-export function HomeStickerShelf({ visible, children }: { visible: boolean; children: ReactNode }) {
-  const shelf = useRef<HTMLDivElement>(null);
+function useStickerPresence(visible: boolean, element: RefObject<HTMLDivElement | null>) {
   const [present, setPresent] = useState(visible);
   if (visible && !present) setPresent(true);
 
   useEffect(() => {
     if (visible || !present) return;
-    const animations = shelf.current?.getAnimations?.({ subtree: true }) ?? [];
+    const animations = element.current?.getAnimations?.({ subtree: true }) ?? [];
     let cancelled = false;
     void Promise.allSettled(animations.map(({ finished }) => finished)).then(() => {
       if (!cancelled) setPresent(false);
     });
     return () => { cancelled = true; };
-  }, [visible, present]);
+  }, [visible, present, element]);
 
+  return present;
+}
+
+export function HomeStickerShelf({ visible, children }: { visible: boolean; children: ReactNode }) {
+  const shelf = useRef<HTMLDivElement>(null);
+  const present = useStickerPresence(visible, shelf);
   if (!present) return null;
   return <div className="home-sticker-shelf" ref={shelf} data-closing={!visible || undefined} inert={!visible}>
     <div className="home-stickers" role="group" aria-label="首页贴纸">{children}</div>
   </div>;
 }
 
-export function HomeSticker({ storageKey, label, title, children, onOpen }: {
+export function HomeSticker({ storageKey, label, title, children, onOpen, onClear, visible }: {
   storageKey: string; label: string; title?: string; children: ReactNode; onOpen: (trigger: HTMLButtonElement) => void;
+  onClear?: () => boolean;
+  visible?: boolean;
 }) {
   const hintId = useId();
   const slot = useRef<HTMLDivElement>(null);
+  const showing = visible !== false;
+  const present = useStickerPresence(showing, slot);
+  const [lastVisibleFace, setLastVisibleFace] = useState<ReactNode>();
+  if (visible && lastVisibleFace !== children) setLastVisibleFace(children);
+  else if (!present && lastVisibleFace !== undefined) setLastVisibleFace(undefined);
   const desk = useRef<HTMLElement>(null);
   const area = useRef<HTMLElement>(null);
   const suppressClick = useRef(false);
+  const clearButton = useRef<HTMLButtonElement>(null);
+  const cancelClearButton = useRef<HTMLButtonElement>(null);
+  const clearRequest = useRef<() => boolean>(undefined);
+  const [clearPrompt, setClearPrompt] = useState<"confirm" | "failed">();
+  const confirmingClear = showing && Boolean(clearPrompt);
+  if (!showing && clearPrompt) setClearPrompt(undefined);
   const [position, setPosition] = useState<Point>();
   const [frame, setFrame] = useState<StickerFrame>();
   const [preview, setPreview] = useState<Point>();
@@ -97,7 +115,17 @@ export function HomeSticker({ storageKey, label, title, children, onOpen }: {
     observer.observe(surface);
     observer.observe(composeArea);
     return () => observer.disconnect();
-  }, []);
+  }, [present]);
+
+  useEffect(() => {
+    if (confirmingClear) cancelClearButton.current?.focus({ preventScroll: true });
+    else clearRequest.current = undefined;
+  }, [confirmingClear]);
+
+  function cancelClear() {
+    setClearPrompt(undefined);
+    window.requestAnimationFrame(() => clearButton.current?.focus({ preventScroll: true }));
+  }
 
   function remember(point: Point, current: StickerFrame) {
     // 用可移动范围的比例保存落点，换窗口尺寸时仍能按比例恢复。
@@ -132,9 +160,11 @@ export function HomeSticker({ storageKey, label, title, children, onOpen }: {
   const point = frame && (preview ? clampPoint(preview, frame) : position ? displayedPosition(frame, position) : undefined);
   const translate = frame && point ? `${point.x - frame.origin.x}px ${point.y - frame.origin.y}px` : undefined;
 
-  return <div className="home-sticker-slot" ref={slot}>
+  if (!present) return null;
+  return <div className="home-sticker-slot" ref={slot} data-closing={!showing || undefined} inert={!showing || undefined}>
     <div className="home-sticker-position" style={translate ? { translate } : undefined}>
       <button className="paper-card home-sticker" type="button" data-dragging={dragging || undefined}
+        disabled={confirmingClear} data-confirming={confirmingClear || undefined}
         title={title} aria-describedby={hintId} {...dragProps()}
         onClick={(event) => {
           if (event.detail && suppressClick.current) {
@@ -154,9 +184,30 @@ export function HomeSticker({ storageKey, label, title, children, onOpen }: {
           setFrame(current);
           remember(clampPoint({ x: point.x + delta.x, y: point.y + delta.y }, current), current);
         }}>
-        <span className="home-sticker-face">{children}</span>
+        <span className="home-sticker-face">{showing ? children : lastVisibleFace}</span>
         <span className="home-sticker-caption">{label}<Icon name="chevron" size={13} className="arrow-nudge" /></span>
       </button>
+      {onClear && !clearPrompt && <button ref={clearButton} className="home-sticker-clear" type="button"
+        aria-label="清除草稿" onClick={() => {
+          clearRequest.current = onClear;
+          setClearPrompt("confirm");
+        }}><Icon name="close" size={13} /></button>}
+      {clearPrompt && <div className="home-sticker-confirm" role="group" aria-label="确认清除草稿"
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setClearPrompt(undefined);
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          event.stopPropagation();
+          cancelClear();
+        }}>
+        <span role={clearPrompt === "failed" ? "alert" : undefined}>{clearPrompt === "failed" ? "未能清除" : "清除草稿？"}</span>
+        <button ref={cancelClearButton} className="paper-action is-quiet" type="button" onClick={cancelClear}>取消</button>
+        <button className="paper-action is-danger-quiet" type="button" onClick={() => {
+          setClearPrompt(clearRequest.current?.() ? undefined : "failed");
+        }}>清除</button>
+      </div>}
     </div>
     <span className="visually-hidden" id={hintId}>拖动或用方向键移动贴纸，按回车打开。</span>
   </div>;
