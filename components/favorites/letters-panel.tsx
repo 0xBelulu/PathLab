@@ -79,11 +79,11 @@ export function LettersPanel({ items, loading, error, connected, onOpen, onSync 
                   </span>
                   <span className="favorite-entry-source">{subtitle}</span>
                 </span>
+                <span className="favorite-entry-meta">
+                  <time dateTime={time.toISOString()}>{letterDate.format(time)}</time>
+                  <Icon name="chevron" size={14} className="favorite-entry-chevron" />
+                </span>
               </button>
-              <span className="favorite-entry-meta">
-                <time dateTime={time.toISOString()}>{letterDate.format(time)}</time>
-                <Icon name="chevron" size={14} className="favorite-entry-chevron" />
-              </span>
               <div className="favorite-entry-dock">
                 {draft ? <button type="button" className="favorite-entry-action"
                   data-done={isDone || undefined}

@@ -516,6 +516,15 @@ test("partitionViewedPeople pins saved people, keeps recent stream with grace th
   assert.equal(sticky.recent.at(-1).visit.personKey, "p-19");
 });
 
+function assertTicketOpenButtons(markup, count) {
+  const buttons = [...markup.matchAll(/<button\b[^>]*class="favorite-entry-main"[^>]*>([\s\S]*?)<\/button>/g)];
+  assert.equal(buttons.length, count);
+  for (const [, content] of buttons) {
+    assert.match(content, /<time\b[\s\S]*?favorite-entry-chevron/);
+    assert.doesNotMatch(content, /favorite-entry-action/);
+  }
+}
+
 test("ViewedPeoplePanel renders pinned favorites first and caps initial recent lists in both layouts", () => {
   const makePerson = (index) => ({
     visit: { conversationId: "conv", personKey: `k-${index}`, cardId: `card-${index}`, viewedAt: 2000 - index },
@@ -569,6 +578,7 @@ test("ViewedPeoplePanel renders pinned favorites first and caps initial recent l
   }));
   // When < 3 pinned items in cards mode, pinned renders as full-width ticket strip + 9 recent postcards below
   assert.match(cardsHtml, /class="revisit-pinned-tickets"[\s\S]*?阿19[\s\S]*?写信/);
+  assertTicketOpenButtons(cardsHtml, 1);
   assert.equal((cardsHtml.match(/class="[^"]*\bperson-postcard(?:\s|")/g) ?? []).length, 9);
   assert.match(cardsHtml, /revisit-postcard-consult[\s\S]*?写信/);
   assert.match(cardsHtml, /加载更多（还有 10 位）/);
@@ -621,6 +631,7 @@ test("FavoritesPanel exposes the letters tab and LettersPanel renders uniform ti
   assert.equal((lettersHtml.match(/src="\/pathlab\/group-chat\/avatars\/\w+\.webp"/g) ?? []).length, 2);
   assert.match(lettersHtml, /favorite-ticket paper-tone is-letter[\s\S]*?阿砚[\s\S]*?致 撬动人生下半场[\s\S]*?2 轮 · 你好，看到你提到每周五小时试错[\s\S]*?复制/);
   assert.match(lettersHtml, /米春[\s\S]*?致作者[\s\S]*?暂未生成草稿[\s\S]*?href="https:\/\/www\.zhihu\.com\/question\/3\/answer\/4"[\s\S]*?原文/);
+  assertTicketOpenButtons(lettersHtml, 2);
 
   const panelHtml = renderToStaticMarkup(React.createElement(FavoritesPanel, {
     entries: [],
@@ -714,6 +725,7 @@ test("FavoritesPanel exposes the letters tab and LettersPanel renders uniform ti
   // Unsaved exploration shows slim header with 回探索 ↗ and fold toggle, saved exploration shows 分享 dock without redundant pill
   assert.match(groupedHtml, /data-saved="false"[\s\S]*?探索二[\s\S]*?回探索 ↗/);
   assert.match(groupedHtml, /data-saved="true"[\s\S]*?探索一[\s\S]*?分享/);
+  assertTicketOpenButtons(groupedHtml, 4);
   // Style C child docks for note, person (author only), and quote
   assert.match(groupedHtml, /整理笔记[\s\S]*?下载/);
   assert.match(groupedHtml, /经历 · 作者甲[\s\S]*?写信/);

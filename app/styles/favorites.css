@@ -1142,11 +1142,10 @@ button.favorite-bundle-fold:hover { background: rgb(226 220 206 / .46); color: v
   z-index: 1;
   flex: 1 1 0;
   min-width: 0;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  display: flex;
   gap: clamp(10px, 1.6vw, 13px);
   align-items: center;
-  padding: 11px clamp(8px, 1.5vw, 12px) 11px clamp(11px, 1.8vw, 14px);
+  padding: 11px clamp(10px, 1.6vw, 14px) 11px clamp(11px, 1.8vw, 14px);
   border: 0;
   border-radius: 0;
   color: inherit;
@@ -1179,13 +1178,6 @@ button.favorite-bundle-fold:hover { background: rgb(226 220 206 / .46); color: v
 }
 .favorite-entry-main:is(:hover, :focus-visible) {
   background: color-mix(in srgb, var(--paper-raised) 42%, transparent);
-}
-.favorite-ticket .favorite-entry-meta {
-  position: relative;
-  z-index: 1;
-  flex: none;
-  gap: 6px;
-  padding-inline: 4px clamp(10px, 1.6vw, 14px);
 }
 .favorite-entry-dock {
   position: relative;
@@ -1235,7 +1227,7 @@ button.favorite-bundle-fold:hover { background: rgb(226 220 206 / .46); color: v
 }
 .favorite-entry-icon:has(> img) { border-radius: var(--radius-pill); }
 .favorite-entry-icon img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
-.favorite-entry-text { display: grid; gap: 2px; min-width: 0; }
+.favorite-entry-text { display: grid; flex: 1; gap: 2px; min-width: 0; }
 .favorite-entry-title {
   font: 600 clamp(1rem, 2vw, 1.25rem)/1.45 var(--font-serif-cn);
 }
@@ -1247,7 +1239,7 @@ button.favorite-bundle-fold:hover { background: rgb(226 220 206 / .46); color: v
   overflow-wrap: anywhere;
 }
 .favorite-entry-source { color: var(--ink-soft); font-size: .8rem; }
-.favorite-entry-meta { display: flex; align-items: center; gap: clamp(8px, 2vw, 16px); }
+.favorite-entry-meta { display: flex; flex: none; align-items: center; gap: 6px; }
 .letter-ticket-title-row {
   display: flex;
   align-items: baseline;
@@ -1450,7 +1442,7 @@ button.favorite-bundle-fold:hover { background: rgb(226 220 206 / .46); color: v
     transition: background-color var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out);
   }
   .favorite-entry-chevron { transition: transform var(--dur-2) var(--ease-out); }
-  :is(.favorite-entry:hover, .favorite-ticket:has(.favorite-entry-main:hover), .favorite-bundle-main:hover) .favorite-entry-chevron {
+  :is(.favorite-entry:hover, .favorite-entry-main:hover, .favorite-bundle-main:hover) .favorite-entry-chevron {
     transform: translateX(2px);
   }
   :is(.favorite-bundle-action, .favorite-entry-action) svg { transition: transform var(--dur-2) var(--ease-out); }

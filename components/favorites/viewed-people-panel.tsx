@@ -259,11 +259,11 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
                 </span>
                 <span className="favorite-entry-source">{[target.title, count, tagsText].filter(Boolean).join(" · ")}</span>
               </span>
+              <span className="favorite-entry-meta">
+                <time dateTime={time.toISOString()}>{date}</time>
+                <Icon name="chevron" size={14} className="favorite-entry-chevron" />
+              </span>
             </button>
-            <span className="favorite-entry-meta">
-              <time dateTime={time.toISOString()}>{date}</time>
-              <Icon name="chevron" size={14} className="favorite-entry-chevron" />
-            </span>
             {cardConsult && <div className="favorite-entry-dock">
               <button type="button" className="favorite-entry-action" aria-haspopup="dialog"
                 aria-label={`给「${experienceName(item)}」的原探索作者写信`} onClick={cardConsult}>

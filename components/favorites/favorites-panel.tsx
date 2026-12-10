@@ -355,11 +355,11 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
                                 <span className="favorite-entry-title">{entry.kind === "quote" ? entry.text : entry.title}</span>
                                 <span className="favorite-entry-source">{favoriteChildSubtitle(entry)}</span>
                               </span>
+                              <span className="favorite-entry-meta">
+                                <time dateTime={new Date(entry.createdAt).toISOString()}>{collectedDate.format(entry.createdAt)}</time>
+                                <Icon name="chevron" size={14} className="favorite-entry-chevron" />
+                              </span>
                             </button>
-                            <span className="favorite-entry-meta">
-                              <time dateTime={new Date(entry.createdAt).toISOString()}>{collectedDate.format(entry.createdAt)}</time>
-                              <Icon name="chevron" size={14} className="favorite-entry-chevron" />
-                            </span>
                             {entry.kind === "note" && <div className="favorite-entry-dock">
                               <button type="button" className="favorite-entry-action"
                                 data-done={isDone || undefined}
