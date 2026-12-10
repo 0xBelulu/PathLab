@@ -929,7 +929,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
             if (next === "start") showStart(); else showAtlas();
           }}
           onManageShares={() => setSharePanel({ type: "manage" })}
-          homeStickersVisible={homeStickersVisible} onToggleHomeStickers={startVisible ? toggleHomeStickers : undefined}
+          homeStickersVisible={homeStickersVisible} onToggleHomeStickers={toggleHomeStickers}
           onOpenHelp={() => setHelpOpen(true)} tutorialDialog moreTriggerRef={moreTriggerRef}
           highlightTutorialEntry={tutorialInvitationVisible}
           onTutorial={() => setTutorialDialog("catalog")} />

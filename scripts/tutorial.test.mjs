@@ -1718,12 +1718,24 @@ test("each tutorial waits on its completed map until the user exits to the real 
   const moreTrigger = () => propsWhere(renderMenu(), ({ props }) => props["aria-controls"] === "workspace-more-options", "更多");
   const tutorialItem = () => propsWhere(renderMenu(), (node) => node.type === "button" && node.props.children?.includes?.("新手教程"), "新手教程");
   const stickerItem = (label) => propsWhere(renderMenu(), (node) => node.type === "button" && node.props.children?.includes?.(label), label);
-  moreTrigger().onClick();
-  stickerItem("隐藏首页贴纸").onClick();
-  assert.equal(propsOf(renderLive(), "ComposerPanel").homeStickersVisible, false);
+  const toggleStickers = (label) => {
+    moreTrigger().onClick();
+    stickerItem(label).onClick();
+  };
+
+  propsOf(renderLive(), "WorkspaceTabs").onSelect("map");
+  toggleStickers("隐藏首页贴纸");
+  assert.equal(propsOf(renderLive(), "WorkspaceTabs").active, "map");
   assert.equal(storedPreferences.get("pathlab:home-stickers:existing"), "hidden");
-  moreTrigger().onClick();
-  stickerItem("显示首页贴纸").onClick();
+  propsOf(renderLive(), "WorkspaceTabs").onAbout();
+  toggleStickers("显示首页贴纸");
+  assert.equal(propsOf(renderLive(), "WorkspaceTabs").active, "about");
+  propsOf(renderLive(), "WorkspaceTabs").onFavorites();
+  toggleStickers("隐藏首页贴纸");
+  assert.equal(propsOf(renderLive(), "WorkspaceTabs").favorites, true);
+  propsOf(renderLive(), "WorkspaceTabs").onSelect("start");
+  assert.equal(propsOf(renderLive(), "ComposerPanel").homeStickersVisible, false);
+  toggleStickers("显示首页贴纸");
   assert.equal(propsOf(renderLive(), "ComposerPanel").homeStickersVisible, true);
   assert.equal(propsOf(renderLive(), "ComposerPanel").draft, homeDraft);
   assert.equal(moreTrigger()["data-tutorial-highlight"], "target");
