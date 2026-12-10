@@ -182,8 +182,8 @@ export function GroupChatPicker({ rooms, candidates, selected, caption, location
         <div className="group-chat-seats" aria-hidden="true">
           {Array.from({ length: groupChatMemberLimit }, (_, index) => {
             const member = seated[index];
-            return member ? <Avatar key={member.id} src={member.avatar} />
-              : <span key={index} style={{ "--seat-index": index } as CSSProperties}><Icon name="user" size={17} /></span>;
+            return member ? <Avatar key={`member-${member.id}`} src={member.avatar} />
+              : <span key={`empty-${index}`} style={{ "--seat-index": index } as CSSProperties}><Icon name="user" size={17} /></span>;
           })}
         </div>
         <p className="group-chat-seat-notice" role="status">{

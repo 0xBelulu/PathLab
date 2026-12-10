@@ -16,6 +16,7 @@ const { paceTutorialFrames } = require("../lib/client/tutorial-timing.ts");
 const { emptyQuestionDraft } = require("../lib/canvas-interactions.ts");
 const { previewCanvasAction } = require("../lib/client/canvas-submissions.ts");
 const { playDebugProbe } = require("../lib/client/debug-probe.ts");
+const { recordedGroupChat } = require("../lib/client/tutorial-scripts/group-chat.ts");
 const localHistory = require("../lib/client/local-history.ts");
 const { emptyAtlasLayout, emptyFavorites } = localHistory;
 const clientApi = require("../lib/client/client-api.ts");
@@ -500,6 +501,32 @@ function buttonText(children) {
 function buttonWithText(tree, text) {
   return propsWhere(tree, (node) => node.type === "button" && buttonText(node.props.children) === text, text);
 }
+
+test("tutorial group chat avatars keep distinct React keys from empty seats", (t) => {
+  const picker = hookHarness("../components/favorites/group-chat-view.tsx", {
+    mocks: { "@/components/favorites/studio-section-header": { useStudioSection: () => ({ titleId: "group-chat" }) } },
+  });
+  t.after(() => picker.unmount());
+  const candidates = recordedGroupChat.members.map((member) => ({ ...member, available: true }));
+  const ids = candidates.map(({ id }) => id);
+  const seatsFor = (selected) => {
+    const view = picker.render(() => picker.exports.GroupChatPicker({
+      rooms: [], candidates, selected, location: "本次演示", guidedPeople: ids,
+      confirmButton: { current: null },
+      onToggle() {}, onOpen() {}, onCreate() {}, onDelete() {},
+    }));
+    return propsWhere(view, ({ props }) => props.className === "group-chat-seats", "group chat seats").children;
+  };
+  const emptyKeys = new Set(seatsFor([]).map(({ key }) => key));
+  for (const selected of [ids.slice(0, 1), ids.slice(0, 2), ids, ids.slice(1), ids]) {
+    const seats = seatsFor(selected);
+    assert.equal(seats.length, 4);
+    assert.equal(new Set(seats.map(({ key }) => key)).size, seats.length);
+    const avatars = seats.filter(({ type }) => type !== "span");
+    assert.equal(avatars.length, selected.length);
+    assert.ok(avatars.every(({ key }) => !emptyKeys.has(key)));
+  }
+});
 
 test("tutorial note waits for the return fold before scrolling to the next control", (t) => {
   const frames = new Map();
