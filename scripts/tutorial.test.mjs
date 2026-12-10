@@ -677,7 +677,7 @@ test("switching from the revisit preview to postcards always shows the card grid
 
   switchLayout("split");
   propsWhere(render(), ({ props }) => props.className?.split(" ").includes("revisit-row") && !props["aria-pressed"], "second person").onClick();
-  propsWhere(render(), ({ props }) => props.label === "经历段落", "经历段落").onChange("later-card");
+  propsOf(render(), "StudioReader").phases.props.onChange("later-card");
   switchLayout("cards");
   assertGrid();
   switchLayout("split");
@@ -857,7 +857,7 @@ test("LettersPanel copies full draft and ViewedPeoplePanel adapts pinned grid th
   assert.equal((peopleHtml.match(/class="[^"]*\bperson-postcard(?:\s|")/g) ?? []).length, 4);
 });
 
-test("FavoritesPanel person reader surfaces consult action and shows unavailable notice gracefully", async (t) => {
+test("FavoritesPanel keeps the studio visible while reading, restores list focus, and shows consult errors", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const flushAsync = () => new Promise(setImmediate);
   const downloaded = [];
@@ -948,23 +948,33 @@ test("FavoritesPanel person reader surfaces consult action and shows unavailable
   ];
   let consulted;
   let consultResult;
-  const render = () => harness.render(() => harness.exports.FavoritesPanel({
-    entries,
-    accountId: "acct",
-    connected: true,
-    loading: false,
-    error: "",
-    onRemove: async () => {},
-    onOpenExploration: (id, onError) => {
-      openedExplorations.push(id);
-      if (id === "conv-missing") onError("原探索已删除。");
-    },
-    onConsultFavorite: async (target) => { consulted = target.id; return consultResult; },
-    onShareExploration: (id) => shared.push(id),
-    headingRef: { current: null },
-    section: "favorites",
-    onSection() {},
-  }));
+  let section = "favorites";
+  const scroll = { scrollTop: 170 };
+  const row = { isConnected: true, focus: t.mock.fn() };
+  const readerHeading = { focus: t.mock.fn() };
+  const headingRef = { current: null };
+  const render = () => harness.render(() => {
+    const tree = harness.exports.FavoritesPanel({
+      entries,
+      accountId: "acct",
+      connected: true,
+      loading: false,
+      error: "",
+      onRemove: async () => {},
+      onOpenExploration: (id, onError) => {
+        openedExplorations.push(id);
+        if (id === "conv-missing") onError("原探索已删除。");
+      },
+      onConsultFavorite: async (target) => { consulted = target.id; return consultResult; },
+      onShareExploration: (id) => shared.push(id),
+      headingRef, section, onSection(next) { section = next; },
+    });
+    const list = findProps(tree, ({ props }) => props.className === "favorites-body");
+    if (list) list.ref.current = scroll;
+    const reader = findProps(tree, (node) => node.type?.name === "FavoriteReader");
+    if (reader) reader.headingRef.current = readerHeading;
+    return tree;
+  });
 
   // Exploration bundle controls: share dock, jump to unsaved exploration, and fold/expand
   propsWhere(render(), ({ props }) => props.className === "favorite-bundle-action", "share action").onClick();
@@ -997,17 +1007,37 @@ test("FavoritesPanel person reader surfaces consult action and shows unavailable
   t.mock.timers.tick(1600);
   assert.doesNotMatch(renderToStaticMarkup(render()), /data-done="true"/);
 
-  // Reader consult error notice on person entry
-  propsWhere(render(), ({ props }) => props.className === "favorite-entry-main" && String(renderToStaticMarkup(props.children)).includes("经历标题"), "open person entry").onClick({ currentTarget: {} });
-  let html = renderToStaticMarkup(render());
-  assert.match(html, /class="favorites-reader-right-actions"[\s\S]*?写消息给作者/);
+  const openPerson = () => propsWhere(render(), ({ props }) => props.className === "favorite-entry-main" &&
+    String(renderToStaticMarkup(props.children)).includes("经历标题"), "open person entry").onClick({ currentTarget: row });
+  openPerson();
+  const detail = render();
+  const desk = propsWhere(detail, ({ props }) => props.className === "favorites-desk studio-layout", "studio desk");
+  assert.equal(desk.hidden, undefined);
+  assert.equal(propsOf(detail, "StudioSectionHeader").title, "已收藏");
+  assert.equal(propsWhere(detail, ({ props }) => props.className === "favorite-bundles", "收藏列表").hidden, true);
+  assert.equal(scroll.scrollTop, 0);
+  assert.equal(readerHeading.focus.mock.callCount(), 1);
+  assert.match(renderToStaticMarkup(detail), /class="revisit-preview-actions"[\s\S]*?写消息给作者/);
 
   consultResult = "原探索已删除";
-  propsWhere(render(), ({ props }) => typeof props.className === "string" && props.className.includes("is-primary"), "consult favorite").onClick();
+  propsWhere(propsOf(detail, "FavoriteReader").actions,
+    ({ props }) => props["aria-haspopup"] === "dialog", "写消息给作者").onClick();
   await flushAsync();
   assert.equal(consulted, "fav-1");
-  html = renderToStaticMarkup(render());
-  assert.match(html, /原探索已删除/);
+  assert.match(renderToStaticMarkup(render()), /原探索已删除/);
+
+  const escape = { key: "Escape", stopPropagation: t.mock.fn() };
+  render().props.onKeyDown(escape);
+  assert.equal(findProps(render(), (node) => node.type?.name === "FavoriteReader"), undefined);
+  assert.equal(escape.stopPropagation.mock.callCount(), 1);
+  assert.equal(scroll.scrollTop, 170);
+  assert.equal(row.focus.mock.callCount(), 1);
+
+  openPerson();
+  buttonWithText(render(), "我看过的人").onClick();
+  assert.equal(section, "people");
+  buttonWithText(render(), "已收藏").onClick();
+  assert.equal(findProps(render(), (node) => node.type?.name === "FavoriteReader"), undefined);
 });
 
 test("the tutorial slider commits clicks and drags on pointerup and supports keyboard steps", () => {

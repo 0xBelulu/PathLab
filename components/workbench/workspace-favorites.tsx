@@ -18,7 +18,7 @@ import { localConversation } from "@/lib/client/local-history";
 import { consultationSourceUrl, type ConsultationQuote, type ConsultationTarget } from "@/lib/consultation";
 import type { MessageQuote } from "@/lib/message-quotes";
 import { experienceAvatar, experiencePersonKey, newExplorationTitle, type Experience, type ExperienceCollection } from "@/lib/experiences";
-import { favoriteBodyLimit, favoriteQuoteLimit, type FavoriteCapture, type FavoriteEntry, type FavoriteTarget } from "@/lib/favorites";
+import { favoriteBodyLimit, favoriteExperienceBody, favoriteQuoteLimit, type FavoriteCapture, type FavoriteEntry, type FavoriteTarget } from "@/lib/favorites";
 import type { ModelCatalog, ModelSelection } from "@/lib/model-options";
 import type { ConversationDetail } from "@/lib/probe-events";
 import type { KanshanAvatarVariant } from "@/lib/person-avatars";
@@ -137,7 +137,7 @@ export function useWorkspaceFavorites({
       text: (quote ?? person?.summary ?? (isExploration ? question ?? experiences?.query : "") ?? "").trim().slice(0, favoriteQuoteLimit),
     };
     if (entry.kind === "person" && person) {
-      entry.body = [person.summary, ...person.sections.map(({ heading, text }) => `## ${heading}\n\n${text}`)].join("\n\n");
+      entry.body = favoriteExperienceBody(person);
       entry.attribution = [person.source.author, person.source.title].filter(Boolean).join(" · ").trim().slice(0, 500) || undefined;
       entry.portrait = experienceAvatar(person.source.ref, person.personRef);
     }
@@ -169,6 +169,15 @@ export function useWorkspaceFavorites({
     if (deleted?.current.has(target.conversationId) || suspended?.current) return;
     const key = JSON.stringify([accountId, target.conversationId, target.branchId, target.cardId]);
     setLetter((previous) => ({ key, target: previous?.key === key ? previous.target : target, sourceUrl, open: true, incomingQuote }));
+  }
+
+  function findFavoritePerson(entry: FavoriteEntry) {
+    const cardId = entry.target.slice("person:".length);
+    const fromLive = entry.conversationId === conversationId ? experiences?.items.find(({ id }) => id === cardId) : undefined;
+    return fromLive ?? people
+      .filter(({ visit }) => visit.conversationId === entry.conversationId)
+      .flatMap(({ cards }) => cards)
+      .find(({ item }) => item.id === cardId)?.item;
   }
 
   async function consultFavorite(entry: FavoriteEntry): Promise<string | void> {
@@ -243,6 +252,7 @@ export function useWorkspaceFavorites({
       }}
       onOpenExploration={openOriginal} onConsultFavorite={letterConsultation ? consultFavorite : undefined}
       onShareExploration={!ephemeral ? onShareExploration : undefined}
+      findFavoritePerson={findFavoritePerson}
       isExplorationDeleted={(id) => Boolean(deleted?.current.has(id))}
       onLettersIntent={!ephemeral && connected ? consultations.preload : undefined}
       highlightPeople={Boolean(demoConsultation && section !== "people" && section !== "my-avatar")}

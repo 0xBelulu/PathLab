@@ -3,15 +3,16 @@
 import type { RevisitTarget } from "@/lib/client/experience-view";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { ExperienceAuthorFooter, ExperienceDetailContent } from "@/components/experiences/experience-detail";
-import { BackButton, PersonCard, Portrait } from "@/components/experiences/experience-cards";
+import { PersonCard, Portrait } from "@/components/experiences/experience-cards";
 import { FavoriteButton } from "@/components/favorites/favorite-button";
 import { FavoriteSelection } from "@/components/favorites/favorite-selection";
+import { StudioReader, StudioReaderBack } from "@/components/favorites/studio-reader";
 import { StudioSectionHeader } from "@/components/favorites/studio-section-header";
 import { Reveal } from "@/components/ui/disclosure";
 import { Icon } from "@/components/ui/icons";
 import { PaperSwitch } from "@/components/ui/paper-switch";
 import { SyncNotice } from "@/components/ui/sync-notice";
-import { experienceName, type Experience } from "@/lib/experiences";
+import { experienceAvatar, experienceName, type Experience } from "@/lib/experiences";
 import { createExperienceMotion } from "@/lib/client/experience-motion";
 import {
   partitionViewedPeople, personVisitKey, recentCard, revisitInitialLimits, revisitPersonTones,
@@ -369,38 +370,28 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
             </div>}
           </div>}
         </div>}
-        {person && card && !split && <div className="revisit-reader-bar">
-          <BackButton onBack={back}>返回列表</BackButton>
-        </div>}
-        {person && card && <section className={`revisit-reader paper-tone ${split ? "revisit-preview-window" : "revisit-reader-letter"}`}
-          id={readerId} aria-label={split ? "人物详情预览" : "人物详情"}
-          data-paper={tones.get(person.visit.personKey)}>
-          <header className="revisit-preview-head">
-            <div className="revisit-preview-person">
-              <Portrait item={card.item} className="letter-avatar" />
-              <p className="letter-nickname" title={experienceName(card.item)}>{experienceName(card.item)}</p>
-            </div>
-            {phases(person, card)}
-            {(consult || onFavorite) && <div className="revisit-preview-actions">
-              {consult && <button type="button" className="paper-action is-primary revisit-head-consult" aria-haspopup="dialog"
-                onClick={() => consult()}>
-                <Icon name="edit" size={14} /><span>写消息给作者</span>
-              </button>}
-              {onFavorite && <FavoriteButton saved={isSaved(person, card.item)} label="收藏经历"
-                onToggle={() => onFavorite(person, card.item)} />}
-            </div>}
-          </header>
-          <div className="revisit-preview-scroll" ref={reader} tabIndex={split ? 0 : undefined} aria-label={split ? "预览正文" : undefined}>
-            <article className="experience-letter" data-favorite-quote={quoteSource}>
-              <ExperienceDetailContent item={card.item} headingRef={heading} headingLeading={
-                !split && card.item.personLabel && <p className="revisit-person-note">{card.item.personLabel}</p>
-              } />
-            </article>
-          </div>
-          <ExperienceAuthorFooter item={card.item} opening={opening} openError={openError}
+        {person && card && !split && <StudioReaderBack onBack={back} />}
+        {person && card && <StudioReader id={readerId} label={split ? "人物详情预览" : "人物详情"} split={split} scrollRef={reader}
+          paper={tones.get(person.visit.personKey)}
+          person={{ name: experienceName(card.item), portrait: experienceAvatar(card.item.source.ref, card.item.personRef) }}
+          phases={phases(person, card)}
+          actions={(consult || onFavorite) && <>
+            {consult && <button type="button" className="paper-action is-primary revisit-head-consult" aria-haspopup="dialog"
+              onClick={() => consult()}>
+              <Icon name="edit" size={14} /><span>写消息给作者</span>
+            </button>}
+            {onFavorite && <FavoriteButton saved={isSaved(person, card.item)} label="收藏经历"
+              onToggle={() => onFavorite(person, card.item)} />}
+          </>}
+          footer={<ExperienceAuthorFooter item={card.item} opening={opening} openError={openError}
             onConsult={consult ? () => consult() : undefined}
-            highlightConsult={tutorialGuide === "author"} onOpenExploration={() => openExploration(person, card.item.id)} />
-        </section>}
+            highlightConsult={tutorialGuide === "author"} onOpenExploration={() => openExploration(person, card.item.id)} />}>
+          <article className="experience-letter" data-favorite-quote={quoteSource}>
+            <ExperienceDetailContent item={card.item} headingRef={heading} headingLeading={
+              !split && card.item.personLabel && <p className="revisit-person-note">{card.item.personLabel}</p>
+            } />
+          </article>
+        </StudioReader>}
       </div>}
       <div className="experience-motion-origin" ref={motionOrigin} aria-hidden="true" inert />
     </div>

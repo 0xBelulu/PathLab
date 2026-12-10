@@ -696,6 +696,50 @@ test("notes render safe Markdown and support favorites", () => {
   }
 });
 
+test("收藏经历使用工作室信笺，并在原卡已修改或离线时读取快照", () => {
+  const { FavoriteReader } = require("../components/favorites/favorite-reader.tsx");
+  const { favoriteExperienceBody } = require("../lib/favorites.ts");
+  const original = {
+    title: "三十多岁才想找天赋",
+    nickname: "阿砚",
+    personLabel: "在舒适区里找天赋",
+    summary: "三十多岁工作变得重复，提不起劲。".repeat(160),
+    relevance: "她尝试了每周留五小时给好奇心。",
+    sections: [
+      { heading: "卡住的地方", text: "工作变得重复，收入也没多大变化。".repeat(50) },
+      { heading: "先拆掉那个说法", text: "从**完全没用但好奇**的事开始。" },
+    ],
+  };
+  const entry = {
+    id: "favorite", kind: "person", conversationId: "exploration", target: "person:card", createdAt: 1,
+    title: original.title, exploration: "一定要找到热爱的事吗", text: original.summary.slice(0, 2400),
+    body: favoriteExperienceBody(original), attribution: "作者 · 原文标题",
+  };
+  const render = (card) => renderToStaticMarkup(React.createElement(FavoriteReader, {
+    entry, original: card, headingRef: React.createRef(), onBack() {}, onRemove() {},
+  }));
+
+  const matching = render(original);
+  assert.match(matching, /返回列表.*revisit-reader-letter.*revisit-preview-head.*阿砚.*已收藏/);
+  assert.match(matching, /在舒适区里找天赋.*为什么找到这段经历/);
+  for (const markup of [matching, render(undefined), render({ ...original, summary: "更新后的摘要" })]) {
+    assert.ok(markup.includes(original.summary));
+    assert.doesNotMatch(markup, /更新后的摘要/);
+    assert.match(markup, /经历脉络.*01.*卡住的地方.*02.*先拆掉那个说法/);
+    assert.match(markup, /<strong>完全没用但好奇<\/strong>/);
+    assert.match(markup, /aria-pressed="true" aria-label="取消收藏"/);
+  }
+  assert.doesNotMatch(render(undefined), /为什么找到这段经历/);
+});
+
+test("非标准经历快照保留原 Markdown 的代码块", () => {
+  const { readFavoriteExperience } = require("../lib/favorites.ts");
+  const body = "摘要\n\n## 正文\n\n```text\n\n## 示意\n\n文字\n```";
+  const reading = readFavoriteExperience({ title: "经历", text: "摘要", body });
+  assert.deepEqual(reading.sections, []);
+  assert.equal(reading.markdown, body);
+});
+
 test("SafeMarkdown parses CJK punctuation emphasis without inserting hidden characters", () => {
   const { SafeMarkdown } = require("../components/ui/markdown.tsx");
   const { AssistantMessage } = require("../components/workbench/conversation-body.tsx");

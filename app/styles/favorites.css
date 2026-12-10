@@ -1,4 +1,4 @@
-.workbench-main[hidden], .favorites-desk[hidden] { display: none; }
+.workbench-main[hidden] { display: none; }
 
 .favorites-page {
   display: flex;
@@ -337,7 +337,10 @@
   width: min(100%, var(--revisit-measure));
   margin-inline: auto;
 }
+.favorites-body > [hidden] { display: none; }
+.studio-content > .favorites-body { scrollbar-gutter: stable both-edges; }
 @media (min-width: 880px) {
+  .studio-content > .favorites-body { scrollbar-gutter: stable; }
   .studio-layout .favorites-body {
     width: calc(100% + var(--studio-edge));
     padding-inline: 0 var(--studio-edge);
@@ -719,7 +722,8 @@
   align-items: center;
   gap: 4px;
 }
-.revisit-head-consult { min-height: 30px; font-size: .76rem; }
+.revisit-preview-actions > .paper-action { min-height: 30px; font-size: .76rem; }
+.revisit-head-consult { min-inline-size: calc(6em + 41px); }
 .revisit-preview-head .favorite-toggle {
   min-inline-size: calc(4em + 41px);
   min-height: 30px;
@@ -744,7 +748,7 @@
   .revisit-preview-person .letter-avatar { width: 26px; height: 26px; }
   .revisit-preview-person .letter-nickname::before { inline-size: 5px; block-size: 5px; margin-inline-end: 4px; }
   .revisit-preview-head > .paper-switch { order: 3; flex-basis: 100%; justify-content: flex-start; padding-top: 4px; }
-  .revisit-preview-actions { order: 2; }
+  .revisit-preview-actions { order: 2; margin-inline-start: auto; }
   .revisit-preview-head .favorite-toggle { min-inline-size: 44px; padding-inline: 0; }
   .revisit-preview-head .favorite-toggle span { display: none; }
 }
@@ -918,7 +922,7 @@
   .revisit-author-main { gap: 4px; }
 }
 @media (pointer: coarse) {
-  :is(.revisit-preview-head .favorite-toggle, .revisit-head-consult, .revisit-consult-action, .revisit-reach-action, .revisit-group-toggle, .revisit-more-button) { min-height: 44px; }
+  :is(.revisit-preview-actions > .paper-action, .revisit-consult-action, .revisit-reach-action, .revisit-group-toggle, .revisit-more-button) { min-height: 44px; }
   .revisit-row { min-height: 54px; }
 }
 @media (max-width: 380px) {
@@ -1279,37 +1283,16 @@ button.favorite-bundle-fold:hover { background: rgb(226 220 206 / .46); color: v
 .favorites-empty p, .favorite-status { margin: 0; }
 .favorite-status { margin-bottom: 12px; color: var(--ink-soft); font-size: .84rem; }
 
-.favorites-reader {
-  display: block;
-  width: 100%;
-  padding: clamp(24px, 5vw, 64px) clamp(12px, 4vw, 32px) 48px;
-  overflow-y: auto;
-  overflow-x: clip;
-  scrollbar-gutter: stable both-edges;
-}
-.favorites-reader > * {
-  width: min(100%, 756px);
-  margin-inline: auto;
-}
-.favorites-reader-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 13px; }
-.favorites-reader-actions > .paper-action:first-child svg { transform: rotate(180deg); }
-.favorites-reader-right-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.favorite-reader-paper {
-  --card-edge: color-mix(in srgb, var(--favorite-edge), var(--favorite-ink) 24%);
-  padding: clamp(18px, 4vw, 36px);
-  border-top: 3px solid color-mix(in srgb, var(--favorite-edge), var(--favorite-ink) 32%);
-  background: var(--paper-sheet);
+.favorite-attribution {
+  margin-top: 21px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-faint);
+  font-size: .82rem;
   overflow-wrap: anywhere;
 }
-.favorite-reader-source, .favorite-attribution { margin: 0; color: var(--favorite-ink); font-size: .82rem; }
-.favorite-reader-paper > h1 {
-  margin: 7px 0 18px;
-  color: var(--ink);
-  font: 600 clamp(1.45rem, 3vw, 2rem)/1.35 var(--font-serif-cn);
-}
-.favorite-reader-paper > h1:focus { outline: 0; }
 .favorite-reader-quote {
-  margin: 0;
+  margin: 11px 0 0;
   padding: 12px 16px;
   border-inline-start: 2px solid var(--favorite-edge);
   background: var(--favorite-tint);
@@ -1317,16 +1300,7 @@ button.favorite-bundle-fold:hover { background: rgb(226 220 206 / .46); color: v
   font-family: var(--font-serif-cn);
   line-height: 1.8;
   white-space: pre-wrap;
-}
-.favorite-attribution { margin-top: 21px; padding-top: 12px; border-top: 1px solid var(--line); }
-.favorite-reader-body { overflow: auto; }
-.favorites-reader[data-category="person"] .favorite-reader-body strong {
-  padding-inline: 1px;
-  color: var(--ink);
-  font-weight: 500;
-  background: linear-gradient(transparent 62%, rgb(225 189 124 / .36) 62%);
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
+  overflow-wrap: anywhere;
 }
 .favorite-preview-summary { text-align: center; overflow-wrap: anywhere; }
 .favorite-preview-summary h3 { font: 600 1.25rem/1.4 var(--font-serif-cn); }

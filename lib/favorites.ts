@@ -1,4 +1,5 @@
 import { isKanshanAvatar } from "./person-avatars";
+import type { Experience, ExperienceSection } from "./experiences";
 
 export const favoriteKinds = ["exploration", "person", "note", "quote"] as const;
 export type FavoriteKind = typeof favoriteKinds[number];
@@ -93,6 +94,29 @@ export function favoriteChildSubtitle(entry: FavoriteEntry): string {
   }
   if (entry.kind === "quote") return `摘录 · ${entry.title}`;
   return entry.text || "探索画布";
+}
+
+export function favoriteExperienceBody({ summary, sections }: Pick<Experience, "summary" | "sections">) {
+  return [summary, ...sections.map(({ heading, text }) => `## ${heading}\n\n${text}`)].join("\n\n");
+}
+
+/** 还原已存快照的分节。非标准正文保留为一份 Markdown，以免拆散代码块等结构。 */
+export function readFavoriteExperience(entry: Pick<FavoriteEntry, "title" | "text" | "body">) {
+  const body = entry.body?.replace(/\r\n?/g, "\n").trim();
+  const preview = entry.text.replace(/\r\n?/g, "\n").trim();
+  if (!body) return { title: entry.title, summary: preview, sections: [] };
+
+  const sections: ExperienceSection[] = [];
+  if (!/^ {0,3}(?:`{3,}|~{3,})/m.test(body)) {
+    const [summary, ...parts] = body.split(/\n\n## ([^\n]+)\n\n/);
+    if (parts.length && summary.startsWith(preview)) {
+      for (let index = 0; index < parts.length; index += 2) {
+        sections.push({ heading: parts[index], text: parts[index + 1] });
+      }
+      return { title: entry.title, summary, sections };
+    }
+  }
+  return { title: entry.title, summary: "", sections, markdown: body };
 }
 
 /** 生成用于本地下载的整理 Markdown 全文。 */

@@ -57,19 +57,20 @@ export function GroupPage({ group, items, draftPeople, pairs, headingRef, onBack
 }
 
 export function ExperienceDetailContent({ item, headingRef, headingLeading, hasPair, children }: {
-  item: Experience; headingRef: React.RefObject<HTMLHeadingElement | null>;
+  item: Pick<Experience, "title" | "summary" | "sections"> & Partial<Pick<Experience, "relevance">>;
+  headingRef: React.RefObject<HTMLHeadingElement | null>;
   headingLeading?: ReactNode; hasPair?: boolean; children?: ReactNode;
 }) {
   return <>
     <header className="letter-heading">
       {headingLeading}
       <h1 tabIndex={-1} ref={headingRef}>{item.title}</h1>
-      <p className="letter-intro">{item.summary}</p>
+      {item.summary && <p className="letter-intro">{item.summary}</p>}
     </header>
-    <div className={hasPair ? "letter-notes has-pair" : "letter-notes"}>
-      <aside className="letter-relevance"><span>为什么找到这段经历</span><p>{item.relevance}</p></aside>
+    {(item.relevance || children) && <div className={hasPair ? "letter-notes has-pair" : "letter-notes"}>
+      {item.relevance && <aside className="letter-relevance"><span>为什么找到这段经历</span><p>{item.relevance}</p></aside>}
       {children}
-    </div>
+    </div>}
     {item.sections.length > 0 && <>
       <div className="letter-sections-divider" aria-hidden="true"><span>经历脉络</span></div>
       <div className="letter-body" data-single={item.sections.length === 1 || undefined}>{item.sections.map((section, index) => <section key={index}>
