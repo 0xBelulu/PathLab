@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { FavoriteExplorationPreview } from "@/components/favorites/favorite-exploration-preview";
 import { GroupChatDemo } from "@/components/favorites/group-chat-demo";
 import { StudioSectionHeader, StudioSectionProvider } from "@/components/favorites/studio-section-header";
@@ -11,6 +11,7 @@ import { SyncNotice } from "@/components/ui/sync-notice";
 import type { CanvasSharePreview } from "@/lib/canvas-shares";
 import { copyText } from "@/lib/client/clipboard";
 import { downloadTextFile } from "@/lib/client/download";
+import { startPaperReveal } from "@/lib/client/motion";
 import { useSlidingIndicator } from "@/hooks/use-sliding-indicator";
 import { personSnapshotAvatar } from "@/lib/person-avatars";
 import {
@@ -35,8 +36,33 @@ const studioSections = [...archiveSections, chatSection, avatarSection];
 export type RevisitSection = typeof studioSections[number]["value"];
 const collectedDate = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", timeZone: "Asia/Shanghai" });
 
+function startStudioEntrance(element: HTMLDivElement) {
+  // 只给入场时已在桌上的纸卡编号，稍后到达的记录直接显示。
+  const papers = element.querySelectorAll<HTMLElement>(
+    ".favorite-bundle-head, .favorite-bundle:not([data-collapsed=true]) .favorite-child > .favorite-ticket, " +
+    ":is(.revisit-list.postcard-grid, .revisit-pinned-tickets, .favorites-list.is-letters) > li:not([inert] *), " +
+    ".group-chat-picker :is(.group-chat-person, .group-chat-selection, .group-chat-saved-row), " +
+    ".studio-avatar-desk :is(.studio-avatar-choices, .studio-avatar-frame, .studio-avatar-preview)",
+  );
+  const stopReveal = startPaperReveal(element);
+  if (!stopReveal) return;
+
+  papers.forEach((paper, index) => {
+    const order = paper.classList.contains("group-chat-selection") ? 1 : Math.min(index, 3);
+    paper.dataset.studioEntryPaper = "";
+    paper.style.setProperty("--studio-entry-index", String(order));
+  });
+  return () => {
+    stopReveal();
+    papers.forEach((paper) => {
+      delete paper.dataset.studioEntryPaper;
+      paper.style.removeProperty("--studio-entry-index");
+    });
+  };
+}
+
 export function FavoritesPanel({ entries, accountId, connected, demoPreview, loading, error, onSync, onRemove, onOpenExploration,
-  onConsultFavorite, onShareExploration, isExplorationDeleted, headingRef, section, onSection,
+  onConsultFavorite, onShareExploration, isExplorationDeleted, headingRef, visible = true, section, onSection,
   people, letters, onLettersIntent, groupChat, myAvatar, highlightPeople, highlightGroupChat, ephemeral, lockSection }: {
   entries: FavoriteEntry[]; accountId: string; connected: boolean;
   demoPreview?: (id: string) => CanvasSharePreview | undefined;
@@ -47,7 +73,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
   onShareExploration?: (conversationId: string) => void;
   isExplorationDeleted?: (conversationId: string) => boolean;
   headingRef: RefObject<HTMLHeadingElement | null>;
-  section: RevisitSection; onSection: (value: RevisitSection) => void;
+  visible?: boolean; section: RevisitSection; onSection: (value: RevisitSection) => void;
   people?: ReactNode; letters?: ReactNode; onLettersIntent?: () => void; groupChat?: ReactNode; myAvatar?: ReactNode;
   highlightPeople?: boolean; highlightGroupChat?: boolean; ephemeral?: boolean;
   lockSection?: boolean;
@@ -64,6 +90,8 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
   const [listNotice, setListNotice] = useState("");
   const [openingExplorationId, setOpeningExplorationId] = useState("");
   const [doneAction, setDoneAction] = useState<{ id: string; label: string }>();
+  const deskRef = useRef<HTMLDivElement>(null);
+  const cancelEntrance = useRef<(() => void) | undefined>(undefined);
   const readerHeading = useRef<HTMLHeadingElement>(null);
   const listScroll = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
@@ -73,6 +101,16 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
   const groups = useMemo(() => groupFavoritesByExploration(entries), [entries]);
 
   useEffect(() => () => clearTimeout(doneTimer.current), []);
+
+  useLayoutEffect(() => {
+    const desk = deskRef.current;
+    if (!visible || !desk || desk.hidden) return;
+    cancelEntrance.current = startStudioEntrance(desk);
+    return () => {
+      cancelEntrance.current?.();
+      cancelEntrance.current = undefined;
+    };
+  }, [visible]);
 
   function flashDone(id: string, label: string) {
     clearTimeout(doneTimer.current);
@@ -189,6 +227,10 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
       data-tutorial-highlight={(highlightPeople && item.value === "people") || (highlightGroupChat && item.value === "group-chat") ? "target" : undefined}
       onPointerEnter={onIntent} onFocus={onIntent}
       onClick={() => {
+        if (item.value !== section) {
+          cancelEntrance.current?.();
+          cancelEntrance.current = undefined;
+        }
         setDirectoryOpen(false);
         onSection(item.value);
         if (directoryToggle.current?.getClientRects().length) directoryToggle.current.focus();
@@ -208,7 +250,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
       event.stopPropagation();
       back();
     }}>
-    <div className="favorites-desk studio-layout" hidden={Boolean(opened)} data-directory-open={directoryExpanded}>
+    <div className="favorites-desk studio-layout" ref={deskRef} hidden={Boolean(opened)} data-directory-open={directoryExpanded}>
       <header className="studio-page-head">
         <div className="studio-page-head-main">
           <h1 id="studio-page-title" ref={headingRef} tabIndex={-1}>工作室</h1>

@@ -1427,6 +1427,17 @@ button.favorite-bundle-fold:hover { background: rgb(226 220 206 / .46); color: v
 @media (prefers-reduced-motion: no-preference) {
   .favorite-selection:has(.quote-comment-form) { animation: fade-up var(--dur-2) var(--ease-out) both; }
   .favorites-page { --page-enter-y: 8px; }
+  .favorites-desk[data-reveal="pending"] :is(.studio-page-head, .studio-directory, [data-studio-entry-paper]) {
+    opacity: 0;
+  }
+  .favorites-desk[data-reveal="playing"] :is(.studio-page-head, .studio-directory) {
+    animation: paper-rise var(--dur-3) var(--ease-paper-rise) backwards;
+  }
+  .favorites-desk[data-reveal="playing"] .studio-directory { animation-delay: var(--dur-1); }
+  .favorites-desk[data-reveal="playing"] [data-studio-entry-paper] {
+    animation: paper-settle var(--dur-3) var(--ease-paper-settle) backwards;
+    animation-delay: calc(45ms + var(--studio-entry-index) * 55ms);
+  }
   .studio-content { animation: studio-section-in var(--dur-2) var(--ease-page); }
   .favorite-child { transition: transform var(--dur-2) var(--ease-page), opacity var(--dur-2) var(--ease-out); }
   .favorite-bundle[data-collapsed="true"] .favorite-child { opacity: 0; transform: translateY(-6px); }

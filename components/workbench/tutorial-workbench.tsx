@@ -154,7 +154,7 @@ export function TutorialWorkbench({ chapter: activeChapter = "intro", publicEntr
   });
   const favorites = useWorkspaceFavorites({
     accountId, connected: true, ephemeral: true, enabled: inResearch && Boolean(chat.conversationId),
-    avatar, onSaveAvatar: setAvatar,
+    avatar, onSaveAvatar: setAvatar, visible: !aboutOpen,
     conversationId: chat.conversationId, experiences, title, question: script?.starterPrompt,
     demoConsultation: letterChapter ? { cardId: revisit.scene?.people[0]?.id, onComplete: () => exit("completed") } : undefined,
     demoGroupChat: groupChatChapter ? groupChat.renderSurface : undefined,

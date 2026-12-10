@@ -502,9 +502,60 @@ function buttonWithText(tree, text) {
   return propsWhere(tree, (node) => node.type === "button" && buttonText(node.props.children) === text, text);
 }
 
+test("studio runs the staged entrance when the desk appears and keeps directory switches quick", (t) => {
+  const reveals = [];
+  const paper = { dataset: {}, classList: { contains: () => false }, style: { setProperty() {}, removeProperty() {} } };
+  const desk = { dataset: {}, querySelectorAll: () => [paper] };
+  const content = { dataset: {}, querySelectorAll: () => [paper] };
+  const panel = hookHarness("../components/favorites/favorites-panel.tsx", { mocks: {
+    "@/hooks/use-sliding-indicator": { useSlidingIndicator() {} },
+    "@/lib/client/motion": { startPaperReveal(target) {
+      reveals.push(target);
+      target.dataset.reveal = "pending";
+      return () => { delete target.dataset.reveal; };
+    } },
+  } });
+  t.after(() => panel.unmount());
+
+  let section = "favorites";
+  let visible = true;
+  const headingRef = { current: null };
+  const render = () => panel.render(() => {
+    const tree = panel.exports.FavoritesPanel({
+      accountId: "studio", connected: true, entries: [], headingRef, visible, section,
+      myAvatar: "我的小像内容", onSection(next) { section = next; },
+    });
+    const deskProps = propsWhere(tree, ({ props }) => props.className === "favorites-desk studio-layout", "studio desk");
+    const contentProps = propsWhere(tree, ({ props }) => props.className === "studio-content", "studio content");
+    deskProps.ref.current = desk;
+    if (contentProps.ref) contentProps.ref.current = content;
+    return tree;
+  });
+
+  const first = render();
+  assert.deepEqual(reveals, [desk]);
+  assert.equal(paper.dataset.studioEntryPaper, "");
+  buttonWithText(first, "分身群聊").onClick();
+  buttonWithText(render(), "我的小像").onClick();
+  const active = propsWhere(render(), ({ props }) => props.className === "studio-directory-link" &&
+    props["aria-current"] === "page", "selected studio section");
+  assert.equal(active.children, "我的小像");
+  assert.equal(paper.dataset.studioEntryPaper, undefined);
+  assert.deepEqual(reveals, [desk]);
+
+  visible = false;
+  render();
+  visible = true;
+  render();
+  assert.deepEqual(reveals, [desk, desk]);
+});
+
 test("tutorial group chat avatars keep distinct React keys from empty seats", (t) => {
   const picker = hookHarness("../components/favorites/group-chat-view.tsx", {
-    mocks: { "@/components/favorites/studio-section-header": { useStudioSection: () => ({ titleId: "group-chat" }) } },
+    mocks: {
+      "@/components/favorites/studio-section-header": { useStudioSection: () => ({ titleId: "group-chat" }) },
+      "@/lib/client/motion": { startPaperReveal() { assert.fail("The studio owns the picker entrance"); } },
+    },
   });
   t.after(() => picker.unmount());
   const candidates = recordedGroupChat.members.map((member) => ({ ...member, available: true }));

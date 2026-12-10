@@ -225,7 +225,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
     setAnswerError, setSidebarView, setSidebarOpen, setCanvasDraft,
   });
   const favorites = useWorkspaceFavorites({
-    accountId, avatar, savingAvatar, onSaveAvatar, initiallyOpen: initialTab === "studio",
+    accountId, avatar, savingAvatar, onSaveAvatar, initiallyOpen: initialTab === "studio", visible: !aboutOpen,
     connected, suspended, enabled: favoritesEnabled && !opening, deleted: deletedConversations,
     consultation: debugMode ? undefined : { modelCatalog, defaultSelection: browserSelection.current, onModelUse: refreshQuota },
     conversationId: liveChat.conversationId, branchId: liveChat.branchId, experiences: liveExperiences, title: explorationTitle,

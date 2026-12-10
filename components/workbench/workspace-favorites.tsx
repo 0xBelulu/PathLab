@@ -27,12 +27,12 @@ import { viewedPerson, type ViewedPerson } from "@/lib/revisit";
 import { tutorialModel, tutorialReasoningTarget } from "@/lib/client/tutorial-lesson";
 
 export function useWorkspaceFavorites({
-  accountId, avatar, savingAvatar, onSaveAvatar, initiallyOpen = false,
+  accountId, avatar, savingAvatar, onSaveAvatar, initiallyOpen = false, visible,
   connected, enabled, conversationId, branchId = "original", experiences, title, question, ephemeral, suspended, deleted,
   demoPreview, demoConsultation, demoGroupChat, onOpenExploration, onShareExploration, consultation, onQuoteToExploration, onStudioInflow,
 }: {
   accountId: string; connected: boolean; enabled: boolean; conversationId?: string;
-  initiallyOpen?: boolean;
+  initiallyOpen?: boolean; visible: boolean;
   avatar?: KanshanAvatarVariant; savingAvatar?: boolean; onSaveAvatar?: (avatar: KanshanAvatarVariant) => Promise<void> | void;
   experiences?: ExperienceCollection; title: string; question?: string;
   branchId?: string; ephemeral?: boolean; suspended?: RefObject<boolean>; deleted?: RefObject<ReadonlySet<string>>;
@@ -234,6 +234,7 @@ export function useWorkspaceFavorites({
     } : undefined,
     turnProps: { favoritesEnabled: canSave },
     panel: open && <FavoritesPanel accountId={accountId} connected={connected} demoPreview={demoPreview} ephemeral={ephemeral}
+      visible={visible}
       entries={favorites.entries} loading={favorites.loading} error={favorites.error} headingRef={headingRef}
       section={section} onSection={(next) => {
         if (next === section) return;

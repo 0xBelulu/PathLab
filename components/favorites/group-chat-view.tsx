@@ -109,6 +109,7 @@ export function GroupChatPicker({ rooms, candidates, selected, caption, location
   onDelete: (id: string) => void;
 }) {
   const studio = useStudioSection();
+  const revealPicker = staggeredEntrance && !studio;
   const SectionHeading = studio ? "h2" : "h3";
   const [deleting, setDeleting] = useState<string>();
   const [toggled, setToggled] = useState(false);
@@ -124,10 +125,10 @@ export function GroupChatPicker({ rooms, candidates, selected, caption, location
   const seated = selected.flatMap((id) => candidates.find((candidate) => candidate.id === id) ?? []);
   const canStart = canCreate && seated.filter(({ available }) => available).length >= groupChatMinimumMembers;
   useLayoutEffect(() => {
-    if (staggeredEntrance) return startPaperReveal(pickerRef.current);
-  }, [staggeredEntrance]);
-  useCollectionReveal(candidatesRef, staggeredEntrance && candidates.length > 0);
-  useCollectionReveal(savedRef, staggeredEntrance && rooms.length > 0);
+    if (revealPicker) return startPaperReveal(pickerRef.current);
+  }, [revealPicker]);
+  useCollectionReveal(candidatesRef, revealPicker && candidates.length > 0);
+  useCollectionReveal(savedRef, revealPicker && rooms.length > 0);
 
   useEffect(() => {
     if (!focusAfterDelete.current) return;
