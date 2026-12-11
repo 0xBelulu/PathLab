@@ -374,9 +374,10 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
             </div>}
           </div>}
         </div>}
-        {person && card && !split && <StudioReaderBack onBack={back} />}
+        {person && card && !split && !compact && <StudioReaderBack onBack={back} />}
         {person && card && <StudioReader id={readerId} label={split ? "人物详情预览" : "人物详情"} split={split} singlePane={compact} scrollRef={reader}
           paper={tones.get(person.visit.personKey)}
+          onBack={compact ? back : undefined}
           person={{ name: experienceName(card.item), portrait: experienceAvatar(card.item.source.ref, card.item.personRef) }}
           phases={phases(person, card)}
           actions={(consult || onFavorite) && <>
@@ -388,10 +389,10 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
               onToggle={() => onFavorite(person, card.item)} />}
           </>}
           footer={<ExperienceAuthorFooter item={card.item} opening={opening} openError={openError}
-            onConsult={consult ? () => consult() : undefined}
+            onConsult={consult && !compact ? () => consult() : undefined}
             highlightConsult={tutorialGuide === "author"} onOpenExploration={() => openExploration(person, card.item.id)} />}>
           <article className="experience-letter" data-favorite-quote={quoteSource}>
-            <ExperienceDetailContent item={card.item} headingRef={heading} headingLeading={
+            <ExperienceDetailContent item={card.item} headingRef={heading} compact={compact} headingLeading={
               !split && card.item.personLabel && card.item.personLabel !== card.item.title &&
                 <p className="revisit-person-note">{card.item.personLabel}</p>
             } />

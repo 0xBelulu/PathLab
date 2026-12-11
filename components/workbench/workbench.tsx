@@ -892,7 +892,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
   }
 
   const replay = playback.player;
-  const replayControls = (liveChat.hasReplay || playback.view) && <ReplayControls
+  const replayControls = (liveChat.hasReplay || playback.view) && <ReplayControls compact={compact}
     session={playback.view && replay ? { player: replay, status: playback.view.status } : undefined}
     entryRef={replayToggle} playButtonRef={replayControl} loading={playback.loading} disabled={busy}
     error={playback.error} onOpen={() => { void playback.open(); }} onExit={() => playback.exit()} />;
@@ -974,8 +974,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
               { value: "conversation", label: staging.stagedItems.length || staging.quotes.length ? "对话 · 待发送" : "对话" },
             ]} onChange={(view) => {
               setSidebarOpen(view === "conversation");
-              if (view === "conversation") setSidebarView("conversation");
             }} />
+            {replayControls}
           </div>}
           {(inResearch || (compact && hasCanvas)) && <div className="experience-pane" hidden={!inResearch || (compact && sidebarOpen)}>
             <ExperienceGallery key={playback.view ? "replay-" + playback.view.pass : `live-${chat.conversationId ?? ""}-${chat.branchId ?? "original"}-${chat.revertedAtRevision ?? 0}-${activeRevisit?.serial ?? 0}`}
@@ -1003,7 +1003,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
                   <Icon name="share" size={14} /><span>分享探索</span>
                 </button>}
               </>} />
-            {replayControls}
+            {!compact && replayControls}
           </div>}
           <ConversationWorkspace inResearch={inResearch} sidebarOpen={sidebarOpen} sidebarView={sidebarView}
             compact={compact}
@@ -1012,7 +1012,8 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
               setSidebarOpen(true);
               window.requestAnimationFrame(() => conversationCollapse.current?.focus());
             }} onSelect={(next) => next === "conversation" ? setSidebarView("conversation") : openAgentStatus()}
-            modelUsage={modelUsage} agentKey={playback.view ? "replay-" + playback.view.pass : `${chat.conversationId ?? ""}-${chat.branchId ?? "original"}`}
+            modelUsage={modelUsage} lastContext={lastContext}
+            agentKey={playback.view ? "replay-" + playback.view.pass : `${chat.conversationId ?? ""}-${chat.branchId ?? "original"}`}
             otherBranches={readOnly || debugMode ? undefined : chat.otherBranches}
             branchMenuDisabled={!canRevert} onSwitchBranch={(id) => { void switchBranch(id); }}
             turnProps={{ ...progress, turns: chat.turns, playbackView: Boolean(playback.view),

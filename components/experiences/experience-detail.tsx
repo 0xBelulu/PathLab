@@ -2,10 +2,11 @@
 
 import type { ReactNode } from "react";
 import { consultationSourceUrl } from "@/lib/consultation";
-import type { Experience, ExperienceGroup, ExperienceRole } from "@/lib/experiences";
+import { experienceName, type Experience, type ExperienceGroup, type ExperienceRole } from "@/lib/experiences";
 import { safeLink } from "@/lib/client/safe-link";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Icon } from "@/components/ui/icons";
+import { PaperSwitch } from "@/components/ui/paper-switch";
 import { SafeMarkdown } from "@/components/ui/markdown";
 import { BackButton, PersonCard, Portrait, draftPersonKey, type DraftPerson } from "@/components/experiences/experience-cards";
 import type { ExperiencePage } from "@/lib/client/experience-view";
@@ -56,30 +57,56 @@ export function GroupPage({ group, items, draftPeople, pairs, headingRef, onBack
   </div>;
 }
 
-export function ExperienceDetailContent({ item, headingRef, headingLeading, titleFirst, hasPair, children }: {
+export function ExperienceReaderBar({ backLabel, onBack, backDisabled, person, phases, actions }: {
+  backLabel: string;
+  onBack?: () => void;
+  backDisabled?: boolean;
+  person?: ReactNode;
+  phases?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return <nav className="experience-reader-bar" aria-label="阅读工具">
+    {onBack && <button className="icon-button experience-reader-back" type="button" aria-label={backLabel}
+      title={backLabel} disabled={backDisabled} onClick={onBack}><Icon name="arrow" size={19} /></button>}
+    <div className="experience-reader-person">{person}</div>
+    {phases}
+    {actions && <div className="experience-reader-actions">{actions}</div>}
+  </nav>;
+}
+
+export function ExperienceDetailContent({ item, headingRef, headingLeading, compact, hasPair, children }: {
   item: Pick<Experience, "title" | "summary" | "sections"> & Partial<Pick<Experience, "relevance">>;
   headingRef: React.RefObject<HTMLHeadingElement | null>;
-  headingLeading?: ReactNode; titleFirst?: boolean; hasPair?: boolean; children?: ReactNode;
+  headingLeading?: ReactNode; compact?: boolean; hasPair?: boolean; children?: ReactNode;
 }) {
   return <>
     <header className="letter-heading">
-      {!titleFirst && headingLeading}
+      {!compact && headingLeading}
       <h1 tabIndex={-1} ref={headingRef}>{item.title}</h1>
       {item.summary && <p className="letter-intro">{item.summary}</p>}
-      {titleFirst && headingLeading}
     </header>
-    {(item.relevance || children) && <div className={hasPair ? "letter-notes has-pair" : "letter-notes"}>
+    {!compact && (item.relevance || children) && <div className={hasPair ? "letter-notes has-pair" : "letter-notes"}>
       {item.relevance && <aside className="letter-relevance"><span>为什么找到这段经历</span><p>{item.relevance}</p></aside>}
       {children}
     </div>}
     {item.sections.length > 0 && <>
-      <div className="letter-sections-divider" aria-hidden="true"><span>经历脉络</span></div>
+      {!compact && <div className="letter-sections-divider" aria-hidden="true"><span>经历脉络</span></div>}
       <div className="letter-body" data-single={item.sections.length === 1 || undefined}>{item.sections.map((section, index) => <section key={index}>
-        <span className="letter-section-number" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+        {!compact && <span className="letter-section-number" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>}
         <h2>{section.heading}</h2>
         <div className="letter-markdown"><SafeMarkdown text={section.text} tableClass="note-table" /></div>
       </section>)}</div>
     </>}
+    {compact && (item.relevance || headingLeading) && <div className="letter-reading-context">
+      <Disclosure toggleClassName="letter-excerpt-toggle"
+        label={item.relevance ? "为什么找到这段经历" : "经历背景"}>
+        <div className="letter-context-copy">
+          {item.relevance && <p>{item.relevance}</p>}
+          {headingLeading}
+        </div>
+      </Disclosure>
+    </div>}
+    {compact && children}
   </>;
 }
 
@@ -142,19 +169,31 @@ export function ExperienceDetail({ item, role, groupTitle, pairedPerson, onReadP
   const context = personContextLine(item.nickname ? item.personLabel : undefined, item.identity);
   const pairStageLabel = experienceStageLabels[role === "mirror" ? "solution" : "mirror"];
   const pairActionLabel = role === "mirror" ? "继续读" : "回看";
+  const pairSwitch = compact && pairedPerson && onReadPair && (role === "mirror" || role === "solution");
+  const consult = canConsult && <button type="button" className="paper-action is-primary letter-consult-action"
+    aria-haspopup="dialog" aria-label="写消息给作者" onClick={onConsult}>
+    <Icon name="edit" size={15} /><span>{compact ? "写信" : "写消息给作者"}</span>
+  </button>;
+  const actions = (canConsult || saveAction) && <>{consult}{saveAction}</>;
   return <article className="experience-letter" data-role={role} data-compact-reader={compact || undefined}
     data-favorite-quote={favoritesEnabled ? `person:${item.id}` : undefined}>
-    <nav className="letter-nav">
+    {compact ? <ExperienceReaderBar backLabel="返回人物卡片" backDisabled={backDisabled} onBack={onBack}
+      person={<><Portrait item={item} className="letter-avatar" /><span>{experienceName(item)}</span></>}
+      phases={pairSwitch && <PaperSwitch label="经历段落" value={role} options={[
+        { value: "mirror", label: "当时", ariaLabel: experienceStageLabels.mirror },
+        { value: "solution", label: "后来", ariaLabel: experienceStageLabels.solution },
+      ]} onChange={(next) => { if (next !== role) onReadPair?.(); }} />}
+      actions={actions} /> : <nav className="letter-nav">
       <BackButton onBack={onBack} disabled={backDisabled} highlighted={highlightBack}>返回人物卡片</BackButton>
-      {(canConsult || saveAction) && <div className="letter-nav-actions">
-        {canConsult && <button type="button" className="paper-action is-primary letter-consult-action"
-          aria-haspopup="dialog" aria-label="写消息给作者" onClick={onConsult}>
-          <Icon name="edit" size={14} /><span>{compact ? "写信" : "写消息给作者"}</span>
-        </button>}
-        {saveAction}
+      {actions && <div className="letter-nav-actions">{actions}</div>}
+    </nav>}
+    <ExperienceDetailContent item={item} headingRef={headingRef} compact={compact} hasPair={Boolean(pairedPerson)} headingLeading={compact ? <>
+      {(roleLabel || groupTitle) && <p>{[roleLabel, groupTitle].filter(Boolean).join(" · ")}</p>}
+      {context && context !== item.title && <p>{context}</p>}
+      {!!item.tags?.length && <div className="letter-tags" aria-label="事实标签">
+        {item.tags.map((tag) => <span key={tag}>{tag}</span>)}
       </div>}
-    </nav>
-    <ExperienceDetailContent item={item} headingRef={headingRef} titleFirst={compact} hasPair={Boolean(pairedPerson)} headingLeading={<>
+    </> : <>
       {(roleLabel || groupTitle) && <div className="letter-folio">
         {roleLabel && <span className="letter-role-kicker">{roleLabel}</span>}
         {groupTitle && <span className="letter-group-crumb">类别：{groupTitle}</span>}
@@ -171,7 +210,7 @@ export function ExperienceDetail({ item, role, groupTitle, pairedPerson, onReadP
         </div>
       </div>
     </>}>
-      {pairedPerson && <button type="button" className="letter-pair" data-role={role} onClick={onReadPair} disabled={!onReadPair}
+      {pairedPerson && !pairSwitch && <button type="button" className="letter-pair" data-role={role} onClick={onReadPair} disabled={!onReadPair}
         data-tutorial-highlight={highlightPair ? "target" : undefined}
         aria-label={`${pairActionLabel}${pairStageLabel}：${pairedPerson.title}`}>
         <span className="letter-pair-tape" aria-hidden="true" />
@@ -193,7 +232,7 @@ export function ExperienceDetail({ item, role, groupTitle, pairedPerson, onReadP
           </div>
           <p className="letter-source-author">原文作者：{author}</p>
         </div>
-        {canConsult && <div className="letter-source-actions">
+        {canConsult && !compact && <div className="letter-source-actions">
           <button type="button" className="paper-action is-primary letter-consult-action"
             aria-haspopup="dialog" onClick={onConsult}>
             <Icon name="edit" size={14} /><span>写消息给作者</span>

@@ -61,26 +61,26 @@ export function ComposerModelOptions({ models, selection, ready = true, disabled
   if (compact) return <div className="composer-options composer-mobile-options" data-preferences-ready={ready} {...containerProps}>
     <button className="model-picker composer-settings-trigger" type="button" ref={trigger}
       aria-label={["模型设置", model?.name, reasoning?.label].filter(Boolean).join("，")}
-      aria-controls={settingsId} aria-expanded={settingsOpen && !disabled} disabled={disabled}
+      aria-controls={settingsOpen && !disabled ? settingsId : undefined} aria-expanded={settingsOpen && !disabled} disabled={disabled}
       onClick={() => setSettingsOpen(!settingsOpen)}>
       <Icon name="settings" size={16} /><span>{model?.name ?? "选择模型"}</span>
     </button>
-    <div className="composer-settings-panel paper-surface" id={settingsId} hidden={!settingsOpen || disabled}>
-      <label>模型
-        <select value={model?.id ?? ""} onChange={(event) => changeModel(event.currentTarget.value)}>
-          {!model && <option value="" disabled>请选择模型</option>}
-          {models.map(({ id, name }) => <option value={id} key={id}>{name}</option>)}
-        </select>
-      </label>
-      {model && model.reasoningLevels.length > 0 && <label>思考强度
-        <select value={reasoning?.id ?? ""} onChange={(event) => onChange({ modelId: model.id, reasoningLevel: event.currentTarget.value })}>
-          {!reasoning && <option value="" disabled>请选择档位</option>}
-          {model.reasoningLevels.map(({ id, label }) => <option value={id} key={id}>{label}</option>)}
-        </select>
-      </label>}
+    {settingsOpen && !disabled && <div className="composer-settings-panel paper-surface" id={settingsId}>
+      <fieldset className="composer-model-choices">
+        <legend>模型</legend>
+        <div className="composer-model-grid">
+          {models.map(({ id, name }) => <label key={id}>
+            <input type="radio" name={settingsId} value={id} checked={model?.id === id} onChange={() => changeModel(id)} />
+            <span>{name}</span>
+          </label>)}
+        </div>
+      </fieldset>
+      {model && model.reasoningLevels.length > 0 && <ReasoningPicker key={model.id} options={model}
+        value={selection?.reasoningLevel ?? null} inlineLabel="思考强度" showLevelLabels disabled={disabled}
+        onChange={(level) => onChange({ modelId: model.id, reasoningLevel: level })} />}
       {model && !model.reasoningLevels.length && selection?.reasoningLevel != null &&
         <button className="paper-action" type="button" onClick={() => onChange(configuredSelection(model))}>使用当前配置</button>}
-    </div>
+    </div>}
   </div>;
 
   return <div className="composer-options" data-preferences-ready={ready}>

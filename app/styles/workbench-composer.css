@@ -687,22 +687,52 @@
     z-index: 2;
     inset: auto 8px calc(100% + 6px);
     display: grid;
-    gap: 10px;
+    gap: 12px;
     padding: 12px;
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-md);
+    max-height: clamp(8rem, calc(var(--workbench-visible-height, 100dvh) - 140px), 24rem);
+    overflow: auto;
+    overscroll-behavior: contain;
   }
-  .composer-settings-panel[hidden] { display: none; }
-  .composer-settings-panel label { display: grid; gap: 3px; min-width: 0; color: var(--ink-soft); font-size: .84rem; }
-  .composer-settings-panel select {
-    width: 100%;
+  .home-letter .composer-settings-panel { inset-block: calc(100% + 6px) auto; }
+  .composer-model-choices { min-width: 0; margin: 0; padding: 0; border: 0; }
+  .composer-model-choices legend {
+    margin-bottom: 5px;
+    padding: 0;
+    color: var(--ink-heading);
+    font-size: .92rem;
+    font-weight: 600;
+  }
+  .composer-model-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr)); gap: 6px; }
+  .composer-model-grid label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     min-height: 44px;
-    padding: 5px 8px;
+    padding: 6px 9px;
     border: 1px solid var(--line);
     border-radius: var(--radius-sm);
-    background: var(--paper);
-    font-size: 16px;
+    background: var(--paper-raised);
+    color: var(--ink-soft);
+    cursor: pointer;
+    font-size: .87rem;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
   }
+  .composer-model-grid label:has(:checked) { border-color: var(--sage-line); background: var(--sage-wash); color: var(--ink-heading); }
+  .composer-model-grid input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--sage); cursor: pointer; }
+  .composer-model-grid label:has(:focus-visible) { outline: 2px solid var(--sage); outline-offset: -2px; }
+  .composer-settings-panel .reasoning-inline { padding-top: 9px; border-top: 1px solid var(--line); }
+  .reasoning-level-labels {
+    display: flex;
+    justify-content: space-between;
+    gap: 4px;
+    margin: -7px 3px 0;
+    color: var(--ink-faint);
+    font-size: .72rem;
+  }
+  .reasoning-level-labels [data-selected] { color: var(--paper-pencil); font-weight: 600; }
   .home-compose-area .composer-toolbar > .home-draft-control { grid-column: 1; grid-row: 1; }
   .home-compose-area .composer-toolbar > .composer-mobile-options { grid-column: 2; grid-row: 1; margin: 0; }
   .home-compose-area .home-draft-control:has(.home-draft-save[data-empty]) { display: none; }

@@ -420,8 +420,9 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
             onBack={() => back()} onRemove={() => { void onRemove(opened.id); back(true); }}
             actions={<>
               {opened.kind === "person" && onConsultFavorite && <button type="button" className="paper-action is-primary revisit-head-consult"
-                aria-haspopup="dialog" disabled={Boolean(consultingId)} onClick={() => { void consultEntry(opened, "reader"); }}>
-                <Icon name="edit" size={14} /><span>{consultingId === opened.id ? "核对原文…" : "写消息给作者"}</span>
+                aria-haspopup="dialog" aria-label={consultingId === opened.id ? "核对原文中" : "写消息给作者"}
+                disabled={Boolean(consultingId)} onClick={() => { void consultEntry(opened, "reader"); }}>
+                <Icon name="edit" size={14} /><span>{consultingId === opened.id ? "核对原文…" : compact ? "写信" : "写消息给作者"}</span>
               </button>}
               {opened.kind === "note" && <button type="button" className="paper-action is-primary"
                 data-done={doneAction?.id === opened.id || undefined} onClick={() => downloadNote(opened)}>

@@ -13,7 +13,7 @@ import type { SidebarView } from "@/hooks/use-replay";
 import type { ConversationDetail } from "@/lib/probe-events";
 import type { ModelCall } from "@/lib/client/call-utils";
 import { experienceActivity, visibleDraftPaths, type Chat } from "@/lib/client/chat-state";
-import { completedModelCalls, contextTokens, summarizeModelUsage, type UsageSummary } from "@/lib/client/usage-stats";
+import { completedModelCalls, contextTokens, formatCost, formatK, summarizeModelUsage, type UsageSummary } from "@/lib/client/usage-stats";
 
 export function useTurnPresentation(chat: Chat, visibleStreaming: boolean, pending: boolean) {
   const latest = chat.turns.at(-1);
@@ -47,7 +47,7 @@ export function useTurnPresentation(chat: Chat, visibleStreaming: boolean, pendi
 export function ConversationWorkspace({
   inResearch, sidebarOpen, sidebarView, follow, conversationToggle, conversationCollapse,
   stagedCount, onCollapse, onExpand, onSelect, turnProps, modelUsage, agentKey, ephemeral, highlightedControl, orientSlot,
-  otherBranches, branchMenuDisabled, onSwitchBranch, children, compact,
+  otherBranches, branchMenuDisabled, onSwitchBranch, children, compact, lastContext,
 }: {
   inResearch: boolean; sidebarOpen: boolean; sidebarView: SidebarView; follow: RefObject<boolean>;
   conversationToggle: RefObject<HTMLButtonElement | null>; conversationCollapse: RefObject<HTMLButtonElement | null>;
@@ -60,11 +60,16 @@ export function ConversationWorkspace({
   branchMenuDisabled?: boolean;
   onSwitchBranch?: (id: string) => void;
   compact?: boolean;
+  lastContext?: number;
 }) {
   const conversationTab = useRef<HTMLButtonElement>(null);
   const agentTab = useRef<HTMLButtonElement>(null);
   const agentOpen = sidebarView === "agent";
+  const bottomControls = Boolean(compact && inResearch);
   const { turns } = turnProps;
+  const views = <SidebarViewTabs view={sidebarView} conversationRef={conversationTab} agentRef={agentTab} onSelect={onSelect}
+    conversationLabel={bottomControls ? "对话" : undefined} highlightConversation={highlightedControl === "conversation"} />;
+  const branches = !agentOpen && onSwitchBranch && <TurnBranchMenu branches={otherBranches} disabled={branchMenuDisabled} onSelect={onSwitchBranch} />;
 
   return <>
     {inResearch && !compact && <aside className="conversation-rail" aria-label="已收起的侧栏"
@@ -79,10 +84,9 @@ export function ConversationWorkspace({
     </aside>}
     <WorkspaceSidebar isSidebar={inResearch || agentOpen} hidden={inResearch && !sidebarOpen} ephemeral={ephemeral}
       tutorialOrient={Boolean(inResearch && orientSlot)}>
-      {(inResearch || agentOpen) && <header className="panel-heading workspace-sidebar-heading">
-        <SidebarViewTabs view={sidebarView} conversationRef={conversationTab} agentRef={agentTab} onSelect={onSelect}
-          highlightConversation={highlightedControl === "conversation"} />
-        {!agentOpen && onSwitchBranch && <TurnBranchMenu branches={otherBranches} disabled={branchMenuDisabled} onSelect={onSwitchBranch} />}
+      {!bottomControls && (inResearch || agentOpen) && <header className="panel-heading workspace-sidebar-heading">
+        {views}
+        {branches}
         {(!compact || !inResearch) && <button type="button" className="icon-button sidebar-collapse" ref={conversationCollapse}
           aria-label={inResearch ? "收起侧栏" : "关闭 Agent 状态"} aria-expanded
           data-tutorial-highlight={highlightedControl === "collapse-sidebar" ? "target" : undefined}
@@ -97,6 +101,14 @@ export function ConversationWorkspace({
         modelUsage={modelUsage} sampledUsage={ephemeral} statusKey={agentKey} composer={children}>
         {orientSlot ?? <div className="conversation-content"><ConversationTurns {...turnProps} turns={inResearch ? turns : []} /></div>}
       </AgentConversation>
+      {bottomControls && <footer className="workspace-sidebar-footer">
+        {views}
+        <span className="workspace-sidebar-usage">
+          {modelUsage.cost !== undefined && <span>{modelUsage.missingCost ? "已计 " : ""}{formatCost(modelUsage.cost)}</span>}
+          {lastContext !== undefined && <span>上下文 {formatK(lastContext)}</span>}
+        </span>
+        {branches}
+      </footer>}
     </WorkspaceSidebar>
   </>;
 }

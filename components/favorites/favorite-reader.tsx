@@ -31,16 +31,16 @@ export function FavoriteReader({ entry, original, headingRef, actions, notice, o
   const quote = entry.kind === "quote";
 
   return <div className="favorites-reader">
-    <StudioReaderBack onBack={onBack} />
-    <StudioReader label="收藏详情" person={person} singlePane={singlePane} actions={<>
+    {!singlePane && <StudioReaderBack onBack={onBack} />}
+    <StudioReader label="收藏详情" person={person} singlePane={singlePane} onBack={onBack} actions={<>
       {actions}
       <FavoriteButton saved label="收藏" onToggle={onRemove} />
     </>}>
       <article className="experience-letter" data-category={entry.kind}>
         {notice && <p className="favorite-status" role="status">{notice}</p>}
         {reading ? <>
-          <ExperienceDetailContent item={reading} headingRef={headingRef}
-            headingLeading={<p className="revisit-person-note">{source}</p>} />
+          <ExperienceDetailContent item={reading} headingRef={headingRef} compact={singlePane}
+            headingLeading={source !== reading.title && <p className="revisit-person-note">{source}</p>} />
           {!matchingCard && reading.markdown && <div className="letter-markdown">
             <SafeMarkdown text={reading.markdown} tableClass="note-table" />
           </div>}

@@ -1320,12 +1320,52 @@
   [data-mobile-dock] .compact-canvas-switch {
     flex: none;
     z-index: 2;
-    padding: 5px 14px;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    column-gap: 8px;
+    padding-inline: 12px;
     border-bottom: 1px solid var(--line);
     background: var(--paper);
   }
-  .compact-canvas-switch .paper-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
-  .compact-canvas-switch .paper-switch button { min-height: 38px; font-size: .86rem; }
+  :is(.compact-canvas-switch, .workspace-sidebar-footer) .paper-switch {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  :is(.compact-canvas-switch, .workspace-sidebar-footer) .paper-switch-indicator {
+    inset-block: auto 0;
+    height: 2px;
+    border-radius: 0;
+    background: var(--sage);
+    box-shadow: none;
+  }
+  :is(.compact-canvas-switch, .workspace-sidebar-footer) .paper-switch button { height: 44px; padding-inline: 9px; }
+  .compact-canvas-switch .paper-switch button { min-width: 62px; font-size: .86rem; }
+  .workspace-sidebar-footer {
+    display: flex;
+    position: relative;
+    z-index: 2;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    padding-inline: 12px;
+    border-top: 1px solid var(--line);
+    background: var(--paper);
+  }
+  .workspace-sidebar-usage {
+    display: flex;
+    justify-content: flex-end;
+    flex: 1;
+    flex-wrap: wrap;
+    column-gap: 6px;
+    color: var(--ink-faint);
+    font: .68rem/1.45 var(--font-mono);
+    text-align: end;
+  }
+  .workspace-sidebar-footer .branch-menu-options { inset-block: auto calc(100% + 6px); }
+  .workspace-sidebar-footer .branch-menu summary { width: 44px; height: 44px; }
   [data-mobile-dock].experience-workbench .workbench-main { flex-direction: column; }
   [data-mobile-dock] .experience-pane[hidden] { display: none; }
   [data-mobile-dock].experience-workbench .workspace-sidebar {
@@ -1348,5 +1388,6 @@
   [data-mobile-dock] .canvas-conversation .conversation-content { padding: 16px 14px; }
   [data-mobile-dock] .canvas-conversation .compose-area { padding: 7px 12px 8px; }
   [data-mobile-dock] .keyboard-hint { display: none; }
-  [data-keyboard-open] .canvas-conversation .composer-hint:not(:has(.count)) { display: none; }
+  [data-mobile-dock] .canvas-conversation :is(.composer-usage, .composer-hint:not(:has(.count))) { display: none; }
+  [data-keyboard-open] .workspace-sidebar-usage { visibility: hidden; }
 }

@@ -31,10 +31,11 @@ function timeLabel(ms: number, tenths: boolean) {
   return tenths ? clock + "." + Math.floor(ms % 1000 / 100) : clock;
 }
 
-export function ReplayControls({ session, entryRef, playButtonRef, loading, disabled, error, onOpen, onExit }: {
+export function ReplayControls({ session, entryRef, playButtonRef, loading, disabled, error, onOpen, onExit, compact }: {
   session?: { player: ReturnType<typeof replayPlayer>; status: PlaybackStatus };
   entryRef: RefObject<HTMLButtonElement | null>; playButtonRef: RefObject<HTMLButtonElement | null>;
   loading: boolean; disabled: boolean; error: string; onOpen: () => void; onExit: () => void;
+  compact?: boolean;
 }) {
   const { ref: widget, preview, commit: commitTransform, clear: clearTransform } = useDragTransform<HTMLElement>();
   const scrub = useRef<{ id: number; at: number; resume: boolean }>(undefined);
@@ -146,16 +147,17 @@ export function ReplayControls({ session, entryRef, playButtonRef, loading, disa
   const playLabel = status === "playing" ? "暂停" : status === "finished" ? "重新播放" : "继续播放";
   const elapsed = timeLabel(position, duration < 10_000);
   const total = timeLabel(duration, duration < 10_000);
-  return <section className="replay-widget" aria-label="任务回放" ref={widget}
-    style={offset && (offset.anchor === "left"
+  return <section className="replay-widget" aria-label="任务回放" ref={widget} data-compact={compact || undefined}
+    style={!compact && offset ? (offset.anchor === "left"
       ? { left: offset.x, right: "auto", top: offset.y }
-      : { right: offset.x, left: "auto", top: offset.y })}>
+      : { right: offset.x, left: "auto", top: offset.y }) : undefined}>
     {expanded && player ? <div className="replay-player">
       <div className="replay-heading">
-        <button className="replay-handle" type="button" aria-label="移动回放控件" title="拖动或使用方向键移动回放控件"
+        {compact ? <span className="replay-title">任务回放</span> :
+          <button className="replay-handle" type="button" aria-label="移动回放控件" title="拖动或使用方向键移动回放控件"
           {...dragProps()} onKeyDown={handleKeyDown}>
           <Icon name="grip" size={13} />任务回放
-        </button>
+        </button>}
         <button className="replay-icon" type="button" aria-label="收起回放控件" title="收起回放控件" onClick={() => toggleCollapsed(true)}>
           <Icon name="minus" size={14} />
         </button>
@@ -197,9 +199,10 @@ export function ReplayControls({ session, entryRef, playButtonRef, loading, disa
       </div>
     </div> : <button className="replay-pill" type="button" ref={entryRef} aria-busy={loading}
       aria-disabled={!player && (disabled || loading)} aria-label={player ? "展开回放控件" : undefined}
-      title="点击打开，拖动移动" {...dragProps(() => open())} onKeyDown={handleKeyDown}
-      onClick={(event) => { if (event.detail === 0) open(); }}>
-      <Icon name="grip" size={13} />{loading ? "加载回放…" : "任务回放"}
+      title={compact ? undefined : "点击打开，拖动移动"} {...(compact ? {} : dragProps(() => open()))}
+      onKeyDown={compact ? undefined : handleKeyDown}
+      onClick={(event) => { if (compact || event.detail === 0) open(); }}>
+      {!compact && <Icon name="grip" size={13} />}{loading ? "加载回放…" : "任务回放"}
       <Icon name={player ? "chevron" : "play"} size={13} />
     </button>}
     {error && <p className="replay-error call-error" role="alert">{error}</p>}

@@ -62,7 +62,7 @@ export function ModelPicker({ models, value, disabled, onChange }: {
 }
 
 export function ReasoningPicker({ options, value, disabled, onChange, open: controlledOpen, onOpenChange, inlineLabel,
-  highlightTrigger, highlightLevel }: {
+  highlightTrigger, highlightLevel, showLevelLabels }: {
   options: ModelOptions;
   value: string | null;
   disabled: boolean;
@@ -72,6 +72,7 @@ export function ReasoningPicker({ options, value, disabled, onChange, open: cont
   inlineLabel?: string;
   highlightTrigger?: boolean;
   highlightLevel?: string;
+  showLevelLabels?: boolean;
 }) {
   const { open, setOpen, trigger, containerProps } = usePopover({ open: controlledOpen, onOpenChange });
   const inline = inlineLabel !== undefined;
@@ -116,6 +117,13 @@ export function ReasoningPicker({ options, value, disabled, onChange, open: cont
       </div>
       <span className="reasoning-thumb" aria-hidden="true" />
     </div>}
+    {showLevelLabels && levels.length > 1 && <div className="reasoning-level-labels" aria-hidden="true">
+      {levels.map((level, index) => <span key={level.id} data-selected={index === (previewing ? previewIndex : selected) || undefined}>
+        {level.label}
+      </span>)}
+    </div>}
+    {showLevelLabels && selected < 0 && levels.length === 1 && <button className="paper-action" type="button"
+      disabled={disabled} onClick={() => onChange(levels[0].id)}>使用{levels[0].label}档</button>}
   </>;
 
   if (inline) return <div className="reasoning-inline">{control}</div>;

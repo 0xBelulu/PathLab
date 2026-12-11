@@ -120,3 +120,33 @@
   background: var(--sage);
   box-shadow: 0 0 0 1px var(--sage);
 }
+
+.replay-widget[data-compact] {
+  position: relative;
+  inset: auto;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+.replay-widget[data-compact] .replay-pill {
+  float: none;
+  min-height: 44px;
+  padding-inline: 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.replay-widget[data-compact]:has(.replay-player) {
+  flex: 1 0 100%;
+  margin: 0 0 8px;
+}
+.replay-widget[data-compact] .replay-player { width: 100%; padding: 0 6px 6px; }
+.replay-widget[data-compact] .replay-title {
+  flex: 1;
+  padding-inline: 5px;
+  color: var(--ink-soft);
+  font-size: .8rem;
+}
+.replay-widget[data-compact] .replay-icon { width: 44px; height: 44px; }
