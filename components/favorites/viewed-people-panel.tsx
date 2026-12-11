@@ -12,6 +12,7 @@ import { Reveal } from "@/components/ui/disclosure";
 import { Icon } from "@/components/ui/icons";
 import { PaperSwitch } from "@/components/ui/paper-switch";
 import { SyncNotice } from "@/components/ui/sync-notice";
+import { useCompactWorkbench } from "@/hooks/use-compact-workbench";
 import { experienceAvatar, experienceName, type Experience } from "@/lib/experiences";
 import { createExperienceMotion } from "@/lib/client/experience-motion";
 import {
@@ -29,7 +30,7 @@ const phaseLabels = {
   general: { label: "经历" },
 };
 
-function readerMotionPage(layout: RevisitLayout, person: ViewedPerson, cardId: string) {
+function readerMotionPage(layout: RevisitLayout | "list", person: ViewedPerson, cardId: string) {
   return JSON.stringify([layout, personVisitKey(person.visit), cardId]);
 }
 
@@ -52,6 +53,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
   totalCount?: number;
   onLoadMore?: () => void;
 }) {
+  const compact = useCompactWorkbench() && !tutorialGuide;
   const root = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const reader = useRef<HTMLDivElement>(null);
@@ -59,7 +61,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
   const recentListRef = useRef<HTMLUListElement>(null);
   const motionOrigin = useRef<HTMLDivElement>(null);
   const pendingScroll = useRef<"top" | "restore" | undefined>(undefined);
-  const postcardScroll = useRef(0);
+  const listScroll = useRef(0);
   const pendingFocusRecentIndex = useRef<number | undefined>(undefined);
   const [motion] = useState(() => createExperienceMotion({
     letter: ".revisit-reader", closeSurface: ".revisit-rail", openSurface: ".revisit-reader",
@@ -68,7 +70,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
   const listId = useId();
   const readerId = useId();
   const pinnedGroupId = useId();
-  const [selection, setSelection] = useState<{ key: string; cardId: string; postcardOpen: boolean }>();
+  const [selection, setSelection] = useState<{ key: string; cardId: string; readerOpen: boolean }>();
   const [recentPages, setRecentPages] = useState(0);
   const [pinnedExpanded, setPinnedExpanded] = useState(false);
   const [pinnedOpen, setPinnedOpen] = useState(true);
@@ -76,8 +78,11 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState("");
   const tones = useMemo(() => revisitPersonTones(toneSource?.length ? toneSource : people), [toneSource, people]);
-  const split = layout === "split";
-  const limits = revisitInitialLimits[layout];
+  const presentation = compact ? "list" : layout;
+  const split = presentation === "split";
+  const postcards = presentation === "cards";
+  const listLayout = compact ? "split" : layout;
+  const limits = revisitInitialLimits[listLayout];
   const recentLimit = limits.recent + recentPages * limits.step;
 
   useEffect(() => {
@@ -96,7 +101,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
   const partition = partitionViewedPeople({
     people,
     isPinned: (target) => target.cards.some(({ item }) => isSaved(target, item)),
-    layout,
+    layout: listLayout,
     recentLimit,
     pinnedExpanded,
     stickyKeys: seenPinned,
@@ -104,12 +109,11 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
     serverHasMore: hasMore,
   });
   const firstVisible = (pinnedOpen ? partition.pinned[0] : undefined) ?? partition.recent[0] ?? partition.pinned[0] ?? people[0];
-  const postcardPerson = selection?.postcardOpen ? selected : undefined;
-  const person = split ? selected ?? firstVisible : postcardPerson;
+  const person = split ? selected ?? firstVisible : selection?.readerOpen ? selected : undefined;
   const card = person && ((selected && person.cards.find(({ item }) => item.id === selection?.cardId)) || recentCard(person));
   const activeKey = person && personVisitKey(person.visit);
   const activeCardId = card?.item.id;
-  const motionPage = person && card ? readerMotionPage(layout, person, card.item.id) : "people";
+  const motionPage = person && card ? readerMotionPage(presentation, person, card.item.id) : "people";
   const author = card?.item.source.author?.trim();
   const authorSource = card && consultationSourceUrl(card.item.source.url);
   const consult = person && card && author && authorSource && onConsult
@@ -138,8 +142,8 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
   }, [loadingMore, partition.hasMoreRecent, partition.recent.length]);
 
   useLayoutEffect(() => {
-    if (split && reader.current) reader.current.scrollTop = 0;
-  }, [split, activeKey, activeCardId]);
+    if ((split || compact) && reader.current) reader.current.scrollTop = 0;
+  }, [split, compact, activeKey, activeCardId]);
 
   useLayoutEffect(() => {
     if (content.current) content.current.scrollTop = 0;
@@ -150,14 +154,14 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
     const mode = pendingScroll.current;
     if (!mode) return;
     pendingScroll.current = undefined;
-    if (content.current) content.current.scrollTop = mode === "top" ? 0 : postcardScroll.current;
+    if (content.current) content.current.scrollTop = mode === "top" ? 0 : listScroll.current;
   }, [selection, split]);
 
   useLayoutEffect(() => motion.play(content.current, motionOrigin.current, motionPage), [motion, motionPage]);
 
   function switchLayout(next: RevisitLayout) {
     if (next === layout) return;
-    setSelection((current) => current?.postcardOpen ? { ...current, postcardOpen: false } : current);
+    setSelection((current) => current?.readerOpen ? { ...current, readerOpen: false } : current);
     if (next === "cards") onReaderChange?.(false);
     onLayout(next);
   }
@@ -174,13 +178,13 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
 
   function read(target: ViewedPerson, cardId = recentCard(target).item.id, focus = true) {
     if (focus && !split) {
-      postcardScroll.current = content.current?.scrollTop ?? 0;
+      listScroll.current = content.current?.scrollTop ?? 0;
       pendingScroll.current = "top";
-      motion.prepare(content.current, readerMotionPage(layout, target, cardId), {
+      if (!compact) motion.prepare(content.current, readerMotionPage(layout, target, cardId), {
         kind: "open", cardId: `${listId}person-${cardId}`,
       });
     }
-    setSelection({ key: personVisitKey(target.visit), cardId, postcardOpen: !split });
+    setSelection({ key: personVisitKey(target.visit), cardId, readerOpen: true });
     setOpenError("");
     onReaderChange?.(true);
     onRead(target, cardId);
@@ -192,7 +196,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
     const target = key ? people.find(({ visit }) => personVisitKey(visit) === key) : undefined;
     if (!split && target) {
       pendingScroll.current = "restore";
-      motion.prepare(content.current, "people", { kind: "close", cardId: `${listId}person-${recentCard(target).item.id}` });
+      if (!compact) motion.prepare(content.current, "people", { kind: "close", cardId: `${listId}person-${recentCard(target).item.id}` });
     }
     setSelection(undefined);
     setOpenError("");
@@ -219,7 +223,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
         if (id === current.item.id) return;
         const currentIndex = target.cards.indexOf(current);
         const nextIndex = target.cards.findIndex(({ item }) => item.id === id);
-        motion.prepare(content.current, readerMotionPage(layout, target, id), {
+        if (!compact) motion.prepare(content.current, readerMotionPage(layout, target, id), {
           kind: "pair", direction: nextIndex > currentIndex ? 1 : -1,
         });
         read(target, id, false);
@@ -228,8 +232,8 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
 
   function renderPersonList(items: ViewedPerson[], pinned: boolean, listRef?: RefObject<HTMLUListElement | null>) {
     const ariaLabel = pinned ? "已收藏的人物" : partition.allPinnedCount > 0 ? "最近看过的人物" : "看过的人物";
-    const asPinnedTickets = layout === "cards" && pinned && items.length > 0 && items.length < 3;
-    return <ul ref={listRef} className={asPinnedTickets ? "revisit-pinned-tickets" : layout === "cards" ? "postcard-grid revisit-list" : "revisit-list"} aria-label={ariaLabel}>
+    const asPinnedTickets = postcards && pinned && items.length > 0 && items.length < 3;
+    return <ul ref={listRef} className={asPinnedTickets ? "revisit-pinned-tickets" : postcards ? "postcard-grid revisit-list" : "revisit-list"} aria-label={ariaLabel}>
       {items.map((target) => {
         const key = personVisitKey(target.visit);
         const { item } = recentCard(target);
@@ -246,7 +250,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
         const tagsText = item.tags?.slice(0, 2).join(" · ");
         const name = experienceName(item);
         const ticketNote = item.personLabel || (item.title !== name ? item.title : "");
-        return <li key={key} className={`paper-tone${layout === "cards" && !asPinnedTickets ? " revisit-postcard-slot" : ""}`}
+        return <li key={key} className={`paper-tone${postcards && !asPinnedTickets ? " revisit-postcard-slot" : ""}`}
           data-paper={tones.get(target.visit.personKey)} data-revisit-person={key}
           data-tutorial-note={!split && tutorialGuide === "person" ? "revisit-person" : undefined}>
           {asPinnedTickets ? <div className="favorite-ticket paper-tone" id={`${listId}person-${item.id}`}
@@ -271,7 +275,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
                 <Icon name="edit" size={15} /><span>写信</span>
               </button>
             </div>}
-          </div> : layout === "cards" ? <>
+          </div> : postcards ? <>
             <PersonCard item={item} idPrefix={listId} onOpen={() => read(target)}
               footer={{
                 label: [itemSaved ? "已收藏" : "", target.title, date, count].filter(Boolean).join("，"),
@@ -287,20 +291,20 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
               aria-label={`给「${experienceName(item)}」的原探索作者写信`} onClick={cardConsult}>
               <Icon name="edit" size={12} /><span>写信</span>
             </button>}
-          </> : <button type="button" className="revisit-row paper-index-item" aria-pressed={active}
-            aria-controls={readerId} onClick={() => read(target)}>
+          </> : <button type="button" className="revisit-row paper-index-item" aria-pressed={split ? active : undefined}
+            aria-controls={split ? readerId : undefined} onClick={() => read(target)}>
             <Portrait item={item} className="revisit-avatar" />
             <span className="revisit-row-caption">
               <span className="revisit-row-top">
-                <strong>{experienceName(item)}</strong>
+                <strong>{name}</strong>
                 <span className="revisit-row-meta">
                   {itemSaved && <Icon name="bookmark" size={11} className="revisit-pin-mark" />}
                   <time dateTime={time.toISOString()}>{date}</time>
                 </span>
               </span>
               <span className="revisit-row-sub">
-                <span className="revisit-row-title">{target.title}</span>
-                {count && <span className="revisit-row-count"> · {count}</span>}
+                <span className="revisit-row-title">{compact ? ticketNote || target.title : target.title}</span>
+                {!compact && count && <span className="revisit-row-count"> · {count}</span>}
               </span>
             </span>
             <Icon name={active ? "check" : "chevron"} size={14} />
@@ -310,19 +314,19 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
     </ul>;
   }
 
-  return <div className="revisit-people" ref={root} data-layout={layout}
+  return <div className="revisit-people" ref={root} data-layout={presentation} data-reading={compact && Boolean(person) || undefined}
     onKeyDown={(event) => {
       if (split || !person || event.key !== "Escape" || event.defaultPrevented) return;
       event.stopPropagation();
       back();
     }}>
-    <StudioSectionHeader
+    {(!compact || !person) && <StudioSectionHeader
       kicker="02 · 档案"
       title="我看过的人"
       subtitle={displayTotal > 0 ? `在画布里读过的经历记录 · ${displayTotal} 位人物` : "在探索里打开过的人物，会出现在这里"}
     >
-      <PaperSwitch label="人物阅读布局" value={layout} options={layouts} onChange={switchLayout} />
-    </StudioSectionHeader>
+      {!compact && <PaperSwitch label="人物阅读布局" value={layout} options={layouts} onChange={switchLayout} />}
+    </StudioSectionHeader>}
     <div className="revisit-content favorites-body" ref={content}>
       {!people.length ? <div className="favorites-empty" role="status">
         <span className="favorite-entry-icon"><Icon name="user" size={16} /></span>
@@ -330,7 +334,7 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
         {!loading && hasMore && onLoadMore && <button type="button" className="paper-action" disabled={loadingMore}
           onClick={onLoadMore}>{loadingMore ? "正在读取更早记录…" : "加载更早的记录"}</button>}
       </div> : <div className="revisit-views">
-        {(!person || layout === "split") && <div className="revisit-rail">
+        {(!person || split) && <div className="revisit-rail">
           {partition.allPinnedCount > 0 && <div className="revisit-group is-pinned">
             <div className="revisit-group-head">
               <button type="button" className="revisit-group-toggle" aria-expanded={pinnedOpen} aria-controls={pinnedGroupId}
@@ -371,14 +375,14 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
           </div>}
         </div>}
         {person && card && !split && <StudioReaderBack onBack={back} />}
-        {person && card && <StudioReader id={readerId} label={split ? "人物详情预览" : "人物详情"} split={split} scrollRef={reader}
+        {person && card && <StudioReader id={readerId} label={split ? "人物详情预览" : "人物详情"} split={split} singlePane={compact} scrollRef={reader}
           paper={tones.get(person.visit.personKey)}
           person={{ name: experienceName(card.item), portrait: experienceAvatar(card.item.source.ref, card.item.personRef) }}
           phases={phases(person, card)}
           actions={(consult || onFavorite) && <>
-            {consult && <button type="button" className="paper-action is-primary revisit-head-consult" aria-haspopup="dialog"
+            {consult && <button type="button" className="paper-action is-primary revisit-head-consult" aria-haspopup="dialog" aria-label="写消息给作者"
               onClick={() => consult()}>
-              <Icon name="edit" size={14} /><span>写消息给作者</span>
+              <Icon name="edit" size={14} /><span>{compact ? "写信" : "写消息给作者"}</span>
             </button>}
             {onFavorite && <FavoriteButton saved={isSaved(person, card.item)} label="收藏经历"
               onToggle={() => onFavorite(person, card.item)} />}
@@ -388,7 +392,8 @@ export function ViewedPeoplePanel({ people, loading, error, layout, onLayout, on
             highlightConsult={tutorialGuide === "author"} onOpenExploration={() => openExploration(person, card.item.id)} />}>
           <article className="experience-letter" data-favorite-quote={quoteSource}>
             <ExperienceDetailContent item={card.item} headingRef={heading} headingLeading={
-              !split && card.item.personLabel && <p className="revisit-person-note">{card.item.personLabel}</p>
+              !split && card.item.personLabel && card.item.personLabel !== card.item.title &&
+                <p className="revisit-person-note">{card.item.personLabel}</p>
             } />
           </article>
         </StudioReader>}

@@ -761,6 +761,10 @@
   .access-card {
     padding: 18px 16px 20px;
   }
+  .access-input-wrap input {
+    min-height: 44px;
+    font-size: 16px;
+  }
   .entry-footer {
     flex-direction: column;
     align-items: flex-start;

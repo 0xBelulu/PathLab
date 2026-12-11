@@ -17,6 +17,7 @@ import { HomeSticker, HomeStickerShelf } from "@/components/workbench/home-stick
 import { ShareDialog } from "@/components/shares/canvas-preview-dialog";
 import { defaultUserAvatar, useUserAvatar } from "@/components/ui/user-avatar";
 import { kanshanAvatarSrc } from "@/lib/person-avatars";
+import { useCompactWorkbench } from "@/hooks/use-compact-workbench";
 
 const stagedKindLabels: Record<CanvasItemSubmission["type"], string> = {
   thought: "念头",
@@ -126,6 +127,7 @@ export function ComposerPanel({
   quotes: MessageQuote[];
   onRemoveQuote: (index?: number) => void;
 }) {
+  const compact = useCompactWorkbench();
   const [exampleIndex, setExampleIndex] = useState(0);
   const [draftSaveFeedback, setDraftSaveFeedback] = useState<{ text: string; ok: boolean }>();
   const [confirmDraftRestore, setConfirmDraftRestore] = useState(false);
@@ -225,6 +227,11 @@ export function ComposerPanel({
         {(!connected || connectionError) && (!showProgressAction || connected) && (
           <button className="secondary" type="button" disabled={checkingConnection} onClick={onReconnect}>{checkingConnection ? "正在连接…" : "重新连接"}</button>)}
       </div>}
+      {!inResearch && !opening && compact && homeCanvas && <button className="home-recent paper-action" type="button" onClick={onShowCurrentCanvas}>
+        <Icon name="history" size={20} />
+        <span><small>{homeCanvas.pending ? "查看进度" : "上次探索"}</small><strong>{homeCanvas.title}</strong></span>
+        <Icon name="chevron" size={16} />
+      </button>}
       {!inResearch && !opening &&
         <div className="home-shortcuts">
           <div className="example-bar">
@@ -258,7 +265,7 @@ export function ComposerPanel({
           {onOpenAvatar && <HomeSticker storageKey={`pathlab:home-avatar-position:${accountId}`} label="我的小像" onOpen={onOpenAvatar}>
             <Image className="home-sticker-photo" src={kanshanAvatarSrc(avatar)} alt="" width={256} height={256} unoptimized draggable={false} />
           </HomeSticker>}
-          {homeCanvas && <HomeSticker storageKey={`pathlab:home-canvas-position:${accountId}`} title={homeCanvas.title}
+          {!compact && homeCanvas && <HomeSticker storageKey={`pathlab:home-canvas-position:${accountId}`} title={homeCanvas.title}
             label={homeCanvas.pending ? "查看进度" : "上次探索"} onOpen={onShowCurrentCanvas}>
             <span className="home-sticker-canvas">
               <Icon name="document" size={13} />

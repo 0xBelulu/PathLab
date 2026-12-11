@@ -11,6 +11,8 @@ import type { AgentToolRenderer } from "@/components/agent/agent-turn";
 import { TurnBranchMenu } from "@/components/agent/turn-user";
 import { AtlasInterviewLaunch, AtlasRecommendationList } from "@/components/atlas/atlas-topics";
 import { Icon } from "@/components/ui/icons";
+import { PaperSwitch } from "@/components/ui/paper-switch";
+import { useCompactWorkbench } from "@/hooks/use-compact-workbench";
 import { KanshanGreeting } from "@/components/ui/kanshan";
 import { RevertDialog } from "@/components/agent/turn-revert-dialog";
 import type { useAtlasInterview } from "@/hooks/use-atlas-interview";
@@ -84,7 +86,7 @@ function InterviewDestinationArt() {
   </div>;
 }
 
-export function AtlasInterviewDialog({ conversation, destinations, actions, children, closeButton, onClose, tutorial, guideToDestinations, showDestinationArt }: {
+export function AtlasInterviewDialog({ conversation, destinations, actions, children, closeButton, onClose, tutorial, guideToDestinations, showDestinationArt, recommendationsCount }: {
   conversation: ReactNode;
   destinations: ReactNode;
   actions?: ReactNode;
@@ -94,7 +96,10 @@ export function AtlasInterviewDialog({ conversation, destinations, actions, chil
   tutorial?: boolean;
   guideToDestinations?: boolean;
   showDestinationArt?: boolean;
+  recommendationsCount?: number;
 }) {
+  const compact = useCompactWorkbench() && !tutorial;
+  const [pane, setPane] = useState<"conversation" | "destinations">("conversation");
   const title = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const defaultClose = useRef<HTMLButtonElement>(null);
@@ -106,7 +111,7 @@ export function AtlasInterviewDialog({ conversation, destinations, actions, chil
     return () => element?.close();
   }, [close]);
 
-  return <dialog className="share-dialog atlas-interview-dialog paper-surface" data-tutorial-scope={tutorial || undefined}
+  return <dialog className={`share-dialog atlas-interview-dialog paper-surface${compact ? " is-single-pane" : ""}`} data-tutorial-scope={tutorial || undefined}
     data-size="wide" ref={dialog} aria-labelledby={title} onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}
     onCancel={(event) => { event.preventDefault(); onClose(); }}>
     <header className="share-dialog-heading panel-heading">
@@ -117,7 +122,10 @@ export function AtlasInterviewDialog({ conversation, destinations, actions, chil
           onClick={onClose}><Icon name="close" /></button>
       </div>
     </header>
-    <div className="atlas-interview-layout">
+    {compact && <div className="agent-mobile-switch"><PaperSwitch label="采访视图" value={pane}
+      options={[{ value: "conversation", label: "对话" }, { value: "destinations", label: recommendationsCount ? `下一站 · ${recommendationsCount}` : "下一站" }]}
+      onChange={setPane} /></div>}
+    <div className="atlas-interview-layout" data-pane={compact ? pane : undefined}>
       <section className="atlas-interview-conversation" aria-label="采访对话">{conversation}</section>
       <section className="atlas-interview-destinations" aria-label="下一站" data-destination-art={showDestinationArt || undefined}>
         <div data-tutorial-note={guideToDestinations ? "next-stops" : undefined}>
@@ -262,7 +270,8 @@ function InterviewDialog({ accountId, interview, exploredQuestions, connected, m
 
   const resetExpired = resetRevision !== undefined && snapshot?.revision !== resetRevision;
   const revertExpired = revertTarget !== undefined && snapshot?.revision !== revertTarget.revision;
-  return <AtlasInterviewDialog closeButton={closeButton} onClose={onClose} showDestinationArt={nextStops.length > 0} actions={<>
+  return <AtlasInterviewDialog closeButton={closeButton} onClose={onClose} showDestinationArt={nextStops.length > 0}
+    recommendationsCount={nextStops.length} actions={<>
         {!agentStatusOpen && <TurnBranchMenu branches={snapshot?.otherBranches} disabled={!canRespond}
           onSelect={(id) => { void switchBranch(id); }} />}
         {snapshot && <button type="button" className="toolbar-button"
@@ -371,7 +380,7 @@ function AtlasLaunchCallout({ copy, leaving, collapsible }: {
 }
 
 export function AtlasInterviewTopics({ accountId, connected, modelCatalog, defaultSelection, interview, exploredQuestions, opening, pendingTopic,
-  activePreviewKey, triggerRef, revealing, onSelect, launchFlash, onDismissLaunchFlash }: {
+  confirmId, triggerRef, revealing, onSelect, launchFlash, onDismissLaunchFlash }: {
   accountId: string;
   connected: boolean;
   modelCatalog: ModelCatalog;
@@ -380,7 +389,7 @@ export function AtlasInterviewTopics({ accountId, connected, modelCatalog, defau
   exploredQuestions: ReadonlySet<string>;
   opening: boolean;
   pendingTopic?: string;
-  activePreviewKey?: number;
+  confirmId?: string;
   triggerRef: RefObject<HTMLButtonElement | null>;
   revealing: boolean;
   onSelect: (question: string | undefined) => void;
@@ -446,7 +455,7 @@ export function AtlasInterviewTopics({ accountId, connected, modelCatalog, defau
       <div aria-live="polite">
         {nextStops.length ? <>
           {showCallout && <AtlasLaunchCallout copy={calloutCopy} leaving={calloutLeaving} collapsible />}
-          <AtlasRecommendationList recommendations={nextStops} pendingTopic={pendingTopic} activePreviewKey={activePreviewKey}
+          <AtlasRecommendationList recommendations={nextStops} pendingTopic={pendingTopic} confirmId={confirmId}
             disabled={opening} onSelect={(question, button) => {
               dismissGuide();
               triggerRef.current = button;

@@ -71,12 +71,13 @@ function canvasDrafts(collection: SharedCanvasContent, paths: ExperienceDraftPat
 export function ExperienceGallery({
   ref, title, collection, draftPaths, draftFallbacks, draftedTitles, snapshot, paused, activity, finished, failed, canStage, activeInteraction, interactionError, submitting,
   questionDraft, onQuestionDraft, stagedActionFor, onStage, onUnstage, navigation, shared, overviewAction, favorites, onConsultPerson, onReadPerson,
-  thoughtGuide, questionGuide, continuationGuide, tutorialNoteId, tutorialExperimentId, orientSlot, showEmptyHint = true, landing,
+  thoughtGuide, questionGuide, continuationGuide, tutorialNoteId, tutorialExperimentId, orientSlot, showEmptyHint = true, landing, compact,
 }: {
   ref?: Ref<ExperienceGalleryHandle>;
   title: string; collection: SharedCanvasContent; activity?: string; finished: boolean; failed: boolean; canStage?: boolean;
   shared?: boolean; overviewAction?: ReactNode; orientSlot?: ReactNode; showEmptyHint?: boolean;
   landing?: { view: ExperienceView; notice?: string };
+  compact?: boolean;
   draftPaths?: ExperienceDraftPath[]; draftedTitles?: Record<string, string>; snapshot?: boolean; paused?: boolean;
   draftFallbacks?: CanvasDraft[];
   activeInteraction?: string; interactionError: string; submitting: boolean;
@@ -365,7 +366,7 @@ export function ExperienceGallery({
       event.preventDefault();
       event.stopPropagation();
     }}>
-    {person ? <ExperienceDetail item={person} headingRef={headingRef} favoritesEnabled={Boolean(favorites)}
+    {person ? <ExperienceDetail item={person} headingRef={headingRef} compact={compact} favoritesEnabled={Boolean(favorites)}
       pairedPerson={pairedPerson} role={group?.role} groupTitle={group?.title}
       onReadPair={pairedPerson && !navigationDisabled(`person:${pairedPerson.id}`) ? () => readPerson(pairedPerson.id) : undefined}
       highlightPair={pairedPerson && navigation?.highlighted === `person:${pairedPerson.id}`}

@@ -1,5 +1,4 @@
 import { useState, type Ref, type RefObject } from "react";
-import { atlasPreviewConfirmId } from "@/components/atlas/atlas-preview";
 import { Icon } from "@/components/ui/icons";
 import { KanshanGreeting } from "@/components/ui/kanshan";
 import type { InterviewRecommendation } from "@/lib/atlas-interview";
@@ -32,10 +31,10 @@ export type AtlasInterviewGuide = {
   onPreviewChange: (question: string | undefined) => void;
 };
 
-export function AtlasRecommendationList({ recommendations, pendingTopic, activePreviewKey, disabled, onSelect, highlightChoices, placingQuestions }: {
+export function AtlasRecommendationList({ recommendations, pendingTopic, confirmId, disabled, onSelect, highlightChoices, placingQuestions }: {
   recommendations: readonly Pick<InterviewRecommendation, "question" | "reason">[];
   pendingTopic?: string;
-  activePreviewKey?: number;
+  confirmId?: string;
   disabled?: boolean;
   onSelect?: (question: string, trigger: HTMLButtonElement) => void;
   highlightChoices?: boolean;
@@ -43,8 +42,9 @@ export function AtlasRecommendationList({ recommendations, pendingTopic, activeP
 }) {
   return <ul className="atlas-topic-list" data-tutorial-highlight={highlightChoices && !disabled && onSelect ? "group" : undefined}>
     {recommendations.map(({ question, reason }) => <li key={question} data-placing={placingQuestions?.has(question) || undefined}>
-      <button type="button" disabled={disabled || !onSelect} aria-expanded={pendingTopic === undefined ? undefined : question === pendingTopic}
-        aria-controls={question === pendingTopic && activePreviewKey !== undefined ? atlasPreviewConfirmId(activePreviewKey) : undefined}
+      <button type="button" disabled={disabled || !onSelect}
+        aria-expanded={confirmId === undefined && pendingTopic === undefined ? undefined : question === pendingTopic}
+        aria-controls={question === pendingTopic ? confirmId : undefined}
         onClick={(event) => onSelect?.(question, event.currentTarget)}>
         <span className="atlas-recommendation-copy"><span>{question}</span><small>{reason}</small></span>
         <Icon name="arrow" size={15} className="arrow-nudge" />
@@ -63,11 +63,11 @@ export function AtlasInterviewLaunch({ buttonRef, label, onOpen, disabled, highl
   </button>;
 }
 
-export function AtlasTutorialTopics({ revealing, interviewGuide, pendingTopic, activePreviewKey, onSelect }: {
+export function AtlasTutorialTopics({ revealing, interviewGuide, pendingTopic, confirmId, onSelect }: {
   revealing: boolean;
   interviewGuide?: AtlasInterviewGuide;
   pendingTopic?: string;
-  activePreviewKey?: number;
+  confirmId?: string;
   onSelect?: (question: string, trigger: HTMLButtonElement) => void;
 }) {
   const recommendations = interviewGuide?.recommendations ?? tutorialRecommendations;
@@ -79,7 +79,7 @@ export function AtlasTutorialTopics({ revealing, interviewGuide, pendingTopic, a
     </div>
     <div>
       {recommendations.length ? <AtlasRecommendationList recommendations={recommendations} pendingTopic={pendingTopic}
-        activePreviewKey={activePreviewKey} onSelect={onSelect} highlightChoices={Boolean(onSelect && !pendingTopic)} />
+        confirmId={confirmId} onSelect={onSelect} highlightChoices={Boolean(onSelect && !pendingTopic)} />
         : <p>聊清想探索的方向后，小山会把推荐放在这里。</p>}
       {!interviewGuide && <p>教程示例。正式地图会根据你和小山聊的内容推荐题目。</p>}
     </div>
@@ -92,7 +92,7 @@ export function AtlasTopics({
   opening,
   pendingTopic,
   revealing,
-  activePreviewKey,
+  confirmId,
   triggerRef,
   onSelect,
 }: {
@@ -100,7 +100,7 @@ export function AtlasTopics({
   opening: boolean;
   pendingTopic?: string;
   revealing: boolean;
-  activePreviewKey?: number;
+  confirmId?: string;
   triggerRef: RefObject<HTMLButtonElement | null>;
   onSelect: (question: string | undefined) => void;
 }) {
@@ -116,8 +116,7 @@ export function AtlasTopics({
         <ul className="atlas-topic-list" id="atlas-topic-list" aria-live="polite">
           {nextTopics.map((question) => <li key={question}>
             <button type="button" disabled={opening} aria-expanded={question === pendingTopic}
-              aria-controls={question === pendingTopic && activePreviewKey !== undefined
-                ? atlasPreviewConfirmId(activePreviewKey) : undefined}
+              aria-controls={question === pendingTopic ? confirmId : undefined}
               onClick={(event) => {
                 triggerRef.current = event.currentTarget;
                 onSelect(question === pendingTopic ? undefined : question);

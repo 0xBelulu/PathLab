@@ -2,6 +2,9 @@
 
 import { useEffect, useId, useState, type FormEventHandler, type ReactNode, type RefObject } from "react";
 import { ModelPicker, ReasoningPicker } from "@/components/agent/model-pickers";
+import { Icon } from "@/components/ui/icons";
+import { useCompactWorkbench } from "@/hooks/use-compact-workbench";
+import { usePopover } from "@/hooks/use-popover";
 import { preferredForModel } from "@/lib/client/model-preferences";
 import { configuredSelection, type ModelOptions, type ModelSelection } from "@/lib/model-options";
 
@@ -25,6 +28,7 @@ export function ComposerTextarea({ value, inputRef, readOnly, disabled, required
       onChange={onChange ? (event) => onChange(event.target.value) : undefined}
       onKeyDown={readOnly || disabled ? undefined : (event) => {
         if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+          if (window.matchMedia("(max-width: 700px) and (pointer: coarse)").matches) return;
           event.preventDefault();
           event.currentTarget.form?.requestSubmit();
         }
@@ -42,13 +46,45 @@ export function ComposerModelOptions({ models, selection, ready = true, disabled
   onOpenChange: (open: boolean) => void;
   onChange: (selection: ModelSelection) => void;
 }) {
-  if (!models.length) return null;
+  const compact = useCompactWorkbench();
   const model = models.find(({ id }) => id === selection?.modelId);
+  const { open: settingsOpen, setOpen: setSettingsOpen, trigger, containerProps } = usePopover();
+  const settingsId = useId();
+  const reasoning = model?.reasoningLevels.find(({ id }) => id === selection?.reasoningLevel);
+  if (!models.length) return null;
+
+  function changeModel(id: string) {
+    const next = models.find((item) => item.id === id);
+    if (next) onChange(preferredForModel(next));
+  }
+
+  if (compact) return <div className="composer-options composer-mobile-options" data-preferences-ready={ready} {...containerProps}>
+    <button className="model-picker composer-settings-trigger" type="button" ref={trigger}
+      aria-label={["模型设置", model?.name, reasoning?.label].filter(Boolean).join("，")}
+      aria-controls={settingsId} aria-expanded={settingsOpen && !disabled} disabled={disabled}
+      onClick={() => setSettingsOpen(!settingsOpen)}>
+      <Icon name="settings" size={16} /><span>{model?.name ?? "选择模型"}</span>
+    </button>
+    <div className="composer-settings-panel paper-surface" id={settingsId} hidden={!settingsOpen || disabled}>
+      <label>模型
+        <select value={model?.id ?? ""} onChange={(event) => changeModel(event.currentTarget.value)}>
+          {!model && <option value="" disabled>请选择模型</option>}
+          {models.map(({ id, name }) => <option value={id} key={id}>{name}</option>)}
+        </select>
+      </label>
+      {model && model.reasoningLevels.length > 0 && <label>思考强度
+        <select value={reasoning?.id ?? ""} onChange={(event) => onChange({ modelId: model.id, reasoningLevel: event.currentTarget.value })}>
+          {!reasoning && <option value="" disabled>请选择档位</option>}
+          {model.reasoningLevels.map(({ id, label }) => <option value={id} key={id}>{label}</option>)}
+        </select>
+      </label>}
+      {model && !model.reasoningLevels.length && selection?.reasoningLevel != null &&
+        <button className="paper-action" type="button" onClick={() => onChange(configuredSelection(model))}>使用当前配置</button>}
+    </div>
+  </div>;
+
   return <div className="composer-options" data-preferences-ready={ready}>
-    <ModelPicker models={models} value={selection?.modelId} disabled={disabled} onChange={(id) => {
-      const next = models.find((item) => item.id === id);
-      if (next) onChange(preferredForModel(next));
-    }} />
+    <ModelPicker models={models} value={selection?.modelId} disabled={disabled} onChange={changeModel} />
     {model && model.reasoningLevels.length > 0 && <ReasoningPicker key={model.id} options={model}
       value={selection?.reasoningLevel ?? null} disabled={disabled} open={open} onOpenChange={onOpenChange}
       onChange={(level) => onChange({ modelId: model.id, reasoningLevel: level })} />}

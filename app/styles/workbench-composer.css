@@ -637,3 +637,80 @@
   .composer-hint .keyboard-hint { display: none; }
   .composer-hint { justify-content: flex-end; }
 }
+
+@media (max-width: 700px) {
+  .composer textarea, .composer.is-compact textarea {
+    min-width: 0;
+    font-size: 16px;
+    resize: none;
+  }
+  .composer-dock > .composer textarea { min-height: 36px; }
+  .composer-dock > .composer { gap: 0 8px; padding: 7px 9px 8px 11px; border-radius: var(--radius-md); }
+  .composer-dock > .composer:has(> .composer-mobile-options) {
+    --composer-input-row: 1;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0 5px;
+  }
+  .composer-dock > .composer:has(> .composer-message-attachments) { --composer-input-row: 2; }
+  .composer-dock > .composer:has(> .composer-mobile-options) > textarea {
+    grid-column: 2;
+    grid-row: var(--composer-input-row);
+    min-height: 44px;
+    height: 44px;
+    max-height: min(26dvh, 8rem);
+    padding-block: 8px;
+  }
+  @supports (field-sizing: content) {
+    .composer-dock > .composer:has(> .composer-mobile-options) > textarea { field-sizing: content; height: auto; }
+  }
+  .composer-dock > .composer > .composer-mobile-options { grid-column: 1; grid-row: var(--composer-input-row); margin: 0; }
+  .composer-dock > .composer:has(> .composer-mobile-options) > .send-button { grid-column: 3; grid-row: var(--composer-input-row); margin: 0; }
+  .composer-dock .composer-settings-trigger { width: 44px; justify-content: center; }
+  .composer-dock .composer-settings-trigger > span { display: none; }
+  .composer .send-button { width: 44px; height: 44px; }
+  .composer .composer-mobile-options {
+    justify-content: flex-start;
+    min-width: 0;
+    margin-top: 4px;
+    padding-top: 0;
+    border: 0;
+  }
+  .composer .composer-settings-trigger {
+    max-width: 100%;
+    min-height: 44px;
+    padding-inline: 8px;
+    background: transparent;
+  }
+  .composer-settings-trigger[aria-expanded="true"] { background: var(--sage-wash); color: var(--ink-heading); }
+  .composer-settings-panel {
+    position: absolute;
+    z-index: 2;
+    inset: auto 8px calc(100% + 6px);
+    display: grid;
+    gap: 10px;
+    padding: 12px;
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-md);
+  }
+  .composer-settings-panel[hidden] { display: none; }
+  .composer-settings-panel label { display: grid; gap: 3px; min-width: 0; color: var(--ink-soft); font-size: .84rem; }
+  .composer-settings-panel select {
+    width: 100%;
+    min-height: 44px;
+    padding: 5px 8px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--paper);
+    font-size: 16px;
+  }
+  .home-compose-area .composer-toolbar > .home-draft-control { grid-column: 1; grid-row: 1; }
+  .home-compose-area .composer-toolbar > .composer-mobile-options { grid-column: 2; grid-row: 1; margin: 0; }
+  .home-compose-area .home-draft-control:has(.home-draft-save[data-empty]) { display: none; }
+  .home-compose-area .composer-toolbar:has(.home-draft-save[data-empty]) > .composer-mobile-options { grid-column: 1 / 3; }
+  .home-compose-area .composer-toolbar > .send-button { grid-row: 1; }
+  .home-compose-area .home-draft-save { min-inline-size: 0; padding: 0 6px; }
+  .home-compose-area .home-draft-control { position: relative; }
+  .home-compose-area .home-draft-receipt { position: absolute; inset: 100% 0 auto auto; min-inline-size: 0; background: var(--paper-raised); }
+  .composer-staged-list { max-height: min(24dvh, 11rem); }
+  [data-keyboard-open] .composer-staged-list { max-height: min(12dvh, 72px); }
+}

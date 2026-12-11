@@ -187,3 +187,19 @@
   .consultation-layout .model-menu { left: 10px; min-width: 0; }
   .consultation-layout .reasoning-popover { right: 10px; }
 }
+
+@media (max-width: 700px) {
+  .consultation-layout[data-pane] { grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: hidden; }
+  .consultation-layout[data-pane="conversation"] .consultation-paper,
+  .consultation-layout[data-pane="draft"] .agent-workspace { display: none; }
+  .consultation-layout[data-pane] .consultation-paper {
+    padding: 8px 12px;
+    gap: 6px;
+    border: 0;
+  }
+  .consultation-layout[data-pane] .consultation-draft-editor { min-height: 0; }
+  .consultation-layout[data-pane] .consultation-diff { height: auto; }
+  .consultation-layout[data-pane] .consultation-draft-editor > textarea { padding: 10px 12px; }
+  .consultation-layout[data-pane] .compose-area { padding: 7px 12px 8px; }
+  .consultation-layout[data-pane] .consultation-context { font-size: .89rem; }
+}

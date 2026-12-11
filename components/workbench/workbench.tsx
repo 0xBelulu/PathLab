@@ -9,6 +9,7 @@ import { HistoryPanel } from "@/components/workbench/history-panel";
 import { clearPendingModel, pendingModel, preferredModel, rememberModel } from "@/lib/client/model-preferences";
 import { ReplayControls } from "@/components/replay/replay-controls";
 import { Icon } from "@/components/ui/icons";
+import { PaperSwitch } from "@/components/ui/paper-switch";
 import { revisitLanding, type RevisitLanding } from "@/lib/client/experience-view";
 import { ExperienceGallery } from "@/components/experiences/experience-gallery";
 import { ExplorationAtlas } from "@/components/atlas/exploration-atlas";
@@ -35,6 +36,8 @@ import {
 } from "@/lib/client/conversation-url";
 import { useCanvasStaging } from "@/hooks/use-canvas-staging";
 import { useConversationSync } from "@/hooks/use-conversation-sync";
+import { useCompactWorkbench } from "@/hooks/use-compact-workbench";
+import { useWorkbenchKeyboard } from "@/hooks/use-workbench-keyboard";
 import { useProbeRunner, type LocalRun, type RetryProbeSubmission } from "@/hooks/use-probe-runner";
 import { RevertDialog } from "@/components/agent/turn-revert-dialog";
 import { api, ApiRequestError } from "@/lib/client/client-api";
@@ -58,6 +61,10 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
   changelog: readonly ChangelogEntry[];
 }) {
   const [tutorialEntry, setTutorialEntry] = useState<TutorialChapter>();
+  const compact = useCompactWorkbench();
+  const workbenchRoot = useRef<HTMLDivElement>(null);
+  const canvasSwitch = useRef<HTMLDivElement>(null);
+  useWorkbenchKeyboard(workbenchRoot, compact && !tutorialEntry);
   const [tutorialDialog, setTutorialDialog] = useState<"invitation" | "catalog">();
   const moreTriggerRef = useRef<HTMLButtonElement>(null);
   const tutorialShownOnStart = useRef(false);
@@ -394,20 +401,20 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
   }, []);
 
   const startVisible = section === "start" && !aboutOpen && !favorites.open;
-  const tutorialInvitationVisible = startVisible && tutorialDialog === "invitation";
+  const tutorialInvitationVisible = !compact && startVisible && tutorialDialog === "invitation";
   useEffect(() => {
     if (!startVisible) {
       tutorialShownOnStart.current = false;
       if (tutorialDialog === "invitation") setTutorialDialog(undefined);
       return;
     }
-    if (tutorialEntry || tutorialDialog || tutorialShownOnStart.current || tutorialOptedOut.current ||
+    if (compact || tutorialEntry || tutorialDialog || tutorialShownOnStart.current || tutorialOptedOut.current ||
       busy || historyOpen || helpOpen || sharePanel || debugEnabled()) return;
     const linked = readWorkbenchLocation().conversationId;
     if (linked && linked !== liveChat.conversationId) return;
     tutorialShownOnStart.current = true;
     if (shouldInviteToTutorial(accountId)) setTutorialDialog("invitation");
-  }, [accountId, startVisible, tutorialEntry, tutorialDialog, busy, historyOpen, helpOpen, sharePanel, liveChat.conversationId]);
+  }, [accountId, compact, startVisible, tutorialEntry, tutorialDialog, busy, historyOpen, helpOpen, sharePanel, liveChat.conversationId]);
 
   useEffect(() => {
     if (!tutorialEntry) return;
@@ -610,6 +617,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
     if (!canSend || editing || busy || sending.current || revertInFlight.current || playback.session.current) return;
     if (inResearch && (staging.stagedItems.length || staging.quotes.length)) {
       if (!latest || !chat.conversationId || staging.unavailableItems.size) return;
+      if (compact && inputRef.current === document.activeElement) inputRef.current?.blur();
       setAnswerError("");
       setLoadError("");
       follow.current = true;
@@ -622,6 +630,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
       return;
     }
     if (!message) return;
+    if (compact && inputRef.current === document.activeElement) inputRef.current?.blur();
     if (!inResearch && hasCanvas) {
       startOver();
       setSelection(selection);
@@ -638,7 +647,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
       setHomeDraft(question);
     });
     // Reuse the composer after the new conversation and its model selection are rendered.
-    inputRef.current?.focus();
+    if (!compact) inputRef.current?.focus();
     inputRef.current?.form?.requestSubmit();
   }
 
@@ -648,7 +657,10 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
       setSidebarView("conversation");
       return;
     }
-    window.requestAnimationFrame(() => conversationToggle.current?.focus());
+    window.requestAnimationFrame(() => {
+      if (compact) canvasSwitch.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+      else conversationToggle.current?.focus();
+    });
   }
 
   function resumeTurn() {
@@ -889,13 +901,14 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
   if (tutorialEntry) return <TutorialWorkbench chapter={tutorialEntry} changelog={changelog} onExit={finishTutorial} />;
 
   return (
-    <div className={`workbench paper-desk${inResearch ? " canvas-workbench experience-workbench" : ""}`}
+    <div className={`workbench paper-desk${inResearch ? " canvas-workbench experience-workbench" : ""}`} ref={workbenchRoot}
+      data-mobile-dock
       data-tutorial-scope={tutorialInvitationVisible ? "" : undefined} onKeyDown={(event) => {
       if (event.key !== "Escape") return;
       if (historyOpen) closeHistory();
       else if (aboutOpen) {
         setAboutOpen(false);
-        aboutNav.current?.focus({ preventScroll: true });
+        (compact ? moreTriggerRef : aboutNav).current?.focus({ preventScroll: true });
       } else if (favorites.open) favorites.close();
       else if (atlasOpen) showStart();
       else if (agentStatusOpen || (sidebarOpen && inResearch)) collapseSidebar();
@@ -916,6 +929,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
           onOpen={() => refreshQuota()} onLogout={() => { playback.exit(false); onLogout(); }} />
       </>}>
         <WorkspaceTabs active={aboutOpen ? "about" : favorites.open ? undefined : activeTab} startRef={startNav}
+          mobileDock inExploration={section === "canvas" && !aboutOpen && !favorites.open}
           aboutRef={aboutNav} onAbout={() => setAboutOpen(true)}
           favorites={!aboutOpen && favorites.open} favoritesRef={favorites.tabRef}
           mapBadge={mapBadge} studioBadge={studioBadge}
@@ -954,9 +968,18 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
           }}
           onOpen={(id) => { void sync.openConversation(id, "atlas"); }} onTopic={startAtlasTopic} />}
         <main className="workbench-main" id="workbench-main" ref={workspaceMain} tabIndex={-1} hidden={atlasOpen || favorites.open} aria-busy={busy}>
-          {inResearch && <div className="experience-pane">
+          {inResearch && compact && <div className="compact-canvas-switch" ref={canvasSwitch}>
+            <PaperSwitch label="探索视图" value={sidebarOpen ? "conversation" : "canvas"} options={[
+              { value: "canvas", label: "画布" },
+              { value: "conversation", label: staging.stagedItems.length || staging.quotes.length ? "对话 · 待发送" : "对话" },
+            ]} onChange={(view) => {
+              setSidebarOpen(view === "conversation");
+              if (view === "conversation") setSidebarView("conversation");
+            }} />
+          </div>}
+          {(inResearch || (compact && hasCanvas)) && <div className="experience-pane" hidden={!inResearch || (compact && sidebarOpen)}>
             <ExperienceGallery key={playback.view ? "replay-" + playback.view.pass : `live-${chat.conversationId ?? ""}-${chat.branchId ?? "original"}-${chat.revertedAtRevision ?? 0}-${activeRevisit?.serial ?? 0}`}
-              landing={activeRevisit?.landing}
+              landing={activeRevisit?.landing} compact={compact}
               collection={experiences ?? { query: chat.turns[0]?.message ?? "", revision: 0, groups: [], items: [], order: [] }}
               title={canvasTitle}
               draftPaths={draftPaths}
@@ -983,6 +1006,7 @@ export function Workbench({ modelCatalog, zhihuReady, accountId, accountName, av
             {replayControls}
           </div>}
           <ConversationWorkspace inResearch={inResearch} sidebarOpen={sidebarOpen} sidebarView={sidebarView}
+            compact={compact}
             follow={follow} conversationToggle={conversationToggle} conversationCollapse={conversationCollapse}
             stagedCount={readOnly ? 0 : staging.stagedItems.length + staging.quotes.length} onCollapse={collapseSidebar} onExpand={() => {
               setSidebarOpen(true);

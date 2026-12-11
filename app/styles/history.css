@@ -82,3 +82,17 @@
 @media (max-width: 620px) {
   .history-panel { width: min(340px, calc(100% - 20px)); }
 }
+
+@media (max-width: 700px) {
+  [data-mobile-dock] .history-panel {
+    inset: 0;
+    width: 100%;
+    border-radius: 0;
+  }
+  .history-panel .panel-close { width: 44px; height: 44px; }
+  .history-list { padding-block-end: max(20px, env(safe-area-inset-bottom)); }
+  .history-select { min-height: 44px; }
+  .history-select strong { font-size: .94rem; }
+  .history-actions button { min-height: 44px; }
+  .history-edit input { min-height: 44px; font-size: 16px; }
+}

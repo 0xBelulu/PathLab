@@ -168,9 +168,7 @@ details[open] > summary > .expand-icon,
     0 44px 88px -44px rgb(45 38 28 / .48);
 }
 
-/* 教程与小屏提示共用纸面和排版。 */
-.tutorial-card,
-.viewport-notice {
+.tutorial-card {
   border: 1px solid #d7c9ab;
   border-radius: 3px;
   background:
@@ -182,21 +180,18 @@ details[open] > summary > .expand-icon,
     0 15px 30px -15px rgb(66 54 38 / .34);
   color: var(--ink-soft);
 }
-.tutorial-title,
-.viewport-notice h2 {
+.tutorial-title {
   color: var(--ink-heading);
   font: 600 1.12rem/1.38 var(--font-serif-cn);
   letter-spacing: -.015em;
 }
-.tutorial-body,
-.viewport-notice p {
+.tutorial-body {
   margin-top: 5px;
   color: var(--ink-soft);
   font-size: .92rem;
   line-height: 1.62;
 }
-.tutorial-action,
-.viewport-notice button {
+.tutorial-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -211,32 +206,10 @@ details[open] > summary > .expand-icon,
   font-weight: 600;
   box-shadow: 0 4px 12px -7px rgb(47 64 44 / .48);
 }
-.tutorial-action:hover:not(:disabled),
-.viewport-notice button:hover:not(:disabled) {
+.tutorial-action:hover:not(:disabled) {
   background: #3a4b37;
   transform: translateY(-1px);
   box-shadow: 0 8px 18px -8px rgb(47 64 44 / .58);
-}
-
-.viewport-notice {
-  position: fixed;
-  z-index: 4;
-  top: max(90px, calc(env(safe-area-inset-top) + 12px));
-  inset-inline-end: max(12px, env(safe-area-inset-right));
-  width: min(340px, calc(100% - 24px));
-  padding: 13px 16px 14px;
-  rotate: -.55deg;
-  pointer-events: none;
-}
-/* 收起的播报区域留在视口内，避免在整屏工作台之后撑出滚动条。 */
-.viewport-notice-placeholder.visually-hidden {
-  position: fixed;
-  inset: 0 auto auto 0;
-}
-.viewport-notice button {
-  min-height: 44px;
-  margin-top: 10px;
-  pointer-events: auto;
 }
 
 .sync-notice {

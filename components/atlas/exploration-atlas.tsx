@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref, type RefObject } from "react";
 import { atlasPlacePosition, atlasPositions, type AtlasChange, type AtlasFolder, type AtlasMergeTarget } from "@/lib/atlas";
 import type { ConversationPreview, ConversationSummary } from "@/lib/probe-events";
 import type { ModelCatalog, ModelSelection } from "@/lib/model-options";
@@ -6,12 +6,15 @@ import type { LocalAtlasLayout } from "@/lib/client/local-history";
 import { useAtlasCanvas } from "@/hooks/use-atlas-canvas";
 import { useAtlasLayout } from "@/hooks/use-atlas-layout";
 import { CanvasZoom } from "@/components/ui/canvas-zoom";
-import { AtlasPreview, useAtlasPreview } from "@/components/atlas/atlas-preview";
+import { AtlasDepartureActions, AtlasPreview, atlasPreviewConfirmId, useAtlasPreview } from "@/components/atlas/atlas-preview";
 import { AtlasDragGhost, AtlasFolderCard, AtlasPlaceCard, type AtlasPlace } from "@/components/atlas/atlas-canvas-cards";
 import { AtlasTopics, AtlasTutorialTopics, type AtlasInterviewGuide } from "@/components/atlas/atlas-topics";
 import { AtlasInterviewTopics, type Interview } from "@/components/atlas/atlas-interview";
 import { Icon } from "@/components/ui/icons";
 import { SyncNotice } from "@/components/ui/sync-notice";
+import { useCompactWorkbench } from "@/hooks/use-compact-workbench";
+
+const atlasDate = new Intl.DateTimeFormat("zh-CN", { month: "numeric", day: "numeric" });
 
 type AtlasGuide = {
   places?: readonly string[];
@@ -60,6 +63,16 @@ export function ExplorationAtlas({
   interviewLaunchFlash?: boolean;
   onDismissInterviewLaunchFlash?: () => void;
 }) {
+  const ephemeral = Boolean(memoryLayout);
+  const compact = useCompactWorkbench() && !ephemeral;
+  const [mapOpen, setMapOpen] = useState(false);
+  const showOverview = compact && !mapOpen;
+  const atlasRoot = useRef<HTMLElement>(null);
+  const showMapButton = useRef<HTMLButtonElement>(null);
+  const returnToOverview = useRef<HTMLButtonElement>(null);
+  const overviewScroll = useRef<number | null>(null);
+  const compactConfirmId = useId();
+  const compactConfirm = useRef<HTMLElement>(null);
   const [selected, setSelected] = useState<Selection>();
   const [localTopic, setLocalTopic] = useState<string>();
   const selectedTopic = interviewGuide ? interviewGuide.previewTopic : localTopic;
@@ -84,7 +97,6 @@ export function ExplorationAtlas({
     }
     return placed;
   }, [items]);
-  const ephemeral = Boolean(memoryLayout);
   const layout = useAtlasLayout(accountId, !offline, places, { memory: memoryLayout, suspended, historyReady, allowMemoryChange: guide?.allowChange });
   const { refresh: refreshLayout } = layout;
 
@@ -175,9 +187,11 @@ export function ExplorationAtlas({
   const pendingTopic = onTopic && selectedTopic && !exploredQuestions.has(selectedTopic) ? selectedTopic : undefined;
   const previewSlot = layout.previewSlot((latestPlace?.atlas.slot ?? -1) + 1);
   // 临时地点在出现、换题和收起时都留在地图上，直到动画播完才撤走。
-  const previews = useAtlasPreview(pendingTopic, previewSlot);
+  const previews = useAtlasPreview(compact ? undefined : pendingTopic, previewSlot);
   const activePreview = previews.find((item) => item.phase === "enter");
   const activeKey = activePreview?.key;
+  const confirmId = showOverview ? compactConfirmId
+    : activeKey === undefined ? undefined : atlasPreviewConfirmId(activeKey);
 
   const regions = new Map<number, {
     standalone: typeof layout.standalone; folders: typeof layout.folders; previews: typeof previews; lastSlot: number;
@@ -198,14 +212,37 @@ export function ExplorationAtlas({
   const hasPlaces = places.length > 0;
 
   useLayoutEffect(() => {
-    if (activeKey === undefined) return;
+    if (compact || activeKey === undefined) return;
     const label = previewLabels.current.get(activeKey);
     if (!label) return;
     const detail = label.parentElement?.querySelector<HTMLElement>(".atlas-place-detail");
     revealOnCanvas(label, detail ?? undefined);
     label.focus({ preventScroll: true });
     label.scrollIntoView({ block: "nearest" });
-  }, [activeKey, revealOnCanvas]);
+  }, [activeKey, compact, revealOnCanvas]);
+
+  useLayoutEffect(() => {
+    if (!showOverview || !pendingTopic) return;
+    compactConfirm.current?.focus({ preventScroll: true });
+    compactConfirm.current?.scrollIntoView({ block: "nearest" });
+  }, [showOverview, pendingTopic]);
+
+  useLayoutEffect(() => {
+    if (!compact || overviewScroll.current === null) return;
+    if (mapOpen) {
+      if (atlasRoot.current) atlasRoot.current.scrollTop = 0;
+      returnToOverview.current?.focus({ preventScroll: true });
+    } else {
+      if (atlasRoot.current) atlasRoot.current.scrollTop = overviewScroll.current;
+      overviewScroll.current = null;
+      showMapButton.current?.focus({ preventScroll: true });
+    }
+  }, [compact, mapOpen]);
+
+  useEffect(() => {
+    if (!showOverview || !interviewLaunchFlash) return;
+    atlasRoot.current?.querySelector(".atlas-topics")?.scrollIntoView({ block: "nearest" });
+  }, [showOverview, interviewLaunchFlash]);
 
   useLayoutEffect(() => {
     if (!activeCanvasKey) return;
@@ -341,17 +378,22 @@ export function ExplorationAtlas({
 
   const topicProps = {
     exploredQuestions, opening, pendingTopic, revealing: reveal === "playing",
-    activePreviewKey: activePreview?.key, triggerRef: topicTrigger,
+    confirmId, triggerRef: topicTrigger,
     onSelect: (question: string | undefined) => {
       setSelected(undefined);
       setSelectedTopic(question);
     },
   };
+  const manage = onManage && <button className="toolbar-button atlas-manage" type="button" ref={manageRef}
+    aria-haspopup="dialog" aria-expanded={managing} aria-controls={managing ? "research-history" : undefined}
+    disabled={opening || Boolean(guide)} onClick={() => { setSelectedTopic(undefined); onManage(); }}>
+    <Icon name="history" />管理记录
+  </button>;
   return <main className="exploration-atlas paper-desk" id="exploration-atlas" aria-labelledby="atlas-title" inert={managing}
-    data-reveal={reveal}
+    ref={atlasRoot} data-reveal={reveal} data-compact={compact || undefined} data-map-open={compact && mapOpen || undefined}
     onClick={(event) => {
       if (opening || (!selected && !pendingTopic)) return;
-      if (!(event.target instanceof Element) || event.target.closest(".atlas-place, button, a")) return;
+      if (!(event.target instanceof Element) || event.target.closest(".atlas-place, .atlas-mobile-confirm, button, a")) return;
       setSelected(undefined);
       setSelectedTopic(undefined);
     }}
@@ -370,32 +412,62 @@ export function ExplorationAtlas({
         event.stopPropagation();
         setSelected(undefined);
         selectedTrigger.current.focus();
+      } else if (compact && mapOpen) {
+        event.stopPropagation();
+        setMapOpen(false);
       }
     }}>
     <div className="atlas-content">
-      <header className="atlas-heading">
+      <header className="atlas-heading" hidden={compact && mapOpen}>
         <div className="atlas-heading-main">
           <h1 id="atlas-title" ref={headingRef} tabIndex={-1}>我的探索地图</h1>
           <p className="atlas-heading-sub">走过的地方，都会落在这里</p>
         </div>
-        {onManage && <button className="toolbar-button atlas-manage" type="button" ref={manageRef}
-          aria-haspopup="dialog" aria-expanded={managing} aria-controls={managing ? "research-history" : undefined}
-          disabled={opening || Boolean(guide)} onClick={() => { setSelectedTopic(undefined); onManage(); }}>
-          <Icon name="history" />管理记录
-        </button>}
+        {showOverview ? <button type="button" className="paper-action atlas-show-map" ref={showMapButton}
+          aria-controls="atlas-map" onClick={() => {
+            overviewScroll.current = atlasRoot.current?.scrollTop ?? 0;
+            setSelectedTopic(undefined);
+            setMapOpen(true);
+          }}><Icon name="map" />查看地图</button> : !compact && manage}
       </header>
       {error && <p className="atlas-notice error" role="alert">{error}</p>}
       {opening && <p className="atlas-notice" role="status"><span className="ink-loader" aria-hidden="true" />正在打开画布…</p>}
       <div className="atlas-layout">
+        {showOverview && <section className="atlas-recent" aria-labelledby="atlas-recent-title" aria-busy={loading && !loaded}>
+          <header>
+            <h2 id="atlas-recent-title">最近探索</h2>
+            {manage}
+          </header>
+          {items.length ? <ul className="atlas-recent-list">
+            {items.slice(0, 5).map(({ id, title, updatedAt, status }) => <li key={id}>
+              <button type="button" className="paper-index-item" disabled={opening} onClick={() => onOpen(id)}>
+                <Icon name="document" size={18} />
+                <span><strong>{title}</strong>
+                  <small>{status === "running" ? "探索中" : <time dateTime={new Date(updatedAt).toISOString()}>{atlasDate.format(updatedAt)}</time>}</small>
+                </span>
+                <Icon name="chevron" size={15} />
+              </button>
+            </li>)}
+          </ul> : <p className="atlas-recent-empty" role="status">{loading && !loaded ? "正在读取探索记录…" : "发起探索后，可以从这里接着看。"}</p>}
+        </section>}
         {interview ? <AtlasInterviewTopics key={accountId} accountId={accountId} connected={!offline} {...interview} {...topicProps}
           launchFlash={interviewLaunchFlash} onDismissLaunchFlash={onDismissInterviewLaunchFlash} />
           : interviewGuide || !onTopic ? <AtlasTutorialTopics revealing={topicProps.revealing} interviewGuide={interviewGuide}
-            pendingTopic={pendingTopic} activePreviewKey={activeKey} onSelect={onTopic && ((question, button) => {
+            pendingTopic={pendingTopic} confirmId={confirmId} onSelect={onTopic && ((question, button) => {
               topicTrigger.current = button;
               topicProps.onSelect(question === pendingTopic ? undefined : question);
             })} /> : <AtlasTopics {...topicProps} />}
-        <section className="atlas-map" aria-label="已走过的地方" aria-busy={opening || (loading && !loaded && !hasPlaces)}>
+        {showOverview && pendingTopic && onTopic && <section className="atlas-mobile-confirm paper-surface" id={compactConfirmId}
+          ref={compactConfirm} tabIndex={-1} aria-labelledby={`${compactConfirmId}-title`}>
+          <h3 id={`${compactConfirmId}-title`}>{pendingTopic}</h3>
+          <AtlasDepartureActions offline={offline} opening={opening} onStart={() => onTopic(pendingTopic)} onCancel={cancelTopic} />
+        </section>}
+        <section className="atlas-map" id="atlas-map" aria-label="已走过的地方" aria-busy={opening || (loading && !loaded && !hasPlaces)} hidden={showOverview}>
           <div className="atlas-canvas-tools">
+            {compact && <button className="toolbar-button atlas-back" type="button" ref={returnToOverview} onClick={() => {
+              setSelected(undefined);
+              setMapOpen(false);
+            }}><Icon name="arrow" />返回记录</button>}
             <div className="atlas-view-actions">
               <CanvasZoom label="探索地图" scale={scale} zoom={zoom} />
               <button className="toolbar-button atlas-reset-view" type="button" onClick={resetView}><Icon name="compass" />回到起点</button>
@@ -411,7 +483,7 @@ export function ExplorationAtlas({
             }}>
             <div className="atlas-pan-surface" aria-hidden="true"><div className="atlas-terrain-detail" /></div>
             <p id="atlas-canvas-help" className="atlas-viewport-hint">
-              拖动空白处平移 · 滚轮缩放 · 拖到一起可叠成文件夹
+              {compact ? "拖动平移 · 双指缩放 · 拖动便签可叠放" : "拖动空白处平移 · 滚轮缩放 · 拖到一起可叠成文件夹"}
               <span className="visually-hidden">
                 聚焦画布后可用方向键平移，用加号和减号缩放。聚焦卡片后可按住 Shift 再用方向键移动卡片。
               </span>

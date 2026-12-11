@@ -282,3 +282,30 @@
   .share-dialog-footer > .share-link { flex-basis: 100%; }
   .share-card { padding: 13px 14px; }
 }
+
+@media (max-width: 700px) {
+  .share-dialog.is-single-pane[data-size="wide"] {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: var(--workbench-visible-height, 100dvh);
+    max-height: none;
+    margin: 0;
+    padding-block-end: env(safe-area-inset-bottom);
+    border: 0;
+    border-radius: 0;
+    background: var(--paper-raised);
+  }
+  .is-single-pane .share-dialog-heading { padding: 3px 12px; gap: 6px; }
+  .is-single-pane .share-dialog-heading h2 { font-size: 1.05rem; }
+  .is-single-pane .share-dialog-heading button { min-height: 44px; }
+  .is-single-pane .share-dialog-heading .panel-close { width: 44px; }
+  .agent-mobile-switch {
+    flex: none;
+    padding: 5px 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--paper);
+  }
+  .agent-mobile-switch .paper-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .agent-mobile-switch .paper-switch button { min-height: 38px; }
+}

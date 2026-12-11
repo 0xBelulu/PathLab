@@ -6,6 +6,7 @@ import { FavoriteExplorationPreview } from "@/components/favorites/favorite-expl
 import { FavoriteReader } from "@/components/favorites/favorite-reader";
 import { GroupChatDemo } from "@/components/favorites/group-chat-demo";
 import { StudioSectionHeader, StudioSectionProvider } from "@/components/favorites/studio-section-header";
+import { useCompactWorkbench } from "@/hooks/use-compact-workbench";
 import { Icon } from "@/components/ui/icons";
 import { SyncNotice } from "@/components/ui/sync-notice";
 import type { CanvasSharePreview } from "@/lib/canvas-shares";
@@ -80,6 +81,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
   highlightPeople?: boolean; highlightGroupChat?: boolean; ephemeral?: boolean;
   lockSection?: boolean;
 }) {
+  const compact = useCompactWorkbench() && !ephemeral;
   const [directoryOpen, setDirectoryOpen] = useState(false);
   const directoryToggle = useRef<HTMLButtonElement>(null);
   const directoryRef = useRef<HTMLElement>(null);
@@ -218,7 +220,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
     }
   }
 
-  const directoryExpanded = directoryOpen || highlightPeople === true || highlightGroupChat === true;
+  const directoryExpanded = directoryOpen || (!compact && (highlightPeople === true || highlightGroupChat === true));
   useSlidingIndicator(
     directoryRef,
     directoryIndicator,
@@ -228,6 +230,8 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
   );
   const currentSection = studioSections.find(({ value }) => value === section) ?? archiveSections[0];
   const directoryId = `${idPrefix}-studio-directory`;
+  const experimentId = `${directoryId}-experiments`;
+  const inExperiment = section === chatSection.value || section === avatarSection.value;
   function renderSection(item: { value: RevisitSection; label: string }) {
     const onIntent = item.value === "letters" ? onLettersIntent : undefined;
     return <button key={item.value} type="button" className="studio-directory-link"
@@ -243,7 +247,8 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
         }
         setDirectoryOpen(false);
         onSection(item.value);
-        if (directoryToggle.current?.getClientRects().length) directoryToggle.current.focus();
+        if ((!compact || item.value === chatSection.value || item.value === avatarSection.value) &&
+            directoryToggle.current?.getClientRects().length) directoryToggle.current.focus();
       }}>{item.label}</button>;
   }
 
@@ -260,25 +265,27 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
       event.stopPropagation();
       back();
     }}>
-    <div className="favorites-desk studio-layout" ref={deskRef} data-directory-open={directoryExpanded}>
+    <div className="favorites-desk studio-layout" ref={deskRef} data-directory-open={directoryExpanded}
+      data-compact={compact || undefined} data-reading={compact && section === "favorites" && Boolean(opened) || undefined}>
       <header className="studio-page-head">
         <div className="studio-page-head-main">
           <h1 id="studio-page-title" ref={headingRef} tabIndex={-1}>工作室</h1>
           <p className="studio-page-sub">把旅途中带回来的收获，留在这张桌上细究</p>
         </div>
         <button type="button" className="studio-directory-toggle" ref={directoryToggle}
-          aria-label={`工作室栏目：${currentSection.label}`} aria-controls={directoryId} aria-expanded={directoryExpanded}
+          aria-label={compact ? "工作室实验栏目" : `工作室栏目：${currentSection.label}`}
+          aria-controls={compact ? experimentId : directoryId} aria-expanded={directoryExpanded}
           onClick={() => setDirectoryOpen(!directoryOpen)}>
-          {currentSection.label}<Icon name="chevron" size={13} />
+          {compact && !inExperiment ? "实验" : currentSection.label}<Icon name="chevron" size={13} />
         </button>
       </header>
       <nav id={directoryId} ref={directoryRef} className="studio-directory" aria-label="工作室栏目" data-tutorial-note="studio-directory">
         <span ref={directoryIndicator} className="sliding-tab-indicator studio-directory-indicator" aria-hidden="true" />
-        <div className="studio-directory-group" role="group" aria-label="档案">
+        <div className="studio-directory-group studio-archives" role="group" aria-label="档案">
           <span aria-hidden="true">档案</span>
           {archiveSections.map(renderSection)}
         </div>
-        <div className="studio-directory-group" role="group" aria-label="实验">
+        <div className="studio-directory-group studio-experiments" id={experimentId} role="group" aria-label="实验">
           <span aria-hidden="true">实验</span>
           {renderSection(chatSection)}
           {myAvatar && renderSection(avatarSection)}
@@ -288,7 +295,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
         <div className="studio-content" key={section}>
           {section === "people" ? people : section === "letters" ? letters : section === "group-chat" ?
             (groupChat ?? <GroupChatDemo key={accountId} storageScope={`account:${accountId}`} ephemeral={ephemeral} />) : section === "my-avatar" ? myAvatar : <>
-          <StudioSectionHeader title="已收藏" subtitle={favoritesSubtitle} />
+          {(!compact || !opened) && <StudioSectionHeader title="已收藏" subtitle={favoritesSubtitle} />}
           {!opened && listNotice && <p className="favorite-status" role="status">{listNotice}</p>}
         <div className="favorites-body" ref={listScroll}>
           {groups.length === 0 ? <div className="favorites-empty" data-category="exploration" role="status" hidden={Boolean(opened)}>
@@ -407,7 +414,7 @@ export function FavoritesPanel({ entries, accountId, connected, demoPreview, loa
               </section>;
             })}
           </div>}
-          {opened && <FavoriteReader key={opened.id} entry={opened} headingRef={readerHeading}
+          {opened && <FavoriteReader key={opened.id} entry={opened} headingRef={readerHeading} singlePane={compact}
             original={reading.original}
             notice={readerNotice?.id === opened.id ? readerNotice.message : undefined}
             onBack={() => back()} onRemove={() => { void onRemove(opened.id); back(true); }}

@@ -10,6 +10,7 @@ import { ExperienceGallery } from "@/components/experiences/experience-gallery";
 import { AssistantMessage, ConversationProcess } from "@/components/workbench/conversation-body";
 import { InlineCall } from "@/components/workbench/inline-call";
 import { PaperSwitch } from "@/components/ui/paper-switch";
+import { useCompactWorkbench } from "@/hooks/use-compact-workbench";
 
 const sharedViews = [{ value: "canvas", label: "探索画布" }, { value: "conversation", label: "探索对话" }] as const;
 
@@ -41,16 +42,18 @@ function SharedConversationTurn({ turn, number }: { turn: SharedTurn; number: nu
 }
 
 export function SharedCanvas({ snapshot, spread = false }: { snapshot: CanvasSnapshot; spread?: boolean }) {
+  const compact = useCompactWorkbench();
+  const showSpread = spread && !compact;
   const [view, setView] = useState<"canvas" | "conversation">("canvas");
   const canvas = <ExperienceGallery title={snapshot.title} collection={snapshot.experiences}
-    shared finished failed={false} paused submitting={false} interactionError="" />;
+    compact={compact} shared finished failed={false} paused submitting={false} interactionError="" />;
   if (!snapshot.turns) return canvas;
 
-  return <div className="shared-exploration" data-layout={spread ? "spread" : undefined}>
-    {!spread && <div className="shared-view-switch">
+  return <div className="shared-exploration" data-layout={showSpread ? "spread" : undefined}>
+    {!showSpread && <div className="shared-view-switch">
       <PaperSwitch label="快照视图" value={view} options={sharedViews} onChange={setView} />
     </div>}
-    <div className={spread ? "shared-exploration-panes paper-surface" : "shared-exploration-panes"} data-view={spread ? undefined : view}>
+    <div className={showSpread ? "shared-exploration-panes paper-surface" : "shared-exploration-panes"} data-view={showSpread ? undefined : view}>
       <div className="shared-exploration-canvas">{canvas}</div>
       <aside className="shared-exploration-conversation conversation canvas-conversation" aria-label="探索对话">
         <header className="shared-conversation-heading"><h2>探索对话</h2></header>

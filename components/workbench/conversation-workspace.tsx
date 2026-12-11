@@ -47,7 +47,7 @@ export function useTurnPresentation(chat: Chat, visibleStreaming: boolean, pendi
 export function ConversationWorkspace({
   inResearch, sidebarOpen, sidebarView, follow, conversationToggle, conversationCollapse,
   stagedCount, onCollapse, onExpand, onSelect, turnProps, modelUsage, agentKey, ephemeral, highlightedControl, orientSlot,
-  otherBranches, branchMenuDisabled, onSwitchBranch, children,
+  otherBranches, branchMenuDisabled, onSwitchBranch, children, compact,
 }: {
   inResearch: boolean; sidebarOpen: boolean; sidebarView: SidebarView; follow: RefObject<boolean>;
   conversationToggle: RefObject<HTMLButtonElement | null>; conversationCollapse: RefObject<HTMLButtonElement | null>;
@@ -59,6 +59,7 @@ export function ConversationWorkspace({
   otherBranches?: ConversationDetail["otherBranches"];
   branchMenuDisabled?: boolean;
   onSwitchBranch?: (id: string) => void;
+  compact?: boolean;
 }) {
   const conversationTab = useRef<HTMLButtonElement>(null);
   const agentTab = useRef<HTMLButtonElement>(null);
@@ -66,7 +67,7 @@ export function ConversationWorkspace({
   const { turns } = turnProps;
 
   return <>
-    {inResearch && <aside className="conversation-rail" aria-label="已收起的侧栏"
+    {inResearch && !compact && <aside className="conversation-rail" aria-label="已收起的侧栏"
       data-collapsed={sidebarOpen ? "true" : undefined} inert={sidebarOpen} aria-hidden={sidebarOpen || undefined}>
       <button type="button" ref={conversationToggle} aria-controls="research-conversation" aria-expanded={false}
         data-tutorial-highlight={highlightedControl === "expand-sidebar" ? "target" : undefined}
@@ -82,11 +83,11 @@ export function ConversationWorkspace({
         <SidebarViewTabs view={sidebarView} conversationRef={conversationTab} agentRef={agentTab} onSelect={onSelect}
           highlightConversation={highlightedControl === "conversation"} />
         {!agentOpen && onSwitchBranch && <TurnBranchMenu branches={otherBranches} disabled={branchMenuDisabled} onSelect={onSwitchBranch} />}
-        <button type="button" className="icon-button sidebar-collapse" ref={conversationCollapse}
+        {(!compact || !inResearch) && <button type="button" className="icon-button sidebar-collapse" ref={conversationCollapse}
           aria-label={inResearch ? "收起侧栏" : "关闭 Agent 状态"} aria-expanded
           data-tutorial-highlight={highlightedControl === "collapse-sidebar" ? "target" : undefined}
           aria-controls={agentOpen ? "agent-status-panel" : "research-conversation"}
-          onClick={onCollapse}><Icon name="chevron" size={17} /></button>
+          onClick={onCollapse}><Icon name="chevron" size={17} /></button>}
       </header>}
       <AgentConversation turns={turns} view={sidebarView} context={canvasStatusContext} conversationId="research-conversation"
         conversationLabelId={inResearch || agentOpen ? "sidebar-tab-conversation" : undefined}

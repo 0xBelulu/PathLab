@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Icon } from "@/components/ui/icons";
+import { useCompactWorkbench } from "@/hooks/use-compact-workbench";
 import { useDragGesture } from "@/hooks/use-drag-gesture";
 import { arrowDelta, clampAxis, type Point } from "@/lib/client/floating-placement";
 
@@ -75,6 +76,7 @@ export function HomeSticker({ storageKey, label, title, children, onOpen, onClea
   visible?: boolean;
 }) {
   const hintId = useId();
+  const compact = useCompactWorkbench();
   const slot = useRef<HTMLDivElement>(null);
   const showing = visible !== false;
   const present = useStickerPresence(showing, slot);
@@ -100,6 +102,7 @@ export function HomeSticker({ storageKey, label, title, children, onOpen, onClea
 
   useLayoutEffect(() => {
     const anchor = slot.current;
+    if (compact) return;
     const surface = anchor?.closest<HTMLElement>(".conversation.is-empty");
     const composeArea = anchor?.closest<HTMLElement>(".compose-area");
     if (!anchor || !surface || !composeArea) return;
@@ -115,7 +118,7 @@ export function HomeSticker({ storageKey, label, title, children, onOpen, onClea
     observer.observe(surface);
     observer.observe(composeArea);
     return () => observer.disconnect();
-  }, [present]);
+  }, [compact, present]);
 
   useEffect(() => {
     if (confirmingClear) cancelClearButton.current?.focus({ preventScroll: true });
@@ -162,19 +165,19 @@ export function HomeSticker({ storageKey, label, title, children, onOpen, onClea
 
   if (!present) return null;
   return <div className="home-sticker-slot" ref={slot} data-closing={!showing || undefined} inert={!showing || undefined}>
-    <div className="home-sticker-position" style={translate ? { translate } : undefined}>
+    <div className="home-sticker-position" style={!compact && translate ? { translate } : undefined}>
       <button className="paper-card home-sticker" type="button" data-dragging={dragging || undefined}
         disabled={confirmingClear} data-confirming={confirmingClear || undefined}
-        title={title} aria-describedby={hintId} {...dragProps()}
+        title={title} aria-describedby={compact ? undefined : hintId} {...(compact ? {} : dragProps())}
         onClick={(event) => {
-          if (event.detail && suppressClick.current) {
+          if (!compact && event.detail && suppressClick.current) {
             suppressClick.current = false;
             return;
           }
           onOpen(event.currentTarget);
         }}
         onKeyDown={(event) => {
-          if (dragging || event.altKey || event.ctrlKey || event.metaKey) return;
+          if (compact || dragging || event.altKey || event.ctrlKey || event.metaKey) return;
           const delta = arrowDelta(event.key, { shiftKey: event.shiftKey, shiftStep: 48 });
           if (!delta) return;
           const current = measureSticker(slot.current, desk.current, area.current);
@@ -209,6 +212,6 @@ export function HomeSticker({ storageKey, label, title, children, onOpen, onClea
         }}>清除</button>
       </div>}
     </div>
-    <span className="visually-hidden" id={hintId}>拖动或用方向键移动贴纸，按回车打开。</span>
+    {!compact && <span className="visually-hidden" id={hintId}>拖动或用方向键移动贴纸，按回车打开。</span>}
   </div>;
 }

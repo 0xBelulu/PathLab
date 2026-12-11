@@ -3,7 +3,7 @@ export type IconName =
   | "arrow" | "arrowDown" | "thinking" | "history" | "document" | "question" | "eye" | "eyeOff" | "logout"
   | "plus" | "minus" | "fit" | "external" | "clock" | "alert" | "branch" | "spark" | "lock"
   | "user" | "play" | "pause" | "grip" | "map" | "compass" | "edit" | "trash" | "link" | "share" | "folder"
-  | "undo" | "info" | "bookmark" | "studio" | "quote" | "comment" | "star" | "download";
+  | "undo" | "info" | "bookmark" | "studio" | "quote" | "comment" | "star" | "download" | "more" | "settings";
 
 const paths: Record<IconName, string> = {
   trace: "M3 4h18v16H3z M15 4v16 M18 8h.01 M18 12h.01",
@@ -50,6 +50,8 @@ const paths: Record<IconName, string> = {
   quote: "M10 6H5v7h5V9l-3 9M20 6h-5v7h5V9l-3 9",
   comment: "M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-5l-4 3v-3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z M8 9h8m-8 4h5",
   info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 11v5m0-8h.01",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  settings: "M4 7h5m4 0h7M4 17h9m4 0h3M9 4v6m4 4v6",
   star: "M10.5 7 Q11 11.5 15 12.5 Q11.5 13.5 10.5 18 Q9.5 14 6 13 Q9.8 11.8 10.5 7 Z M17.5 4 Q18 6 19.5 6.5 Q18 7.2 17.5 9 Q17 7.2 15.5 6.5 Q17 6 17.5 4 Z",
   download: "M12 4v11m0 0-4-4m4 4 4-4M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2",
 };

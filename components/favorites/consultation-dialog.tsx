@@ -15,6 +15,8 @@ import { DraftQuoteSelection } from "@/components/favorites/draft-quote-selectio
 import { DraftUpdateHighlight } from "@/components/favorites/draft-update-highlight";
 import { ShareDialog } from "@/components/shares/canvas-preview-dialog";
 import { Icon } from "@/components/ui/icons";
+import { PaperSwitch } from "@/components/ui/paper-switch";
+import { useCompactWorkbench } from "@/hooks/use-compact-workbench";
 import { TutorialNote } from "@/components/ui/tutorial-note";
 import { ComposerSendButton } from "@/components/agent/agent-composer";
 import { reduceAgentTurn, type AgentTurn } from "@/lib/client/agent-turn";
@@ -95,6 +97,8 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
   incomingQuote?: ConsultationQuote;
   onClose: () => void; onModelUse?: () => void; onTurnSaved?: () => void; tutorial?: () => void;
 }) {
+  const compact = useCompactWorkbench() && !tutorial;
+  const [pane, setPane] = useState<"conversation" | "draft">("conversation");
   const [turns, setTurns] = useState<ConsultationTurn[]>([]);
   const [branchId, setBranchId] = useState("original");
   const [archives, setArchives] = useState<ConsultationBranch[]>([]);
@@ -211,6 +215,7 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
       return;
     }
     follow.current = true;
+    setPane("conversation");
     setQuotes([...quotes, quote]);
     setQuoteNotice("");
     if (!turns.length && chat === consultationOpeningMessage) setChat("");
@@ -449,6 +454,7 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
       onModelUse?.();
     }
     if (!turns.length && !chat.trim() && !quotes.length) setChat(consultationOpeningMessage);
+    setPane("conversation");
     onClose();
   }
 
@@ -550,6 +556,7 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
     dismissDraftQuote();
     if (showingDraftUpdate) setDraftUpdate(undefined);
     setReviewing(!viewingDiff);
+    if (compact && !viewingDiff) setPane("draft");
   }
 
   function selectTutorialParagraph() {
@@ -576,9 +583,15 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
     hasQuotes: quotes.length > 0,
   }) : undefined;
   const editingQuoteIndex = editingQuote ? quotes.indexOf(editingQuote.quote) : -1;
-  return <ShareDialog title="写消息给作者" size="wide" className={`consultation-dialog${tutorial ? " consultation-tutorial" : ""}`}
+  return <ShareDialog title="写消息给作者" size="wide" className={`consultation-dialog${tutorial ? " consultation-tutorial" : ""}${compact ? " is-single-pane" : ""}`}
     closeLabel="关闭窗口" closeOnBackdrop={false} onClose={close} tutorialScope={Boolean(tutorial)}>
-    <div className="consultation-layout">
+    {compact && <div className="agent-mobile-switch"><PaperSwitch label="写信视图" value={pane}
+      options={[{ value: "conversation", label: "对话" }, { value: "draft", label: drafts.versions.length ? `草稿 · ${drafts.versions.length}` : "草稿" }]}
+      onChange={(next) => {
+        dismissDraftQuote();
+        setPane(next);
+      }} /></div>}
+    <div className="consultation-layout" data-pane={compact ? pane : undefined}>
       <section className="consultation-paper" aria-label="草稿" aria-busy={draftPreview !== undefined}>
         <header className="consultation-paper-head">
           <label htmlFor={draftId}>草稿</label>
@@ -671,7 +684,7 @@ export function ConsultationDialog({ target, sourceUrl, open, connected, account
           <p className="consultation-copy-status" role="status">{draftPreview !== undefined ? "正在写草稿…" : quoteNotice || copyStatus}</p>
         </footer>
       </section>
-      <AgentWorkspace turns={turns} follow={follow} statusKey={branchId} view={view} onViewChange={setView}
+      <AgentWorkspace turns={turns} follow={follow} statusKey={branchId} view={view} onViewChange={setView} active={!compact || pane === "conversation"}
         renderUserContext={(turn) => (turn.status === "done" || turn.status === "running") && turn.quotes?.length
           ? <MessageQuoteDisclosure quotes={turn.quotes} /> : null}
         opening={restored && !turns.length && !quotes.length && <div className="consultation-context">

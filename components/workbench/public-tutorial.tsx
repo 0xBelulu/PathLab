@@ -2,7 +2,6 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import type { ChangelogEntry } from "@/components/about/about-page";
-import { ViewportNotice } from "@/components/ui/viewport-notice";
 import { TutorialWorkbench } from "@/components/workbench/tutorial-workbench";
 
 function returnToSignIn() {
@@ -24,10 +23,7 @@ export function PublicTutorial({ changelog }: { changelog: readonly ChangelogEnt
     return () => dialog?.close();
   }, [started]);
 
-  if (started) return <>
-    <TutorialWorkbench publicEntry changelog={changelog} onExit={returnToSignIn} />
-    <ViewportNotice />
-  </>;
+  if (started) return <TutorialWorkbench publicEntry changelog={changelog} onExit={returnToSignIn} />;
 
   return <main className="entry-stage paper-desk">
     <dialog className="share-dialog paper-surface tutorial-entry-dialog" ref={dialogRef}

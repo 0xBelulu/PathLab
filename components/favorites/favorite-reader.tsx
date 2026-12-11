@@ -7,7 +7,7 @@ import { experienceName, type Experience } from "@/lib/experiences";
 import { favoriteExperienceBody, readFavoriteExperience, type FavoriteEntry } from "@/lib/favorites";
 import { personSnapshotAvatar } from "@/lib/person-avatars";
 
-export function FavoriteReader({ entry, original, headingRef, actions, notice, onBack, onRemove }: {
+export function FavoriteReader({ entry, original, headingRef, actions, notice, onBack, onRemove, singlePane }: {
   entry: FavoriteEntry;
   original?: Experience;
   headingRef: RefObject<HTMLHeadingElement | null>;
@@ -15,6 +15,7 @@ export function FavoriteReader({ entry, original, headingRef, actions, notice, o
   notice?: string;
   onBack: () => void;
   onRemove: () => void;
+  singlePane?: boolean;
 }) {
   const isPerson = entry.kind === "person";
   // 只有原卡与已存版本一致时，才补入快照未记录的人物和处境信息。
@@ -31,7 +32,7 @@ export function FavoriteReader({ entry, original, headingRef, actions, notice, o
 
   return <div className="favorites-reader">
     <StudioReaderBack onBack={onBack} />
-    <StudioReader label="收藏详情" person={person} actions={<>
+    <StudioReader label="收藏详情" person={person} singlePane={singlePane} actions={<>
       {actions}
       <FavoriteButton saved label="收藏" onToggle={onRemove} />
     </>}>

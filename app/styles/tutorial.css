@@ -858,7 +858,6 @@
   align-self: start;
   padding-block-end: max(clamp(24px, 4dvh, 48px), env(safe-area-inset-bottom));
 }
-.tutorial-workbench ~ .viewport-notice { display: none; }
 .tutorial-interview-departure .workspace-sidebar-heading h2 { font: 600 .95rem/1.4 var(--font-sans); }
 .tutorial-tracks {
   display: grid;

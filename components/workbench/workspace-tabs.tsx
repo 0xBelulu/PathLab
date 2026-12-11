@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { Icon } from "@/components/ui/icons";
 import { useSlidingIndicator } from "@/hooks/use-sliding-indicator";
+import { useCompactWorkbench } from "@/hooks/use-compact-workbench";
 
 export function WorkspaceHeader({ inert, children, actions }: { inert: boolean; children: ReactNode; actions: ReactNode }) {
   return <header className="workbench-header" inert={inert}>
@@ -19,7 +20,7 @@ export function WorkspaceHeader({ inert, children, actions }: { inert: boolean; 
 export function WorkspaceTabs({
   active, startRef, favorites, favoritesRef, favoritesDisabled, mapBadge, studioBadge, onFavorites, onSelect, aboutRef, onAbout,
   onTutorial, tutorialDialog, highlightTutorialEntry, highlightMap, highlightFavorites, onManageShares, onOpenHelp, moreTriggerRef,
-  homeStickersVisible, onToggleHomeStickers,
+  homeStickersVisible, onToggleHomeStickers, mobileDock, inExploration,
 }: {
   active?: "start" | "map" | "about";
   startRef: Ref<HTMLButtonElement>;
@@ -40,6 +41,8 @@ export function WorkspaceTabs({
   homeStickersVisible?: boolean;
   onToggleHomeStickers?: () => void;
   moreTriggerRef?: RefObject<HTMLButtonElement | null>;
+  mobileDock?: boolean;
+  inExploration?: boolean;
 }) {
   const navRef = useRef<HTMLElement>(null);
   const indicatorRef = useRef<HTMLSpanElement>(null);
@@ -47,8 +50,10 @@ export function WorkspaceTabs({
   const localMoreButton = useRef<HTMLButtonElement>(null);
   const moreButton = moreTriggerRef ?? localMoreButton;
   const [moreOpen, setMoreOpen] = useState(false);
+  const compactDock = useCompactWorkbench() && mobileDock;
+  const startCurrent = active === "start" || (compactDock && inExploration);
 
-  useSlidingIndicator(navRef, indicatorRef, '[aria-current="page"]', `${active}:${favorites}`);
+  useSlidingIndicator(navRef, indicatorRef, '[aria-current="page"]', `${active}:${favorites}:${compactDock}:${startCurrent}`);
 
   useEffect(() => {
     if (!moreOpen) return;
@@ -63,7 +68,7 @@ export function WorkspaceTabs({
     <nav className="workspace-sections" aria-label="工作台板块" ref={navRef}>
       <span className="sliding-tab-indicator workspace-tab-indicator" aria-hidden="true" ref={indicatorRef} />
       <button className="toolbar-button" type="button" ref={startRef}
-        aria-current={active === "start" ? "page" : undefined} aria-controls="workbench-main"
+        aria-current={startCurrent ? "page" : undefined} aria-controls="workbench-main"
         onClick={() => { if (active !== "start") onSelect("start"); }}>
         <Icon name="document" />探索
       </button>
@@ -84,8 +89,8 @@ export function WorkspaceTabs({
         <span className="workspace-tab-dot" data-active={studioBadge || undefined} aria-hidden="true" />
       </button>
       <span className="workspace-tabs-divider" aria-hidden="true" />
-      <button className="toolbar-button" type="button" ref={aboutRef}
-        aria-current={active === "about" ? "page" : undefined}
+      <button className="toolbar-button workspace-about-tab" type="button" ref={aboutRef}
+        aria-current={active === "about" && !compactDock ? "page" : undefined}
         aria-controls={active === "about" ? "workbench-about" : undefined} onClick={onAbout}>
         <Icon name="info" />关于
       </button>
@@ -99,10 +104,16 @@ export function WorkspaceTabs({
       }}>
         <button className="toolbar-button" type="button" ref={moreButton}
           data-tutorial-highlight={highlightTutorialEntry && !moreOpen ? "target" : undefined}
+          aria-current={compactDock && active === "about" ? "page" : undefined}
           aria-expanded={moreOpen} aria-controls="workspace-more-options" onClick={() => setMoreOpen((open) => !open)}>
-          更多<Icon name="chevron" size={12} />
+          <Icon name="more" className="workspace-more-icon" />更多<Icon name="chevron" className="workspace-more-chevron" size={12} />
         </button>
         <div className="workspace-more-options" id="workspace-more-options" hidden={!moreOpen}>
+          {compactDock && <button className="toolbar-button" type="button" onClick={() => {
+            moreButton.current?.focus();
+            setMoreOpen(false);
+            onAbout();
+          }}><Icon name="info" />关于</button>}
           {onManageShares && <button className="toolbar-button" type="button" aria-haspopup="dialog" onClick={() => {
             moreButton.current?.focus();
             setMoreOpen(false);

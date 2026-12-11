@@ -363,6 +363,10 @@ function hookHarness(modulePath, { hooks = [], mocks = {} } = {}) {
     },
     useRef(initial) { return slots[cursor++] ??= { current: initial }; },
     useId() { return `test-${cursor++}`; },
+    useSyncExternalStore(_subscribe, getSnapshot, getServerSnapshot = getSnapshot) {
+      cursor++;
+      return getServerSnapshot();
+    },
     useMemo(calculate, dependencies) {
       const slot = slots[cursor++] ??= {};
       if (!same(slot.dependencies, dependencies)) Object.assign(slot, { value: calculate(), dependencies });
@@ -392,7 +396,8 @@ function hookHarness(modulePath, { hooks = [], mocks = {} } = {}) {
   });
   const loader = transpiledRequire(import.meta.url);
   const load = Module._load;
-  const targets = new Set([modulePath, ...hooks].map((path) => loader.require.resolve(path)));
+  const targets = new Set([modulePath, "../hooks/use-compact-workbench.ts", "../hooks/use-workbench-keyboard.ts", ...hooks]
+    .map((path) => loader.require.resolve(path)));
   let exports;
   try {
     Module._load = function (id, parent, ...args) {

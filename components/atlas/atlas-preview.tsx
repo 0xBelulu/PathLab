@@ -19,6 +19,21 @@ export function atlasPreviewConfirmId(key: number) {
   return `atlas-topic-confirm-${key}`;
 }
 
+export function AtlasDepartureActions({ offline, opening, onStart, onCancel, highlightStart }: {
+  offline: boolean; opening: boolean; onStart: () => void; onCancel: () => void; highlightStart?: boolean;
+}) {
+  return <>
+    {offline && <p>当前离线，问题会留在信纸里。</p>}
+    <div className="atlas-confirm-actions">
+      <button className="paper-action atlas-detail-open" type="button" disabled={opening} onClick={onStart}
+        data-tutorial-highlight={highlightStart ? "target" : undefined}>
+        开始探索<Icon name="arrow" />
+      </button>
+      <button className="paper-action" type="button" onClick={onCancel}>取消</button>
+    </div>
+  </>;
+}
+
 function usePrefersReducedMotion() {
   const [reduced, setReduced] = useState(false);
 
@@ -95,14 +110,7 @@ export function AtlasPreview({ item, canvasId, offsetStyle, offline, opening, on
     </button>
     <section className="atlas-place-detail atlas-place-confirm" id={confirmId} aria-labelledby={`${confirmId}-title`} data-canvas-ui>
       <h2 id={`${confirmId}-title`}>从这里出发？</h2>
-      {offline && <p>当前离线，问题会留在信纸里。</p>}
-      <div className="atlas-confirm-actions">
-        <button className="paper-action atlas-detail-open" type="button" disabled={opening} onClick={onStart}
-          data-tutorial-highlight={highlightStart ? "target" : undefined}>
-          开始探索<Icon name="arrow" />
-        </button>
-        <button className="paper-action" type="button" onClick={onCancel}>取消</button>
-      </div>
+      <AtlasDepartureActions offline={offline} opening={opening} onStart={onStart} onCancel={onCancel} highlightStart={highlightStart} />
     </section>
   </div>;
 }

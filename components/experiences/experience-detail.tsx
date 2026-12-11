@@ -56,16 +56,17 @@ export function GroupPage({ group, items, draftPeople, pairs, headingRef, onBack
   </div>;
 }
 
-export function ExperienceDetailContent({ item, headingRef, headingLeading, hasPair, children }: {
+export function ExperienceDetailContent({ item, headingRef, headingLeading, titleFirst, hasPair, children }: {
   item: Pick<Experience, "title" | "summary" | "sections"> & Partial<Pick<Experience, "relevance">>;
   headingRef: React.RefObject<HTMLHeadingElement | null>;
-  headingLeading?: ReactNode; hasPair?: boolean; children?: ReactNode;
+  headingLeading?: ReactNode; titleFirst?: boolean; hasPair?: boolean; children?: ReactNode;
 }) {
   return <>
     <header className="letter-heading">
-      {headingLeading}
+      {!titleFirst && headingLeading}
       <h1 tabIndex={-1} ref={headingRef}>{item.title}</h1>
       {item.summary && <p className="letter-intro">{item.summary}</p>}
+      {titleFirst && headingLeading}
     </header>
     {(item.relevance || children) && <div className={hasPair ? "letter-notes has-pair" : "letter-notes"}>
       {item.relevance && <aside className="letter-relevance"><span>为什么找到这段经历</span><p>{item.relevance}</p></aside>}
@@ -125,11 +126,12 @@ export function ExperienceAuthorFooter({ item, opening, openError, onOpenExplora
 }
 
 export function ExperienceDetail({ item, role, groupTitle, pairedPerson, onReadPair, onBack, headingRef, favoritesEnabled, saveAction, onConsult, backDisabled,
-  highlightBack, highlightPair }: {
+  highlightBack, highlightPair, compact }: {
   item: Experience; onBack: () => void; headingRef: React.RefObject<HTMLHeadingElement | null>;
   role?: ExperienceRole; groupTitle?: string; pairedPerson?: Experience; onReadPair?: () => void;
   favoritesEnabled?: boolean;
   saveAction?: ReactNode; onConsult?: () => void; backDisabled?: boolean; highlightBack?: boolean; highlightPair?: boolean;
+  compact?: boolean;
 }) {
   // 与搜索预览一致过滤非 http(s)/带凭证的链接；离线本机记录可被改写。
   const sourceHref = safeLink(item.source.url);
@@ -140,18 +142,19 @@ export function ExperienceDetail({ item, role, groupTitle, pairedPerson, onReadP
   const context = personContextLine(item.nickname ? item.personLabel : undefined, item.identity);
   const pairStageLabel = experienceStageLabels[role === "mirror" ? "solution" : "mirror"];
   const pairActionLabel = role === "mirror" ? "继续读" : "回看";
-  return <article className="experience-letter" data-role={role} data-favorite-quote={favoritesEnabled ? `person:${item.id}` : undefined}>
+  return <article className="experience-letter" data-role={role} data-compact-reader={compact || undefined}
+    data-favorite-quote={favoritesEnabled ? `person:${item.id}` : undefined}>
     <nav className="letter-nav">
       <BackButton onBack={onBack} disabled={backDisabled} highlighted={highlightBack}>返回人物卡片</BackButton>
       {(canConsult || saveAction) && <div className="letter-nav-actions">
         {canConsult && <button type="button" className="paper-action is-primary letter-consult-action"
-          aria-haspopup="dialog" onClick={onConsult}>
-          <Icon name="edit" size={14} /><span>写消息给作者</span>
+          aria-haspopup="dialog" aria-label="写消息给作者" onClick={onConsult}>
+          <Icon name="edit" size={14} /><span>{compact ? "写信" : "写消息给作者"}</span>
         </button>}
         {saveAction}
       </div>}
     </nav>
-    <ExperienceDetailContent item={item} headingRef={headingRef} hasPair={Boolean(pairedPerson)} headingLeading={<>
+    <ExperienceDetailContent item={item} headingRef={headingRef} titleFirst={compact} hasPair={Boolean(pairedPerson)} headingLeading={<>
       {(roleLabel || groupTitle) && <div className="letter-folio">
         {roleLabel && <span className="letter-role-kicker">{roleLabel}</span>}
         {groupTitle && <span className="letter-group-crumb">类别：{groupTitle}</span>}

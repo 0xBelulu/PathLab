@@ -165,3 +165,20 @@
     max-block-size: none; border-inline-start: 0; border-block-start: 1px solid var(--line);
   }
 }
+
+@media (max-width: 700px) {
+  .atlas-interview-dialog.is-single-pane .atlas-interview-layout {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    overflow: hidden;
+  }
+  .atlas-interview-dialog.is-single-pane .atlas-interview-scroll,
+  .atlas-interview-dialog.is-single-pane .atlas-interview-destinations { max-height: none; }
+  .atlas-interview-dialog.is-single-pane .atlas-interview-destinations { border: 0; }
+  .atlas-interview-layout[data-pane="conversation"] .atlas-interview-destinations,
+  .atlas-interview-layout[data-pane="destinations"] .atlas-interview-conversation { display: none; }
+  .atlas-interview-dialog.is-single-pane .atlas-interview-compose { padding: 0 12px 8px; }
+  .atlas-interview-dialog.is-single-pane .atlas-interview-log { gap: 14px; }
+  .atlas-interview-dialog.is-single-pane .atlas-interview-actions .toolbar-button { padding-inline: 5px; }
+  .atlas-interview-dialog.is-single-pane .share-dialog-heading { flex-wrap: wrap; }
+}
